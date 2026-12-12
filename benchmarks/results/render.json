@@ -143,6 +143,33 @@
       "max_rgb_difference": 0
     },
     "08-pelican": {
+      "reference_sha256": "62d8f5a58d90f066efab7eb21f2f520e293906ea9bb965038908fd4e3ad3f21f",
+      "outputs": {
+        "pretty": "62d8f5a58d90f066efab7eb21f2f520e293906ea9bb965038908fd4e3ad3f21f",
+        "compact": "62d8f5a58d90f066efab7eb21f2f520e293906ea9bb965038908fd4e3ad3f21f",
+        "optimized": "62d8f5a58d90f066efab7eb21f2f520e293906ea9bb965038908fd4e3ad3f21f"
+      },
+      "frames": [
+        0,
+        0.2,
+        0.5,
+        1,
+        1.887,
+        1.888,
+        1.889,
+        4,
+        7.999,
+        8,
+        8.001
+      ],
+      "click": null,
+      "viewport": [
+        1200,
+        900
+      ],
+      "max_rgb_difference": 0
+    },
+    "08-pelican-import": {
       "reference_sha256": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
       "outputs": {
         "pretty": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",

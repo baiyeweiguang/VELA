@@ -56,7 +56,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 ```bash
 python -m pip install '.[bench]'
 python -m vela bench prepare
-python -m vela optimize examples/08-pelican.vela --encoding o200k_base -o small.vela
+python -m vela optimize examples/02-smil.vela --encoding o200k_base -o small.vela
 python -m vela compile small.vela -o small.svg
 ```
 
@@ -91,7 +91,7 @@ python -m vela bench prepare
 python -m unittest discover -v
 VELA_RENDER_EVIDENCE=benchmarks/results/render.json python -m tests.render
 python -m vela bench repr --manifest benchmarks/pairs.jsonl --render-evidence benchmarks/results/render.json --out benchmarks/results/repr.jsonl
-python -m vela bench repr --manifest benchmarks/programs.jsonl --out benchmarks/results/programs.jsonl
+python -m vela bench repr --manifest benchmarks/programs.jsonl --render-evidence benchmarks/results/render.json --out benchmarks/results/programs.jsonl
 python -m vela bench generate --config benchmarks/api.json --tasks benchmarks/tasks.jsonl --out benchmarks/results/dry-run.jsonl
 python benchmarks/export_csv.py
 ```

@@ -24,9 +24,11 @@ CASES = {
     "05-filter": ([0], None),
     "06-script": ([0, 1, 2], "button"),
     "07-ball": ([0, 0.75, 1.5, 2.25, 2.999, 3, 3.001], None),
+    # The first blink reaches its minimum at 0.236 of the eight-second loop.
+    "08-pelican": ([0, 0.2, 0.5, 1, 1.887, 1.888, 1.889, 4, 7.999, 8, 8.001], None, (1200, 900)),
     # Seek to the exact loop before the nearby frames. Chromium may reuse cloud
     # edge pixels between 4.799 and 4.8 even on the original SVG.
-    "08-pelican": ([0, 0.4, 0.8, 1.2, 1.439, 1.44, 1.441, 4.8, 4.799, 4.801], None, (960, 720)),
+    "08-pelican-import": ([0, 0.4, 0.8, 1.2, 1.439, 1.44, 1.441, 4.8, 4.799, 4.801], None, (960, 720)),
 }
 
 
@@ -105,13 +107,18 @@ class RenderTest(unittest.TestCase):
             page.close()
 
     def test_pixels(self):
-        self.assertEqual(set(CASES), {p.stem for p in EXAMPLES.glob("*.vela")})
+        sources = {
+            path.stem: path
+            for folder in (EXAMPLES, EXAMPLES.parent / "benchmarks" / "fixtures")
+            for path in folder.glob("*.vela")
+        }
+        self.assertEqual(set(CASES), set(sources))
         evidence = {"browser": "Chromium " + self.browser.version, "cases": {}}
         for name, schedule in CASES.items():
             with self.subTest(pair=name):
-                reference = (EXAMPLES / f"{name}.svg").read_bytes()
+                reference = sources[name].with_suffix(".svg").read_bytes()
                 expected = self.capture(reference, *schedule)
-                pretty = (EXAMPLES / f"{name}.vela").read_bytes().decode()
+                pretty = sources[name].read_bytes().decode()
                 optimized = (
                     (EXAMPLES.parent / "benchmarks" / "optimized" / f"{name}.vela")
                     .read_bytes()
@@ -154,6 +161,17 @@ class RenderTest(unittest.TestCase):
                 elif name == "06-script":
                     self.assertEqual(actual["click"].getpixel((120, 65)), (8, 174, 148))
                 elif name == "08-pelican":
+                    self.assertEqual(actual[0].size, (1200, 900))
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[8]).getbbox())
+                    # Track the foot, front wheel reflector and blink independently.
+                    for point, color, at in [
+                        ((513, 590), (255, 172, 43), 0.2),
+                        ((935, 604), (255, 202, 55), 0.2),
+                        ((653, 116), (19, 47, 69), 1.888),
+                    ]:
+                        self.assertEqual(actual[0].getpixel(point), color)
+                        self.assertNotEqual(actual[at].getpixel(point), color)
+                elif name == "08-pelican-import":
                     self.assertEqual(actual[0].size, (960, 720))
                     self.assertIsNone(ImageChops.difference(actual[0], actual[4.8]).getbbox())
                     # Track the webbed foot and amber reflector, independent of the scenery.

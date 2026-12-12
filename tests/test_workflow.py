@@ -60,15 +60,26 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue(vm.manifest(svg)["opaque"])
 
     def test_fixtures(self):
-        for source in sorted(EXAMPLES.glob("*.vela")):
-            with self.subTest(pair=source.name):
-                xml = source.with_suffix(".svg").read_bytes()
+        for case in lines(BENCH / "pairs.jsonl"):
+            source = BENCH / case["pretty"]
+            with self.subTest(pair=case["case_id"]):
+                xml = (BENCH / case["svg"]).read_bytes()
                 pretty = import_svg(xml)
                 self.assertEqual(pretty, source.read_text())
                 optimized = (BENCH / "optimized" / source.name).read_text()
                 for variant in (pretty, format_source(pretty, True), optimized):
                     output = compile_svg(variant, strict_refs=True)
                     self.assertTrue(equivalent(xml, output))
+
+    def test_pelican_program(self):
+        # This example is authored VELA. Importing its output cannot reconstruct its algorithms.
+        program = (EXAMPLES / "08-pelican.vela").read_text()
+        svg = (EXAMPLES / "08-pelican.svg").read_bytes()
+        compact = format_source(program, compact=True)
+        self.assertEqual(compact, (BENCH / "optimized/08-pelican.vela").read_text())
+        for variant in (program, compact):
+            self.assertEqual(compile_svg(variant, strict_refs=True), svg)
+        self.assertTrue(equivalent(compile_svg(import_svg(svg), strict_refs=True), svg))
 
     def test_format_lexical(self):
         text = (
@@ -136,16 +147,19 @@ class ConversionTests(unittest.TestCase):
 class BenchmarkTests(unittest.TestCase):
     def test_actual_tokenizer(self):
         count, meta = tokenizer("o200k_base")
-        self.assertEqual(count((EXAMPLES / "08-pelican.svg").read_text()), 11274)
+        self.assertEqual(count((BENCH / "fixtures/08-pelican-import.svg").read_text()), 11274)
+        self.assertEqual(count((EXAMPLES / "08-pelican.svg").read_text()), 51912)
+        self.assertEqual(count((EXAMPLES / "08-pelican.vela").read_text()), 6998)
+        self.assertEqual(count((BENCH / "optimized/08-pelican.vela").read_text()), 6195)
         self.assertLessEqual(count((ROOT / "docs/model-guide.md").read_text().rstrip()), 800)
         self.assertEqual(meta["library"], "tiktoken/0.14.0")
 
     def test_all_passes(self):
         count, _ = tokenizer("o200k_base")
-        text = (EXAMPLES / "08-pelican.vela").read_text()
+        text = (BENCH / "fixtures/08-pelican-import.vela").read_text()
         report = []
         short = optimize(text, report=report)
-        self.assertEqual(short, (BENCH / "optimized/08-pelican.vela").read_text())
+        self.assertEqual(short, (BENCH / "optimized/08-pelican-import.vela").read_text())
         self.assertEqual({r["pass"] for r in report}, {"string", "macro", "attributes", "sequence"})
         self.assertTrue(all(r["saved"] > 0 for r in report))
         self.assertEqual(

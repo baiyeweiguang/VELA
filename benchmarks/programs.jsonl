@@ -5,3 +5,4 @@
 {"case_id": "pen", "program": "../examples/programs/pen.vela", "svg": "../examples/programs/pen.svg"}
 {"case_id": "rotate", "program": "../examples/programs/rotate.vela", "svg": "../examples/programs/rotate.svg"}
 {"case_id": "ticks", "program": "../examples/programs/ticks.vela", "svg": "../examples/programs/ticks.svg"}
+{"case_id": "08-pelican", "program": "../examples/08-pelican.vela", "svg": "../examples/08-pelican.svg"}
