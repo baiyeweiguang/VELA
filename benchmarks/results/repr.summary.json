@@ -6,7 +6,7 @@
     "raw": 0,
     "excluded": {},
     "render_pass": 8,
-    "guide_tokens": 575,
+    "guide_tokens": 759,
     "target_encoding": "o200k_base",
     "sum_file_tokens": {
       "original": 13375,
@@ -62,7 +62,7 @@
     "raw": 0,
     "excluded": {},
     "render_pass": 8,
-    "guide_tokens": 573,
+    "guide_tokens": 757,
     "target_encoding": "o200k_base",
     "sum_file_tokens": {
       "original": 13171,
@@ -118,7 +118,7 @@
     "raw": 0,
     "excluded": {},
     "render_pass": 8,
-    "guide_tokens": 573,
+    "guide_tokens": 791,
     "target_encoding": "o200k_base",
     "sum_file_tokens": {
       "original": 17691,
@@ -174,7 +174,7 @@
     "raw": 0,
     "excluded": {},
     "render_pass": 8,
-    "guide_tokens": 602,
+    "guide_tokens": 785,
     "target_encoding": "o200k_base",
     "sum_file_tokens": {
       "original": 13553,

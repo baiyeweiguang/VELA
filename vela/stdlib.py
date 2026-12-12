@@ -36,12 +36,40 @@ GLOBALS = {
     for name in ("String", "Number", "Math", "Array", "Object", "Map", "Set", "parseFloat", "parseInt")
 }
 GLOBALS.update({"undefined": UNDEFINED, "Infinity": INF, "NaN": NAN})
-ARRAY = {"push", "pop", "join", "slice", "map", "filter", "reduce", "forEach", "sort"}
+ITERATORS = {"keys", "values", "entries"}
+ARRAY = ITERATORS | {
+    "push",
+    "pop",
+    "join",
+    "slice",
+    "map",
+    "filter",
+    "reduce",
+    "forEach",
+    "sort",
+    "flat",
+    "flatMap",
+    "concat",
+    "reverse",
+    "find",
+    "findIndex",
+    "some",
+    "every",
+    "includes",
+    "at",
+}
 STRING = {"padStart", "slice", "split", "replace"}
-COLLECTION = {"has", "delete", "clear", "forEach", "keys", "values", "entries"}
+COLLECTION = ITERATORS | {"has", "delete", "clear", "forEach"}
 MAP = COLLECTION | {"get", "set"}
 SET = COLLECTION | {"add"}
-STATIC = {"Object.keys", "Object.entries", "Object.values", "Array.from"}
+STATIC = {
+    "Object.keys",
+    "Object.entries",
+    "Object.values",
+    "Object.fromEntries",
+    "Array.from",
+    "Array.isArray",
+}
 METHODS = {
     name: Native(name)
     for name in MATH | ARRAY | STRING | MAP | SET | STATIC | {"isFinite", "toFixed", "toString", "next"}
@@ -139,6 +167,17 @@ class Library:
             return self.string(fixed(receiver, int(n)), at)
         if name == "Array.from":
             return self.array_from(v, second, at)
+        if name == "Array.isArray":
+            return isinstance(v, list)
+        if name == "Object.fromEntries":
+            result = {}
+            self.charge(at, size=80)
+            for entry in self.iterable(v, at):
+                key, value = self.entry_pair(entry, at)
+                key = self.property_key(key, at)
+                self.capacity(len(result) + int(key not in result), at)
+                result[key] = value
+            return result
         if name.startswith("Object."):
             out = []
             for key, value in self.own_items(v, at):
@@ -293,8 +332,91 @@ class Library:
             out.append(item if mapper is UNDEFINED else self.call(mapper, [item, float(i)], at))
         return out
 
+    def array_items(self, receiver, mode, at):
+        # A live iterator sees appends until its first exhaustion.
+        for i, item in enumerate(receiver):
+            self.charge(at)
+            if mode == "entries":
+                self.capacity(2, at, 2)
+                yield [float(i), item]
+            else:
+                yield float(i) if mode == "keys" else item
+
+    def append_one_level(self, out, item, at):
+        # Only arrays spread here. Strings, collections and cursors stay intact.
+        if isinstance(item, list):
+            self.extend_sequence(out, item, at)
+        else:
+            self.capacity(len(out) + 1, at)
+            out.append(item)
+
+    def flatten(self, receiver, depth, at):
+        # Compare the positive integer level directly with the numeric depth.
+        # This rounds fractions down and skips descent for NaN or negative depths.
+        depth = 1 if depth is UNDEFINED else self.numeric(depth, at)
+        out = []
+        stack = [(id(receiver), iter(receiver))]
+        # A cycle with finite depth is valid. Only detect cycles early when the
+        # requested depth cannot fit in the remaining step or allocation budget.
+        frame_bytes = 160
+        max_levels = min(
+            self.limits.steps - self.steps,
+            (self.limits.allocation - self.allocated) // frame_bytes,
+        )
+        active = {id(receiver)} if depth >= max_levels + 1 else None
+        while stack:
+            key, items = stack[-1]
+            item = next(items, UNSET)
+            if item is UNSET:
+                stack.pop()
+                if active is not None:
+                    active.remove(key)
+            elif isinstance(item, list) and len(stack) <= depth:
+                self.charge(at, size=frame_bytes)
+                if active is not None:
+                    if id(item) in active:
+                        raise VelaError(at, "循环数组展开超出执行预算", "E_BUDGET")
+                    active.add(id(item))
+                stack.append((id(item), iter(item)))
+            else:
+                self.capacity(len(out) + 1, at)
+                out.append(item)
+        return out
+
     def array_method(self, name, receiver, args, v, at):
         n = len(receiver)
+        if name in ITERATORS:
+            self.charge(at, size=128)
+            return Cursor(self.array_items(receiver, name, at))
+        if name == "at":
+            index = self.numeric(v, at)
+            if math.isinf(index):
+                return UNDEFINED
+            index = 0 if math.isnan(index) else int(index)
+            return receiver[index] if -n <= index < n else UNDEFINED
+        if name == "includes":
+            if not n:
+                return False
+            start = self.bounds(n, args[1] if len(args) > 1 else UNDEFINED, UNDEFINED, at).start
+            token = identity(v)
+            for i in range(start, n):
+                item = receiver[i]
+                self.charge(at, 1 + (len(item) // 64 if isinstance(item, str) else 0))
+                if identity(item) == token:
+                    return True
+            return False
+        if name == "concat":
+            out = []
+            self.extend_sequence(out, receiver, at)
+            for item in args:
+                self.append_one_level(out, item, at)
+            return out
+        if name == "flat":
+            return self.flatten(receiver, v, at)
+        if name == "reverse":
+            self.charge(at, n)
+            receiver.reverse()
+            return receiver
         if name == "push":
             self.capacity(n + len(args), at, len(args))
             receiver.extend(args)
@@ -310,32 +432,50 @@ class Library:
             return receiver[part]
         if name == "sort":
             return self.sort_array(receiver, v, at)
-        self.require_callback(v, at)
+        return self.array_callback(name, receiver, v, args[1] if len(args) > 1 else UNSET, at)
+
+    def array_callback(self, name, receiver, callback, acc, at):
+        n = len(receiver)
+        self.require_callback(callback, at)
         if name == "map":
             self.capacity(n, at, n)
         result = []
-        acc = args[1] if len(args) > 1 else UNSET
         for i in range(n):
-            if i >= len(receiver):
+            if i < len(receiver):
+                item = receiver[i]
+            elif name in ("find", "findIndex"):
+                item = UNDEFINED
+            else:
                 if name == "map":
                     raise VelaError(at, "map 结果不能产生空位", "E_UNSUPPORTED")
                 break
-            item = receiver[i]
             params = [item, float(i), receiver]
             if name == "reduce":
-                acc = item if acc is UNSET else self.call(v, [acc, *params], at)
-            else:
-                value = self.call(v, params, at)
-                if name == "map":
-                    result.append(value)
-                elif name == "filter" and truth(value):
-                    self.capacity(len(result) + 1, at)
-                    result.append(item)
+                acc = item if acc is UNSET else self.call(callback, [acc, *params], at)
+                continue
+            value = self.call(callback, params, at)
+            if name == "map":
+                result.append(value)
+            elif name == "flatMap":
+                self.append_one_level(result, value, at)
+            elif name == "filter" and truth(value):
+                self.capacity(len(result) + 1, at)
+                result.append(item)
+            elif name == "every" and not truth(value):
+                return False
+            elif name == "some" and truth(value):
+                return True
+            elif name in ("find", "findIndex") and truth(value):
+                return item if name == "find" else float(i)
         if name == "reduce":
             if acc is UNSET:
                 raise VelaError(at, "空数组 reduce 需要初始值", "E_TYPE")
             return acc
-        return UNDEFINED if name == "forEach" else result
+        if name in ("some", "every"):
+            return name == "every"
+        if name == "findIndex":
+            return -1.0
+        return UNDEFINED if name in ("forEach", "find") else result
 
     def sort_array(self, receiver, callback, at):
         if callback is not UNDEFINED:
@@ -358,6 +498,11 @@ class Library:
         receiver[:n] = items
         return receiver
 
+    def entry_pair(self, entry, at):
+        if not isinstance(entry, (list, dict)):
+            raise VelaError(at, "输入项需要键值对", "E_TYPE")
+        return self.get((entry, "0"), at), self.get((entry, "1"), at)
+
     def construct(self, name, args, at):
         self.charge(at, size=128)
         result = Collection(name)
@@ -367,10 +512,7 @@ class Library:
             if name == "Set":
                 self.collection_method("add", result, entry, entry, at)
             else:
-                if not isinstance(entry, (list, dict)):
-                    raise VelaError(at, "Map 输入项需要键值对", "E_TYPE")
-                key = self.get((entry, "0"), at)
-                value = self.get((entry, "1"), at)
+                key, value = self.entry_pair(entry, at)
                 self.collection_method("set", result, key, value, at)
         return result
 
@@ -403,7 +545,7 @@ class Library:
             for k, v in self.live_entries(obj, at):
                 self.call(key, [v, k, obj], at)
             return UNDEFINED
-        if name in ("keys", "values", "entries"):
+        if name in ITERATORS:
             self.charge(at, size=128)
             return Cursor(self.collection_items(obj, name, at))
         if isinstance(key, float) and key == 0:

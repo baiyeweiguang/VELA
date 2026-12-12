@@ -1,18 +1,39 @@
-# 使用 VELA 0.2
+# VELA 0.2 编译器使用说明
 
-## 编译与诊断
+## 安装与首次编译
 
-从项目根目录运行。编译、检查、导入和格式化只需要 Python 3.10 或更高版本。运行 `python -m pip install .` 后也可使用 `vela` 命令。
+编译、检查、导入和格式化只需要 Python 3.10 或更高版本。以下命令从项目根目录运行。运行 `python -m pip install .` 后也可将 `python -m vela` 替换为 `vela`。
+
+将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec.md)。
+
+```vela
+!vela 0.2;
+const points=[[10,20],[30,20],[50,20]];
+svg "0 0 60 40" {
+  for (const [i,[x,y]] of points.entries()) {
+    circle $x $y $(4+i) fill=#197b92;
+  }
+}
+```
 
 ```bash
-python -m vela compile examples/08-pelican.vela -o pelican.svg --manifest pelican.json
-python -m vela check examples/05-filter.vela --strict-refs
-python -m vela steps examples/05-filter.vela --snapshot-dir snapshots
-python -m vela import-svg examples/02-smil.svg --fidelity exact -o smil.vela
+python -m vela check dots.vela --strict-refs
+python -m vela compile dots.vela -o dots.svg
+```
+
+在浏览器中打开 `dots.svg`，可以看到三个从左到右逐渐变大的圆。
+
+## 命令行与诊断
+
+```bash
+python -m vela compile examples/pelican.vela -o pelican.svg --manifest pelican.json
+python -m vela check examples/filter.vela --strict-refs
+python -m vela steps examples/filter.vela --snapshot-dir snapshots
+python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize` 省略 `-o` 时写标准输出。文件输出在完整处理成功后原子替换。`check` 成功时不输出图形。默认报告重复 ID 和未解析的本地引用，`--strict-refs` 在文档结束时把它们视为错误。引用检查覆盖常见 `href`、`url(#id)` 和 SMIL 时间引用。不会读取外部资源或推断脚本构造的引用。
+省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize` 省略 `-o` 时写标准输出。文件输出在完整处理成功后原子替换。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec.md#32-id-与本地引用)。
 
 诊断含错误码、文件、行列、片段和可用的调用链及输出节点。`--json-errors` 以 JSON Lines 写入标准错误。位置按 Unicode 码点计算，行列从 1 开始，源码偏移从 0 开始。
 
@@ -25,13 +46,28 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_NAMESPACE`、`E_XML`、`E_REFERENCE` | 前缀、XML 合法性、静态引用 |
 | `E_BUDGET` | 预算耗尽或取消 |
 
-## 执行、步骤与来源
+## 分步调试与来源追踪
 
-解析器先解析所有分支和声明，构造计算与视觉语法树。解释器在词法作用域中运行程序，生成具体 XML 节点。属性在节点头求值时固定。命名空间解析完成后再展开 SVG 位置参数。序列化器按原顺序输出节点，不添加缩进文本。
+运行 `python -m vela steps examples/filter.vela --snapshot-dir snapshots` 后，可将标准输出中的事件与 `snapshots/` 下的 SVG 对照。前向引用在相应定义出现前会保留在 `pending` 中。
 
 `steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。
 
-`--manifest` 记录源码和输出 SHA-256、解释器版本、平台、限制、执行步数、输出大小、前序节点来源和宏调用偏移。编译器不会执行输出中的 CSS、JavaScript 或 SMIL，`runtime_checked` 保持 `false`。打开来源不明的 SVG 前应检查脚本及外部引用。
+`compile`、`check` 和 `steps` 可用 `--manifest 文件名` 保存 JSON 清单。
+
+| 字段 | 含义 |
+| --- | --- |
+| `source_sha256`、`output_sha256`、`output_bytes` | 源码和输出的摘要、输出字节数 |
+| `syntax`、`backend`、`platform`、`serialization` | 语言版本、计算后端、平台和序列化方式 |
+| `limits`、`steps`、`step_version` | 本次限制、执行步数和计数规则版本 |
+| `origins` | 按前序排列的节点名、源码偏移和调用链 |
+| `pending`、`duplicates` | 未解析引用与重复 ID |
+| `opaque`、`runtime_checked` | 是否整文直出、是否验证了浏览器运行效果。后者始终为 `false` |
+
+打开来源不明的 SVG 前应检查脚本及外部引用。
+
+## 执行预算
+
+以下参数适用于 `compile`、`check` 和 `steps`。例如，`python -m vela check dots.vela --max-steps 10000` 会在超出步数预算时报 `E_BUDGET`。
 
 | 参数 | 默认上限 |
 | --- | ---: |
@@ -43,20 +79,20 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `--max-output` | 33,554,432 字节 |
 | `--max-allocation` | 268,435,456 字节的累计分配估算 |
 
-清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、排序和批量处理都计入预算。迭代器、回调和宏与主程序共用预算。分配预算采用解释器内部估算，实际进程内存还包括解析树、Python 运行时和输出缓存。极深嵌套还受 Python 栈限制。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
+清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、数组展开、排序和批量处理都计入预算。迭代器、回调和宏与主程序共用预算。分配预算采用解释器内部估算，实际进程内存还包括解析树、Python 运行时和输出缓存。极深嵌套还受 Python 栈限制。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
 
 ## XML 导入与格式化
 
 `import-svg` 保留元素及属性 QName、命名空间声明、属性字符串、所有子节点顺序、混合文本、显式空白、注释、CDATA 和 PI。导入器实际编译并重新解析输出，核对结构。比较忽略属性排列、引号选择、实体写法和空元素写法。XML 声明不作为 PI，XML 换行按解析规则标准化。读取源字节或属性顺序的脚本可能观察到序列化差异。
 
-结构化导入拒绝 DTD。需要保留这类整文时，在版本头后单独写 `!raw-svg` 字符串。此模式标记为 `opaque`，跳过结构和引用检查。格式化器按解析器记录的词法单元排版，移除 VELA 源码注释，保留字符串与显式 XML 注释。
+结构化导入拒绝 DTD。可用[整文形式](spec.md#1-执行模型)保留原文。此模式标记为 `opaque`，跳过结构和引用检查。格式化器按解析器记录的词法单元排版，移除 VELA 源码注释，保留字符串与显式 XML 注释。
 
 ## 精确优化
 
 ```bash
 python -m pip install '.[bench]'
 python -m vela bench prepare
-python -m vela optimize examples/02-smil.vela --encoding o200k_base -o small.vela
+python -m vela optimize examples/smil.vela --encoding o200k_base -o small.vela
 python -m vela compile small.vela -o small.svg
 ```
 
@@ -64,11 +100,13 @@ python -m vela compile small.vela -o small.svg
 
 ## Python 接口
 
+下面的 `optimize` 调用需要先按上一节安装可选依赖并准备词表。
+
 ```python
 from pathlib import Path
 from vela import Compiler, Limits, VelaError, compile_svg, format_source, import_svg, optimize
 
-source = import_svg(Path("examples/07-ball.svg").read_bytes())
+source = import_svg(Path("examples/ball.svg").read_bytes())
 compact = format_source(source, compact=True)
 svg_bytes = compile_svg(compact, strict_refs=True)
 short = optimize(compact, encoding="o200k_base")
@@ -85,15 +123,20 @@ except VelaError as error:
 
 ## 测试与复现
 
+下面的命令以当前实现和文档重新测量，将结果写入 `.cache/bench/`，保留 [历史基准报告](../benchmarks/README.md) 和配套记录。
+
 ```bash
 python -m pip install '.[bench,render]'
 python -m vela bench prepare
 python -m unittest discover -v
-VELA_RENDER_EVIDENCE=benchmarks/results/render.json python -m tests.render
-python -m vela bench repr --manifest benchmarks/pairs.jsonl --render-evidence benchmarks/results/render.json --out benchmarks/results/repr.jsonl
-python -m vela bench repr --manifest benchmarks/programs.jsonl --render-evidence benchmarks/results/render.json --out benchmarks/results/programs.jsonl
-python -m vela bench generate --config benchmarks/api.json --tasks benchmarks/tasks.jsonl --out benchmarks/results/dry-run.jsonl
-python benchmarks/export_csv.py
+mkdir -p .cache/bench
+VELA_RENDER_EVIDENCE=.cache/bench/render.json python -m tests.render
+python -m vela bench repr --manifest benchmarks/pairs.jsonl --render-evidence .cache/bench/render.json --out .cache/bench/repr.jsonl
+python -m vela bench repr --manifest benchmarks/programs.jsonl --render-evidence .cache/bench/render.json --out .cache/bench/programs.jsonl
+python -m vela bench generate --config benchmarks/api.json --tasks benchmarks/tasks.jsonl --out .cache/bench/dry-run.jsonl
+python benchmarks/export_csv.py .cache/bench
 ```
 
-Node.js 用于计算结果对照。浏览器测试优先使用系统 Chromium，也可预先运行 `python -m playwright install chromium`。缺少 Node.js 或词表时，相关单元测试标为跳过。渲染测试仅加载已审查的项目样例并拦截外部请求。详见[基准报告](benchmarks.md)。
+`bench repr` 比较导入样本和原创程序各自的表示成本。`bench generate` 默认只构造离线请求，记录各条件下的输入摘要和指南 Token 数。SVG 与 G0 不含指南，G1 使用[模型生成指南](model-guide.md)，G2 追加[固定示例](../benchmarks/g2.vela)，G3 只读取[完整语言规范](spec.md)。读取文档时去除末尾换行。实际发送请求需要显式添加 `--live` 并设置[配置文件](../benchmarks/api.json)指定的环境变量。
+
+Node.js 用于计算结果对照。浏览器测试优先使用系统 Chromium，也可预先运行 `python -m playwright install chromium`。缺少 Node.js 或词表时，相关单元测试标为跳过。渲染测试仅加载已审查的项目样例并拦截外部请求。

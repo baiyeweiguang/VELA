@@ -1,5 +1,6 @@
 """Export one CSV row per complete program, reference file and tokenizer."""
 
+import argparse
 import csv
 import json
 from pathlib import Path
@@ -7,9 +8,9 @@ from pathlib import Path
 RESULTS = Path(__file__).with_name("results")
 
 
-def records():
+def records(results=RESULTS):
     for group in ("repr", "programs"):
-        for line in (RESULTS / f"{group}.jsonl").read_text(encoding="utf-8").splitlines():
+        for line in (results / f"{group}.jsonl").read_text(encoding="utf-8").splitlines():
             record = json.loads(line)
             tokens = record["tokenizer"]
             for variant, data in record["variants"].items():
@@ -35,8 +36,17 @@ def records():
 
 
 if __name__ == "__main__":
-    rows = list(records())
-    with (RESULTS / "tokens.csv").open("w", newline="", encoding="utf-8") as stream:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "results",
+        nargs="?",
+        type=Path,
+        default=RESULTS,
+        help="Directory with repr.jsonl and programs.jsonl",
+    )
+    directory = parser.parse_args().results
+    rows = list(records(directory))
+    with (directory / "tokens.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, rows[0].keys(), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)

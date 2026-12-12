@@ -17,7 +17,7 @@ SVG 用 XML 描述图形。直接生成 SVG 时，模型需要反复输出标签
 
 VELA 将 SVG 作为编译目标。模型沿用 SVG 的元素名、属性名和文档树，用紧凑语法描述图形，用函数表达几何关系，用宏复用结构。编译器负责计算、展开和序列化，生成的 SVG 可以直接在浏览器中渲染和播放。
 
-VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token，[模型指南](docs/model-guide.md)含三个可运行示例，正文共 759 个 Token。
+VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[模型生成指南](docs/model-guide.md)共 938 个 Token，计数时去除文件末尾换行。
 
 ### 代码示例 · 递归生成分形树
 
@@ -44,9 +44,9 @@ svg "-120 -165 240 180" {
 }
 ```
 
-<a href="examples/programs/branches.svg"><img src="examples/programs/branches.svg" alt="递归生成的五层分形树，深青色枝条末端有橙红色花苞" width="340"></a>
+<a href="examples/branches.svg"><img src="examples/branches.svg" alt="递归生成的五层分形树，深青色枝条末端有橙红色花苞" width="340"></a>
 
-[查看 VELA 源码](examples/programs/branches.vela) · [查看编译后的 SVG](examples/programs/branches.svg)
+[查看 VELA 源码](examples/branches.vela) · [查看编译后的 SVG](examples/branches.svg)
 
 将 `branch(5,48,spread)` 的递归深度从 5 调到 7，树枝从 31 条增加到 127 条，花苞从 32 个增加到 128 个。按 `o200k_base` 对完整文件计数，编译后的 SVG 从 **3,510** 增至 **14,521** 个 Token，两份 VELA 源码均为 **171 个 Token**。
 
@@ -56,53 +56,78 @@ svg "-120 -165 240 180" {
 
 ### 海风顺行 · 鹈鹕骑自行车
 
-<a href="examples/08-pelican.svg"><img src="examples/08-pelican.svg" alt="戴红围巾的白鹈鹕骑着红色自行车沿海岸前进，远处有灯塔和海鸟" width="600"></a>
+<a href="examples/pelican.svg"><img src="examples/pelican.svg" alt="戴红围巾的白鹈鹕骑着红色自行车沿海岸前进，远处有灯塔和海鸟" width="600"></a>
 
-[查看 VELA 源码](examples/08-pelican.vela) · [播放 SVG 动画](examples/08-pelican.svg) · [查看紧凑版](benchmarks/optimized/08-pelican.vela)
+[查看 VELA 源码](examples/pelican.vela) · [播放 SVG 动画](examples/pelican.svg) · [查看紧凑版](benchmarks/optimized/pelican.vela)
 
 这段动画每 8 秒循环一次。鹈鹕的两条腿共用一个 `pose` 函数，两个脚踏相差半圈。编译器每圈采样 48 次，根据脚踏位置和固定的腿长计算膝盖与脚踝的坐标，生成腿部运动的关键帧。围巾的形变由 `ribbon` 函数按波形生成。
 
+### 星轨花盘 · 三层旋转的曲线
+
+<a href="examples/astrolabe.svg"><img src="examples/astrolabe.svg" alt="深蓝星空中，青绿、蓝紫和金色曲线交织成三层花瓣，在金色刻度环内旋转" width="520"></a>
+
+[查看 VELA 源码](examples/astrolabe.vela) · [播放 SVG 动画](examples/astrolabe.svg) · [查看紧凑版](benchmarks/optimized/astrolabe.vela)
+
+三层花盘共用一个 `plate` 宏。每层只需指定颜色、半径、花瓣数和转角。编译器为 28 片花瓣生成 252 条贝塞尔路径，再按角度排布 120 个刻度。浏览器播放三组 `animateTransform` 动画，24 秒后花盘回到初始图案。
+
 ### Token 消耗对比
 
-| 文件 | Unicode 字符数 | Token 数 | 比 SVG 少用的 Token | 节省比例 |
-| --- | ---: | ---: | ---: | ---: |
-| [编译后的 SVG](examples/08-pelican.svg) | 102,944 | 51,912 | — | — |
-| [可读版 VELA](examples/08-pelican.vela) | 17,513 | 6,998 | 44,914 | **86.52%** |
-| [紧凑版 VELA](benchmarks/optimized/08-pelican.vela) | 15,030 | 6,195 | 45,717 | **88.07%** |
+| 作品 | 完整文件 | Unicode 字符数 | Token 数 | 比 SVG 少用的 Token | 节省比例 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 海风顺行 | [编译后的 SVG](examples/pelican.svg) | 102,944 | 51,912 | — | — |
+| | [可读版 VELA](examples/pelican.vela) | 17,513 | 6,998 | 44,914 | **86.52%** |
+| | [紧凑版 VELA](benchmarks/optimized/pelican.vela) | 15,030 | 6,195 | 45,717 | **88.07%** |
+| 星轨花盘 | [编译后的 SVG](examples/astrolabe.svg) | 44,749 | 20,356 | — | — |
+| | [可读版 VELA](examples/astrolabe.vela) | 2,634 | 961 | 19,395 | **95.28%** |
+| | [紧凑版 VELA](benchmarks/optimized/astrolabe.vela) | 2,100 | 863 | 19,493 | **95.76%** |
 
-使用 `tiktoken 0.14.0` 的 `o200k_base` 对《海风顺行》的三个完整文件分别计数。可读版包含注释、缩进、函数和宏定义。两版 VELA 编译出的 SVG 逐字节相同。
+使用 `tiktoken 0.14.0` 的 `o200k_base` 对每个完整文件独立计数，包含源码中的注释、缩进、函数和宏定义。每幅作品都以自身编译出的 SVG 为基准。两种排版的 VELA 编译结果逐字节相同。
 
-只将 `nearLeg` 和 `farLeg` 两处的采样次数从 48 改为 96，重新编译后，SVG 从 51,912 增至 **58,424** 个 Token，可读版 VELA 仍为 **6,998** 个 Token。
+调整一个参数就能增加画面细节，源码的 Token 数可以保持不变。
 
-节省幅度取决于图形结构和创作方式。在另一组测试中，8 份已有 SVG 经自动导入和精确优化后，Token 总数从 13,375 降到 10,777，节省 **19.42%**。对于[只有五个采样点的曲线](examples/programs/curve.vela)，直接列出坐标比写出完整的细分算法更短。
+- **海风顺行**　把两条腿每圈的采样次数从 48 调到 96，SVG 从 51,912 增至 **58,424** 个 Token，可读版 VELA 仍为 **6,998** 个。
+- **星轨花盘**　把每片花瓣的曲线数从 9 调到 18，SVG 从 20,356 增至 **30,940** 个 Token，可读版 VELA 仍为 **961** 个。
 
-[查看四种分词器的逐例结果、计数方法与渲染验证](docs/benchmarks.md)
+节省幅度取决于图形结构和创作方式。在另一组测试中，8 份已有 SVG 经自动导入和精确优化后，Token 总数从 13,375 降到 10,777，节省 **19.42%**。对于[只有五个采样点的曲线](examples/curve.vela)，直接列出坐标比写出完整的细分算法更短。
+
+[查看历史基准报告中的四套词表、逐例计数与渲染验证](benchmarks/README.md)
 
 ## 快速开始
 
 使用 Python 3.10 或更高版本，在仓库根目录检查并编译示例。两条命令都只依赖 Python 标准库。
 
 ```bash
-python -m vela check examples/08-pelican.vela --strict-refs
-python -m vela compile examples/08-pelican.vela -o pelican.svg
+python -m vela check examples/pelican.vela --strict-refs
+python -m vela compile examples/pelican.vela -o pelican.svg
 ```
 
 在浏览器中打开 `pelican.svg` 即可播放动画。[命令行指南](docs/usage.md)还介绍了分步检查、SVG 导入、格式化和 Token 优化。
 
 ## 示例与文档
 
-| 主题 | VELA | SVG |
+[examples/](examples/) 中的每份 `.vela` 源码都配有同名的 `.svg` 编译结果。
+
+| 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |
-| 渐变与复用 | [源码](examples/01-basics.vela) | [图形](examples/01-basics.svg) |
-| SMIL 事件与运动 | [源码](examples/02-smil.vela) | [动画](examples/02-smil.svg) |
-| CSS 动画 | [源码](examples/03-css.vela) | [动画](examples/03-css.svg) |
-| 混合文本与命名空间 | [源码](examples/04-text-foreign.vela) | [图形](examples/04-text-foreign.svg) |
-| 滤镜与前向引用 | [源码](examples/05-filter.vela) | [图形](examples/05-filter.svg) |
-| 路径运动与脚本 | [源码](examples/06-script.vela) | [动画](examples/06-script.svg) |
-| 移动小球 | [源码](examples/07-ball.vela) | [动画](examples/07-ball.svg) |
-| 海风顺行 · 鹈鹕骑自行车 | [源码](examples/08-pelican.vela) | [动画](examples/08-pelican.svg) |
-| 星轨花盘 · 参数解构、配色与分层旋转 | [源码](examples/programs/astrolabe.vela) | [动画](examples/programs/astrolabe.svg) |
+| 海风顺行 | [运动学与关键帧采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
+| 星轨花盘 | [参数解构与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
+| 圆的半径 | [变量插值](examples/insertion.vela) | [图形](examples/insertion.svg) |
+| 共用画笔 | [属性展开](examples/pen.vela) | [图形](examples/pen.svg) |
+| 渐变与裁剪 | [宏与图形复用](examples/basics.vela) | [图形](examples/basics.svg) |
+| 时钟刻度 | [循环与条件表达式](examples/ticks.vela) | [图形](examples/ticks.svg) |
+| 分形树 | [递归与回调](examples/branches.vela) | [图形](examples/branches.svg) |
+| 曲线细分 | [几何计算与递归](examples/curve.vela) | [图形](examples/curve.svg) |
+| 移动小球 | [起点与终点计算](examples/ball.vela) | [动画](examples/ball.svg) |
+| 摆动指针 | [旋转关键帧](examples/rotate.vela) | [动画](examples/rotate.svg) |
+| 眨眼 | [路径动画与裁剪](examples/blink.vela) | [动画](examples/blink.svg) |
+| SMIL 事件 | [时间依赖与点击触发](examples/smil.vela) | [动画](examples/smil.svg) |
+| CSS 动画 | [共用路径与模板字符串](examples/css.vela) | [动画](examples/css.svg) |
+| 路径运动与脚本 | [运动路径与点击事件](examples/script.vela) | [动画](examples/script.svg) |
+| 滤镜与渐变 | [前向引用与滤镜合成](examples/filter.vela) | [图形](examples/filter.svg) |
+| SVG 与 XHTML | [混合文本与命名空间](examples/text-foreign.vela) | [图形](examples/text-foreign.svg) |
 
-更多编译期计算示例见[时钟刻度](examples/programs/ticks.vela)、[曲线细分](examples/programs/curve.vela)和[眨眼关键帧](examples/programs/blink.vela)。
-
-[模型生成指南](docs/model-guide.md) · [语法规范](docs/spec.md) · [基础 API](docs/api.md) · [与 JavaScript 的常见差异](docs/javascript.md) · [命令行和 Python 接口](docs/usage.md) · [Token 基准报告](docs/benchmarks.md)
+| 文档 | 用途 |
+| --- | --- |
+| [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
+| [VELA 0.2 语言规范](docs/spec.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec.md#8-javascript-兼容边界) |
+| [编译器使用说明](docs/usage.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与测试 |

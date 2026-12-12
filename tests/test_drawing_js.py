@@ -99,6 +99,99 @@ CASES = [
         "true,10/2/4/,10/4/2/,bac",
     ),
     (
+        "contour",
+        "const upper=[[0,0],[1,0]];const lower=[[0,2],[1,2]];"
+        "const path=upper.concat(lower.slice().reverse());const copy=path.concat();",
+        "[path.join('/'),lower.join('/'),copy!==path,copy.reverse()===copy,copy[3]===upper[0]]",
+        "0,0/1,0/1,2/0,2,0,2/1,2,true,true,true",
+    ),
+    (
+        "flat_depth",
+        "const p=[1,[2,[3,[4]]]];const depths=[undefined,null,-1,NaN,0,1.9,'2',Infinity];",
+        "[depths.map(d=>p.flat(d).length),p.flat().join('/'),p.flat(0)!==p,p.flat(0)[1]===p[1]]",
+        "3,2,2,2,2,3,4,4,1/2/3,4,true,true",
+    ),
+    (
+        "flatten_shared",
+        "const block=[[3,4]];const cycle=[1];cycle.push(cycle);const a=cycle.flat(2);",
+        "[[block,block].flat(Infinity),a.length,a[3]===cycle]",
+        "3,4,3,4,4,true",
+    ),
+    (
+        "flatMap_immediate",
+        "const buf=[];const xs=[3,5,7];"
+        "const out=xs.flatMap((x,i,a)=>{a.push(8);buf[0]=x+i;return buf;});",
+        "[out,xs.length,[0,1,2].flatMap(x=>x?[[x,x]]:[]).map(Array.isArray)]",
+        "3,6,9,6,true,true",
+    ),
+    (
+        "arrays_only",
+        "const s=new Set([1,2]);const it=s.keys();const a=[].concat('xy',s,it,[3,[4]]);",
+        "[a.length,a[0],a[1]===s,a[2]===it,a.map(Array.isArray),Array.isArray({length:1}),"
+        "[s].flatMap(x=>x)[0]===s,[it].flat(Infinity)[0]===it,[...it]]",
+        "5,xy,true,true,false,false,false,false,true,false,true,true,1,2",
+    ),
+    (
+        "array_iterators",
+        "const a=['x','y'];const it=a.entries();const first=it.next();a[1]='Y';a.push('z');"
+        "const rest=Array.from(it);a.push('w');const keys=a.keys();const [k]=keys;",
+        "[first.value,first.done,rest,it.next().done,k,...keys,...a.values()]",
+        "0,x,false,1,Y,2,z,true,0,1,2,3,x,Y,z,w",
+    ),
+    (
+        "array_lookup",
+        "const a=[1,4,9];const check=(x,i,t)=>x===4&&i===1&&t===a;",
+        "[a.find(check),a.findIndex(check),a.some(check),a.every(x=>x>0),"
+        "a.find(x=>false)===undefined,a.findIndex(x=>false),[].some(check),[].every(check)]",
+        "4,1,true,true,true,-1,false,true",
+    ),
+    (
+        "short_circuit",
+        "const a=[1,2];const ok=x=>x===1||missing();const no=x=>x!==1&&missing();",
+        "[a.find(ok),a.findIndex(ok),a.some(ok),a.every(no)]",
+        "1,0,true,false",
+    ),
+    (
+        "callback_mutation",
+        "const a=[1,2,3];const b=a.slice();const c=a.slice();"
+        "const k=a.findIndex((x,i,t)=>{t.pop();return x===undefined;});"
+        "const first=b.find((x,i,t)=>{t[i]=9;return x;});"
+        "const rest=c.flatMap((x,i,t)=>{t.pop();return x;});",
+        "[k,first,b,rest]",
+        "2,1,9,2,3,1,2",
+    ),
+    (
+        "same_value_zero",
+        "const o={};const a=[o,NaN,1,-0];",
+        "[a.includes(o),a.includes({}),a.includes(NaN),a.includes(0),a.includes(true),"
+        "a.includes(1,-2),a.includes(1,-1),a.includes(o,-Infinity),a.includes(0,Infinity),"
+        "a.includes(o,NaN),a.includes(1,2.9)]",
+        "true,false,true,true,false,true,false,true,false,true,true",
+    ),
+    (
+        "relative_index",
+        "const a=['x','y'];",
+        "[a.at(),a.at('1'),a.at(-1.9),a.at(-2),a.at(-3),a.at(2),a.at(NaN),a.at(Infinity),[].at(0)]",
+        "x,y,y,x,,,x,,",
+    ),
+    (
+        "from_entries",
+        "const m=new Map([['z',1],[2,4],['2',9]]);"
+        "const o=Object.fromEntries(m);const p=Object.fromEntries([['x'],{0:'y',1:3}]);"
+        "const q=Object.fromEntries(['a','b'].entries());",
+        "[Object.keys(o),Object.values(o),Object.keys(p),p.x===undefined,p.y,q[1]]",
+        "2,z,9,1,x,y,true,3,b",
+    ),
+    (
+        "computed_properties",
+        "let i=0;const key='fill';const base={fill:'red'};"
+        "const o={...base,[key]:'blue',[++i]:i++,[i]:3};"
+        "const {[key]:paint,[1]:one,...rest}=o;let chosen;({[key]:chosen}=o);"
+        "const get=(k,{[k]:v=0}={})=>v;",
+        "[paint,chosen,one,i,Object.keys(rest),get('fill',o),get('x'),base.fill]",
+        "blue,blue,1,2,2,blue,0,red",
+    ),
+    (
         "object",
         "const o={z:4,42:'a',2:'b','01':3,4294967295:1,x:2};",
         "[Object.keys(o).join('/'),Object.entries(o).map(([k,v])=>k+v).join('/'),"
@@ -328,6 +421,35 @@ class DrawingTests(unittest.TestCase):
         expected = HEADER + 'svg{circle 1 2 3 fill=red;text 1 2{!text "x a";}circle 4 5 3;"switch"{g;}}'
         self.assertEqual(compile_svg(src), compile_svg(expected))
 
+    def test_point_grid_and_attributes(self):
+        src = (
+            HEADER
+            + """
+            const key="stroke";
+            const options={fill:"navy",[key]:undefined};
+            const attrs=Object.fromEntries(Object.entries(options).filter(([,v])=>v!==undefined));
+            const grid=[10,30].flatMap(x=>[20,40].map(y=>[x,y]));
+            macro dots({r=3,...pen}={},...points) {
+              for (const [i,[x,y]] of points.entries()) {
+                circle $x $y $(r+i) ...pen;
+              }
+            }
+            svg { dots(attrs,...grid); }
+        """
+        )
+        expected = (
+            HEADER
+            + """svg{
+            circle 10 20 3 fill=navy; circle 10 40 4 fill=navy;
+            circle 30 20 5 fill=navy; circle 30 40 6 fill=navy;
+        }"""
+        )
+        self.assertEqual(compile_svg(src, strict_refs=True), compile_svg(expected))
+
+    def test_deep_flat(self):
+        src = "let a=[1];for(let i=0;i<2500;i++){a=[a];}"
+        self.assertEqual(calculate(src, "a.flat(Infinity)[0]"), "1")
+
     def test_errors(self):
         for code, examples in {
             "E_NAME": [
@@ -345,6 +467,8 @@ class DrawingTests(unittest.TestCase):
                 "switch(1){case 1:a();break;default:let a;}",
             ],
             "E_PARSE": [
+                "const x={['attr']};",
+                "const {[1]}={};",
                 "const [...a,b]=[];",
                 "const f=(...a,)=>a;",
                 "const {a};",
@@ -353,6 +477,10 @@ class DrawingTests(unittest.TestCase):
                 "switch(1){default:default:}",
             ],
             "E_CONTROL_FLOW": ["switch(1){case 1:continue;}", "switch(0){case 1:function f(){break;}}"],
+            "E_MACRO_CONTEXT": [
+                "macro dot(x){circle $x 0 3;}[1].flatMap(dot);",
+                "macro dot(x){circle $x 0 3;}[1].forEach(x=>dot(x));",
+            ],
             "E_UNSUPPORTED": [
                 "const a=new Date();",
                 "const s=new Array(4);",
@@ -363,6 +491,9 @@ class DrawingTests(unittest.TestCase):
                 "Date.now();",
                 "const a={};const b=a.__proto__;",
                 "const a=0;const b=a.constructor;",
+                "const a={['__'+'proto__']:1};",
+                "const {['__proto__']:x}={};",
+                "Object.fromEntries([['__proto__',1]]);",
             ],
             "E_TYPE": [
                 "const [x]=1;",
@@ -373,6 +504,14 @@ class DrawingTests(unittest.TestCase):
                 "[].reduce((x,y)=>x+y);",
                 "[].sort(2);",
                 "[].filter(5);",
+                "[].flatMap(5);",
+                "[].some();",
+                "[].every(1);",
+                "[].find(null);",
+                "[].findIndex([]);",
+                "Object.fromEntries(null);",
+                "Object.fromEntries({a:1});",
+                "Object.fromEntries(['ab']);",
                 "Array.from(null);",
                 "Object.keys(null);",
                 "const o=null;const a=(o?.a).b;",
@@ -386,7 +525,7 @@ class DrawingTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, code, snippet)
 
     def test_reject_svg_objects(self):
-        for expr in ["[1].sort()", "new Map()", "new Set()", "new Set().keys()"]:
+        for expr in ["[1].sort()", "[1].entries()", "new Map()", "new Set()", "new Set().keys()"]:
             with self.subTest(expr=expr), self.assertRaises(VelaError) as error:
                 compile_svg(HEADER + f"svg x=$({expr});")
             self.assertEqual(error.exception.code, "E_SVG_VALUE")
@@ -406,6 +545,15 @@ class DrawingTests(unittest.TestCase):
             ("const a=new Set([1]);a.forEach(x=>{a.delete(x);a.add(x);});", {"steps": 100}),
             ("const a=[5,3,2,1];a.sort((x,y)=>{while(true){}return x-y;});", {"steps": 100}),
             ("const a=[1];Array.from(a,x=>a.push(x));", {"steps": 80}),
+            ("[1,2].concat(3);", {"array": 2}),
+            ("[[1,2],[3]].flat();", {"array": 2}),
+            ("[1,2].flatMap(x=>[x,x]);", {"array": 2}),
+            ("for(const pair of [1].entries()){}", {"array": 1}),
+            ("const a=[];a.push(a);a.flat(Infinity);", {"steps": 200}),
+            ("const a=[];a.push(a);a.flat(1000);", {"allocation": 2048}),
+            ("const a=[1];for(const i of a.keys()){a.push(i);}", {"steps": 100}),
+            ("const a=[1,2,3];while(a.includes(3)){a.reverse();}", {"steps": 100}),
+            ("const o=Object.fromEntries([[1,2],[3,4]]);o[5]=6;", {"array": 2}),
         ]:
             with self.subTest(snippet=snippet), self.assertRaises(VelaError) as error:
                 compile_svg(HEADER + snippet + "svg;", limits=Limits(**limit))

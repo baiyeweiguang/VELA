@@ -1,10 +1,8 @@
 !vela 0.2;
 macro ticks(n,radius) {
   for (let i=0;i<n;i++) {
-    const angle=360*i/n;
     const length=i%5===0 ? 12 : 5;
-    line 0 $radius 0 $(radius-length)
-      transform=$("rotate("+angle+")") stroke=black;
+    line 0 $radius 0 $(radius-length) transform=$(`rotate(${360*i/n})`) stroke=black;
   }
 }
 svg "-100 -100 200 200" { ticks(60,90); }

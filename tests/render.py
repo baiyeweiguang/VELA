@@ -14,9 +14,11 @@ from playwright.sync_api import sync_playwright
 from vela import compile_svg, format_source
 from vela.importer import equivalent
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+FIXTURES = ROOT / "benchmarks" / "fixtures"
 # Timeline seconds, click target at the last sample, optional viewport size.
-CASES = {
+IMPORT_CASES = {
     "01-basics": ([0], None),
     "02-smil": ([0, 0.5, 0.999, 1, 1.001, 2.5, 5.25], "trigger"),
     "03-css": ([0, 0.25, 1.5, 1.999, 2, 2.001, 4], None),
@@ -24,11 +26,27 @@ CASES = {
     "05-filter": ([0], None),
     "06-script": ([0, 1, 2], "button"),
     "07-ball": ([0, 0.75, 1.5, 2.25, 2.999, 3, 3.001], None),
-    # The first blink reaches its minimum at 0.236 of the eight-second loop.
-    "08-pelican": ([0, 0.2, 0.5, 1, 1.887, 1.888, 1.889, 4, 7.999, 8, 8.001], None, (1200, 900)),
     # Seek to the exact loop before the nearby frames. Chromium may reuse cloud
     # edge pixels between 4.799 and 4.8 even on the original SVG.
     "08-pelican-import": ([0, 0.4, 0.8, 1.2, 1.439, 1.44, 1.441, 4.8, 4.799, 4.801], None, (960, 720)),
+}
+
+
+# The first seven examples share the original visual references, independent
+# of the authored programs and their freshly compiled SVG files.
+ORIGINALS = {name[3:]: name for name in IMPORT_CASES if name != "08-pelican-import"}
+CASES = {
+    **IMPORT_CASES,
+    **{name: IMPORT_CASES[original] for name, original in ORIGINALS.items()},
+    "pelican": ([0, 0.2, 0.5, 1, 1.887, 1.888, 1.889, 4, 7.999, 8, 8.001], None, (1200, 900)),
+    "astrolabe": ([0, 7, 12, 24], None, (640, 640)),
+    "blink": ([0, 1.45, 1.7, 3.82, 4.8], None, (360, 240)),
+    "branches": ([0], None, (400, 300)),
+    "curve": ([0], None, (400, 360)),
+    "insertion": ([0], None, (100, 100)),
+    "pen": ([0], None, (400, 200)),
+    "rotate": ([0, 0.5, 1, 2], None, (300, 300)),
+    "ticks": ([0], None, (320, 320)),
 }
 
 
@@ -106,37 +124,30 @@ class RenderTest(unittest.TestCase):
         finally:
             page.close()
 
-    def test_astrolabe(self):
-        path = EXAMPLES / "programs" / "astrolabe.vela"
-        svg = compile_svg(path.read_text(), strict_refs=True)
-        self.assertEqual(svg, path.with_suffix(".svg").read_bytes())
-        frames = self.capture(svg, [0, 7, 12, 24], None, (640, 640))
-        self.assertIsNone(ImageChops.difference(frames[0], frames[24]).getbbox())
-        self.assertIsNotNone(ImageChops.difference(frames[7], frames[12]).getbbox())
-
     def test_pixels(self):
-        sources = {
-            path.stem: path
-            for folder in (EXAMPLES, EXAMPLES.parent / "benchmarks" / "fixtures")
-            for path in folder.glob("*.vela")
-        }
+        sources = {p.stem: p for folder in (EXAMPLES, FIXTURES) for p in folder.glob("*.vela")}
         self.assertEqual(set(CASES), set(sources))
+        originals = {}
         evidence = {"browser": "Chromium " + self.browser.version, "cases": {}}
         for name, schedule in CASES.items():
             with self.subTest(pair=name):
                 reference = sources[name].with_suffix(".svg").read_bytes()
                 expected = self.capture(reference, *schedule)
+                if name in ORIGINALS:
+                    baseline = originals.pop(ORIGINALS[name])
+                    for point, frame in expected.items():
+                        self.assertIsNone(
+                            ImageChops.difference(frame, baseline[point]).getbbox(),
+                            f"{name} changed the original image at {point}",
+                        )
+                elif name in ORIGINALS.values():
+                    originals[name] = expected
                 pretty = sources[name].read_bytes().decode()
-                optimized = (
-                    (EXAMPLES.parent / "benchmarks" / "optimized" / f"{name}.vela")
-                    .read_bytes()
-                    .decode()
-                )
-                variants = {
-                    "pretty": pretty,
-                    "compact": format_source(pretty, True),
-                    "optimized": optimized,
-                }
+                variants = {"pretty": pretty, "compact": format_source(pretty, True)}
+                if name in IMPORT_CASES or name in ("pelican", "astrolabe"):
+                    variants["optimized"] = (
+                        (ROOT / "benchmarks" / "optimized" / f"{name}.vela").read_bytes().decode()
+                    )
                 hashes = {}
                 captured = {}
                 for variant, source in variants.items():
@@ -161,14 +172,24 @@ class RenderTest(unittest.TestCase):
                     "max_rgb_difference": 0,
                 }
                 # A moving arrow alone cannot verify that the other animations ran.
-                if name == "02-smil":
+                if name in ("02-smil", "smil"):
                     self.assertNotEqual(actual[0].getpixel((40, 40)), actual[0.5].getpixel((40, 40)))
                     self.assertNotEqual(actual[0].getpixel((170, 25)), actual[2.5].getpixel((170, 25)))
                     self.assertNotEqual(actual[0].getpixel((30, 170)), actual[0.5].getpixel((30, 170)))
                     self.assertEqual(actual["click"].getpixel((322, 85)), (168, 85, 247))
-                elif name == "06-script":
+                elif name in ("06-script", "script"):
                     self.assertEqual(actual["click"].getpixel((120, 65)), (8, 174, 148))
-                elif name == "08-pelican":
+                elif name == "astrolabe":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[24]).getbbox())
+                    self.assertIsNotNone(ImageChops.difference(actual[7], actual[12]).getbbox())
+                elif name == "blink":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[4.8]).getbbox())
+                    self.assertEqual(actual[0].getpixel((180, 120)), (16, 44, 66))
+                    self.assertNotEqual(actual[1.45].getpixel((180, 120)), (16, 44, 66))
+                    self.assertIsNone(ImageChops.difference(actual[1.45], actual[3.82]).getbbox())
+                elif name == "rotate":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[2]).getbbox())
+                elif name == "pelican":
                     self.assertEqual(actual[0].size, (1200, 900))
                     self.assertIsNone(ImageChops.difference(actual[0], actual[8]).getbbox())
                     # Track the foot, front wheel reflector and blink independently.

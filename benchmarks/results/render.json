@@ -142,7 +142,167 @@
       ],
       "max_rgb_difference": 0
     },
-    "08-pelican": {
+    "08-pelican-import": {
+      "reference_sha256": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
+      "outputs": {
+        "pretty": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
+        "compact": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
+        "optimized": "f914b7ab493988daa949f86354db9e0b48f242415dd51de78066faf6242f80e9"
+      },
+      "frames": [
+        0,
+        0.4,
+        0.8,
+        1.2,
+        1.439,
+        1.44,
+        1.441,
+        4.8,
+        4.799,
+        4.801
+      ],
+      "click": null,
+      "viewport": [
+        960,
+        720
+      ],
+      "max_rgb_difference": 0
+    },
+    "basics": {
+      "reference_sha256": "afadf7642f9915da2bf841a23cd78a4fa9cb34779f513b5e2d90c4b1b8276e7c",
+      "outputs": {
+        "pretty": "afadf7642f9915da2bf841a23cd78a4fa9cb34779f513b5e2d90c4b1b8276e7c",
+        "compact": "afadf7642f9915da2bf841a23cd78a4fa9cb34779f513b5e2d90c4b1b8276e7c"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "smil": {
+      "reference_sha256": "4197f08d45f155a972d63be5822becccf6bb5bff364c9953248ae0f607db7aa3",
+      "outputs": {
+        "pretty": "4197f08d45f155a972d63be5822becccf6bb5bff364c9953248ae0f607db7aa3",
+        "compact": "4197f08d45f155a972d63be5822becccf6bb5bff364c9953248ae0f607db7aa3"
+      },
+      "frames": [
+        0,
+        0.5,
+        0.999,
+        1,
+        1.001,
+        2.5,
+        5.25,
+        "click"
+      ],
+      "click": "trigger",
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "css": {
+      "reference_sha256": "74e570ab4d7c2ae8a187e4b4ab3828f17536660cc0a7e7cada9a3cafd295b1af",
+      "outputs": {
+        "pretty": "74e570ab4d7c2ae8a187e4b4ab3828f17536660cc0a7e7cada9a3cafd295b1af",
+        "compact": "74e570ab4d7c2ae8a187e4b4ab3828f17536660cc0a7e7cada9a3cafd295b1af"
+      },
+      "frames": [
+        0,
+        0.25,
+        1.5,
+        1.999,
+        2,
+        2.001,
+        4
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "text-foreign": {
+      "reference_sha256": "aa3b9ec509a2a6887b0fd9a5ce10fece8a9505783341329f0ca58a3035007f27",
+      "outputs": {
+        "pretty": "aa3b9ec509a2a6887b0fd9a5ce10fece8a9505783341329f0ca58a3035007f27",
+        "compact": "aa3b9ec509a2a6887b0fd9a5ce10fece8a9505783341329f0ca58a3035007f27"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "filter": {
+      "reference_sha256": "8b6a19d41e2eaf8378966468dff37bb235acda1c050ad7055bc400880fbc33ff",
+      "outputs": {
+        "pretty": "8b6a19d41e2eaf8378966468dff37bb235acda1c050ad7055bc400880fbc33ff",
+        "compact": "8b6a19d41e2eaf8378966468dff37bb235acda1c050ad7055bc400880fbc33ff"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "script": {
+      "reference_sha256": "08bb8291ae1cd72868253b4cad449ff41f8b146533d8f87618c2df324917d232",
+      "outputs": {
+        "pretty": "08bb8291ae1cd72868253b4cad449ff41f8b146533d8f87618c2df324917d232",
+        "compact": "08bb8291ae1cd72868253b4cad449ff41f8b146533d8f87618c2df324917d232"
+      },
+      "frames": [
+        0,
+        1,
+        2,
+        "click"
+      ],
+      "click": "button",
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "ball": {
+      "reference_sha256": "c2e3138bee16828381468083fca5874b84378b053dc78a2bdaf42f81e10390c7",
+      "outputs": {
+        "pretty": "c2e3138bee16828381468083fca5874b84378b053dc78a2bdaf42f81e10390c7",
+        "compact": "c2e3138bee16828381468083fca5874b84378b053dc78a2bdaf42f81e10390c7"
+      },
+      "frames": [
+        0,
+        0.75,
+        1.5,
+        2.25,
+        2.999,
+        3,
+        3.001
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "pelican": {
       "reference_sha256": "62d8f5a58d90f066efab7eb21f2f520e293906ea9bb965038908fd4e3ad3f21f",
       "outputs": {
         "pretty": "62d8f5a58d90f066efab7eb21f2f520e293906ea9bb965038908fd4e3ad3f21f",
@@ -169,29 +329,142 @@
       ],
       "max_rgb_difference": 0
     },
-    "08-pelican-import": {
-      "reference_sha256": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
+    "astrolabe": {
+      "reference_sha256": "390799f1eeda108b7aff76d5eb4efc6bfacc9327e42dc25387710540debd64b1",
       "outputs": {
-        "pretty": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
-        "compact": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
-        "optimized": "f914b7ab493988daa949f86354db9e0b48f242415dd51de78066faf6242f80e9"
+        "pretty": "390799f1eeda108b7aff76d5eb4efc6bfacc9327e42dc25387710540debd64b1",
+        "compact": "390799f1eeda108b7aff76d5eb4efc6bfacc9327e42dc25387710540debd64b1",
+        "optimized": "390799f1eeda108b7aff76d5eb4efc6bfacc9327e42dc25387710540debd64b1"
       },
       "frames": [
         0,
-        0.4,
-        0.8,
-        1.2,
-        1.439,
-        1.44,
-        1.441,
-        4.8,
-        4.799,
-        4.801
+        7,
+        12,
+        24
       ],
       "click": null,
       "viewport": [
-        960,
-        720
+        640,
+        640
+      ],
+      "max_rgb_difference": 0
+    },
+    "blink": {
+      "reference_sha256": "a6608645012a74078d091b2a1e0fc4a9fcf2b8b1e20fc5357c99f2d85aa2345d",
+      "outputs": {
+        "pretty": "a6608645012a74078d091b2a1e0fc4a9fcf2b8b1e20fc5357c99f2d85aa2345d",
+        "compact": "a6608645012a74078d091b2a1e0fc4a9fcf2b8b1e20fc5357c99f2d85aa2345d"
+      },
+      "frames": [
+        0,
+        1.45,
+        1.7,
+        3.82,
+        4.8
+      ],
+      "click": null,
+      "viewport": [
+        360,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "branches": {
+      "reference_sha256": "f66239a7c8cd01b2b26c8fef923b1195a7108879d23d16286ce58bcf1fd82ea9",
+      "outputs": {
+        "pretty": "f66239a7c8cd01b2b26c8fef923b1195a7108879d23d16286ce58bcf1fd82ea9",
+        "compact": "f66239a7c8cd01b2b26c8fef923b1195a7108879d23d16286ce58bcf1fd82ea9"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        400,
+        300
+      ],
+      "max_rgb_difference": 0
+    },
+    "curve": {
+      "reference_sha256": "1f94d238b478d63bec6b1277876b15d6d1b816ba9f771c0b1f3bfcea8bdb4eb4",
+      "outputs": {
+        "pretty": "1f94d238b478d63bec6b1277876b15d6d1b816ba9f771c0b1f3bfcea8bdb4eb4",
+        "compact": "1f94d238b478d63bec6b1277876b15d6d1b816ba9f771c0b1f3bfcea8bdb4eb4"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        400,
+        360
+      ],
+      "max_rgb_difference": 0
+    },
+    "insertion": {
+      "reference_sha256": "17191b5f485034690231ccd39dd6f4d56fe59b9b970b5a3a85cc7816465e51e1",
+      "outputs": {
+        "pretty": "17191b5f485034690231ccd39dd6f4d56fe59b9b970b5a3a85cc7816465e51e1",
+        "compact": "17191b5f485034690231ccd39dd6f4d56fe59b9b970b5a3a85cc7816465e51e1"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        100,
+        100
+      ],
+      "max_rgb_difference": 0
+    },
+    "pen": {
+      "reference_sha256": "322e02d57446ff16f092aee79ad42e7058578329a3e9c1d766d3f75848dadf05",
+      "outputs": {
+        "pretty": "322e02d57446ff16f092aee79ad42e7058578329a3e9c1d766d3f75848dadf05",
+        "compact": "322e02d57446ff16f092aee79ad42e7058578329a3e9c1d766d3f75848dadf05"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        400,
+        200
+      ],
+      "max_rgb_difference": 0
+    },
+    "rotate": {
+      "reference_sha256": "a67370989308acec5c4d714e976fde6841c066f3429fb3ccab768f3c192dcaef",
+      "outputs": {
+        "pretty": "a67370989308acec5c4d714e976fde6841c066f3429fb3ccab768f3c192dcaef",
+        "compact": "a67370989308acec5c4d714e976fde6841c066f3429fb3ccab768f3c192dcaef"
+      },
+      "frames": [
+        0,
+        0.5,
+        1,
+        2
+      ],
+      "click": null,
+      "viewport": [
+        300,
+        300
+      ],
+      "max_rgb_difference": 0
+    },
+    "ticks": {
+      "reference_sha256": "f66d75adecc5296be216dd0832a86f6345160b141ced1bff9596ac8fc937561a",
+      "outputs": {
+        "pretty": "f66d75adecc5296be216dd0832a86f6345160b141ced1bff9596ac8fc937561a",
+        "compact": "f66d75adecc5296be216dd0832a86f6345160b141ced1bff9596ac8fc937561a"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        320,
+        320
       ],
       "max_rgb_difference": 0
     }

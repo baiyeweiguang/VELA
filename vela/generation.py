@@ -89,7 +89,7 @@ def generate(args):
         "G0": "",
         "G1": rules,
         "G2": rules + "\n\n" + read("example"),
-        "G3": read("spec") + ("\n\n" + read("api") if "api" in config else ""),
+        "G3": read("spec"),
     }
     if args.live and not os.getenv(config["api_key_env"]):
         raise ValueError("missing " + config["api_key_env"])

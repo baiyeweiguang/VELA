@@ -596,6 +596,8 @@ class Parser(Lexer):
     def field_name(self):
         key = self.peek()
         at = self.pos
+        if key == "[":
+            return self.subscript(), False
         shorthand = bool(IDENT.fullmatch(key))
         if key in ('"', "'"):
             key = normalize(self.prefix().args[0])

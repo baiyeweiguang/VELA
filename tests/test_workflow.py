@@ -13,7 +13,7 @@ from vela.__main__ import main
 from vela.bench import lines, summarize
 from vela.importer import equivalent
 from vela.model import SVG
-from vela.token_count import asset, tokenizer
+from vela.token_count import asset, sha, tokenizer
 
 from .test_compiler import EXAMPLES, HEADER
 
@@ -24,15 +24,16 @@ READY = asset("o200k_base").is_file()
 
 class ConversionTests(unittest.TestCase):
     def test_documented_examples(self):
-        for name in ("model-guide.md", "spec.md", "api.md"):
-            text = (ROOT / "docs" / name).read_text(encoding="utf-8")
+        for name in ("README.md", "docs/model-guide.md", "docs/spec.md", "docs/usage.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
             samples = re.findall(r"```vela\n(.*?)```", text, re.DOTALL)
             self.assertTrue(samples, name)
             for index, source in enumerate(samples):
                 with self.subTest(document=name, example=index + 1):
                     svg = compile_svg(source, strict_refs=True)
-                    compact = format_source(source, compact=True)
-                    self.assertEqual(compile_svg(compact, strict_refs=True), svg)
+                    for compact in (False, True):
+                        formatted = format_source(source, compact=compact)
+                        self.assertEqual(compile_svg(formatted, strict_refs=True), svg)
                     self.assertEqual(ElementTree.fromstring(svg).tag, f"{{{SVG}}}svg")
 
     def test_xml_characters_and_explicit_spaces(self):
@@ -100,15 +101,26 @@ class ConversionTests(unittest.TestCase):
                     output = compile_svg(variant, strict_refs=True)
                     self.assertTrue(equivalent(xml, output))
 
-    def test_pelican_program(self):
-        # This example is authored VELA. Importing its output cannot reconstruct its algorithms.
-        program = (EXAMPLES / "08-pelican.vela").read_text()
-        svg = (EXAMPLES / "08-pelican.svg").read_bytes()
-        compact = format_source(program, compact=True)
-        self.assertEqual(compact, (BENCH / "optimized/08-pelican.vela").read_text())
-        for variant in (program, compact):
-            self.assertEqual(compile_svg(variant, strict_refs=True), svg)
-        self.assertTrue(equivalent(compile_svg(import_svg(svg), strict_refs=True), svg))
+    def test_examples_manifest(self):
+        sources = {p.stem for p in EXAMPLES.glob("*.vela")}
+        self.assertEqual(sources, {p.stem for p in EXAMPLES.glob("*.svg")})
+        cases = list(lines(BENCH / "programs.jsonl"))
+        self.assertCountEqual(sources, [row["case_id"] for row in cases])
+        for row in cases:
+            for key, suffix in (("program", ".vela"), ("svg", ".svg")):
+                path = EXAMPLES / (row["case_id"] + suffix)
+                self.assertEqual((BENCH / row[key]).resolve(), path)
+
+    def test_showcase_programs(self):
+        for name in ("pelican", "astrolabe"):
+            with self.subTest(name=name):
+                program = (EXAMPLES / f"{name}.vela").read_text()
+                svg = (EXAMPLES / f"{name}.svg").read_bytes()
+                compact = format_source(program, compact=True)
+                self.assertEqual(compact, (BENCH / "optimized" / f"{name}.vela").read_text())
+                for variant in (program, compact):
+                    self.assertEqual(compile_svg(variant, strict_refs=True), svg)
+                self.assertTrue(equivalent(compile_svg(import_svg(svg), strict_refs=True), svg))
 
     def test_format_lexical(self):
         text = (
@@ -177,10 +189,13 @@ class BenchmarkTests(unittest.TestCase):
     def test_actual_tokenizer(self):
         count, meta = tokenizer("o200k_base")
         self.assertEqual(count((BENCH / "fixtures/08-pelican-import.svg").read_text()), 11274)
-        self.assertEqual(count((EXAMPLES / "08-pelican.svg").read_text()), 51912)
-        self.assertEqual(count((EXAMPLES / "08-pelican.vela").read_text()), 6998)
-        self.assertEqual(count((BENCH / "optimized/08-pelican.vela").read_text()), 6195)
-        self.assertLessEqual(count((ROOT / "docs/model-guide.md").read_text().rstrip()), 800)
+        self.assertEqual(count((EXAMPLES / "pelican.svg").read_text()), 51912)
+        self.assertEqual(count((EXAMPLES / "pelican.vela").read_text()), 6998)
+        self.assertEqual(count((BENCH / "optimized/pelican.vela").read_text()), 6195)
+        self.assertEqual(count((EXAMPLES / "astrolabe.svg").read_text()), 20356)
+        self.assertEqual(count((EXAMPLES / "astrolabe.vela").read_text()), 961)
+        self.assertEqual(count((BENCH / "optimized/astrolabe.vela").read_text()), 863)
+        self.assertLessEqual(count((ROOT / "docs/model-guide.md").read_text().rstrip("\r\n")), 1000)
         self.assertEqual(meta["library"], "tiktoken/0.14.0")
 
     def test_all_passes(self):
@@ -219,6 +234,10 @@ class BenchmarkTests(unittest.TestCase):
             self.assertTrue(
                 all(row["api_usage"] is None and row["repair_count"] is None for row in lines(out))
             )
+            guides = {row["guide_variant"]: row["guide_sha256"] for row in lines(out)}
+            for variant, name in (("G1", "model-guide.md"), ("G3", "spec.md")):
+                expected = (ROOT / "docs" / name).read_text(encoding="utf-8").rstrip("\r\n")
+                self.assertEqual(guides[variant], sha(expected.encode()))
 
             def reply(_, messages):
                 text = "invalid"

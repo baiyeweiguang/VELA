@@ -224,11 +224,8 @@ class CalculationTests(unittest.TestCase):
             compile_svg(HEADER + "while(true){}svg;", cancel=lambda: True)
 
 
-PROGRAMS = EXAMPLES / "programs"
-
-
 def program(name, replace=None):
-    text = (PROGRAMS / f"{name}.vela").read_text()
+    text = (EXAMPLES / f"{name}.vela").read_text()
     if replace:
         text = text.replace(*replace)
     return minidom.parseString(compile_svg(text))
@@ -250,11 +247,13 @@ class ExpansionTests(unittest.TestCase):
             self.assertEqual(compile_svg(source, strict_refs=True), expected)
 
     def test_reference_programs(self):
-        for path in PROGRAMS.glob("*.vela"):
+        for path in EXAMPLES.glob("*.vela"):
             with self.subTest(path=path):
+                expected = path.with_suffix(".svg").read_bytes()
+                self.assertEqual(compile_svg(path.read_text(), strict_refs=True), expected)
                 for compact in (True, False):
                     formatted = format_source(path.read_text(), compact)
-                    self.assertEqual(compile_svg(formatted), path.with_suffix(".svg").read_bytes())
+                    self.assertEqual(compile_svg(formatted, strict_refs=True), expected)
                     self.assertEqual(format_source(formatted, compact), formatted)
 
     def test_ticks(self):
@@ -305,10 +304,10 @@ class ExpansionTests(unittest.TestCase):
         )
 
     def test_native_animation(self):
-        el = program("rotate").documentElement.firstChild.firstChild
+        el = program("rotate").getElementsByTagName("animateTransform")[0]
         self.assertEqual(el.getAttribute("values"), "0 10 20;90 10 20;0 10 20")
         self.assertFalse(el.hasAttribute("calcMode"))
-        path = program("blink").documentElement.firstChild
+        path = program("blink").getElementsByTagName("path")[0]
         anim = path.firstChild
         a = path.getAttribute("d")
         b = "M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z"
@@ -379,7 +378,7 @@ class ExpansionTests(unittest.TestCase):
                 "delete x;svg;",
                 "svg x=$(1==1);",
                 "eval('hi');svg;",
-                "svg x=$([1].reverse());",
+                "svg x=$([1].splice(0,1));",
                 "const x=new Function();svg;",
             ],
             "E_SVG_VALUE": [

@@ -1,0 +1,28 @@
+!vela 0.2;
+const route="M32 172 C116 94 244 94 328 172";
+
+svg "0 0 360 220" width=360 height=220 {
+  title { !text "CSS rotation and motion path"; }
+  style {
+    !text $(`
+      @keyframes turn { to { transform: rotate(360deg); } }
+      @keyframes travel { to { offset-distance: 100%; } }
+      .spinner {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: turn 2s linear 2;
+      }
+      .traveler {
+        offset-path: path("${route}");
+        animation: travel 4s ease-in-out forwards;
+      }
+    `);
+  }
+  rect 0 0 360 220 fill=#f8fafc;
+  rect 30 30 48 48 rx=8 class=spinner fill=#2563eb;
+  path $route fill=none stroke=#cbd5e1 stroke-width=2;
+  circle 0 0 8 class=traveler fill=#e11d48;
+  text 16 208 font-family=sans-serif font-size=12 {
+    !text "CSS keyframes and motion-path properties stay as CSS.";
+  }
+}

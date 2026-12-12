@@ -1,6 +1,10 @@
-# VELA 0.2 语法
+# VELA 0.2 语言规范
 
-## 文档
+[执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [文法摘要](#附录-文法摘要)
+
+## 1 执行模型
+
+VELA 是生成 SVG/XML 的编译期语言。解析器先检查整个文件的语法，包括未执行的分支，再构造语法树。解释器依次执行语句、求值并生成节点。序列化器按生成顺序写出 XML，不添加排版空白。生成的 SVG 动画、CSS 和字面脚本留给浏览器执行。
 
 文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.2;`。标识符和 XML 名称区分大小写。
 
@@ -17,49 +21,17 @@ svg "0 0 100 40" {
 
 另一种文档形式是版本头后仅有 `!raw-svg "整份文档";`。它要求一个双引号或三双引号字符串，不解析内部结构。
 
-## 语句与块
+文件顶层、元素内容和宏体是视觉上下文，可以混写计算语句与节点。函数体是计算上下文。分支、循环和内层块继承所在的上下文。只有实际执行到的视觉语句才会产生节点，循环每次迭代和宏每次调用的结果都插入当前位置。
 
-以下文法用方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 表示计算表达式。
+词法单元之间可放空白、`//` 行注释或 `/* … */` 块注释。源码注释不产生 XML 节点。语句按文法显式写分号。函数和宏声明的结束花括号后可附一个分号。
 
-```ebnf
-file       = "!vela" "0.2" ";" ( { visual } | "!raw-svg" string ";" ) ;
-visual     = statement | element | special | macro ;
-element    = name { value } { attribute | spread } ( ";" | block ) ;
-attribute  = name "=" value ;
-spread     = "..." ( identifier | "(" expr ")" ) ;
-value      = atom | string | "$" identifier | "$(" expr ")" ;
-name       = QName | quotedQName ;
-special    = ( "!text" | "!cdata" | "!comment" ) value ";"
-           | "!pi" target value ";" ;
-block      = "{" { visual } "}" ;
-macro      = "macro" identifier parameters block ;
-parameters = "(" [ parameter { "," parameter } [ "," ] ] ")" ;
-parameter  = pattern [ "=" expr ] | "..." pattern ;
-pattern    = identifier | arrayPattern | objectPattern ;
-arguments  = "(" [ argument { "," argument } [ "," ] ] ")" ;
-argument   = [ "..." ] expr ;
-statement  = binding ";" | expr ";" | function | block | condition | loop | selection
-           | "return" [ expr ] ";" | "break" ";" | "continue" ";" ;
-binding    = ( "let" | "const" ) pattern "=" expr | "let" identifier ;
-function   = "function" identifier parameters computationBlock ;
-condition  = "if" "(" expr ")" block [ "else" ( block | condition ) ] ;
-loop       = "while" "(" expr ")" block
-           | "do" block "while" "(" expr ")" ";"
-           | "for" "(" [ binding | expr ] ";" [ expr ] ";" [ expr ] ")" block
-           | "for" "(" ( "let" | "const" ) pattern "of" expr ")" block ;
-selection  = "switch" "(" expr ")" "{" { label { visual } } "}" ;
-label      = "case" expr ":" | "default" ":" ;
-```
+## 2 SVG 结构与值
 
-视觉块包括文件顶层、元素内容和宏体。函数体是计算块 `computationBlock`，其中的块和分支也只包含计算语句。函数和宏声明的结束花括号后可附分号。没有自动分号插入。
+### 2.1 元素头
 
-在视觉块的语句起点，声明和控制关键字进入计算语法。名称后紧随调用括号、赋值目标后跟赋值符号或自增自减符号时，按计算语句解析。其他元素头按 XML 名称读取。可用括号标记独立的计算表达式。与关键字冲突或有歧义的 XML 名称用双引号包围，例如 `"function" "class"=item;`。
+`tag key=value;` 表示叶节点，`tag key=value { … }` 表示有子节点的元素。任意元素和属性均可按 XML 名称书写。在视觉语句起点，关键字、函数调用和赋值等会进入计算语法。给有歧义的 XML 名称加双引号，如 `"function" "class"=item;`。独立的计算表达式可以加括号。
 
-词法边界可放空白、`//` 行注释或 `/* … */` 块注释。裸值内部的 `http://` 和颜色前的 `#` 都是内容。
-
-## SVG 头与特殊节点
-
-元素名之后依次写完整的一组位置参数、任意数量的具名属性和属性展开。位置组可整体省略。名称和各字段之间以空白分隔。叶节点以 `;` 结束，有子节点的元素使用花括号。
+元素名之后依次写完整的一组位置参数、任意数量的具名属性和属性展开。位置组可整体省略。名称和各字段之间以空白分隔。表外元素使用具名属性。
 
 | SVG 元素 | 位置字段 |
 | --- | --- |
@@ -79,12 +51,20 @@ label      = "case" expr ":" | "default" ":" ;
 | `animateTransform` | `attributeName type` |
 | `animateMotion` | `path` |
 
-- 裸值由 ASCII 字母、数字或 `-+_./:#%@` 组成。以注释起始符或展开标记开头的值加引号。
-- 双引号字符串按 JSON 解码。三双引号字符串保留内部文字，遇到下一组三双引号结束。两者内部的 `$` 都是文本。
-- `r=1+2` 的属性值是字符串 `1+2`。`r=$(1+2)` 的值为 `3`。`$name` 与 `$(expr)` 各占据一个完整值，结果只能是字符串或有限数。数值按 JavaScript 十进制规则转换。
-- `...name` 或 `...(expr)` 展开普通对象的自有数据字段。按从左到右的顺序求值，在当前位置固定属性字符串。位置字段、显式属性和展开字段的扩展名不能重复。需要覆盖时先构造 `{...pen,stroke:"blue"}`。
-- `!text` 表示文本，包含前后空白。`!cdata`、`!comment`、`!pi` 分别表示 CDATA、注释和处理指令。PI 目标是静态 XML 名称且不能为任意大小写的 `xml`。CDATA 不能含 `]]>`，注释不能含 `--` 或以 `-` 结尾，PI 数据不能含 `?>`。这三种节点不接受 CR。所有结构化内容遵循 XML 1.0 字符范围。
-- 文本和属性值按实际字符书写，编译器在序列化时进行 XML 转义。源码缩进不产生文本节点。用 `!text " ";` 显式输出一个空格。
+### 2.2 字面量与计算插入
+
+- 裸值仅含 ASCII 字母、数字或 `-+_./:#%@`。`#197b92`、`2.5s`、`http://example.org` 均按原文写入。以注释起始符或 `...` 开头的值须加引号。
+- 双引号字符串按 JSON 解码。三双引号字符串保留内部原文，遇到下一组三双引号结束。两者内部的 `$` 均为普通字符。
+- `$name` 或 `$(expr)` 占据一个完整值，标记后紧接标识符或左括号。结果限字符串或有限数。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
+- `...name` 或 `...(expr)` 将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
+
+元素头从左到右求值，遇到每项时立即固定属性字符串。随后按第 3 节解析名称并展开位置组。之后修改变量或对象不影响已经生成的属性。未给出的图形属性保持缺省。
+
+位置组、显式属性和展开项合计不能产生同名属性。先在对象中覆盖，再把结果展开一次，如 `circle 20 20 8 ...({...pen,stroke:"blue"});`。
+
+### 2.3 文本、转义与特殊节点
+
+文本和属性内容按实际字符书写，序列化器负责 XML 转义。源码缩进不产生文本节点。用 `!text " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
 
 ```vela
 !vela 0.2;
@@ -98,21 +78,84 @@ svg {
 }
 ```
 
-## 名称与命名空间
+| 节点 | 规则 |
+| --- | --- |
+| `!text value;` | 普通文本。根外只允许 XML 空白 |
+| `!cdata value;` | CDATA 只能位于元素内，不能含 `]]>` |
+| `!comment value;` | XML 注释不能含 `--` 或以 `-` 结尾 |
+| `!pi target value;` | 处理指令的目标是静态 XML 名称，不能是任意大小写的 `xml`，数据不能含 `?>` |
 
-元素及属性名采用 XML QName。头中的命名空间声明作用于本元素及其后代。先计算所有属性和展开字段，再绑定 `xmlns` 声明，最后解析元素名、属性名与位置组。无前缀普通属性的命名空间为空。只有 SVG 命名空间的对应元素使用位置组。
+结构化内容遵循 XML 1.0 字符范围。CDATA、注释和处理指令的数据不能含回车。CSS 和脚本可在 `style`、`script` 元素中用 `!text` 或 `!cdata` 承载。
 
-直接输出根元素前只有预定义 `xml` 绑定。仅对无前缀、未显式声明默认命名空间的 `svg` 根补 `xmlns="http://www.w3.org/2000/svg"`。带前缀的根不设置子元素的默认命名空间。
+### 2.4 动画
 
-宏在声明处捕获 XML 作用域，顶层宏的默认命名空间是 SVG。调用位置具有不同绑定时，展开节点按需补局部声明，保留原前缀。属性对象的键在使用它的元素头中解析。一个前缀在同一元素头中不能绑定多个 URI。
+`animate`、`animateTransform`、`animateMotion`、`mpath` 和 `set` 直接生成同名 SVG 元素。关键帧数据可由计算表达式生成。下例将 `values` 固定为 `0 10 20;90 10 20;0 10 20`。
 
-## 计算表达式
+```vela
+!vela 0.2;
+const center=[10,20];
+const frames=[0,90,0].map(a=>[a,...center].join(" "));
+svg {
+  g {
+    path "M10 20L10 2" stroke=black;
+    animateTransform transform rotate values=$(frames.join(";"))
+      dur=2s repeatCount=indefinite;
+  }
+}
+```
 
-标识符可用字母、下划线或 `$` 开头，后续可有数字。声明、控制和字面量关键字不能作绑定名。每条声明写一个标识符或一个解构模式。
+## 3 名称、命名空间与引用
 
-原子包括数值、单引号或双引号字符串、布尔值、`null`、`undefined`、标识符和括号表达式。数值可用十进制、科学计数法或 `0x`、`0b`、`0o` 前缀，数字之间可用单个下划线分隔，如 `0xff_80_00`。反引号模板字符串用 `${expr}` 插值。
+### 3.1 XML 名称
 
-数组写作 `[a,b]`，普通对象写作 `{x:1,"stroke-width":2}`。对象字段名可以是标识符、字符串或数值，支持同名字段简写 `{x}`。数组和对象内的 `...expr` 作浅展开。对象内后写的字段覆盖先写的同名字段。`new` 只允许直接构造内置的 `Map` 和 `Set`，如 `new Map([["ink","#145764"]])`、`new Set(xs)`。
+元素名和属性名采用 XML QName。带前缀的名称由前缀和局部名组成，两者用一个 `:` 分隔。名称按命名空间 URI 和局部名的组合比较。两个前缀指向同一 URI 时，同局部名的属性仍会冲突。
+
+同一个元素头里的 `xmlns` 声明同时作用于本元素和后代，与声明在头中的位置无关。先绑定所有声明，再解析名称。无前缀普通属性的命名空间为空。只有 SVG 命名空间中的对应元素才能使用位置组。
+
+根作用域预定义 `xml`。无前缀的 `svg` 根未显式声明默认命名空间时，补入 `xmlns="http://www.w3.org/2000/svg"`。带前缀的根不会自动设置子元素的默认命名空间。前缀必须已绑定，同一元素头不能重复声明同一前缀。`xmlns=""` 清除默认命名空间。带前缀的绑定不能使用空 URI。`xml` 和 `xmlns` 遵守 XML 保留绑定规则。
+
+宏在声明处捕获 XML 作用域，顶层宏的默认命名空间是 SVG。调用处的绑定不同时，展开节点按需补局部声明，保留原前缀。属性包的键在使用它的元素头中解析。
+
+### 3.2 ID 与本地引用
+
+宏展开保留原始 ID。重复生成渐变、裁剪路径或蒙版时，应为每份定义生成不同的 ID，并在引用处使用对应值。
+
+编译器登记 `id` 和 `xml:id`，识别 `href="#id"`、`xlink:href`、常见绘制属性及样式中的 `url(#id)`，以及 SVG `begin`、`end` 中的常见 SMIL 时间引用。尚未见到定义时先记为待解析，定义出现后解除。文档结束时统一报告重复 ID 和未解析引用。静态检查不加载外部资源，也不推算脚本动态构造的引用。
+
+## 4 数据与表达式
+
+### 4.1 基本值
+
+- 数值采用 IEEE 754 binary64。支持十进制、科学计数法、`0x`、`0b`、`0o` 前缀和数字间的单个下划线，如 `0xff_80_00`。`NaN`、`Infinity` 和 `-Infinity` 可以参与计算。`0.1+0.2` 转成字符串为 `"0.30000000000000004"`。
+- 计算字符串可用单引号或双引号，支持常见反斜杠转义及 `\xHH`、`\uHHHH`、`\u{码点}`。反引号模板可跨行，用 `${expr}` 插值。字符串的 `length`、下标、切片和匹配位置按 UTF-16 码元计算，越界读取为 `undefined`。迭代按 Unicode 码点进行，因此 `"a😀".length` 为 3，`Array.from("a😀").length` 为 2。
+- 布尔值为 `true` 和 `false`。`null` 和 `undefined` 是不同的空值。条件判断中，空值、`false`、正负零、`NaN` 和空字符串为假，其余值为真，包括空数组和空对象。
+- 严格相等要求类型相同。对象、数组、集合和函数按引用比较。`NaN` 与自身不相等，正负零相等。`includes`、Map 的键和 Set 的值采用 SameValueZero，额外将两个 `NaN` 视为相同。
+
+### 4.2 数组和对象
+
+数组 `[a,b]` 从零开始，`xs.length` 是项数。只支持密集数组。可覆盖已有项或写入恰好等于长度的下标，越界读取为 `undefined`。数组字面量不允许空位，不能跳跃追加、写负下标、修改 `length`、增加命名字段或删除元素。
+
+普通对象包含字符串键的数据字段。`o.name` 和 `o["stroke-width"]` 读写字段，缺失时返回 `undefined`。对象字面量可用标识符、字符串、数值、计算属性名 `[expr]` 和同名字段简写 `{x}`。每项先求键、转成字符串，再求值。后写的同名字段覆盖前值。禁止使用 `__proto__`。
+
+对象枚举时，规范的数组索引键（`0` 至 `4294967294` 的十进制表示，无多余前导零）按数值升序排在最前，其余字符串键按首次插入顺序排列。`Object.keys` 等返回的键都是字符串。
+
+`[...xs,x]` 依次取出可迭代项，`{...base,[key]:value}` 复制自有可枚举字段并覆盖同名键。两种展开都是浅复制，嵌套对象仍共享引用。对象展开忽略空值，数组和字符串按索引键展开。Map 和 Set 的内容须通过迭代读取。
+
+### 4.3 集合与迭代
+
+`new Map(pairs)` 按键存值，`new Set(values)` 按值去重。两者按插入顺序遍历。更新已有键不改变顺序，删除后重新添加会排到末尾。迭代和 `forEach` 跳过尚未访问就被删除的条目，结束前新增的条目仍会被访问。
+
+`for...of`、数组解构、数组展开、实参展开和接受可迭代值的 API 可以消费以下内置值。
+
+| 输入 | 依次产生 |
+| --- | --- |
+| 数组 | 从下标 0 开始的值，每步读取当前长度和当前项 |
+| 字符串 | 各码点对应的字符串 |
+| Map | `[key,value]` |
+| Set | 去重后的值 |
+| 内置迭代器 | 从当前位置开始的剩余项，耗尽后不会重新开始 |
+
+### 4.4 运算与求值顺序
 
 | 从高到低 | 运算 |
 | --- | --- |
@@ -131,17 +174,35 @@ svg {
 
 位运算把操作数截断到 32 位，移位量只使用低 5 位，`>>>` 作无符号右移。`?.` 遇到 `null` 或 `undefined` 时跳过连续链的剩余部分并返回 `undefined`，包括跳过下标和实参的求值。括号可以结束链。`??` 只在左值为 `null` 或 `undefined` 时求右值，保留 `0`、`false` 和空串。逻辑赋值只在相应运算会求右值时写入目标。
 
-赋值和更新的目标是绑定、普通对象字段或数组下标。数组从零开始，支持覆盖已有项和写入恰好等于长度的下标。越界读取返回 `undefined`。空位、跳跃追加、负下标写入、写入 `length`、删除与原型操作均非法。
+一般二元运算从左到右求值。`+` 在基本值转换后有一边为字符串时拼接，否则做数值加法。两个字符串按 UTF-16 顺序比较，其他关系比较先做数值转换。`&&` 和 `||` 返回决定结果的操作数，条件表达式只求选中分支。前缀更新返回新值，后缀更新返回旧值。
 
-## 解构与控制流
+## 5 绑定与控制流
 
-- 数组模式按迭代顺序读取。`const [x,,z=0,...tail]=p;` 跳过第二项，`tail` 收集剩余项。对象模式按字段名读取。`const {x,y:top=0,...style}=o;` 把 `y` 绑定为 `top`，其余自有字段复制到 `style`。
-- 模式可嵌套，可用于声明、参数、`for...of` 和普通赋值。`[x,y]=[y,x];` 交换已有变量。以对象模式开始的赋值语句须用括号，如 `({x,y}=point);`。可选链不能作为赋值目标。
-- `for...of`、数组解构、数组展开和实参展开可读取数组、字符串、`Map`、`Set` 及集合迭代器。字符串按 Unicode 码点遍历。`Map` 产生键值对，`Set` 产生值，均按插入顺序。
-- `switch` 从上到下用严格相等比较，命中后从对应位置继续执行，直到跳转或块结束。未命中时从可选且唯一的 `default` 开始。所有分支共享一个块作用域。
-- `do { ... } while (test);` 先执行循环体，再判断条件。`break` 退出最近的循环或 `switch`。`continue` 进入最近循环的更新或条件判断阶段。两者都不能跨函数或宏。
+### 5.1 声明与作用域
 
-## 函数、闭包与宏
+标识符可用字母、下划线或 `$` 开头，后续可有数字。保留字不能用作绑定名。每条 `let` 或 `const` 声明写一个标识符或一个解构模式。`let x;` 初始化为 `undefined`。`const` 与解构声明需要初始值，`for...of` 的绑定由迭代提供。
+
+每个块建立词法作用域。变量、函数和宏共享名称空间，同一作用域不得重复声明，内层可遮蔽外层。函数声明在进入块时可用。其他声明在执行到初始化之前不可读。`const` 固定绑定，绑定所指向的对象仍可修改。赋值和更新的目标可以是可写绑定、普通对象字段或合法数组下标，不能是可选链。
+
+### 5.2 解构
+
+模式可嵌套，用于声明、形参、`for...of` 和普通赋值。模式中默认值和剩余项的规则见第 6 节。
+
+- `const [x,,z=0,...tail]=p;` 按迭代顺序读取，跳过第二项。`tail` 收集剩余项。模式中的跳过符不产生数组空位。
+- `const {x,y:top=0,...style}=o;` 将 `y` 绑定为 `top`，其余未取出的自有可枚举字段复制到 `style`。计算属性名可以写成 `const {[key]:v,...rest}=o;`。空值不能做对象解构。
+- `[x,y]=[y,x];` 交换已有变量。以对象模式开头的赋值语句须用括号，如 `({x,y}=point);`。
+
+### 5.3 分支、循环与跳转
+
+条件和循环体使用花括号。`if` 可接 `else if` 和 `else`。`while` 先判断条件，`do { … } while (test);` 先执行一次。普通 `for` 依次执行初始化、条件判断、循环体和更新，省略条件表示恒真。`for...of` 每次将下一项绑定到 `let` 或 `const` 模式。普通 `for` 的 `let` 循环变量和 `for...of` 绑定按迭代分离，闭包能捕获各次迭代的值。
+
+`switch` 依次用严格相等匹配 `case`。命中后从该处连续执行，直到跳转或块结束。未命中时从可选且唯一的 `default` 开始。所有分支共享一个块作用域。
+
+`break` 退出最近的循环或 `switch`。`continue` 进入最近循环的更新、取下一项或条件判断阶段。两者都不能跨函数或宏。
+
+## 6 函数与宏
+
+函数计算并返回数据，可以接收和返回函数。回调遵守同一规则，`forEach` 回调也不能直接输出节点。宏在视觉上下文中作为语句调用，原位展开零个或多个节点。宏可接收计算函数、相互组合和递归，须在声明执行后调用，不能作为值传递。
 
 ```vela
 !vela 0.2;
@@ -155,24 +216,235 @@ macro ticks(n) {
 svg "-100 -100 200 200" { ticks(60); }
 ```
 
-每个块建立词法作用域。`const`、`let`、函数和宏共享名称空间，同一作用域不重复声明。内层可遮蔽外层。函数声明在进入块时可用，其他声明在执行到初始化之前不可读。`const` 固定绑定，所引用的数组和对象仍可修改。
+函数可用声明、函数表达式或箭头函数，如 `function(x){return x*x;}`、`x=>x*x`、`(x,i)=>{return x+i;}`。闭包读取定义环境中绑定的当前值。函数的 `return` 表达式须从同一行开始。无返回值时结果为 `undefined`。宏只能用 `return;` 提前结束。
 
-函数表达式可写 `function(x){return x*x;}`、`x=>x*x` 或 `(x,i)=>{return x+i;}`。每次调用独立绑定参数。闭包访问定义环境中的当前值。`for` 的 `let` 循环变量及 `for/of` 绑定按迭代分离。`return` 的表达式须从同一行开始。无返回值的函数结果为 `undefined`。
+函数、方法和宏的实参从左到右各求值一次。`f(0,...xs,1,...ys)` 在每个展开项出现时立即取出对应的值。每次调用独立绑定参数。
 
-函数、方法和宏调用的实参从左到右各求值一次。`...expr` 在当前位置依次展开可迭代值。可以混写普通实参和多个展开项，例如 `f(0,...xs,1,...ys)`。
-
-函数、箭头函数和宏的形参从左到右初始化。缺少实参或值为 `undefined` 时才计算默认值，默认表达式可读取前面的参数。`...rest` 收集剩余实参为数组。形参和解构中的剩余项只能出现在末尾，不能带默认值或尾逗号。
+形参和解构模式从左到右初始化。只有缺失或值为 `undefined` 时才计算默认值，可读取已经初始化的参数。`null`、`false` 和 `0` 均原样保留。`...rest` 将剩余实参或迭代项收集到数组中，在对象模式中收集剩余字段。剩余项必须位于末尾，不能带默认值或尾逗号。
 
 ```vela
 !vela 0.2;
-macro dot([x,y],{r=4,...style}={}) {
-  circle $x $y $r ...style;
+macro dots({r=3,...attrs}={},...points) {
+  for (const [x,y] of points) {
+    circle $x $y $r ...attrs;
+  }
 }
-svg "0 0 100 40" {
-  for (const [x,y] of [[20,20],[50,10],[80,20]]) {
-    dot([x,y],{fill:"#197b92"});
+svg "0 0 60 60" {
+  dots({fill:"navy"},...[[10,20],[30,40]]);
+}
+```
+
+## 7 内置 API
+
+调用签名中的方括号标记可选参数，`...` 表示可传多项。方法按接收者类型提供。索引和深度参数先转为数值，有限数向零截断，`NaN` 按 0 处理。切片区间左闭右开，默认从 0 到末尾，负边界从末尾计，超界部分截到合法区间。
+
+### 7.1 数值与转换
+
+`Math.PI`、`Math.E` 是常量。三角函数使用弧度。数值运算可产生非有限值，插入 SVG 前可用 `Number.isFinite` 检查。
+
+| 调用 | 结果 |
+| --- | --- |
+| `Math.abs(x)` | 绝对值 |
+| `Math.min(...xs)`、`Math.max(...xs)` | 返回全部实参的最小值或最大值。空数组展开后没有实参，分别返回正无穷或负无穷 |
+| `Math.floor(x)`、`Math.ceil(x)`、`Math.trunc(x)` | 向下、向上或向零取整 |
+| `Math.round(x)` | 最近整数，恰好居中时向正无穷取整，`Math.round(-1.5)` 得到 `-1` |
+| `Math.sqrt(x)`、`Math.pow(x,y)` | 平方根、乘幂 |
+| `Math.hypot(...xs)` | 各项平方和的平方根。`Math.hypot(x2-x1,y2-y1)` 计算两点距离 |
+| `Math.log(x)`、`Math.exp(x)` | 自然对数、以 e 为底的指数。`Math.log(0)` 为 `-Infinity` |
+| `Math.sin(x)`、`Math.cos(x)`、`Math.tan(x)` | 三角函数 |
+| `Math.asin(x)`、`Math.acos(x)`、`Math.atan(x)`、`Math.atan2(y,x)` | 反三角函数和带象限的角度 |
+| `Number([value])`、`String([value])` | 转成数值或字符串。无参数时分别得到 `0` 和 `""` |
+| `Number.isFinite(value)` | 仅当参数本身是有限数时为真 |
+| `parseInt(s[,radix])`、`Number.parseInt(s[,radix])` | 读取开头的整数。进制范围为 2 至 36，省略或为 0 时按十进制解析，`0x` 前缀选十六进制 |
+| `parseFloat(s)`、`Number.parseFloat(s)` | 读取开头的十进制数，可含指数。`parseFloat("3.5px")` 得到 `3.5` |
+| `x.toFixed([digits])` | 固定小数位的字符串。位数默认为 0，范围为 0 到 100 |
+| `x.toString()`、`x.toString(radix)` | 转换为 2 至 36 进制字符串，默认十进制。10 至 35 用小写 `a` 至 `z` 表示 |
+
+`(255).toString(16)` 得到 `"ff"`，`(-10.625).toString(2)` 得到 `"-1010.101"`。省略进制或传入 `undefined` 时使用十进制。其他进制参数先转为数值并向零截断，结果超出 2 至 36 或不是有限数时报告 `E_TYPE`。整数常量调用方法时可用括号分隔数字和属性访问符。
+
+`parseInt` 和 `parseFloat` 忽略前导空白，读到无效后缀时停止，没有有效前缀则返回 `NaN`。`Number("3px")` 要求完整的数值字符串，结果为 `NaN`。
+
+### 7.2 字符串
+
+| 调用 | 返回值 |
+| --- | --- |
+| `s.slice([start[,end]])` | 区间内的子串 |
+| `s.padStart(n[,pad])` | 左侧重复填充至长度 `n`，默认补空格。填充串为空或原串足够长时返回原串 |
+| `s.split([sep[,limit]])` | 按字面分隔符拆分成数组。省略分隔符返回包含原串的一项，空分隔符按码元拆分。`limit` 转为无符号 32 位整数并限制项数，0 得到空数组 |
+| `s.replace(search,replacement)` | 替换第一个字面匹配后得到的字符串。可传替换串或回调 `(match,index,source)=>text`。未命中返回原串 |
+
+替换串中的 `$$` 输出美元符，`$&` 插入匹配内容，<code>$&#96;</code> 和 `$'` 分别插入匹配前后的文本。回调的返回值直接作为替换文本。
+
+```vela
+!vela 0.2;
+const xs=[4,255,128];
+const hex=x=>x.toString(16).padStart(2,"0");
+const fill="#"+xs.map(hex).join("");
+svg "0 0 100 100" {
+  circle 50 50 $(Math.max(...xs)/6) fill=$fill;
+}
+```
+
+圆的半径为 `42.5`，填充色为 `#04ff80`。`padStart` 为小于 16 的通道值补上前导零。
+
+### 7.3 数组的构造、访问和修改
+
+除表中标注的原地操作外，数组方法本身不改写原数组。返回新数组时保留所含对象的引用。
+
+| 调用 | 行为与返回值 |
+| --- | --- |
+| `Array.from(source[,fn])` | 消费可迭代值，或按类数组对象的 `length` 和数字键读取，缺项取 `undefined`。可选回调 `fn(value,index)` 的结果组成新数组。传入 `null` 或 `undefined` 报错 |
+| `Array.isArray(x)` | 仅数组为真。类数组对象和迭代器为假 |
+| `xs.at([index])` | 默认返回首项，负下标从末尾计算，越界返回 `undefined` |
+| `xs.includes(x[,fromIndex])` | 从指定下标开始按 SameValueZero 查找，返回布尔值。默认从 0 开始，负数从末尾计，早于开头时从 0 开始，达到或超过长度时返回 `false` |
+| `xs.slice([start[,end]])` | 浅复制区间，省略参数时复制整组 |
+| `xs.concat(...items)` | 浅复制原数组，依次接上每个数组参数的各项，非数组参数作为单项加入 |
+| `xs.flat([depth])` | 按原顺序递归展开指定层数的嵌套数组。省略或传 `undefined` 时展开一层，非正深度返回浅副本，`Infinity` 展开所有层，遇到循环引用时报 `E_BUDGET` |
+| `xs.join([sep])` | 拼接为字符串，默认分隔符为逗号。`null` 和 `undefined` 作为空串 |
+| `xs.push(...items)` | 原地追加各项，返回新长度 |
+| `xs.pop()` | 原地移除并返回尾项，空数组返回 `undefined` |
+| `xs.reverse()` | 原地反转顺序，返回原数组 |
+| `xs.sort([compare])` | 原地稳定排序，返回原数组。默认按字符串的 UTF-16 顺序排序，`undefined` 排在末尾。比较器 `(a,b)` 返回负数、零、正数分别表示在前、等序、在后，`NaN` 按零处理。数值升序用 `(a,b)=>a-b` |
+
+连接两条边界时，在副本上反转下边界就能保留原始点序。
+
+```vela
+!vela 0.2;
+const upper=[[4,18],[32,4],[60,12]];
+const lower=[[4,28],[32,14],[60,22]];
+const boundary=upper.concat(lower.slice().reverse());
+svg "0 0 64 32" {
+  polygon $(boundary.map(p=>p.join(",")).join(" ")) fill=#197b92;
+}
+```
+
+### 7.4 数组回调
+
+下表中 `fn` 接收 `(value,index,array)`，`reducer` 在其前另接收累积值。遍历开始时固定长度，到达每个下标时读取当前值。超出初始长度的新项不会被访问。尚未访问就被移除的下标通常跳过，`find` 和 `findIndex` 仍以 `undefined` 访问，`map` 若因此需要生成空位则报错。
+
+| 调用 | 行为与返回值 |
+| --- | --- |
+| `xs.map(fn)` | 依次取回调结果组成新数组 |
+| `xs.flatMap(fn)` | 每次回调后立即将结果加入新数组，数组结果只展开一层。返回 `[]` 可跳过当前项 |
+| `xs.filter(fn)` | 将回调为真的原始项组成新数组 |
+| `xs.reduce(reducer[,init])` | 从左到右累积并返回最终值。省略初值时以首项为初值，从第二项开始调用。空数组且未传初值时报错。显式传 `undefined` 算作提供了初值 |
+| `xs.forEach(fn)` | 依次调用并忽略回调结果，返回 `undefined` |
+| `xs.find(fn)` | 在首个真值处停止，返回该次传入的项。未命中返回 `undefined` |
+| `xs.findIndex(fn)` | 在首个真值处停止，返回对应下标。未命中返回 `-1` |
+| `xs.some(fn)` | 遇真即返回 `true`，空数组或全部为假时返回 `false` |
+| `xs.every(fn)` | 遇假即返回 `false`，空数组或全部为真时返回 `true` |
+
+### 7.5 对象和属性包
+
+| 调用 | 返回值 |
+| --- | --- |
+| `Object.keys(o)` | 自有可枚举字段的键数组，顺序见第 4 节 |
+| `Object.values(o)` | 对应的值数组 |
+| `Object.entries(o)` | 对应的 `[key,value]` 数组 |
+| `Object.fromEntries(pairs)` | 从可迭代键值对创建普通对象。键转成字符串，后项覆盖同名字段 |
+
+前三个方法遇到空值时报错。`Object.fromEntries` 和 `new Map` 以数组或普通对象作为每个键值对，从字段 `0`、`1` 读取键和值，缺失字段取 `undefined`。字符串等基本值不能作为一对。Map 本身可以直接传给 `Object.fromEntries`。
+
+下例过滤未设置的属性，按点阵顺序生成圆。`entries()` 提供的索引用于计算半径。
+
+```vela
+!vela 0.2;
+const key="stroke-width";
+const options={fill:"navy",stroke:undefined,[key]:2};
+const attrs=Object.fromEntries(
+  Object.entries(options).filter(([,v])=>v!==undefined)
+);
+const points=[10,30,50].flatMap(x=>[10,30].map(y=>[x,y]));
+svg "0 0 60 40" {
+  for (const [i,[x,y]] of points.entries()) {
+    circle $x $y $(3+i) ...attrs;
   }
 }
 ```
 
-宏声明执行后可在视觉块中用 `name(args);` 调用。宏可接收计算函数、组合和递归，原位展开零个或多个节点。宏不能作为值传递，只能用 `return;` 提前结束。
+### 7.6 Map、Set 和迭代器
+
+`c` 代表 Map 或 Set，`m` 代表 Map，`s` 代表 Set，`a` 代表数组。遍历次序和修改的可见性见第 4 节。
+
+| 写法 | 行为与返回值 |
+| --- | --- |
+| `new Map([pairs])`、`new Set([values])` | 从可迭代值创建集合。省略参数或传入空值时创建空集合 |
+| `m.get(k)`、`m.set(k,v)` | 读取对应值，缺失时返回 `undefined`。写入或更新后返回原 Map |
+| `s.add(v)` | 添加值，返回原 Set |
+| `c.size`、`c.has(k)` | 项数、是否包含指定键或值 |
+| `c.delete(k)`、`c.clear()` | 删除一项并返回是否成功，或清空集合并返回 `undefined` |
+| `c.forEach(fn)` | 依次调用 `fn(value,key,c)`，Set 的键和值相同。返回 `undefined` |
+| `a.keys()`、`a.values()`、`a.entries()` | 返回逐项产生数字下标、值或 `[index,value]` 的迭代器 |
+| `c.keys()`、`c.values()`、`c.entries()` | 返回逐项产生键、值或 `[key,value]` 的迭代器。Set 的 `entries()` 产生 `[value,value]` |
+| `iterator.next()` | 消费一项并返回 `{value,done:false}`，耗尽后返回 `{value:undefined,done:true}` |
+
+```vela
+!vela 0.2;
+const colors=new Map(Object.entries({sea:"#197b92",sun:"#ffb247"}));
+const bands=new Set(["sea","sun","sea"]);
+svg "0 0 120 40" {
+  let x=0;
+  for (const band of bands) {
+    rect $x 0 60 40 fill=$(colors.get(band)??"gray");
+    x+=60;
+  }
+}
+```
+
+## 8 JavaScript 兼容边界
+
+编译期支持的语法和内置成员以上文为准。下表列出常见差异。写入 SVG 的字面脚本仍使用浏览器提供的 JavaScript 环境。
+
+| JavaScript 写法 | VELA 编译期限制与可用写法 |
+| --- | --- |
+| `var`、多变量声明、自动插入分号 | 使用显式分号和单个声明模式，如 `const [x,y]=p;` |
+| 无花括号的分支或循环、`for...in` | 使用块。遍历对象用 `for (const [k,v] of Object.entries(o)) { … }` |
+| `==`、`!=`、`typeof`、`instanceof` | 使用 `===`、`!==`、`Array.isArray`、`Number.isFinite` 等。读取可选配置可用 `theme?.stroke?.width??2` |
+| BigInt、稀疏数组、`delete` 运算符 | 数值和数组遵循第 4 节。集合可调用 `delete(k)` |
+| 类、`this`、存取器、原型、自定义构造器 | 使用普通对象和闭包。`new` 只允许直接构造内置 Map 和 Set |
+| `Symbol.iterator`、生成器、自定义迭代协议 | 仅支持第 4 节的内置可迭代值和迭代器，带 `next` 字段的普通对象不可迭代 |
+| `thisArg`、将宏用作回调 | 回调通过参数或闭包访问数据。生成节点时在视觉块中使用 `for...of` 调用宏 |
+| 正则表达式、`replaceAll` | `split`、`replace` 按字面字符串匹配 |
+| `try/catch`、`throw`、模块、`async/await` | 无对应语法。编译诊断由调用方处理 |
+| `JSON`、`Date`、`Math.random`、`eval`、DOM、文件和网络接口 | 无对应编译期内置对象或方法 |
+
+## 附录 文法摘要
+
+方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。
+
+```ebnf
+file       = "!vela" "0.2" ";" ( { visual } | "!raw-svg" string ";" ) ;
+visual     = statement | element | special | macro ;
+element    = name { value } { attribute | spread } ( ";" | block ) ;
+attribute  = name "=" value ;
+spread     = "..." ( identifier | "(" expr ")" ) ;
+value      = atom | string | "$" identifier | "$(" expr ")" ;
+name       = QName | quotedQName ;
+special    = ( "!text" | "!cdata" | "!comment" ) value ";"
+           | "!pi" target value ";" ;
+block      = "{" { visual } "}" ;
+macro      = "macro" identifier parameters block [ ";" ] ;
+parameters = "(" [ parameter { "," parameter } [ "," ] ] ")" ;
+parameter  = pattern [ "=" expr ] | "..." pattern ;
+pattern    = identifier | arrayPattern | objectPattern ;
+arrayPattern  = "[" { [ parameter ] "," } [ parameter ] "]" ;
+objectPattern = "{" [ member { "," member } [ "," ] ] "}" ;
+member     = identifier [ "=" expr ] | fieldName ":" pattern [ "=" expr ] | "..." identifier ;
+fieldName  = identifierName | jsString | number | "[" expr "]" ;
+object     = "{" [ field { "," field } [ "," ] ] "}" ;
+field      = identifier | fieldName ":" expr | "..." expr ;
+array      = "[" [ argument { "," argument } [ "," ] ] "]" ;
+arguments  = "(" [ argument { "," argument } [ "," ] ] ")" ;
+argument   = [ "..." ] expr ;
+statement  = binding ";" | expr ";" | function | block | condition | loop | selection
+           | "return" [ expr ] ";" | "break" ";" | "continue" ";" ;
+binding    = ( "let" | "const" ) pattern "=" expr | "let" identifier ;
+function   = "function" identifier parameters computationBlock [ ";" ] ;
+condition  = "if" "(" expr ")" block [ "else" ( block | condition ) ] ;
+loop       = "while" "(" expr ")" block
+           | "do" block "while" "(" expr ")" ";"
+           | "for" "(" [ binding | expr ] ";" [ expr ] ";" [ expr ] ")" block
+           | "for" "(" ( "let" | "const" ) pattern "of" expr ")" block ;
+selection  = "switch" "(" expr ")" "{" { label { visual } } "}" ;
+label      = "case" expr ":" | "default" ":" ;
+```

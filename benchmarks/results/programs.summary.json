@@ -1,231 +1,252 @@
 {
   "o200k_base": {
-    "inputs": 8,
-    "success": 8,
+    "inputs": 16,
+    "success": 16,
     "failed": 0,
     "raw": 0,
     "excluded": {},
-    "render_pass": 1,
-    "guide_tokens": 575,
+    "render_pass": 16,
+    "guide_tokens": 759,
     "target_encoding": "o200k_base",
     "sum_file_tokens": {
-      "original": 58074,
-      "canonical": 58074,
-      "pretty": 7949,
-      "compact": 7065,
-      "optimized": 7065
+      "original": 80687,
+      "canonical": 80687,
+      "pretty": 10782,
+      "compact": 9640,
+      "optimized": 9640
     },
     "savings": {
       "canonical": {
         "macro": 0.0,
         "overall": 0.0,
         "no_gain": [
+          "astrolabe",
+          "ball",
+          "basics",
           "blink",
           "branches",
+          "css",
           "curve",
+          "filter",
           "insertion",
+          "pelican",
           "pen",
           "rotate",
-          "ticks",
-          "08-pelican"
+          "script",
+          "smil",
+          "text-foreign",
+          "ticks"
         ]
       },
       "pretty": {
-        "macro": 0.023565467577808072,
-        "overall": 0.8631229121465716,
+        "macro": 0.17646592286249507,
+        "overall": 0.8663725259335457,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       },
       "compact": {
-        "macro": 0.09868346735118358,
-        "overall": 0.8783448703378448,
+        "macro": 0.24303146626380112,
+        "overall": 0.8805259831199573,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       },
       "optimized": {
-        "macro": 0.09868346735118358,
-        "overall": 0.8783448703378448,
+        "macro": 0.24303146626380112,
+        "overall": 0.8805259831199573,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       }
     },
     "pass_savings_in_target_encoding": {}
   },
   "cl100k_base": {
-    "inputs": 8,
-    "success": 8,
+    "inputs": 16,
+    "success": 16,
     "failed": 0,
     "raw": 0,
     "excluded": {},
-    "render_pass": 1,
-    "guide_tokens": 573,
+    "render_pass": 16,
+    "guide_tokens": 757,
     "target_encoding": "o200k_base",
     "sum_file_tokens": {
-      "original": 57683,
-      "canonical": 57683,
-      "pretty": 8103,
-      "compact": 7050,
-      "optimized": 7050
+      "original": 79800,
+      "canonical": 79800,
+      "pretty": 10936,
+      "compact": 9610,
+      "optimized": 9610
     },
     "savings": {
       "canonical": {
         "macro": 0.0,
         "overall": 0.0,
         "no_gain": [
+          "astrolabe",
+          "ball",
+          "basics",
           "blink",
           "branches",
+          "css",
           "curve",
+          "filter",
           "insertion",
+          "pelican",
           "pen",
           "rotate",
-          "ticks",
-          "08-pelican"
+          "script",
+          "smil",
+          "text-foreign",
+          "ticks"
         ]
       },
       "pretty": {
-        "macro": 0.01026843733039659,
-        "overall": 0.8595253367543297,
+        "macro": 0.15984073810095684,
+        "overall": 0.8629573934837093,
         "no_gain": [
           "curve",
-          "rotate"
+          "text-foreign"
         ]
       },
       "compact": {
-        "macro": 0.0870448124124649,
-        "overall": 0.8777802818854775,
+        "macro": 0.2302386243139616,
+        "overall": 0.8795739348370928,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       },
       "optimized": {
-        "macro": 0.0870448124124649,
-        "overall": 0.8777802818854775,
+        "macro": 0.2302386243139616,
+        "overall": 0.8795739348370928,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       }
     },
     "pass_savings_in_target_encoding": {}
   },
   "Qwen3": {
-    "inputs": 8,
-    "success": 8,
+    "inputs": 16,
+    "success": 16,
     "failed": 0,
     "raw": 0,
     "excluded": {},
-    "render_pass": 1,
-    "guide_tokens": 573,
+    "render_pass": 16,
+    "guide_tokens": 791,
     "target_encoding": "o200k_base",
     "sum_file_tokens": {
-      "original": 90233,
-      "canonical": 90233,
-      "pretty": 10067,
-      "compact": 9185,
-      "optimized": 9185
+      "original": 118308,
+      "canonical": 118308,
+      "pretty": 13345,
+      "compact": 12190,
+      "optimized": 12190
     },
     "savings": {
       "canonical": {
         "macro": 0.0,
         "overall": 0.0,
         "no_gain": [
+          "astrolabe",
+          "ball",
+          "basics",
           "blink",
           "branches",
+          "css",
           "curve",
+          "filter",
           "insertion",
+          "pelican",
           "pen",
           "rotate",
-          "ticks",
-          "08-pelican"
+          "script",
+          "smil",
+          "text-foreign",
+          "ticks"
         ]
       },
       "pretty": {
-        "macro": 0.07635629399612749,
-        "overall": 0.8884332782906476,
+        "macro": 0.18662947861472268,
+        "overall": 0.887201203637962,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       },
       "compact": {
-        "macro": 0.14420230346622398,
-        "overall": 0.8982079726929172,
+        "macro": 0.24761814855454498,
+        "overall": 0.8969638570510869,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       },
       "optimized": {
-        "macro": 0.14420230346622398,
-        "overall": 0.8982079726929172,
+        "macro": 0.24761814855454498,
+        "overall": 0.8969638570510869,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       }
     },
     "pass_savings_in_target_encoding": {}
   },
   "DeepSeek-V3": {
-    "inputs": 8,
-    "success": 8,
+    "inputs": 16,
+    "success": 16,
     "failed": 0,
     "raw": 0,
     "excluded": {},
-    "render_pass": 1,
-    "guide_tokens": 602,
+    "render_pass": 16,
+    "guide_tokens": 785,
     "target_encoding": "o200k_base",
     "sum_file_tokens": {
-      "original": 58220,
-      "canonical": 58220,
-      "pretty": 8074,
-      "compact": 7273,
-      "optimized": 7273
+      "original": 81330,
+      "canonical": 81330,
+      "pretty": 11005,
+      "compact": 9955,
+      "optimized": 9955
     },
     "savings": {
       "canonical": {
         "macro": 0.0,
         "overall": 0.0,
         "no_gain": [
+          "astrolabe",
+          "ball",
+          "basics",
           "blink",
           "branches",
+          "css",
           "curve",
+          "filter",
           "insertion",
+          "pelican",
           "pen",
           "rotate",
-          "ticks",
-          "08-pelican"
+          "script",
+          "smil",
+          "text-foreign",
+          "ticks"
         ]
       },
       "pretty": {
-        "macro": 0.022533025376067495,
-        "overall": 0.8613191343181037,
+        "macro": 0.17237776504458413,
+        "overall": 0.8646870773392352,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       },
       "compact": {
-        "macro": 0.09348754095091845,
-        "overall": 0.8750772930264514,
+        "macro": 0.23463191661334043,
+        "overall": 0.877597442518136,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       },
       "optimized": {
-        "macro": 0.09348754095091845,
-        "overall": 0.8750772930264514,
+        "macro": 0.23463191661334043,
+        "overall": 0.877597442518136,
         "no_gain": [
-          "curve",
-          "rotate"
+          "curve"
         ]
       }
     },

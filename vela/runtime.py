@@ -183,11 +183,14 @@ class Runtime(Library):
         value = self.eval(obj, env)
         if node.kind == "optional_get" and nullish(value):
             raise ShortCircuit
-        key = self.text(self.eval(prop, env), node.at)
-        self.charge(node.at, 1 + len(key) // 64)
+        return value, self.property_key(self.eval(prop, env), node.at)
+
+    def property_key(self, value, at):
+        key = self.text(value, at)
+        self.charge(at, 1 + len(key) // 64)
         if key == "__proto__":
-            raise VelaError(node.at, "不支持原型操作", "E_UNSUPPORTED")
-        return value, key
+            raise VelaError(at, "不支持原型操作", "E_UNSUPPORTED")
+        return key
 
     def get(self, ref, at, allow_macro=False):
         v, key = ref
@@ -271,6 +274,8 @@ class Runtime(Library):
         out = {} if obj else []
         self.charge(at, size=80)
         for kind, key, item in node.args[0]:
+            if isinstance(key, Expr):
+                key = self.property_key(self.eval(key, env), key.at)
             value = self.eval(item, env)
             if kind == "spread":
                 if obj:
@@ -431,6 +436,8 @@ class Runtime(Library):
                 raise VelaError(at, "不能解构空值", "E_TYPE")
             used = set()
             for key, item in args[0]:
+                if isinstance(key, Expr):
+                    key = self.property_key(self.eval(key, env), key.at)
                 target = self.binding_target(item, env, assign)
                 if item.kind == "rest":
                     rest = {}

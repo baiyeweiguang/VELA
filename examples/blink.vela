@@ -1,0 +1,22 @@
+!vela 0.2;
+const open="M-21 0C-11 -19 11 -19 21 0C11 19 -11 19 -21 0Z";
+const closed="M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z";
+const blink=[open,open,closed,closed];
+
+svg "-30 -20 60 40" {
+  defs {
+    path id=eye d=$open {
+      animate d values=$([...blink,...blink,open,open].join(";"))
+        keyTimes="0;.284;.30;.311;.328;.776;.792;.804;.821;1"
+        dur=4.8s repeatCount=indefinite;
+    }
+    clipPath id=lid { use #eye; }
+  }
+  g clip-path="url(#lid)" {
+    use #eye fill=#edf7f5;
+    circle 0 0 12 fill=#197b92;
+    circle 0 0 6 fill=#102c42;
+    circle 3 -4 2 fill=white;
+  }
+  use #eye fill=none stroke=#102c42 stroke-width=1.5 stroke-linejoin=round;
+}
