@@ -2,23 +2,18 @@
 
 from __future__ import annotations
 
-import math
-import re
 from dataclasses import dataclass
 
 from .model import VelaError
-from .parser import Block, Expr
+from .parser import Block, Expr, binding_names
+from .stdlib import GLOBALS, Collection, Cursor, Library, Native, index_of, nullish
 from .values import (
-    INF,
-    MATH,
-    NAN,
     UNDEFINED,
     UNSET,
     arithmetic,
     decimal,
     equal,
-    fixed,
-    math_call,
+    int32,
     normalize,
     number,
     truth,
@@ -71,9 +66,8 @@ class Closure:
     scope: dict | None = None
 
 
-@dataclass(frozen=True)
-class Native:
-    name: str
+class ShortCircuit(Exception):
+    """Exit the current contiguous optional chain without evaluating its suffix."""
 
 
 class Jump(Exception):
@@ -82,22 +76,20 @@ class Jump(Exception):
         self.value = value
 
 
-GLOBALS = {name: Native(name) for name in ("String", "Number", "Math")}
-GLOBALS.update({"undefined": UNDEFINED, "Infinity": INF, "NaN": NAN})
-METHODS = {
-    name: Native(name)
-    for name in MATH | {"isFinite", "toFixed", "toString", "slice", "map", "push", "pop", "join"}
-}
-INDEX = re.compile(r"(?:0|[1-9][0-9]*)")
+class Runtime(Library):
+    @staticmethod
+    def is_callable(value):
+        return isinstance(value, (Closure, Native)) and not (
+            isinstance(value, Closure)
+            and value.macro
+            or isinstance(value, Native)
+            and value.name in ("Object", "Map", "Set", "Array", "Math")
+        )
 
+    def require_callback(self, value, at):
+        if not self.is_callable(value):
+            raise VelaError(at, "需要编译期函数作为回调", "E_TYPE")
 
-def index_of(key):
-    if len(key) < 11 and INDEX.fullmatch(key):
-        return int(key)
-    return None
-
-
-class Runtime:
     def __init__(self, limits=None, cancel=None):
         self.limits = limits or Limits()
         self.cancel = cancel
@@ -116,7 +108,7 @@ class Runtime:
 
     def capacity(self, n, at, added=1):
         if n > self.limits.array:
-            raise VelaError(at, "数组或对象过长", "E_BUDGET")
+            raise VelaError(at, "数组、对象、集合或展开后的实参列表过长", "E_BUDGET")
         self.charge(at, added, 32 * added)
 
     def string(self, s, at):
@@ -157,10 +149,12 @@ class Runtime:
             return self.join(v, ",", at, seen)
         if isinstance(v, dict):
             return "[object Object]"
+        if isinstance(v, Collection):
+            return "[object " + v.name + "]"
         raise VelaError(at, "不支持把函数或标准对象转换为文本", "E_UNSUPPORTED")
 
     def primitive(self, v, at):
-        return self.text(v, at) if isinstance(v, (dict, list)) else v
+        return self.text(v, at) if isinstance(v, (dict, list, Collection)) else v
 
     def numeric(self, v, at):
         if isinstance(v, str):
@@ -187,6 +181,8 @@ class Runtime:
             return env.resolve(node.args[0], node.at), None
         obj, prop = node.args
         value = self.eval(obj, env)
+        if node.kind == "optional_get" and nullish(value):
+            raise ShortCircuit
         key = self.text(self.eval(prop, env), node.at)
         self.charge(node.at, 1 + len(key) // 64)
         if key == "__proto__":
@@ -201,18 +197,10 @@ class Runtime:
             return v.value
         if isinstance(v, dict):
             return v.get(key, UNDEFINED)
-        if v is GLOBALS["Math"]:
-            if key in ("PI", "E"):
-                return math.pi if key == "PI" else math.e
-            if key in MATH:
-                return METHODS[key]
-        if v is GLOBALS["Number"] and key == "isFinite":
-            return METHODS[key]
-        if isinstance(v, float) and key in ("toFixed", "toString"):
-            return METHODS[key]
+        method = self.method(v, key)
+        if method is not UNSET:
+            return method
         if isinstance(v, (list, str)):
-            if isinstance(v, list) and key in ("push", "pop", "join", "map", "slice"):
-                return METHODS[key]
             i = index_of(key)
             if key == "length" or i is not None:
                 if isinstance(v, str) and not v.isascii():
@@ -254,6 +242,29 @@ class Runtime:
             raise VelaError(at, "只允许写入普通对象或密集数组下标", "E_UNSUPPORTED")
         return val
 
+    def extend_sequence(self, out, value, at):
+        if isinstance(value, (list, str)):
+            self.capacity(len(out) + len(value), at, len(value))
+            out.extend(value)
+        else:
+            for item in self.iterable(value, at):
+                self.capacity(len(out) + 1, at)
+                out.append(item)
+
+    def arguments(self, params, env):
+        # Preserve the budget of ordinary calls. For spread calls, bound the
+        # entire expanded list and copy each spread before evaluating later args.
+        if not any(arg.kind == "spread" for arg in params):
+            return [self.eval(arg, env) for arg in params]
+        out = []
+        for arg in params:
+            if arg.kind == "spread":
+                self.extend_sequence(out, self.eval(arg.args[0], env), arg.at)
+            else:
+                self.capacity(len(out) + 1, arg.at)
+                out.append(self.eval(arg, env))
+        return out
+
     def collection(self, node, env):
         at = node.at
         obj = node.kind == "object"
@@ -268,18 +279,14 @@ class Runtime:
                     if isinstance(value, dict):
                         self.capacity(len(out) + len(value), at, len(value))
                         out.update(value)
-                    elif isinstance(value, (list, str)):
-                        n = int(self.get((value, "length"), at))
-                        self.capacity(len(out) + n, at, n)
-                        for i in range(n):
-                            out[str(i)] = self.get((value, str(i)), at)
+                    elif isinstance(value, (list, str, Collection, Cursor)):
+                        for k, v in self.own_items(value, at):
+                            self.capacity(len(out) + int(k not in out), at)
+                            out[k] = v
                     else:
                         raise VelaError(at, "对象展开需要数据", "E_TYPE")
                 else:
-                    if not isinstance(value, (list, str)):
-                        raise VelaError(at, "数组展开需要数组或字符串", "E_TYPE")
-                    self.capacity(len(out) + len(value), at, len(value))
-                    out.extend(value)
+                    self.extend_sequence(out, value, at)
             elif obj:
                 self.capacity(len(out) + int(key not in out), at)
                 out[key] = value
@@ -287,6 +294,21 @@ class Runtime:
                 self.capacity(len(out) + 1, at)
                 out.append(value)
         return out
+
+    def callee(self, node, env, allow_macro):
+        # Parentheses end optional short-circuiting, but a reference such as
+        # (xs?.slice) still carries its receiver into the following call.
+        while node.kind == "group":
+            node = node.args[0]
+        if node.kind == "chain":
+            try:
+                return self.callee(node.args[0], env, allow_macro)
+            except ShortCircuit:
+                return UNDEFINED, None
+        if node.kind in ("id", "get", "optional_get"):
+            ref = self.address(node, env)
+            return self.get(ref, node.at, allow_macro=allow_macro), ref[0]
+        return self.eval(node, env), None
 
     def eval(self, node, env, sink=None):
         kind, at, args = node.kind, node.at, node.args
@@ -300,7 +322,17 @@ class Runtime:
         if kind == "template":
             parts = [x if isinstance(x, str) else self.text(self.eval(x, env), at) for x in args[0]]
             return self.join(parts, "", at)
-        if kind in ("id", "get"):
+        if kind == "chain":
+            try:
+                return self.eval(args[0], env, sink)
+            except ShortCircuit:
+                return UNDEFINED
+        if kind == "new":
+            name, params = args
+            if env.resolve(name, at).value is not GLOBALS[name]:
+                raise VelaError(at, "new 仅支持内置 Map 和 Set", "E_UNSUPPORTED")
+            return self.construct(name, self.arguments(params, env), at)
+        if kind in ("id", "get", "optional_get"):
             return self.get(self.address(node, env), at)
         if kind in ("object", "array"):
             return self.collection(node, env)
@@ -311,15 +343,23 @@ class Runtime:
             if args[0] == "!":
                 return not truth(value)
             n = self.numeric(value, at)
+            if args[0] == "~":
+                return float(~int32(n))
             return -n if args[0] == "-" else n
         if kind == "binary":
             op, left, right = args
             x = self.eval(left, env)
+            if op == "??":
+                return self.eval(right, env) if nullish(x) else x
             if op in ("&&", "||"):
                 return self.eval(right, env) if truth(x) == (op == "&&") else x
             return self.binary(op, x, self.eval(right, env), at)
         if kind in ("assign", "update"):
             op, target, rhs = args
+            if target.kind in ("p_array", "p_object"):
+                value = self.eval(rhs, env)
+                self.bind(target, value, env, assign=True)
+                return value
             ref = self.address(target, env)
             if kind == "update":
                 old = self.numeric(self.get(ref, at), at)
@@ -327,7 +367,11 @@ class Runtime:
                 return new if rhs else old
             if op == "=":
                 return self.put(ref, self.eval(rhs, env), at)
-            return self.put(ref, self.binary(op[0], self.get(ref, at), self.eval(rhs, env), at), at)
+            old = self.get(ref, at)
+            if op in ("&&=", "||=", "??="):
+                update = nullish(old) if op == "??=" else truth(old) == (op == "&&=")
+                return self.put(ref, self.eval(rhs, env), at) if update else old
+            return self.put(ref, self.binary(op[:-1], old, self.eval(rhs, env), at), at)
         if kind == "lambda":
             self.charge(at, size=128)
             name = args[0]
@@ -336,75 +380,70 @@ class Runtime:
             if name:
                 captured[name] = Cell(fn)
             return fn
-        if kind == "call":
+        if kind in ("call", "optional_call"):
             callee, params = args
-            receiver = None
-            while callee.kind == "group":
-                callee = callee.args[0]
-            if callee.kind in ("id", "get"):
-                ref = self.address(callee, env)
-                receiver = ref[0]
-                fn = self.get(ref, at, allow_macro=sink is not None)
-            else:
-                fn = self.eval(callee, env)
-            arguments = [self.eval(n, env) for n in params]
-            return self.call(fn, arguments, at, receiver, sink)
+            fn, receiver = self.callee(callee, env, sink is not None)
+            if kind == "optional_call" and nullish(fn):
+                raise ShortCircuit
+            return self.call(fn, self.arguments(params, env), at, receiver, sink)
         raise VelaError(at, f"无法执行表达式 {kind}", "E_UNSUPPORTED")
 
-    def native(self, name, args, receiver, at):
-        v = args[0] if args else UNDEFINED
-        if name == "Number":
-            return self.numeric(v, at) if args else 0.0
-        if name == "String":
-            return self.string(self.text(v, at), at) if args else ""
-        if name == "isFinite":
-            return isinstance(v, float) and math.isfinite(v)
-        if name in MATH:
-            return math_call(name, [self.numeric(x, at) for x in args])
-        if isinstance(receiver, float) and name in ("toFixed", "toString"):
-            if name == "toString":
-                if v is not UNDEFINED and self.numeric(v, at) != 10:
-                    raise VelaError(at, "只支持十进制 toString()", "E_UNSUPPORTED")
-                return self.string(decimal(receiver), at)
-            n = self.numeric(v, at)
-            n = 0 if math.isnan(n) else n
-            if not -1 < n < 101:
-                raise VelaError(at, "toFixed 位数应为 0 至 100", "E_TYPE")
-            return self.string(fixed(receiver, int(n)), at)
-        if not isinstance(receiver, list) or name not in ("push", "pop", "slice", "map", "join"):
-            raise VelaError(at, f"调用 {name} 的对象类型错误", "E_TYPE")
-        n = len(receiver)
-        if name == "push":
-            self.capacity(n + len(args), at, len(args))
-            receiver.extend(args)
-            return float(len(receiver))
-        if name == "pop":
-            return receiver.pop() if n else UNDEFINED
-        if name == "join":
-            return self.join(receiver, "," if v is UNDEFINED else self.text(v, at), at)
-        if name == "slice":
+    def binding_target(self, pattern, env, assign):
+        # In a destructuring assignment evaluate a member target only once,
+        # before advancing the iterator or reading the property's value.
+        if assign:
+            if pattern.kind in ("default", "rest"):
+                pattern = pattern.args[0]
+            if pattern.kind in ("id", "get"):
+                return self.address(pattern, env)
 
-            def bound(x, default):
-                if x is UNDEFINED:
-                    return default
-                f = self.numeric(x, at)
-                i = 0 if math.isnan(f) else int(max(-n, min(n, f)))
-                return i if i >= 0 else n + i
-
-            start = bound(v, 0)
-            stop = bound(args[1], n) if len(args) > 1 else n
-            size = max(0, stop - start)
-            self.capacity(size, at, size)
-            return receiver[start:stop]
-        if not isinstance(v, (Closure, Native)):
-            raise VelaError(at, "map 需要函数", "E_TYPE")
-        self.capacity(n, at, n)
-        result = []
-        for i in range(n):
-            if i >= len(receiver):
-                raise VelaError(at, "map 结果不能产生空位", "E_UNSUPPORTED")
-            result.append(self.call(v, [receiver[i], float(i), receiver], at))
-        return result
+    def bind(self, pattern, value, env, assign=False, ref=None):
+        kind, at, args = pattern.kind, pattern.at, pattern.args
+        if kind in ("id", "get"):
+            if assign:
+                self.put(ref, value, at)
+            else:
+                env[args[0]].value = value
+            return
+        self.charge(at)
+        if kind == "default":
+            if value is UNDEFINED:
+                value = self.eval(args[1], env)
+            self.bind(args[0], value, env, assign, ref)
+        elif kind == "p_array":
+            values = self.iterable(value, at)
+            for item in args[0]:
+                if item is None:
+                    self.charge(at)
+                    next(values, UNDEFINED)
+                    continue
+                target = self.binding_target(item, env, assign)
+                if item.kind == "rest":
+                    rest = []
+                    for x in values:
+                        self.capacity(len(rest) + 1, item.at)
+                        rest.append(x)
+                    self.bind(item.args[0], rest, env, assign, target)
+                else:
+                    self.bind(item, next(values, UNDEFINED), env, assign, target)
+        elif kind == "p_object":
+            if nullish(value):
+                raise VelaError(at, "不能解构空值", "E_TYPE")
+            used = set()
+            for key, item in args[0]:
+                target = self.binding_target(item, env, assign)
+                if item.kind == "rest":
+                    rest = {}
+                    for k, v in self.own_items(value, item.at):
+                        if k not in used:
+                            self.capacity(len(rest) + 1, item.at)
+                            rest[k] = v
+                    self.bind(item.args[0], rest, env, assign, target)
+                else:
+                    used.add(key)
+                    self.bind(item, self.get((value, key), item.at), env, assign, target)
+        else:
+            raise VelaError(at, "无效的解构目标")
 
     def call(self, fn, args, at, receiver=None, sink=None):
         self.charge(at, size=64)
@@ -417,9 +456,18 @@ class Runtime:
             if isinstance(fn, Native):
                 return self.native(fn.name, args, receiver, at)
             local = Env(fn.env)
-            self.charge(at, size=128 + 80 * len(fn.params))
-            for i, name in enumerate(fn.params):
-                local[name] = Cell(args[i] if i < len(args) else UNDEFINED, True)
+            self.charge(at, size=128)
+            for param in fn.params:
+                for name in binding_names(param):
+                    self.charge(param.at, size=80)
+                    local[name] = Cell(UNSET, True)
+            for i, param in enumerate(fn.params):
+                if param.kind == "rest":
+                    n = max(0, len(args) - i)
+                    self.capacity(n, param.at, n)
+                    self.bind(param.args[0], args[i:], local)
+                else:
+                    self.bind(param, args[i] if i < len(args) else UNDEFINED, local)
             if fn.macro:
                 if sink is None:
                     raise VelaError(at, "宏只能在视觉块中调用", "E_MACRO_CONTEXT")
@@ -441,12 +489,16 @@ class Runtime:
         finally:
             self.stack.pop()
 
-    def execute(self, block, parent, sink):
+    def scope(self, block, parent):
         env = Env(parent)
         self.charge(block.code[0].at if block.code else 0, size=96 + 96 * len(block.bindings))
         for name, decl in block.bindings.items():
             value = Closure(*decl.args, env) if decl.kind == "function" else UNSET
             env[name] = Cell(value, decl.kind == "let")
+        return env
+
+    def execute(self, block, parent, sink):
+        env = self.scope(block, parent)
         for stmt in block.code:
             self.statement(stmt, env, sink)
 
@@ -456,8 +508,8 @@ class Runtime:
         if kind == "function":
             return
         if kind in ("let", "const"):
-            name, init = args
-            env[name].value = self.eval(init, env) if init else UNDEFINED
+            pattern, init = args
+            self.bind(pattern, self.eval(init, env) if init else UNDEFINED, env)
         elif kind == "macro":
             env[args[0]].value = Closure(*args, env, True, sink.lexical)
         elif kind == "expr":
@@ -470,6 +522,23 @@ class Runtime:
             branch = args[1] if truth(self.eval(args[0], env)) else args[2]
             if branch:
                 self.execute(branch, env, sink)
+        elif kind == "switch":
+            value = self.eval(args[0], env)
+            cases, body = args[1:]
+            local = self.scope(body, env)
+            start = len(body.code)
+            for test, index in cases:
+                if test is None:
+                    start = index
+                elif equal(value, self.eval(test, local)):
+                    start = index
+                    break
+            try:
+                for i in range(start, len(body.code)):
+                    self.statement(body.code[i], local, sink)
+            except Jump as jump:
+                if jump.kind != "break":
+                    raise
         elif kind == "loop":
             self.loop(stmt, env, sink)
         else:
@@ -482,18 +551,16 @@ class Runtime:
         kind, init, cond, update, body = stmt.args
         at = stmt.at
         env = Env(parent)
-        name = None
+        names = ()
         if init:
             if init.kind != "expr":
-                name = init.args[0]
-                env[name] = Cell(UNSET, init.kind == "let")
+                names = tuple(binding_names(init.args[0]))
+                for name in names:
+                    env[name] = Cell(UNSET, init.kind == "let")
             if kind != "of":
                 self.statement(init, env, sink)
         if kind == "of":
-            items = self.eval(cond, env)
-            if not isinstance(items, (list, str)):
-                raise VelaError(at, "for/of 需要数组或字符串", "E_TYPE")
-            iterator = iter(items)
+            iterator = self.iterable(self.eval(cond, env), at)
         while True:
             self.charge(at)
             if kind == "of":
@@ -501,8 +568,11 @@ class Runtime:
                 if x is UNSET:
                     break
                 env = Env(parent)
-                env[name] = Cell(x, init.kind == "let")
-            elif cond and not truth(self.eval(cond, env)):
+                self.charge(at, size=96 + 80 * len(names))
+                for name in names:
+                    env[name] = Cell(UNSET, init.kind == "let")
+                self.bind(init.args[0], x, env)
+            elif kind != "do" and cond and not truth(self.eval(cond, env)):
                 break
             batch = sink.batch() if sink is not None else None
             control = None
@@ -515,13 +585,17 @@ class Runtime:
                     self.commit(sink, batch, "iteration", at)
                 raise control
             if not control or control.kind != "break":
-                if name and kind == "for" and init.kind == "let":
-                    previous = env[name].value
-                    env = Env(parent)
-                    env[name] = Cell(previous, True)
+                if names and kind == "for" and init.kind == "let":
+                    previous, env = env, Env(parent)
+                    self.charge(at, size=96 + 80 * len(names))
+                    for name in names:
+                        env[name] = Cell(previous[name].value, True)
                 if update:
                     self.eval(update, env)
+            stop = control and control.kind == "break"
+            if kind == "do" and not stop:
+                stop = not truth(self.eval(cond, env))
             if batch:
                 self.commit(sink, batch, "iteration", at)
-            if control and control.kind == "break":
+            if stop:
                 break

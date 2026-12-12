@@ -18,7 +18,7 @@ from .structure import declaration, element
 from .values import decimal
 
 VERSION = "0.2"
-BACKEND = f"vela-interpreter/1 {platform.python_implementation()}/{platform.python_version()}"
+BACKEND = f"vela-interpreter/2 {platform.python_implementation()}/{platform.python_version()}"
 TOP = {"xml": XML, "": SVG}
 
 
@@ -296,7 +296,7 @@ class Compiler(Runtime):
             "backend": BACKEND,
             "platform": platform.platform(),
             "serialization": "opaque" if self.opaque else "XML 1.0 / UTF-8 / compact",
-            "step_version": 1,
+            "step_version": 2,
             "limits": asdict(self.limits),
             "steps": self.steps,
             "source_sha256": hashlib.sha256(self.source.encode()).hexdigest(),

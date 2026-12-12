@@ -1,10 +1,12 @@
 import json
+import re
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from vela import Compiler, VelaError, compile_svg, format_source, import_svg, optimize
 from vela.__main__ import main
@@ -21,6 +23,33 @@ READY = asset("o200k_base").is_file()
 
 
 class ConversionTests(unittest.TestCase):
+    def test_documented_examples(self):
+        for name in ("model-guide.md", "spec.md", "api.md"):
+            text = (ROOT / "docs" / name).read_text(encoding="utf-8")
+            samples = re.findall(r"```vela\n(.*?)```", text, re.DOTALL)
+            self.assertTrue(samples, name)
+            for index, source in enumerate(samples):
+                with self.subTest(document=name, example=index + 1):
+                    svg = compile_svg(source, strict_refs=True)
+                    compact = format_source(source, compact=True)
+                    self.assertEqual(compile_svg(compact, strict_refs=True), svg)
+                    self.assertEqual(ElementTree.fromstring(svg).tag, f"{{{SVG}}}svg")
+
+    def test_xml_characters_and_explicit_spaces(self):
+        src = (
+            HEADER
+            + """
+        svg data-label="A & B" {
+            text 0 0 { !text "x < y"; !text " "; tspan { !text "A & B"; } }
+        }
+        """
+        )
+        self.assertEqual(
+            compile_svg(src),
+            b'<svg xmlns="http://www.w3.org/2000/svg" data-label="A &amp; B">'
+            b'<text x="0" y="0">x &lt; y <tspan>A &amp; B</tspan></text></svg>',
+        )
+
     def test_unicode_and_whitespace(self):
         result = compile_svg(HEADER + r'!text "\r\n";svg x=$("\u{1F600}");')
         self.assertTrue(result.startswith(b"\r\n<svg"))

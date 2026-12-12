@@ -40,6 +40,40 @@ CALCULATIONS = [
     ("C11", "const xs=[];", "[xs.push(4,5),xs.pop(),xs.pop(),xs.pop()===undefined]", "2,5,4,true"),
     ("C12", "", "Math.round(-1.5)", "-1"),
     (
+        "radix",
+        "",
+        "[(255).toString(16),(-42).toString(2),(35).toString(36),(64).toString(8),"
+        "(10.625).toString(16),(0.1).toString(16),(-0).toString(2)]",
+        "ff,-101010,z,100,a.a,0.1999999999999a,0",
+    ),
+    (
+        "radix_coercion",
+        "",
+        "[(255).toString('16'),(255).toString(16.9),(35).toString(36.5),"
+        "(1e21).toString(undefined),(1e-7).toString(10),NaN.toString(16),(-Infinity).toString(2)]",
+        "ff,ff,z,1e+21,1e-7,NaN,-Infinity",
+    ),
+    (
+        "spread_math",
+        "const xs=[3,9,-8];",
+        "[Math.max(...xs),Math.min(5,...xs,...[4,-2]),Math.max(...[]),"
+        "Math.min(...[]),Math.pow(...[2,5]),Math.max(...[1,NaN]),1/Math.max(...[-0,0])]",
+        "9,-8,-Infinity,Infinity,32,NaN,Infinity",
+    ),
+    (
+        "spread_order",
+        "const xs=[2,3];let calls=0;function read(){calls++;return xs;}"
+        "const tuple=(a,b,c,d,e)=>[a,b,c,d,e];",
+        "[tuple(1,...read(),xs.pop(),...xs,),calls,xs]",
+        "1,2,3,3,2,1,2",
+    ),
+    (
+        "spread_method",
+        "const xs=[1,2];xs.push(...xs,...'a😀');",
+        "[xs.length,xs.join(''),Math.max(...[1,2,3].map(x=>x*x)),(255).toString(...[16])]",
+        "6,1212a😀,9,ff",
+    ),
+    (
         "closure",
         "const a=[];for(let i=0;i<4;i++){if(i===2){continue;}a.push(()=>i);}"
         "for(const x of [4,5]){a.push(function(){return x;});}",
@@ -123,6 +157,38 @@ class CalculationTests(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(calculate(code, expr), expected)
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js not installed")
+    def test_radix_node_oracle(self):
+        code = (
+            "const values=[-255,0,1,0.1,0.5,1.25,Math.PI,5e-324,1e21,1.7976931348623157e308];"
+            "const results=[];"
+            "for(let r=2;r<=36;r++){for(const x of values){results.push(x.toString(r));}}"
+        )
+        expr = "results.join('|')"
+        expected = subprocess.check_output(["node", "-p", code + expr], text=True).strip()
+        self.assertEqual(calculate(code, expr), expected)
+
+    def test_invalid_radix(self):
+        for radix in ["1", "1.99", "0", "-2", "37", "NaN", "Infinity", "null", "'hex'"]:
+            with self.subTest(radix=radix), self.assertRaises(VelaError) as error:
+                calculate("", f"(255).toString({radix})")
+            self.assertEqual(error.exception.code, "E_TYPE")
+            self.assertIn("2 至 36", str(error.exception))
+
+    def test_invalid_spread(self):
+        for args in ["...", "...,1", "1,..."]:
+            src = HEADER + f"svg x=$(Math.max({args}));"
+            with self.subTest(args=args), self.assertRaises(VelaError) as error:
+                compile_svg(src)
+            self.assertEqual(error.exception.code, "E_PARSE")
+            self.assertEqual(error.exception.offset, src.index("..."))
+        for invalid in ["null", "undefined", "42", "true", "{x:1}", "()=>[]"]:
+            src = HEADER + f"svg x=$(Math.max(1,...{invalid},missing()));"
+            with self.subTest(invalid=invalid), self.assertRaises(VelaError) as error:
+                compile_svg(src)
+            self.assertEqual(error.exception.code, "E_TYPE")
+            self.assertEqual(error.exception.offset, src.index("..."))
+
     def test_calculation_boundary(self):
         doc = xml('const x=32;svg r=1+2 http=http://example.org/a t="$x" n=$(x+2) c=#123;')
         e = doc.documentElement
@@ -132,12 +198,19 @@ class CalculationTests(unittest.TestCase):
         )
 
     def test_budget(self):
+        self.assertEqual(
+            compile_svg(HEADER + "svg x=$(Math.max(1,2));", limits=Limits(array=1)),
+            compile_svg(HEADER + "svg x=2;"),
+        )
         for code, opts in [
             ("while(true){}svg;", {"steps": 36}),
             ("function f(){return f();}svg x=$(f());", {"depth": 8}),
             ("macro rec(){rec();}svg{rec();}", {"depth": 8}),
             ("const a=[1,2,3];a.map(x=>x+1);svg;", {"steps": 15}),
             ("const a=[1];a.push(2);svg;", {"array": 1}),
+            ("const a=[1,2];svg x=$(Math.max(...a,...a));", {"array": 3}),
+            ("const a=[1,2];svg x=$(Math.max(...a,3));", {"array": 2}),
+            ("svg x=$((255).toString(2));", {"string": 7}),
             ('svg x=$("😀😀");', {"string": 3}),
             ("svg{g;g;}", {"nodes": 2}),
             ("svg;", {"output": 10}),
@@ -162,6 +235,20 @@ def program(name, replace=None):
 
 
 class ExpansionTests(unittest.TestCase):
+    def test_macro_spread_and_format(self):
+        src = (
+            HEADER
+            + """
+            macro dot(x,y,r){circle $x $y $r fill=$('#'+(255).toString(16)+'0000');}
+            const pos=[10,20];
+            const xs=[1,4,2];
+            svg { dot(...pos, Math.max(...xs)); }
+        """
+        )
+        expected = compile_svg(HEADER + "svg {circle 10 20 4 fill=#ff0000;}")
+        for source in (src, format_source(src), format_source(src, compact=True)):
+            self.assertEqual(compile_svg(source, strict_refs=True), expected)
+
     def test_reference_programs(self):
         for path in PROGRAMS.glob("*.vela"):
             with self.subTest(path=path):
@@ -292,7 +379,7 @@ class ExpansionTests(unittest.TestCase):
                 "delete x;svg;",
                 "svg x=$(1==1);",
                 "eval('hi');svg;",
-                "svg x=$([1].sort());",
+                "svg x=$([1].reverse());",
                 "const x=new Function();svg;",
             ],
             "E_SVG_VALUE": [

@@ -17,18 +17,40 @@ from .lexer import (
     js_chunk,
 )
 from .model import VelaError
+from .values import decimal, normalize, number
 
-ASSIGN = {"=", "+=", "-=", "*=", "/="}
+ASSIGN = {
+    "=",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "%=",
+    "**=",
+    "&=",
+    "^=",
+    "|=",
+    "<<=",
+    ">>=",
+    ">>>=",
+    "??=",
+    "&&=",
+    "||=",
+}
 PRECEDENCE = {
     op: i
     for i, group in enumerate(
         [
             ASSIGN,
             {"?"},
-            {"||"},
+            {"||", "??"},
             {"&&"},
+            {"|"},
+            {"^"},
+            {"&"},
             {"===", "!=="},
             {"<", "<=", ">", ">="},
+            {"<<", ">>", ">>>"},
             {"+", "-"},
             {"*", "/", "%"},
             {"**"},
@@ -42,7 +64,7 @@ RESERVED = set(
     var class new import export with try catch finally throw switch case default do debugger
     delete typeof instanceof in void this super yield await async extends static""".split()
 )
-BANNED = {"==", "!=", "&", "|", "^", "~", "?."}
+BANNED = {"==", "!="}
 DIRECTIVE = re.compile(r"![\w-]+")
 
 
@@ -53,15 +75,42 @@ class Expr:
     args: tuple = ()
 
 
+def binding_names(pattern):
+    if pattern.kind == "id":
+        yield pattern.args[0]
+    elif pattern.kind in ("default", "rest"):
+        yield from binding_names(pattern.args[0])
+    elif pattern.kind == "p_array":
+        for item in pattern.args[0]:
+            if item is not None:
+                yield from binding_names(item)
+    elif pattern.kind == "p_object":
+        for _, item in pattern.args[0]:
+            yield from binding_names(item)
+
+
 @dataclass
 class Block:
     code: list[Expr] = field(default_factory=list)
     bindings: dict[str, Expr] = field(default_factory=dict)
 
+    def append(self, stmt, params=()):
+        names = ()
+        if stmt.kind in ("let", "const"):
+            names = binding_names(stmt.args[0])
+        elif stmt.kind in ("function", "macro"):
+            names = (stmt.args[0],)
+        for name in names:
+            if name in self.bindings or name in params:
+                raise VelaError(stmt.at, f"重复声明 {name}", "E_NAME")
+            self.bindings[name] = stmt
+        self.code.append(stmt)
+
 
 class Parser(Lexer):
     context = "top"
     loops = 0
+    switches = 0
 
     def parse(self):
         try:
@@ -98,13 +147,7 @@ class Parser(Lexer):
             self.take("{", "open")
         block = Block()
         while (word := self.peek()) and (top or word != "}"):
-            stmt = self.statement()
-            if stmt.kind in ("let", "const", "function", "macro"):
-                name = stmt.args[0]
-                if name in block.bindings or name in params:
-                    raise VelaError(stmt.at, f"重复声明 {name}", "E_NAME")
-                block.bindings[name] = stmt
-            block.code.append(stmt)
+            block.append(self.statement(), params)
         if not top:
             self.take("}", "close")
         return block
@@ -136,10 +179,19 @@ class Parser(Lexer):
             if self.accept("else"):
                 no = Block([self.statement()]) if self.peek() == "if" else self.block()
             return Expr("if", at, (cond, yes, no))
-        elif word in ("for", "while"):
+        elif word in ("for", "while", "do"):
             return self.loop(at)
+        elif word == "switch":
+            return self.switch(at)
         elif word in ("break", "continue", "return"):
-            if word == "return" and self.context == "top" or word != "return" and not self.loops:
+            if (
+                word == "return"
+                and self.context == "top"
+                or word == "continue"
+                and not self.loops
+                or word == "break"
+                and not (self.loops or self.switches)
+            ):
                 raise VelaError(at, f"{word} 不在允许的控制流内", "E_CONTROL_FLOW")
             self.take()
             end = self.pos
@@ -171,7 +223,7 @@ class Parser(Lexer):
         return node
 
     def computation(self, word):
-        if word in ("(", "++", "--", "[", "!"):
+        if word in ("(", "++", "--", "[", "!", "new"):
             return True
         # Keep XML names with dots or dashes intact, including names like "if-x".
         if not IDENT.fullmatch(word):
@@ -179,9 +231,9 @@ class Parser(Lexer):
         match = QNAME.match(self.source, self.pos)
         end = match.end() if match else self.pos + len(word)
         cursor = SPACE.match(self.source, end).end()
-        marker = self.source[cursor : cursor + 3]
+        marker = self.source[cursor : cursor + 4]
         return (
-            marker.startswith(("(", "[", "++", "--", "=", "+=", "-=", "*=", "/="))
+            marker.startswith(("(", "[", "++", "--", "?.", *ASSIGN))
             or bool(re.match(r"\.\s*[A-Za-z_$]", marker))
             or self.source.startswith("--", self.pos + len(word))
             or bool(match and match[0].endswith("--"))
@@ -190,16 +242,52 @@ class Parser(Lexer):
     def variable(self, allow_of=False):
         at = self.skip()
         kind = self.take()
-        name = self.identifier()
+        pattern = self.pattern()
         init = None
         if self.accept("="):
             init = self.expr()
-        elif kind == "const" and not (allow_of and self.peek() == "of"):
-            raise VelaError(at, "const 必须初始化")
-        return Expr(kind, at, (name, init))
+        elif (kind == "const" or pattern.kind != "id") and not (allow_of and self.peek() == "of"):
+            raise VelaError(at, "const 和解构声明必须初始化")
+        if allow_of:
+            names = list(binding_names(pattern))
+            if len(set(names)) != len(names):
+                raise VelaError(at, "循环中重复声明", "E_NAME")
+        return Expr(kind, at, (pattern, init))
+
+    def switch(self, at):
+        self.take()
+        value = self.parenthesized()
+        self.take("{", "open")
+        body = Block()
+        cases = []
+        self.switches += 1
+        while self.peek() != "}":
+            if self.accept("case", "label"):
+                test = self.expr()
+            elif self.accept("default", "label"):
+                if any(test is None for test, _ in cases):
+                    raise VelaError(self.pos, "switch 只能有一个 default")
+                test = None
+            else:
+                raise VelaError(self.pos, "switch 需要 case 或 default")
+            self.take(":", "label_end")
+            cases.append((test, len(body.code)))
+            while self.peek() not in ("case", "default", "}", ""):
+                body.append(self.statement())
+        self.take("}", "close")
+        self.switches -= 1
+        return Expr("switch", at, (value, cases, body))
 
     def loop(self, at):
         word = self.take()
+        if word == "do":
+            self.loops += 1
+            body = self.block()
+            self.loops -= 1
+            self.take("while", "do_while")
+            cond = self.parenthesized()
+            self.take(";", "end")
+            return Expr("loop", at, (word, None, cond, None, body))
         self.take("(")
         init = cond = update = None
         if word == "while":
@@ -288,24 +376,81 @@ class Parser(Lexer):
         self.take(")")
         return result
 
+    def pattern(self, *, default=False, assign=False):
+        word = self.peek()
+        at = self.pos
+        if word in ("[", "{"):
+            self.take()
+            obj = word == "{"
+            close = "}" if obj else "]"
+            items = []
+            while self.peek() != close:
+                if not obj and self.accept(","):
+                    items.append(None)
+                    continue
+                start = self.pos
+                if self.accept("..."):
+                    target = self.pattern(assign=assign)
+                    if obj and target.kind not in ("id", "get"):
+                        raise VelaError(start, "对象剩余项需要单个目标")
+                    rest = Expr("rest", start, (target,))
+                    items.append((None, rest) if obj else rest)
+                    if self.peek() != close:
+                        raise VelaError(start, "剩余项必须位于末尾且不能带默认值")
+                    break
+                if obj:
+                    key, shorthand = self.field_name()
+                    if self.accept(":"):
+                        target = self.pattern(default=True, assign=assign)
+                    elif shorthand and key not in RESERVED:
+                        target = Expr("id", start, (key,))
+                        if self.accept("="):
+                            target = Expr("default", start, (target, self.expr()))
+                    else:
+                        raise VelaError(start, "解构字段需要绑定目标")
+                    items.append((key, target))
+                else:
+                    items.append(self.pattern(default=True, assign=assign))
+                if not self.accept(","):
+                    break
+            self.take(close)
+            node = Expr("p_object" if obj else "p_array", at, (items,))
+        elif assign:
+            node = self.expr(PRECEDENCE["**"] + 1)
+            self.target(node)
+        else:
+            node = Expr("id", at, (self.identifier(),))
+        if default and self.accept("="):
+            node = Expr("default", at, (node, self.expr()))
+        return node
+
     def parameters(self):
         self.take("(")
-        names = []
+        params = []
+        names = set()
         while self.peek() != ")":
-            name = self.identifier()
-            if name in names:
-                raise VelaError(self.pos, f"重复参数 {name}", "E_NAME")
-            names.append(name)
+            at = self.pos
+            if self.accept("..."):
+                param = Expr("rest", at, (self.pattern(),))
+                if self.peek() != ")":
+                    raise VelaError(at, "剩余参数必须位于末尾且不能带默认值")
+            else:
+                param = self.pattern(default=True)
+            for name in binding_names(param):
+                if name in names:
+                    raise VelaError(at, f"重复参数 {name}", "E_NAME")
+                names.add(name)
+            params.append(param)
             if not self.accept(","):
                 break
         self.take(")")
-        return names
+        return params
 
     def callable_body(self, params, kind="function"):
-        saved = self.context, self.loops
-        self.context, self.loops = kind, 0
-        body = self.block(params=params)
-        self.context, self.loops = saved
+        saved = self.context, self.loops, self.switches
+        self.context, self.loops, self.switches = kind, 0, 0
+        body = self.block(params={name for p in params for name in binding_names(p)})
+        self.context, self.loops, self.switches = saved
         return body
 
     def arrow(self, at, params):
@@ -313,29 +458,52 @@ class Parser(Lexer):
         body = self.callable_body(params) if self.peek() == "{" else self.expr()
         return Expr("lambda", at, ("", params, body))
 
+    def arguments(self):
+        self.take("(")
+        args = []
+        while self.peek() != ")":
+            start = self.pos
+            if self.accept("..."):
+                if self.peek() in (")", ",", ""):
+                    raise VelaError(start, "实参展开标记后需要表达式")
+                args.append(Expr("spread", start, (self.expr(),)))
+            else:
+                args.append(self.expr())
+            if not self.accept(","):
+                break
+        self.take(")")
+        return args
+
     def expr(self, minimum=1):
         left = self.prefix()
+        chain = False
         while True:
             op = self.peek()
             p = self.pos
             if op in BANNED:
                 raise VelaError(p, f"不支持运算符 {op}", "E_UNSUPPORTED")
+            optional = op == "?."
+            if optional:
+                chain = True
+                self.take()
+                op = self.peek()
+                if op not in ("(", "["):
+                    op = "."
+            elif chain and op not in (".", "[", "("):
+                left = Expr("chain", left.at, (left,))
+                chain = False
             if op == "(":
-                self.take()
-                args = []
-                while self.peek() != ")":
-                    args.append(self.expr())
-                    if not self.accept(","):
-                        break
-                self.take(")")
-                left = Expr("call", p, (left, args))
-            elif op == ".":
-                self.take()
-                if not IDENT.fullmatch(self.peek()):
-                    raise VelaError(self.pos, "需要字段名")
-                left = Expr("get", p, (left, Expr("str", self.pos, (self.take(),))))
-            elif op == "[":
-                left = Expr("get", p, (left, self.subscript()))
+                left = Expr("optional_call" if optional else "call", p, (left, self.arguments()))
+            elif op in (".", "["):
+                if op == "[":
+                    key = self.subscript()
+                else:
+                    if not optional:
+                        self.take()
+                    if not IDENT.fullmatch(self.peek()):
+                        raise VelaError(self.pos, "需要字段名")
+                    key = Expr("str", self.pos, (self.take(),))
+                left = Expr("optional_get" if optional else "get", p, (left, key))
             elif op in ("++", "--"):
                 self.take()
                 self.target(left)
@@ -347,11 +515,19 @@ class Parser(Lexer):
                     self.take(":")
                     left = Expr("choose", p, (left, yes, self.expr()))
                     continue
-                if op in ASSIGN:
+                if op in ASSIGN and not (op == "=" and left.kind in ("p_array", "p_object")):
                     self.target(left)
                 if op == "**" and left.kind == "unary":
                     raise VelaError(p, "幂的左侧一元表达式需要括号")
                 right = self.expr(PRECEDENCE[op] + int(op not in ASSIGN and op != "**"))
+                if op in ("??", "||", "&&"):
+                    for operand in (left, right):
+                        if (
+                            operand.kind == "binary"
+                            and operand.args[0] in ("??", "||", "&&")
+                            and (operand.args[0] == "??") != (op == "??")
+                        ):
+                            raise VelaError(p, "混用 ?? 和 &&、|| 需要括号")
                 left = Expr("assign" if op in ASSIGN else "binary", p, (op, left, right))
             else:
                 return left
@@ -369,26 +545,22 @@ class Parser(Lexer):
     def prefix(self):
         word = self.peek()
         at = self.pos
-        if word in ("+", "-", "!", "++", "--"):
+        if word == "new":
             self.take()
-            arg = self.expr(10)
+            if self.peek() not in ("Map", "Set"):
+                raise VelaError(at, "new 仅支持 Map 和 Set", "E_UNSUPPORTED")
+            name = self.take()
+            return Expr("new", at, (name, self.arguments() if self.peek() == "(" else []))
+        if word in ("+", "-", "!", "~", "++", "--"):
+            self.take()
+            arg = self.expr(PRECEDENCE["**"] + 1)
             if len(word) == 2:
                 self.target(arg)
                 return Expr("update", at, (word, arg, True))
             return Expr("unary", at, (word, arg))
         if word == "(":
-            # Only a list of plain parameter names can precede =>.
-            mark = len(self.pieces)
-            try:
-                params = self.parameters()
-            except VelaError as error:
-                if error.code == "E_NAME":
-                    raise
-            else:
-                if self.peek() == "=>":
-                    return self.arrow(at, params)
-            self.pos = at
-            del self.pieces[mark:]
+            if self.after_group() == "=>":
+                return self.arrow(at, self.parameters())
             return Expr("group", at, (self.parenthesized(),))
         if word == "function":
             self.take()
@@ -408,15 +580,34 @@ class Parser(Lexer):
                     raise VelaError(self.pos, "模板插值缺少 }")
             return Expr("template", at, (parts,)) if len(parts) > 1 else Expr("str", at, (text,))
         if word in ("[", "{"):
+            following = self.after_group()
+            if following.startswith("=") and following not in ("=>", "=="):
+                return self.pattern(assign=True)
             return self.collection(at, word)
         if NUMBER.fullmatch(word):
-            return Expr("const", at, (float(self.take()),))
+            return Expr("const", at, (number(self.take().replace("_", "")),))
         if word in ("null", "true", "false"):
             return Expr("const", at, ({"true": True, "false": False, "null": None}[self.take()],))
         name = self.identifier()
         if self.peek() == "=>":
-            return self.arrow(at, [name])
+            return self.arrow(at, [Expr("id", at, (name,))])
         return Expr("id", at, (name,))
+
+    def field_name(self):
+        key = self.peek()
+        at = self.pos
+        shorthand = bool(IDENT.fullmatch(key))
+        if key in ('"', "'"):
+            key = normalize(self.prefix().args[0])
+        elif shorthand:
+            self.take()
+        elif NUMBER.fullmatch(key):
+            key = decimal(self.prefix().args[0])
+        else:
+            raise VelaError(at, "对象需要数据字段", "E_UNSUPPORTED")
+        if key == "__proto__":
+            raise VelaError(at, "不支持原型操作", "E_UNSUPPORTED")
+        return key, shorthand
 
     def collection(self, at, word):
         self.take()
@@ -427,19 +618,11 @@ class Parser(Lexer):
             if self.accept("..."):
                 items.append(("spread", None, self.expr()))
             elif obj:
-                key = self.peek()
                 start = self.pos
-                if key in ('"', "'"):
-                    key = self.prefix().args[0]
-                elif IDENT.fullmatch(key):
-                    self.take()
-                else:
-                    raise VelaError(start, "对象需要数据字段", "E_UNSUPPORTED")
-                if key == "__proto__":
-                    raise VelaError(start, "不支持原型操作", "E_UNSUPPORTED")
+                key, shorthand = self.field_name()
                 if self.accept(":"):
                     value = self.expr()
-                elif IDENT.fullmatch(key) and self.source[start] not in ('"', "'"):
+                elif shorthand and key not in RESERVED:
                     value = Expr("id", start, (key,))
                 else:
                     raise VelaError(self.pos, "对象字段缺少值")

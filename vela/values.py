@@ -8,7 +8,11 @@ UNDEFINED = object()
 UNSET = object()
 NAN = float("nan")
 INF = float("inf")
+DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 DECIMAL = re.compile(r"[+-]?(?:Infinity|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)", re.ASCII)
+WHITESPACE = "\t\n\v\f\r \xa0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".join(
+    chr(i) for i in range(0x2000, 0x200B)
+)
 
 
 def truth(v):
@@ -35,7 +39,7 @@ def number(v):
     if isinstance(v, (float, bool)):
         return float(v)
     if isinstance(v, str):
-        s = v.strip().strip("\ufeff").strip()
+        s = v.strip(WHITESPACE)
         if not s:
             return 0.0
         if DECIMAL.fullmatch(s):
@@ -46,6 +50,49 @@ def number(v):
             except OverflowError:
                 return INF
     return NAN
+
+
+def uint32(x):
+    return int(x) & 0xFFFFFFFF if math.isfinite(x) else 0
+
+
+def int32(x):
+    return ((uint32(x) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
+
+
+def parse_float(text):
+    prefix = DECIMAL.match(text.lstrip(WHITESPACE))
+    return float(prefix[0]) if prefix else NAN
+
+
+def parse_int(text, radix):
+    base = int32(radix)
+    if base and not 2 <= base <= 36:
+        return NAN
+    s = text.lstrip(WHITESPACE)
+    negative_sign = s.startswith("-")
+    if s.startswith(("+", "-")):
+        s = s[1:]
+    if base in (0, 16) and s.startswith(("0x", "0X")):
+        base, s = 16, s[2:]
+    base = base or 10
+    value = 0
+    for i, char in enumerate(s):
+        digit = DIGITS.find(char.lower()) if char.isascii() else -1
+        if not 0 <= digit < base:
+            if i == 0:
+                return NAN
+            break
+        value = value * base + digit
+        if value.bit_length() > 1024:
+            return -INF if negative_sign else INF
+    if not s:
+        return NAN
+    try:
+        result = float(value)
+    except OverflowError:
+        result = INF
+    return -result if negative_sign else result
 
 
 def decimal(x):
@@ -60,6 +107,45 @@ def decimal(x):
         base, exp = s.split("e")
         return f"{base}e{int(exp):+}"
     return s.removesuffix(".0")
+
+
+def radix_string(x: float, radix: int) -> str:
+    """Format a binary64 number for Number.toString with a validated radix."""
+    if radix == 10 or not x or not math.isfinite(x):
+        return decimal(x)
+
+    fraction, whole = math.modf(abs(x))
+    # Track half a unit in the last place as each fractional digit is emitted.
+    # The smallest subnormal is the minimum nonzero tolerance in binary64.
+    tolerance = max(math.ulp(x) / 2, math.ulp(0.0))
+    tail = []
+    while fraction >= tolerance:
+        fraction, digit = math.modf(fraction * radix)
+        tail.append(int(digit))
+        tolerance *= radix
+        if fraction + tolerance > 1 and (fraction > 0.5 or fraction == 0.5 and tail[-1] % 2):
+            # Carry through trailing maximal digits, possibly into the integer.
+            while tail and tail[-1] == radix - 1:
+                tail.pop()
+            if tail:
+                tail[-1] += 1
+            else:
+                whole += 1
+            break
+
+    # Beyond binary64's integer precision, low-order digits are zero-filled.
+    digits = []
+    while whole / radix >= 2**53:
+        whole /= radix
+        digits.append("0")
+    while whole:
+        remainder = whole % radix
+        digits.append(DIGITS[int(remainder)])
+        whole = (whole - remainder) / radix
+    result = "".join(reversed(digits)) or "0"
+    if tail:
+        result += "." + "".join(DIGITS[digit] for digit in tail)
+    return ("-" if x < 0 else "") + result
 
 
 def fixed(x, digits):
@@ -113,7 +199,22 @@ def arithmetic(op, x, y):
         return x / y
     if op == "%":
         return math.fmod(x, y) if y and not math.isinf(x) else NAN
-    return power(x, y)
+    if op == "**":
+        return power(x, y)
+    a, b = int32(x), int32(y)
+    if op == "&":
+        return float(a & b)
+    if op == "|":
+        return float(a | b)
+    if op == "^":
+        return float(a ^ b)
+    if op == "<<":
+        return float(int32(a << (b & 31)))
+    if op == ">>":
+        return float(a >> (b & 31))
+    if op == ">>>":
+        return float(uint32(x) >> (b & 31))
+    raise ValueError(op)
 
 
 MATH = {
@@ -133,6 +234,9 @@ MATH = {
     "acos",
     "atan",
     "atan2",
+    "hypot",
+    "log",
+    "exp",
 }
 
 
@@ -141,6 +245,10 @@ def math_call(name, args):
     y = args[1] if len(args) > 1 else NAN
     if name == "pow":
         return power(x, y)
+    if name == "hypot":
+        return math.hypot(*args)
+    if name == "log" and x == 0:
+        return -INF
     if name in ("min", "max"):
         if any(math.isnan(n) for n in args):
             return NAN
@@ -160,3 +268,5 @@ def math_call(name, args):
         return math.atan2(x, y) if name == "atan2" else getattr(math, name)(x)
     except ValueError:
         return NAN
+    except OverflowError:
+        return INF

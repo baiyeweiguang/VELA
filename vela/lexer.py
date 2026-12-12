@@ -39,9 +39,16 @@ class Token:
 
 
 IDENT = re.compile(r"(?:[^\W\d]|\$)[\w$]*")
-NUMBER = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?", re.ASCII)
+_DIGITS = r"[0-9](?:_?[0-9])*"
+NUMBER = re.compile(
+    r"0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*|"
+    rf"(?:{_DIGITS}(?:\.(?:{_DIGITS})?)?|\.{_DIGITS})(?:[Ee][+-]?{_DIGITS})?"
+)
 SPACE = re.compile(r"(?:\s+|//[^\n\r]*|/\*.*?\*/)*", re.S)
-OPER = re.compile(r"\.\.\.|===|!==|=>|\+\+|--|\*\*|&&|\|\||[+\-*/!<>=]=|\?\.|.", re.S)
+OPER = re.compile(
+    r"\.\.\.|===|!==|=>|\+\+|--|(?:\*\*|&&|\|\||\?\?|>>>?|<<)=?|[+\-*/%!<>=&|^]=|\?\.(?![0-9])|.",
+    re.S,
+)
 BARE = re.compile(r'[^ \t\r\n{};="]+')
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "f": "\f", "b": "\b", "v": "\v", "0": "\0"}
 
@@ -101,6 +108,41 @@ class Lexer:
         self.source = source
         self.pos = int(source.startswith("\ufeff"))
         self.pieces = []
+        self._closers = {}
+
+    def after_group(self):
+        """Look past a JS group to distinguish an arrow or assignment pattern.
+
+        Cache nested delimiters to avoid speculative re-parsing of defaults.
+        A None marker resumes the text of an interpolated template.
+        """
+        source = self.source
+        pos = self.pos
+        stack = []
+        pairs = {"(": ")", "[": "]", "{": "}"}
+        while self.pos not in self._closers:
+            pos = SPACE.match(source, pos).end()
+            if pos == len(source):
+                return ""
+            char = source[pos]
+            if char in ('"', "'", "`") or char == "}" and stack and stack[-1] is None:
+                if char == "}":
+                    stack.pop()
+                    char = "`"
+                _, pos, more = js_chunk(source, pos, char)
+                if more:
+                    stack.append(None)
+                continue
+            if char in pairs:
+                stack.append(pos)
+            elif char in ")]}":
+                start = stack.pop()
+                if start is None or pairs[source[start]] != char:
+                    return ""
+                self._closers[start] = pos + 1
+            pos += 1
+        end = SPACE.match(source, self._closers[self.pos]).end()
+        return source[end : end + 2]
 
     def skip(self):
         self.pos = SPACE.match(self.source, self.pos).end()

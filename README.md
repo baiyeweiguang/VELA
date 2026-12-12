@@ -17,7 +17,7 @@ SVG 用 XML 描述图形。直接生成 SVG 时，模型需要反复输出标签
 
 VELA 将 SVG 作为编译目标。模型沿用 SVG 的元素名、属性名和文档树，用紧凑语法描述图形，用函数表达几何关系，用宏复用结构。编译器负责计算、展开和序列化，生成的 SVG 可以直接在浏览器中渲染和播放。
 
-VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token，[模型指南](docs/model-guide.md)正文共 575 个 Token。
+VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token，[模型指南](docs/model-guide.md)含三个可运行示例，正文共 759 个 Token。
 
 ### 代码示例 · 递归生成分形树
 
@@ -101,7 +101,8 @@ python -m vela compile examples/08-pelican.vela -o pelican.svg
 | 路径运动与脚本 | [源码](examples/06-script.vela) | [动画](examples/06-script.svg) |
 | 移动小球 | [源码](examples/07-ball.vela) | [动画](examples/07-ball.svg) |
 | 海风顺行 · 鹈鹕骑自行车 | [源码](examples/08-pelican.vela) | [动画](examples/08-pelican.svg) |
+| 星轨花盘 · 参数解构、配色与分层旋转 | [源码](examples/programs/astrolabe.vela) | [动画](examples/programs/astrolabe.svg) |
 
 更多编译期计算示例见[时钟刻度](examples/programs/ticks.vela)、[曲线细分](examples/programs/curve.vela)和[眨眼关键帧](examples/programs/blink.vela)。
 
-[模型生成指南](docs/model-guide.md) · [语法规范](docs/spec.md) · [基础 API](docs/api.md) · [命令行和 Python 接口](docs/usage.md) · [Token 基准报告](docs/benchmarks.md)
+[模型生成指南](docs/model-guide.md) · [语法规范](docs/spec.md) · [基础 API](docs/api.md) · [与 JavaScript 的常见差异](docs/javascript.md) · [命令行和 Python 接口](docs/usage.md) · [Token 基准报告](docs/benchmarks.md)

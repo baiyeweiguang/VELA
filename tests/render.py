@@ -106,6 +106,14 @@ class RenderTest(unittest.TestCase):
         finally:
             page.close()
 
+    def test_astrolabe(self):
+        path = EXAMPLES / "programs" / "astrolabe.vela"
+        svg = compile_svg(path.read_text(), strict_refs=True)
+        self.assertEqual(svg, path.with_suffix(".svg").read_bytes())
+        frames = self.capture(svg, [0, 7, 12, 24], None, (640, 640))
+        self.assertIsNone(ImageChops.difference(frames[0], frames[24]).getbbox())
+        self.assertIsNotNone(ImageChops.difference(frames[7], frames[12]).getbbox())
+
     def test_pixels(self):
         sources = {
             path.stem: path
