@@ -1,0 +1,172 @@
+{
+  "browser": "Chromium 156.0.8078.79",
+  "cases": {
+    "01-basics": {
+      "reference_sha256": "b83fe1960fb2b2f7e7ae503e901cef7b8f7fa44ebe27d6a07da74523619e7d98",
+      "outputs": {
+        "pretty": "b83fe1960fb2b2f7e7ae503e901cef7b8f7fa44ebe27d6a07da74523619e7d98",
+        "compact": "b83fe1960fb2b2f7e7ae503e901cef7b8f7fa44ebe27d6a07da74523619e7d98",
+        "optimized": "b83fe1960fb2b2f7e7ae503e901cef7b8f7fa44ebe27d6a07da74523619e7d98"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "02-smil": {
+      "reference_sha256": "e13ac0bf2c0c08342d69cff1b5c8a0f981ea7ad11f967d929b45bb0041d0e61f",
+      "outputs": {
+        "pretty": "e13ac0bf2c0c08342d69cff1b5c8a0f981ea7ad11f967d929b45bb0041d0e61f",
+        "compact": "e13ac0bf2c0c08342d69cff1b5c8a0f981ea7ad11f967d929b45bb0041d0e61f",
+        "optimized": "f5acdd11d91ef7bf812a561c6b9c28b02835a270b834ea554c979e663bbb5dd6"
+      },
+      "frames": [
+        0,
+        0.5,
+        0.999,
+        1,
+        1.001,
+        2.5,
+        5.25,
+        "click"
+      ],
+      "click": "trigger",
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "03-css": {
+      "reference_sha256": "c4d94aa8ee480575ffdd85fab1681e36451d400de99a5ede88ca19f5fc394907",
+      "outputs": {
+        "pretty": "c4d94aa8ee480575ffdd85fab1681e36451d400de99a5ede88ca19f5fc394907",
+        "compact": "c4d94aa8ee480575ffdd85fab1681e36451d400de99a5ede88ca19f5fc394907",
+        "optimized": "c4d94aa8ee480575ffdd85fab1681e36451d400de99a5ede88ca19f5fc394907"
+      },
+      "frames": [
+        0,
+        0.25,
+        1.5,
+        1.999,
+        2,
+        2.001,
+        4
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "04-text-foreign": {
+      "reference_sha256": "5b92800a048781063568ef7ff1c9ccaceccbe403ee7ec72596aacc879405e6f1",
+      "outputs": {
+        "pretty": "5b92800a048781063568ef7ff1c9ccaceccbe403ee7ec72596aacc879405e6f1",
+        "compact": "5b92800a048781063568ef7ff1c9ccaceccbe403ee7ec72596aacc879405e6f1",
+        "optimized": "5b92800a048781063568ef7ff1c9ccaceccbe403ee7ec72596aacc879405e6f1"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "05-filter": {
+      "reference_sha256": "87169b50b0ac5e686cacd5ccceab8da03f3ac207f83a0f5716dc5e9fe8e85add",
+      "outputs": {
+        "pretty": "5fe6ed2d5d96ccbeda7011306b8907f512b917dfb8c41a7a9f2645977fd64ab6",
+        "compact": "5fe6ed2d5d96ccbeda7011306b8907f512b917dfb8c41a7a9f2645977fd64ab6",
+        "optimized": "5fe6ed2d5d96ccbeda7011306b8907f512b917dfb8c41a7a9f2645977fd64ab6"
+      },
+      "frames": [
+        0
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "06-script": {
+      "reference_sha256": "16b4023803e8a0d03200792171dcdb36e758cad6cd5b38dd3b46f73e61070a2e",
+      "outputs": {
+        "pretty": "658a77b908fc7c475f15b849d4ffdcb93550e11d29c3f2bc3d0aca195c0ddef4",
+        "compact": "658a77b908fc7c475f15b849d4ffdcb93550e11d29c3f2bc3d0aca195c0ddef4",
+        "optimized": "658a77b908fc7c475f15b849d4ffdcb93550e11d29c3f2bc3d0aca195c0ddef4"
+      },
+      "frames": [
+        0,
+        1,
+        2,
+        "click"
+      ],
+      "click": "button",
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "07-ball": {
+      "reference_sha256": "a4f319f0e8c56ae21897a1f623fb25bb4c49a492d0c9a372d814878c7a143f07",
+      "outputs": {
+        "pretty": "a4f319f0e8c56ae21897a1f623fb25bb4c49a492d0c9a372d814878c7a143f07",
+        "compact": "a4f319f0e8c56ae21897a1f623fb25bb4c49a492d0c9a372d814878c7a143f07",
+        "optimized": "a4f319f0e8c56ae21897a1f623fb25bb4c49a492d0c9a372d814878c7a143f07"
+      },
+      "frames": [
+        0,
+        0.75,
+        1.5,
+        2.25,
+        2.999,
+        3,
+        3.001
+      ],
+      "click": null,
+      "viewport": [
+        420,
+        240
+      ],
+      "max_rgb_difference": 0
+    },
+    "08-pelican": {
+      "reference_sha256": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
+      "outputs": {
+        "pretty": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
+        "compact": "51a579b7b80d037d16ce0efddcf5fe7be34eb2bf89c2e772beff4266cbe3e15f",
+        "optimized": "f914b7ab493988daa949f86354db9e0b48f242415dd51de78066faf6242f80e9"
+      },
+      "frames": [
+        0,
+        0.4,
+        0.8,
+        1.2,
+        1.439,
+        1.44,
+        1.441,
+        4.8,
+        4.799,
+        4.801
+      ],
+      "click": null,
+      "viewport": [
+        960,
+        720
+      ],
+      "max_rgb_difference": 0
+    }
+  }
+}

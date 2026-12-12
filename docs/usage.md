@@ -93,6 +93,7 @@ VELA_RENDER_EVIDENCE=benchmarks/results/render.json python -m tests.render
 python -m vela bench repr --manifest benchmarks/pairs.jsonl --render-evidence benchmarks/results/render.json --out benchmarks/results/repr.jsonl
 python -m vela bench repr --manifest benchmarks/programs.jsonl --out benchmarks/results/programs.jsonl
 python -m vela bench generate --config benchmarks/api.json --tasks benchmarks/tasks.jsonl --out benchmarks/results/dry-run.jsonl
+python benchmarks/export_csv.py
 ```
 
 Node.js 用于计算结果对照。浏览器测试优先使用系统 Chromium，也可预先运行 `python -m playwright install chromium`。缺少 Node.js 或词表时，相关单元测试标为跳过。渲染测试仅加载已审查的项目样例并拦截外部请求。详见[基准报告](benchmarks.md)。

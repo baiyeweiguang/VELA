@@ -1,0 +1,230 @@
+{
+  "o200k_base": {
+    "inputs": 7,
+    "success": 7,
+    "failed": 0,
+    "raw": 0,
+    "excluded": {},
+    "render_pass": 0,
+    "guide_tokens": 575,
+    "target_encoding": "o200k_base",
+    "sum_file_tokens": {
+      "original": 6162,
+      "canonical": 6162,
+      "pretty": 951,
+      "compact": 870,
+      "optimized": 870
+    },
+    "savings": {
+      "canonical": {
+        "macro": 0.0,
+        "overall": 0.0,
+        "no_gain": [
+          "blink",
+          "branches",
+          "curve",
+          "insertion",
+          "pen",
+          "rotate",
+          "ticks"
+        ]
+      },
+      "pretty": {
+        "macro": -0.09666731495279544,
+        "overall": 0.8456669912366115,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      },
+      "compact": {
+        "macro": -0.01302795594446333,
+        "overall": 0.8588120740019474,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      },
+      "optimized": {
+        "macro": -0.01302795594446333,
+        "overall": 0.8588120740019474,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      }
+    },
+    "pass_savings_in_target_encoding": {}
+  },
+  "cl100k_base": {
+    "inputs": 7,
+    "success": 7,
+    "failed": 0,
+    "raw": 0,
+    "excluded": {},
+    "render_pass": 0,
+    "guide_tokens": 573,
+    "target_encoding": "o200k_base",
+    "sum_file_tokens": {
+      "original": 6064,
+      "canonical": 6064,
+      "pretty": 952,
+      "compact": 868,
+      "optimized": 868
+    },
+    "savings": {
+      "canonical": {
+        "macro": 0.0,
+        "overall": 0.0,
+        "no_gain": [
+          "blink",
+          "branches",
+          "curve",
+          "insertion",
+          "pen",
+          "rotate",
+          "ticks"
+        ]
+      },
+      "pretty": {
+        "macro": -0.11133117724519506,
+        "overall": 0.8430079155672823,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      },
+      "compact": {
+        "macro": -0.02626848537124425,
+        "overall": 0.8568601583113457,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      },
+      "optimized": {
+        "macro": -0.02626848537124425,
+        "overall": 0.8568601583113457,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      }
+    },
+    "pass_savings_in_target_encoding": {}
+  },
+  "Qwen3": {
+    "inputs": 7,
+    "success": 7,
+    "failed": 0,
+    "raw": 0,
+    "excluded": {},
+    "render_pass": 0,
+    "guide_tokens": 573,
+    "target_encoding": "o200k_base",
+    "sum_file_tokens": {
+      "original": 7603,
+      "canonical": 7603,
+      "pretty": 1037,
+      "compact": 953,
+      "optimized": 953
+    },
+    "savings": {
+      "canonical": {
+        "macro": 0.0,
+        "overall": 0.0,
+        "no_gain": [
+          "blink",
+          "branches",
+          "curve",
+          "insertion",
+          "pen",
+          "rotate",
+          "ticks"
+        ]
+      },
+      "pretty": {
+        "macro": -0.03998104357946765,
+        "overall": 0.8636064711298171,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      },
+      "compact": {
+        "macro": 0.036177608760762606,
+        "overall": 0.8746547415493884,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      },
+      "optimized": {
+        "macro": 0.036177608760762606,
+        "overall": 0.8746547415493884,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      }
+    },
+    "pass_savings_in_target_encoding": {}
+  },
+  "DeepSeek-V3": {
+    "inputs": 7,
+    "success": 7,
+    "failed": 0,
+    "raw": 0,
+    "excluded": {},
+    "render_pass": 0,
+    "guide_tokens": 602,
+    "target_encoding": "o200k_base",
+    "sum_file_tokens": {
+      "original": 6216,
+      "canonical": 6216,
+      "pretty": 992,
+      "compact": 916,
+      "optimized": 916
+    },
+    "savings": {
+      "canonical": {
+        "macro": 0.0,
+        "overall": 0.0,
+        "no_gain": [
+          "blink",
+          "branches",
+          "curve",
+          "insertion",
+          "pen",
+          "rotate",
+          "ticks"
+        ]
+      },
+      "pretty": {
+        "macro": -0.0976505664035291,
+        "overall": 0.8404118404118404,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      },
+      "compact": {
+        "macro": -0.018551296502212735,
+        "overall": 0.8526383526383526,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      },
+      "optimized": {
+        "macro": -0.018551296502212735,
+        "overall": 0.8526383526383526,
+        "no_gain": [
+          "curve",
+          "rotate"
+        ]
+      }
+    },
+    "pass_savings_in_target_encoding": {}
+  }
+}
