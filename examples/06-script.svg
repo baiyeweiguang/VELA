@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="100" viewBox="0 0 240 100"><path d="M20 70Q120 -30 220 70" fill="none" stroke="#899bb1"/><circle r="9" fill="#2075aa"><animateMotion path="M20 70Q120 -30 220 70" dur="2s" fill="freeze"/></circle><rect x="98" y="58" width="44" height="22" rx="6" id="button" fill="#912f56"/><script>const button = document.getElementById("button");
+if (button &amp;&amp; 1 &lt; 2) {
+  button.addEventListener("click", () =&gt; button.setAttribute("fill", "#08ae94"));
+}</script></svg>
