@@ -1,25 +1,32 @@
 """Pixel comparisons for the reviewed example pairs only. Run with python -m tests.render."""
-from io import BytesIO
-from pathlib import Path
+
+import hashlib
+import json
+import os
 import shutil
 import unittest
+from io import BytesIO
+from pathlib import Path
 
 from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
-from vela import compile_svg
+from vela import compile_svg, format_source
+from vela.importer import equivalent
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 # Timeline seconds, click target at the last sample, optional viewport size.
 CASES = {
     "01-basics": ([0], None),
-    "02-smil": ([0, .5, 2.5, 5.25], "trigger"),
-    "03-css": ([0, .25, 1.5, 4], None),
+    "02-smil": ([0, 0.5, 0.999, 1, 1.001, 2.5, 5.25], "trigger"),
+    "03-css": ([0, 0.25, 1.5, 1.999, 2, 2.001, 4], None),
     "04-text-foreign": ([0], None),
     "05-filter": ([0], None),
     "06-script": ([0, 1, 2], "button"),
-    "07-ball": ([0, .75, 1.5, 2.25], None),
-    "08-pelican": ([0, .4, .8, 1.2, 1.44, 4.8], None, (960, 720)),
+    "07-ball": ([0, 0.75, 1.5, 2.25, 2.999, 3, 3.001], None),
+    # Seek to the exact loop before the nearby frames. Chromium may reuse cloud
+    # edge pixels between 4.799 and 4.8 even on the original SVG.
+    "08-pelican": ([0, 0.4, 0.8, 1.2, 1.439, 1.44, 1.441, 4.8, 4.799, 4.801], None, (960, 720)),
 }
 
 
@@ -40,8 +47,14 @@ class RenderTest(unittest.TestCase):
         page = self.browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.route("**/*", lambda route: route.fulfill(body=svg, content_type="image/svg+xml")
-                   if route.request.url == url else route.abort())
+        page.route(
+            "**/*",
+            lambda route: (
+                route.fulfill(body=svg, content_type="image/svg+xml")
+                if route.request.url == url
+                else route.abort()
+            ),
+        )
         frames = {}
 
         def shot(key):
@@ -66,17 +79,24 @@ class RenderTest(unittest.TestCase):
                 await new Promise(resolve => requestAnimationFrame(() => resolve()));
             }""")
             for t in times:
-                page.evaluate("""t => {
+                page.evaluate(
+                    """t => {
                     document.documentElement.setCurrentTime(t);
                     for (const animation of document.getAnimations()) animation.currentTime = t * 1000;
-                }""", t)
-                # SVG exposes the playhead as a single-precision float.
-                self.assertAlmostEqual(page.evaluate("document.documentElement.getCurrentTime()"), t, delta=1e-6)
+                }""",
+                    t,
+                )
+                # Chromium quantizes the single-precision playhead to microseconds.
+                self.assertAlmostEqual(
+                    page.evaluate("document.documentElement.getCurrentTime()"), t, delta=2e-6
+                )
                 shot(t)
             if click:
                 page.dispatch_event("#" + click, "click")
                 shot("click")
-                self.assertIsNotNone(ImageChops.difference(frames[times[-1]], frames["click"]).getbbox())
+                self.assertIsNotNone(
+                    ImageChops.difference(frames[times[-1]], frames["click"]).getbbox()
+                )
             if len(times) > 1:
                 self.assertIsNotNone(ImageChops.difference(frames[0], frames[times[1]]).getbbox())
             self.assertEqual(errors, [])
@@ -86,18 +106,50 @@ class RenderTest(unittest.TestCase):
 
     def test_pixels(self):
         self.assertEqual(set(CASES), {p.stem for p in EXAMPLES.glob("*.vela")})
+        evidence = {"browser": "Chromium " + self.browser.version, "cases": {}}
         for name, schedule in CASES.items():
             with self.subTest(pair=name):
-                expected = self.capture((EXAMPLES / f"{name}.svg").read_bytes(), *schedule)
-                actual = self.capture(compile_svg((EXAMPLES / f"{name}.vela").read_text()), *schedule)
-                for point in expected:
-                    diff = ImageChops.difference(expected[point], actual[point])
-                    self.assertIsNone(diff.getbbox(), f"{name} at {point}, RGB difference bounds")
+                reference = (EXAMPLES / f"{name}.svg").read_bytes()
+                expected = self.capture(reference, *schedule)
+                pretty = (EXAMPLES / f"{name}.vela").read_bytes().decode()
+                optimized = (
+                    (EXAMPLES.parent / "benchmarks" / "optimized" / f"{name}.vela")
+                    .read_bytes()
+                    .decode()
+                )
+                variants = {
+                    "pretty": pretty,
+                    "compact": format_source(pretty, True),
+                    "optimized": optimized,
+                }
+                hashes = {}
+                captured = {}
+                for variant, source in variants.items():
+                    svg = compile_svg(source, strict_refs=True)
+                    self.assertTrue(equivalent(svg, reference))
+                    digest = hashlib.sha256(svg).hexdigest()
+                    hashes[variant] = digest
+                    if digest not in captured:
+                        captured[digest] = self.capture(svg, *schedule)
+                    actual = captured[digest]
+                    for point in expected:
+                        diff = ImageChops.difference(expected[point], actual[point])
+                        self.assertIsNone(
+                            diff.getbbox(), f"{name} {variant} at {point}, RGB difference bounds"
+                        )
+                evidence["cases"][name] = {
+                    "reference_sha256": hashlib.sha256(reference).hexdigest(),
+                    "outputs": hashes,
+                    "frames": list(expected),
+                    "click": schedule[1],
+                    "viewport": schedule[2] if len(schedule) > 2 else [420, 240],
+                    "max_rgb_difference": 0,
+                }
                 # A moving arrow alone cannot verify that the other animations ran.
                 if name == "02-smil":
-                    self.assertNotEqual(actual[0].getpixel((40, 40)), actual[.5].getpixel((40, 40)))
+                    self.assertNotEqual(actual[0].getpixel((40, 40)), actual[0.5].getpixel((40, 40)))
                     self.assertNotEqual(actual[0].getpixel((170, 25)), actual[2.5].getpixel((170, 25)))
-                    self.assertNotEqual(actual[0].getpixel((30, 170)), actual[.5].getpixel((30, 170)))
+                    self.assertNotEqual(actual[0].getpixel((30, 170)), actual[0.5].getpixel((30, 170)))
                     self.assertEqual(actual["click"].getpixel((322, 85)), (168, 85, 247))
                 elif name == "06-script":
                     self.assertEqual(actual["click"].getpixel((120, 65)), (8, 174, 148))
@@ -106,9 +158,13 @@ class RenderTest(unittest.TestCase):
                     self.assertIsNone(ImageChops.difference(actual[0], actual[4.8]).getbbox())
                     # Track the webbed foot and amber reflector, independent of the scenery.
                     for point, color in [((462, 568), (255, 192, 68)), ((593, 579), (255, 184, 63))]:
-                        self.assertNotEqual(actual[0].getpixel(point), actual[.4].getpixel(point))
-                        self.assertIn(color, [actual[t].getpixel(point) for t in (0, .4)])
-                print(f"{name}: {len(expected)} identical frames")
+                        self.assertNotEqual(actual[0].getpixel(point), actual[0.4].getpixel(point))
+                        self.assertIn(color, [actual[t].getpixel(point) for t in (0, 0.4)])
+                print(
+                    f"{name}: {len(expected)} identical frames, {len(captured)} distinct compilations"
+                )
+        if os.getenv("VELA_RENDER_EVIDENCE") and len(evidence["cases"]) == len(CASES):
+            Path(os.environ["VELA_RENDER_EVIDENCE"]).write_text(json.dumps(evidence, indent=2) + "\n")
 
 
 if __name__ == "__main__":

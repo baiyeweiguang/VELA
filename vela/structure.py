@@ -1,4 +1,5 @@
 """Resolve declarations before expanding SVG shorthand, regardless of attribute order."""
+
 from .lexer import Token
 from .model import SVG, XML, XMLNS, Attribute, Element
 
@@ -35,9 +36,8 @@ def declaration(name: str) -> bool:
 def bind(scope: dict[str, str], key: Token, value: Token) -> None:
     prefix = key.value.partition(":")[2]
     uri = value.value
-    if (prefix == "xmlns" or uri == XMLNS or (prefix == "xml") != (uri == XML)
-            or (prefix and not uri)):
-        raise value.error(f"非法命名空间绑定 {key.value}={uri!r}")
+    if prefix == "xmlns" or uri == XMLNS or (prefix == "xml") != (uri == XML) or (prefix and not uri):
+        raise value.error(f"非法命名空间绑定 {key.value}={uri!r}", "E_NAMESPACE")
     scope[prefix] = uri
 
 
@@ -46,12 +46,13 @@ def expand(scope: dict[str, str], token: Token, attribute=False) -> tuple[str, s
     if not sep:
         return ("" if attribute else scope.get("", "")), prefix
     if prefix not in scope:
-        raise token.error(f"未声明命名空间前缀 '{prefix}'")
+        raise token.error(f"未声明命名空间前缀 '{prefix}'", "E_NAMESPACE")
     return scope[prefix], local
 
 
-def element(tag: Token, args: list[Token], named: list[tuple[Token, Token]],
-            parent: dict[str, str] | None) -> tuple[Element, dict[str, str]]:
+def element(
+    tag: Token, args: list[Token], named: list[tuple[Token, Token]], parent: dict[str, str] | None
+) -> tuple[Element, dict[str, str]]:
     root = parent is None
     scope = {"xml": XML} if root else parent
     attrs = []
@@ -59,7 +60,7 @@ def element(tag: Token, args: list[Token], named: list[tuple[Token, Token]],
     for key, value in named:
         if declaration(key.value):
             if key.value in declarations:
-                raise key.error(f"重复声明 {key.value}")
+                raise key.error(f"重复声明 {key.value}", "E_NAMESPACE")
             if not declarations:
                 scope = scope.copy()
             declarations.add(key.value)
@@ -70,7 +71,7 @@ def element(tag: Token, args: list[Token], named: list[tuple[Token, Token]],
 
     uri, local = expand(scope, tag)
     if root and (uri, local) != (SVG, "svg"):
-        raise tag.error("根元素必须是 SVG 命名空间中的 svg")
+        raise tag.error("根元素必须是 SVG 命名空间中的 svg", "E_XML")
     signature = SIGNATURES.get(local) if uri == SVG else None
     seen = set()
     if args:
@@ -78,8 +79,10 @@ def element(tag: Token, args: list[Token], named: list[tuple[Token, Token]],
             raise args[0].error(f"{tag.value} 不支持位置参数，请使用具名属性")
         if len(args) != len(signature):
             at = args[len(signature)] if len(args) > len(signature) else tag
-            raise at.error(f"{tag.value} 需要 0 或 {len(signature)} 个位置参数"
-                           f" ({' '.join(signature)})，实际收到 {len(args)} 个")
+            raise at.error(
+                f"{tag.value} 需要 0 或 {len(signature)} 个位置参数"
+                f" ({' '.join(signature)})，实际收到 {len(args)} 个"
+            )
         for name, arg in zip(signature, args):
             seen.add(("", name))
             attrs.append(Attribute(name, arg.value, arg.offset))
@@ -90,7 +93,7 @@ def element(tag: Token, args: list[Token], named: list[tuple[Token, Token]],
         else:
             expanded = expand(scope, key, attribute=True)
             if expanded in seen:
-                raise key.error(f"属性 {key.value} 重复或与位置参数冲突")
+                raise key.error(f"属性 {key.value} 重复或与位置参数冲突", "E_DUP_ATTR")
             seen.add(expanded)
             namespace = expanded[0]
         attrs.append(Attribute(key.value, value.value, key.offset, namespace))

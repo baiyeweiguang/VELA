@@ -1,0 +1,7 @@
+{"case_id": "blink", "program": "../examples/programs/blink.vela", "svg": "../examples/programs/blink.svg"}
+{"case_id": "branches", "program": "../examples/programs/branches.vela", "svg": "../examples/programs/branches.svg"}
+{"case_id": "curve", "program": "../examples/programs/curve.vela", "svg": "../examples/programs/curve.svg"}
+{"case_id": "insertion", "program": "../examples/programs/insertion.vela", "svg": "../examples/programs/insertion.svg"}
+{"case_id": "pen", "program": "../examples/programs/pen.vela", "svg": "../examples/programs/pen.svg"}
+{"case_id": "rotate", "program": "../examples/programs/rotate.vela", "svg": "../examples/programs/rotate.svg"}
+{"case_id": "ticks", "program": "../examples/programs/ticks.vela", "svg": "../examples/programs/ticks.svg"}

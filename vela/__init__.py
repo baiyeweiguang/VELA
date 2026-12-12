@@ -1,11 +1,24 @@
-"""Deterministic VELA 0.1 → SVG compiler."""
+"""VELA 0.2 → SVG."""
+
+from .compiler import Compiler, compile_svg, parse
+from .formatting import format_source
+from .importer import import_svg
 from .model import Document, VelaError
-from .parser import Parser, parse
+from .optimizer import optimize
+from .parser import Parser
+from .runtime import Limits
 from .serializer import serialize
 
-
-def compile_svg(source: str) -> bytes:
-    return serialize(parse(source))
-
-
-__all__ = ["Document", "Parser", "VelaError", "compile_svg", "parse", "serialize"]
+__all__ = [
+    "Compiler",
+    "Document",
+    "Limits",
+    "Parser",
+    "VelaError",
+    "compile_svg",
+    "parse",
+    "serialize",
+    "format_source",
+    "import_svg",
+    "optimize",
+]

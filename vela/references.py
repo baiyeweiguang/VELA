@@ -1,13 +1,26 @@
 """Advisory checks for common local fragment and SMIL references. No fetching."""
+
 import re
 from urllib.parse import unquote
 
 from .model import SVG, XLINK, XML, Element, Literal
 
 URL_ATTRS = {
-    "fill", "stroke", "clip-path", "mask", "filter", "cursor", "marker",
-    "marker-start", "marker-mid", "marker-end", "style", "color-profile",
-    "shape-inside", "shape-subtract", "offset-path",
+    "fill",
+    "stroke",
+    "clip-path",
+    "mask",
+    "filter",
+    "cursor",
+    "marker",
+    "marker-start",
+    "marker-mid",
+    "marker-end",
+    "style",
+    "color-profile",
+    "shape-inside",
+    "shape-subtract",
+    "offset-path",
 }
 # Skip CSS comments and quoted literals outside url(). Escaped CSS identifiers
 # and dynamically constructed URLs need a CSS engine and are out of scope.
@@ -55,6 +68,7 @@ class References:
 
     def close(self, node: Element) -> None:
         if node.local == "style" and node.namespace == SVG:
-            css = "".join(n.value for n in node.children
-                          if isinstance(n, Literal) and n.kind in ("text", "cdata"))
+            css = "".join(
+                n.value for n in node.children if isinstance(n, Literal) and n.kind in ("text", "cdata")
+            )
             self.css(css, node.offset)

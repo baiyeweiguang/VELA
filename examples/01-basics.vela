@@ -1,4 +1,4 @@
-!vela 0.1;
+!vela 0.2;
 svg "0 0 320 180" {
   defs {
     linearGradient 0% 0% 100% 0% id=paint {
@@ -18,8 +18,10 @@ svg "0 0 320 180" {
     use #dot x=90 y=60 color=white;
   }
   text 160 140 text-anchor=middle font-size=18 fill=white {
-    "Hello ";
-    tspan font-weight=bold { "A"; }
+    !text "Hello ";
+    tspan font-weight=bold {
+      !text A;
+    }
   }
 }
-
+!text "\n";

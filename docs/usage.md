@@ -1,127 +1,98 @@
-# VELA 0.1 编译器使用与测试
+# 使用 VELA 0.2
 
-## 编译 SVG
+## 编译与诊断
 
-在项目根目录用 Python 3.10 或更高版本运行以下命令。编译器只依赖标准库。
+从项目根目录运行。编译、检查、导入和格式化只需要 Python 3.10 或更高版本。运行 `python -m pip install .` 后也可使用 `vela` 命令。
 
 ```bash
-python3 -m vela examples/07-ball.vela -o ball.svg
+python -m vela compile examples/08-pelican.vela -o pelican.svg --manifest pelican.json
+python -m vela check examples/05-filter.vela --strict-refs
+python -m vela steps examples/05-filter.vela --snapshot-dir snapshots
+python -m vela import-svg examples/02-smil.svg --fidelity exact -o smil.vela
+python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-用浏览器打开 `ball.svg` 查看动画。编译器不加载外部资源，也不执行脚本。浏览器可能执行 SVG 中的脚本和事件处理代码，请在隔离环境中打开来源不明的文件。
+省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize` 省略 `-o` 时写标准输出。文件输出在完整处理成功后原子替换。`check` 成功时不输出图形。默认报告重复 ID 和未解析的本地引用，`--strict-refs` 在文档结束时把它们视为错误。引用检查覆盖常见 `href`、`url(#id)` 和 SMIL 时间引用。不会读取外部资源或推断脚本构造的引用。
 
-| 使用方式 | 调用命令 |
+诊断含错误码、文件、行列、片段和可用的调用链及输出节点。`--json-errors` 以 JSON Lines 写入标准错误。位置按 Unicode 码点计算，行列从 1 开始，源码偏移从 0 开始。
+
+| 错误码 | 检查项 |
 | --- | --- |
-| 在项目根目录直接运行 | `python3 -m vela input.vela -o output.svg` |
-| 在项目根目录执行 `python3 -m pip install .` 后使用 | `vela input.vela -o output.svg` |
-| 使用单文件发行包 | `python3 vela.pyz input.vela -o output.svg` |
+| `E_VERSION`、`E_PARSE`、`E_UNSUPPORTED` | 版本头、文法、未支持的构造 |
+| `E_NAME`、`E_UNINITIALIZED`、`E_TYPE` | 绑定、初始化、数据类型 |
+| `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
+| `E_SVG_VALUE`、`E_DUP_ATTR` | 插入值和重复属性 |
+| `E_NAMESPACE`、`E_XML`、`E_REFERENCE` | 前缀、XML 合法性、静态引用 |
+| `E_BUDGET` | 预算耗尽或取消 |
 
-省略输入路径或传入 `-` 时，编译器从标准输入读取 UTF-8。省略 `-o` 时，SVG 写入标准输出。诊断信息写入标准错误。退出码 `0` 表示成功，`1` 表示编译或检查失败，`2` 表示命令行用法或文件读写错误。
+## 执行、步骤与来源
 
-## 检查文档
+解析器先解析所有分支和声明，构造计算与视觉语法树。解释器在词法作用域中运行程序，生成具体 XML 节点。属性在节点头求值时固定。命名空间解析完成后再展开 SVG 位置参数。序列化器按原顺序输出节点，不添加缩进文本。
 
-```bash
-python3 -m vela --check examples/07-ball.vela
-python3 -m vela --check --strict-refs examples/05-filter.vela
-python3 -m vela --steps examples/05-filter.vela
-```
+`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。
 
-- `--check` 检查完整文档并尝试序列化，不写出 SVG。检查范围包括语法、命名空间、位置参数和重复属性。路径几何、CSS 和脚本语义交由运行环境处理。
-- `--strict-refs` 将文档结束时仍未解析的本地引用及重复 ID 视为错误。默认模式下，两者只产生警告。
-- `--steps` 在完整节点头、叶节点、文本、特殊节点、闭合块和文档末尾分别输出一行 JSON。出错时可读取之前已经通过检查的步骤。
+`--manifest` 记录源码和输出 SHA-256、解释器版本、平台、限制、执行步数、输出大小、前序节点来源和宏调用偏移。编译器不会执行输出中的 CSS、JavaScript 或 SMIL，`runtime_checked` 保持 `false`。打开来源不明的 SVG 前应检查脚本及外部引用。
 
-例如，[滤镜样例](../examples/05-filter.vela)先使用 `filter="url(#shadow)"`，再定义 `filter id=shadow`。前者会使 `shadow` 出现在 `pending` 列表中，后者会将它移除。最终所有本地引用都能解析，因此严格检查通过。
+| 参数 | 默认上限 |
+| --- | ---: |
+| `--max-steps` | 5,000,000 |
+| `--max-depth` | 256 次调用 |
+| `--max-array` | 单个数组或对象 1,000,000 项 |
+| `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |
+| `--max-nodes` | 100,000 个节点 |
+| `--max-output` | 33,554,432 字节 |
+| `--max-allocation` | 268,435,456 字节的累计分配估算 |
 
-引用检查识别 `href`、XLink `href`、常用绘制属性和样式中的简单 `url(#id)`，以及 SMIL `begin`、`end` 中常见的同步与事件引用。`dependencies` 仅反映这些静态引用的状态。外部资源、动态脚本、复杂 CSS 转义和基准 URI 需要在宿主环境中检查。`runtime_checked` 为 `false`。
+计步规则第 1 版对语句、表达式、调用、循环、字符串和数组批量处理计费。分配预算采用解释器内部估算，实际进程内存还包括解析树、Python 运行时和输出缓存。极深嵌套还受 Python 栈限制。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
 
-### 定位错误
+## XML 导入与格式化
 
-```bash
-printf '!vela 0.1;\nsvg { circle 10 30 4 r=10; }\n' | python3 -m vela --check
-```
+`import-svg` 保留元素及属性 QName、命名空间声明、属性字符串、所有子节点顺序、混合文本、显式空白、注释、CDATA 和 PI。导入器实际编译并重新解析输出，核对结构。比较忽略属性排列、引号选择、实体写法和空元素写法。XML 声明不作为 PI，XML 换行按解析规则标准化。读取源字节或属性顺序的脚本可能观察到序列化差异。
 
-```text
-<stdin>:2:22: error: 属性 r 重复或与位置参数冲突
-  svg { circle 10 30 4 r=10; }
-                       ^
-```
+结构化导入拒绝 DTD。需要保留这类整文时，在版本头后单独写 `!raw-svg` 字符串。此模式标记为 `opaque`，跳过结构和引用检查。格式化器按解析器记录的词法单元排版，移除 VELA 源码注释，保留字符串与显式 XML 注释。
 
-行、列从 1 开始，列按 Unicode 码点计数。这里第三个位置参数 `4` 已经指定半径。要将半径设为 10，可改写为 `circle 10 30 10;`。
-
-### 导出前缀快照
+## 精确优化
 
 ```bash
-printf '!vela 0.1; svg { g { circle r=4;' | python3 -m vela --snapshot
+python -m pip install '.[bench]'
+python -m vela bench prepare
+python -m vela optimize examples/08-pelican.vela --encoding o200k_base -o small.vela
+python -m vela compile small.vela -o small.svg
 ```
 
-`--snapshot` 在完整节点边界临时闭合尚未结束的块。未写完的字符串、参数不足的节点头、缺少分号的叶节点仍然会报错。快照允许前向引用，不能与 `--strict-refs` 同用。
+`bench prepare` 下载并校验分词数据，默认放在当前目录 `.cache/vela-tokenizers`。可设置 `VELA_TOKENIZERS` 指向其他目录。之后离线计数。静态输入的优化器尝试复用分号序列、字符串、相同子树和属性集合。每次比较完整源码的 Token 数并重新编译，只采用结构相同且成本降低的候选。算法按顺序搜索，不能保证全局最短。含计算语句的程序只比较原文和紧凑排版，避免重排副作用。
 
 ## Python 接口
 
 ```python
-from vela import Parser, compile_svg, parse, serialize
-
-source = "!vela 0.1; svg { use #dot; circle r=3 id=dot; }"
-assert compile_svg(source) == serialize(parse(source))
-
-parser = Parser(source)
-for step in parser.steps():
-    print(step.kind, step.name, sorted(parser.references.pending))
-    preview = serialize(parser.document)
-```
-
-每份输入创建一个 `Parser` 实例。`step.offset` 是从 0 开始的源字符串字符位置。`parse` 返回文档树，`serialize` 和 `compile_svg` 返回字节串。
-
-结构化文档输出 UTF-8。序列化时保留属性是否存在、属性的字符串值、命名空间和子节点顺序。只写出显式文本，不额外插入缩进或末尾换行。XML 的引号、实体拼写、空元素写法和属性排列可以不同。
-
-`!raw-svg` 用于传递整份 XML 源文。编译器检查外层语法和输出编码，按 XML 声明编码，未声明时使用 UTF-8。内部 XML 不参与结构或引用检查，对应的 `structure_valid` 和 `dependencies` 为 `null`。
-
-## 统计样例字符数
-
-从项目根目录运行以下代码可复现 [README 中的对比](../README.md#样例字符数对比)。按 UTF-8 解码后计算 Unicode 码点数，保留原有空白、换行和注释。
-
-```python
 from pathlib import Path
-from vela import compile_svg
+from vela import Compiler, Limits, VelaError, compile_svg, format_source, import_svg, optimize
 
-for path in sorted(Path("examples").glob("*.vela")):
-    source = path.read_bytes().decode("utf-8")
-    reference = path.with_suffix(".svg").read_bytes().decode("utf-8")
-    compiled = compile_svg(source).decode("utf-8")
-    print(path.stem, len(source), len(reference), len(compiled))
+source = import_svg(Path("examples/07-ball.svg").read_bytes())
+compact = format_source(source, compact=True)
+svg_bytes = compile_svg(compact, strict_refs=True)
+short = optimize(compact, encoding="o200k_base")
+
+vm = Compiler(short, limits=Limits(steps=100_000), cancel=lambda: False)
+try:
+    output = vm.compile()
+    manifest = vm.manifest(output)
+except VelaError as error:
+    print(error.diagnostic(short, "short.vela"))
 ```
 
-每行依次列出样例名、VELA 源文件字符数、配对 SVG 文件字符数、重新编译的 SVG 字符数。前七份配对 SVG 文件末尾都有一个换行符，字符数比编译输出多 1。鹈鹕样例的配对 SVG 与编译输出逐字节相同。
+每次构造一个 `Compiler` 实例。`on_step(event, document)` 在步骤处同步调用，传入当前文档。需要历史快照时请在回调内调用 `serialize(document)` 保存字节。`cancel` 返回真时终止。`Parser(source).parse()` 返回源语法树，`parse(source)` 返回执行后的 XML 树。
 
-## 验证
-
-运行结构与命令行测试。
+## 测试与复现
 
 ```bash
-python3 -m unittest discover -s tests -v
+python -m pip install '.[bench,render]'
+python -m vela bench prepare
+python -m unittest discover -v
+VELA_RENDER_EVIDENCE=benchmarks/results/render.json python -m tests.render
+python -m vela bench repr --manifest benchmarks/pairs.jsonl --render-evidence benchmarks/results/render.json --out benchmarks/results/repr.jsonl
+python -m vela bench repr --manifest benchmarks/programs.jsonl --out benchmarks/results/programs.jsonl
+python -m vela bench generate --config benchmarks/api.json --tasks benchmarks/tasks.jsonl --out benchmarks/results/dry-run.jsonl
 ```
 
-运行浏览器渲染测试需要 Playwright、Pillow 和 Chromium。已有系统 `chromium` 时可跳过浏览器安装。
-
-```bash
-python3 -m pip install playwright pillow
-python3 -m playwright install chromium
-python3 -m tests.render
-```
-
-结构测试使用独立的 XML DOM 解析器比较编译输出和配对 SVG，检查前缀、命名空间、属性存在性与值、有序文本、注释、CDATA 及处理指令，忽略属性排列。
-
-渲染测试在 Chromium 中分别加载两份 SVG，拦截外部请求，按下表的时间和事件采样，逐像素比较 RGB 值。前七组视口为 420 × 240，第 08 组为 960 × 720，设备像素比均为 1。测试禁用 Chromium 的局部栅格化，以避免跳转动画时间后静态路径边缘出现抗锯齿差异。
-
-| 样例 | 主要覆盖 | 采样时刻（秒）及事件 |
-| --- | --- | --- |
-| [01](../examples/01-basics.vela) | 线性渐变、裁剪、复用、混合文本 | 0 |
-| [02](../examples/02-smil.vela) | 属性、变换、同步起点、mpath、set | 0、0.5、2.5、5.25，随后点击 trigger |
-| [03](../examples/03-css.vela) | CSS 关键帧与运动路径 | 0、0.25、1.5、4 |
-| [04](../examples/04-text-foreign.vela) | XHTML、自定义命名空间、空白和特殊节点 | 0 |
-| [05](../examples/05-filter.vela) | 几何、径向渐变、滤镜链、XLink 前向引用 | 0 |
-| [06](../examples/06-script.vela) | 内联路径动画、JavaScript 事件 | 0、1、2，随后点击 button |
-| [07](../examples/07-ball.vela) | 循环移动的圆和文字 | 0、0.75、1.5、2.25 |
-| [08 鹈鹕骑行](../examples/08-pelican.vela) · [SVG 动画](../examples/08-pelican.svg) | 脚蹼踩踏、车轮旋转、围巾路径变形、眨眼与首尾衔接 | 0、0.4、0.8、1.2、1.44、4.8 |
-
-完整运行会比较 8 组文档结构和 26 对画面。第 08 组还检查脚蹼和车轮反光片的位置变化，并比较第 0 秒和第 4.8 秒的画面，验证循环首尾衔接。
+Node.js 用于计算结果对照。浏览器测试优先使用系统 Chromium，也可预先运行 `python -m playwright install chromium`。缺少 Node.js 或词表时，相关单元测试标为跳过。渲染测试仅加载已审查的项目样例并拦截外部请求。详见[基准报告](benchmarks.md)。

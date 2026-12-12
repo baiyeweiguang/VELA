@@ -1,0 +1,6 @@
+!vela 0.2;
+const pen={fill:"none",stroke:"black","stroke-width":2};
+svg {
+  circle 20 20 10 ...pen;
+  rect 40 10 20 20 ...pen;
+}

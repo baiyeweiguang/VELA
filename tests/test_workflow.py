@@ -1,0 +1,208 @@
+import json
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from vela import Compiler, VelaError, compile_svg, format_source, import_svg, optimize
+from vela.__main__ import main
+from vela.bench import lines, summarize
+from vela.importer import equivalent
+from vela.model import SVG
+from vela.token_count import asset, tokenizer
+
+from .test_compiler import EXAMPLES, HEADER
+
+ROOT = EXAMPLES.parent
+BENCH = ROOT / "benchmarks"
+READY = asset("o200k_base").is_file()
+
+
+class ConversionTests(unittest.TestCase):
+    def test_unicode_and_whitespace(self):
+        result = compile_svg(HEADER + r'!text "\r\n";svg x=$("\u{1F600}");')
+        self.assertTrue(result.startswith(b"\r\n<svg"))
+        self.assertIn("😀", result.decode())
+        data = f'<svg xmlns="{SVG}">汉字 <g></svg>'
+        with self.assertRaises(VelaError) as error:
+            import_svg(data)
+        self.assertEqual(error.exception.offset, data.index("</svg>") + 2)
+
+    def test_xml_roundtrip(self):
+        for original in [
+            f'<s:svg xmlns:s="{SVG}"><circle/><s:circle/><s:g xmlns="urn:x"><circle/></s:g></s:svg>',
+            f' \n<!--comment--><?p x?><svg xmlns="{SVG}">\n  <function class="x" __proto__="foo"/>\n'
+            "<text>abc &amp; x <tspan> 嗨 </tspan> end<![CDATA[&]]><![CDATA[]]></text>\t</svg> \n",
+            f'<svg xmlns="{SVG}" opacity=".10" xml:space="preserve" r="-0.00" a="&#10;&#9;&#13;">'
+            '<path d="M1e-3 2L30-1Z"/><f:foo xmlns:f="urn:a" f:a="v" a="v" /></svg>',
+            f'<svg xmlns="{SVG}" a="http://example.org" b="$x" c="//server">'
+            '<style>p { color: red; }</style><script onclick="missing()">noJs()</script></svg>',
+            f'<svg xmlns="{SVG}" xmlns:x="urn:p"><g xmlns=""><circle/> <x:g/> </g></svg>',
+        ]:
+            for compact in (True, False):
+                with self.subTest(original=original, compact=compact):
+                    source = import_svg(original, compact=compact)
+                    self.assertTrue(equivalent(original, compile_svg(source)))
+                    if "<function" in original:
+                        self.assertIn('"function" "class"=x __proto__=foo;', source)
+        self.assertFalse(equivalent(f'<svg xmlns="{SVG}"/>', f'<svg xmlns="{SVG}"/>\n'))
+        self.assertFalse(equivalent(f'<svg xmlns="{SVG}"/>', f'<svg xmlns="{SVG}" xmlns:p="urn:p"/>'))
+
+    def test_dtd_and_raw(self):
+        payload = f'<!DOCTYPE svg SYSTEM "file:///never-read"><svg xmlns="{SVG}"/>'
+        with self.assertRaises(VelaError):
+            import_svg(payload)
+        vm = Compiler(HEADER + "!raw-svg " + json.dumps(payload) + ";")
+        svg = vm.compile()
+        self.assertEqual(svg, payload.encode())
+        self.assertTrue(vm.manifest(svg)["opaque"])
+
+    def test_fixtures(self):
+        for source in sorted(EXAMPLES.glob("*.vela")):
+            with self.subTest(pair=source.name):
+                xml = source.with_suffix(".svg").read_bytes()
+                pretty = import_svg(xml)
+                self.assertEqual(pretty, source.read_text())
+                optimized = (BENCH / "optimized" / source.name).read_text()
+                for variant in (pretty, format_source(pretty, True), optimized):
+                    output = compile_svg(variant, strict_refs=True)
+                    self.assertTrue(equivalent(xml, output))
+
+    def test_format_lexical(self):
+        text = (
+            HEADER
+            + r'''
+        // comments do not affect literal content
+        const v = 3;
+        const t = v + +v;
+        function f(x) {return x - -v;}
+        const o = { n: 2 };
+        /* closed */ svg a=http://example.org b="1 + 2" c=$(f(t)) z=$(o.n) {
+          script { !text """ // comment
+            let x = "hello  spaces"; """; }
+          !text $(`z ${v + 2} / ${f(2)}`);
+        }'''
+        )
+        for compact in (True, False):
+            result = format_source(text, compact)
+            self.assertEqual(compile_svg(text), compile_svg(result))
+            self.assertIn("hello  spaces", result)
+            self.assertIn("http://example.org", result)
+
+    def test_cli_steps_atomic_failure(self):
+        with TemporaryDirectory() as dirname:
+            folder = Path(dirname)
+            src = folder / "test.vela"
+            svg = folder / "test.svg"
+            info = folder / "manifest.json"
+            src.write_text(HEADER + "macro m(){g;}svg{m();}")
+            self.assertEqual(main(["compile", str(src), "-o", str(svg), "--manifest", str(info)]), 0)
+            self.assertEqual(json.loads(info.read_text())["origins"][1]["calls"][0][0], "m")
+            original = svg.read_bytes()
+            src.write_text(HEADER + "macro m(){g;missing();}svg{use #x;m();}")
+            with patch("sys.stderr", new_callable=StringIO) as errors:
+                self.assertEqual(main(["compile", str(src), "-o", str(svg), "--json-errors"]), 1)
+                self.assertEqual(json.loads(errors.getvalue())["code"], "E_NAME")
+                self.assertEqual(svg.read_bytes(), original)
+                with redirect_stdout(StringIO()) as output:
+                    self.assertEqual(main(["steps", str(src), "--snapshot-dir", str(folder)]), 1)
+            events = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertEqual(
+                [e["kind"] for e in events], ["syntax", "computed", "reference_pending", "node"]
+            )
+            self.assertEqual(
+                Path(events[-1]["snapshot"]).read_bytes(), compile_svg(HEADER + "svg{use #x;}")
+            )
+
+    def test_summary_exclusions(self):
+        info = summarize(
+            [
+                {
+                    "case_id": "bad",
+                    "eligible": False,
+                    "failure": "bad input",
+                    "opaque": False,
+                    "exclusion": "bad input",
+                }
+            ]
+        )
+        self.assertEqual(info["inputs"], info["failed"])
+        self.assertEqual(info["excluded"], {"bad": "bad input"})
+
+
+@unittest.skipUnless(READY, "run vela bench prepare for real tokenizer tests")
+class BenchmarkTests(unittest.TestCase):
+    def test_actual_tokenizer(self):
+        count, meta = tokenizer("o200k_base")
+        self.assertEqual(count((EXAMPLES / "08-pelican.svg").read_text()), 11274)
+        self.assertLessEqual(count((ROOT / "docs/model-guide.md").read_text().rstrip()), 800)
+        self.assertEqual(meta["library"], "tiktoken/0.14.0")
+
+    def test_all_passes(self):
+        count, _ = tokenizer("o200k_base")
+        text = (EXAMPLES / "08-pelican.vela").read_text()
+        report = []
+        short = optimize(text, report=report)
+        self.assertEqual(short, (BENCH / "optimized/08-pelican.vela").read_text())
+        self.assertEqual({r["pass"] for r in report}, {"string", "macro", "attributes", "sequence"})
+        self.assertTrue(all(r["saved"] > 0 for r in report))
+        self.assertEqual(
+            count(format_source(text, True)) - count(short), sum(r["saved"] for r in report)
+        )
+        self.assertTrue(equivalent(compile_svg(text), compile_svg(short)))
+
+    def test_optimizer_namespace_and_state(self):
+        subtree = '<circle __proto__="v" long-attr="some-long-value" fill="orchid"/>'
+        content = '<g xmlns="urn:x">' + subtree * 6 + '</g><g xmlns="">' + subtree * 6 + "</g>"
+        data = f'<svg xmlns="{SVG}">{content}</svg>'
+        short = optimize(import_svg(data))
+        self.assertTrue(equivalent(compile_svg(short), data))
+        self.assertNotIn('"__proto__":', short)
+        stateful = HEADER + "let x=0;function next(){return x++;}svg{g x=$(next());g x=$(next());}"
+        self.assertIn("function next", optimize(stateful))
+
+    def test_generation_mock_and_dry_run(self):
+        args = ["bench", "generate", "--config", str(BENCH / "api.json")]
+        with TemporaryDirectory() as directory:
+            task = Path(directory) / "task.jsonl"
+            out = Path(directory) / "out.jsonl"
+            task.write_text('{"case_id":"x","prompt":"test"}\n')
+            args += ["--out", str(out), "--tasks", str(task)]
+            with patch("vela.generation.request") as request, redirect_stdout(StringIO()):
+                self.assertEqual(main(args), 0)
+                request.assert_not_called()
+            self.assertTrue(
+                all(row["api_usage"] is None and row["repair_count"] is None for row in lines(out))
+            )
+
+            def reply(_, messages):
+                text = "invalid"
+                if len(messages) > 2:
+                    text = (
+                        f'<svg xmlns="{SVG}"/>'
+                        if "only SVG" in messages[0]["content"]
+                        else HEADER + "svg;"
+                    )
+                return {
+                    "choices": [{"message": {"content": text}}],
+                    "usage": {
+                        "total_tokens": 12,
+                        "prompt_tokens": 10,
+                        "completion_tokens": 2,
+                        "prompt_tokens_details": {"cached_tokens": 5},
+                    },
+                }
+
+            with (
+                patch.dict("os.environ", {"OPENAI_API_KEY": "test-only"}),
+                patch("vela.generation.request", side_effect=reply),
+                redirect_stdout(StringIO()),
+            ):
+                self.assertEqual(main(args + ["--live"]), 0)
+            self.assertEqual(len(list(lines(out))), 10)
+            for entry in json.loads(out.with_suffix(".summary.json").read_text()).values():
+                self.assertEqual(entry["total_usage"]["total_tokens"], 24)
+                self.assertEqual(entry["first_success_rate"], 0)
+                self.assertEqual(entry["final_success_rate"], 1)

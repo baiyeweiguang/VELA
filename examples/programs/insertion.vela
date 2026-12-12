@@ -1,0 +1,6 @@
+!vela 0.2;
+const cx=20;
+svg "0 0 100 100" {
+  circle $cx 40 6 fill=red;
+  rect 30 10 20 15 stroke-width=2 fill=none;
+}

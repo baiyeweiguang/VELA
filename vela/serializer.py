@@ -1,4 +1,5 @@
 """XML serialization without indentation, attribute inference or evaluation."""
+
 import re
 from collections.abc import Iterator
 
@@ -21,7 +22,11 @@ def _markup(node: Literal) -> str:
 
 
 def _parts(document: Document) -> Iterator[str]:
-    stack = list(reversed(document.nodes))
+    # Character references are not legal outside the root. The compiler has
+    # already restricted these nodes to XML whitespace.
+    stack = [
+        n.value if isinstance(n, Literal) and n.kind == "text" else n for n in reversed(document.nodes)
+    ]
     while stack:
         item = stack.pop()
         if isinstance(item, str):

@@ -1,0 +1,11 @@
+!vela 0.2;
+const pen={fill:"none",stroke:"navy","stroke-width":2};
+macro mark(x) {
+  circle $x 25 8 ...pen {
+    animate r values=$([8,12,8].join(";")) dur=2s repeatCount=indefinite;
+  }
+}
+svg "0 0 100 50" {
+  for (const x of [20,50,80]) { mark(x); }
+  text 50 47 text-anchor=middle { !text "Pulse"; }
+}

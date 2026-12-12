@@ -1,4 +1,5 @@
 """VELA's XML tree. Offsets are zero-based Unicode character indices in source."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -10,9 +11,36 @@ XLINK = "http://www.w3.org/1999/xlink"
 
 
 class VelaError(ValueError):
-    def __init__(self, offset: int, message: str):
+    def __init__(self, offset: int, message: str, code: str = "E_PARSE"):
         super().__init__(message)
         self.offset = offset
+        self.code = code
+        self.stack: tuple[tuple[str, int], ...] = ()
+        self.origin: tuple[str, int] | None = None
+
+    def diagnostic(self, source: str, filename="<input>") -> dict:
+        import re
+        from bisect import bisect_right
+
+        lines = [0] + [m.end() for m in re.finditer(r"\r\n?|\n", source)]
+
+        def location(at):
+            line = bisect_right(lines, at)
+            return {"line": line, "column": at - lines[line - 1] + 1, "offset": at}
+
+        pos = location(self.offset)
+        start = lines[pos["line"] - 1]
+        end = lines[pos["line"]] if pos["line"] < len(lines) else len(source)
+        return {
+            **pos,
+            "file": str(filename),
+            "code": self.code,
+            "message": str(self),
+            "snippet": source[start:end].rstrip("\r\n"),
+            "runtime_checked": False,
+            "calls": [{"name": name, **location(at)} for name, at in self.stack],
+            "node": {"name": self.origin[0], **location(self.origin[1])} if self.origin else None,
+        }
 
 
 @dataclass(frozen=True)
@@ -47,10 +75,3 @@ class Element:
 @dataclass
 class Document:
     nodes: list[Element | Literal] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class Step:
-    kind: str
-    name: str
-    offset: int

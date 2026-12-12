@@ -1,8 +1,10 @@
-!vela 0.1;
-svg "0 0 360 220" width=360 height=220 style="--accent:#2563eb" {
-  title { "CSS text is preserved without conversion"; }
+!vela 0.2;
+svg "0 0 360 220" width=360 height=220 style=--accent:#2563eb {
+  title {
+    !text "CSS text is preserved without conversion";
+  }
   style {
-    """
+    !text """
 @keyframes turn {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
@@ -25,11 +27,12 @@ svg "0 0 360 220" width=360 height=220 style="--accent:#2563eb" {
 }
 """;
   }
-  rect 0 0 360 220 fill="#f8fafc";
-  rect 30 30 48 48 rx=8 class=spinner;
-  path "M32 172 C116 94 244 94 328 172" fill=none stroke="#cbd5e1" stroke-width=2;
-  circle 0 0 8 class=traveler fill="#e11d48";
+  rect 0 0 360 220 fill=#f8fafc;
+  rect 30 30 48 48 rx=8 "class"=spinner;
+  path "M32 172 C116 94 244 94 328 172" fill=none stroke=#cbd5e1 stroke-width=2;
+  circle 0 0 8 "class"=traveler fill=#e11d48;
   text 16 208 font-family=sans-serif font-size=12 {
-    "CSS keyframes and motion-path properties stay as CSS.";
+    !text "CSS keyframes and motion-path properties stay as CSS.";
   }
 }
+!text "\n";

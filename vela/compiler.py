@@ -1,0 +1,320 @@
+"""Execution and XML commit boundaries. No filesystem, network or script engine."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import platform
+import sys
+from dataclasses import asdict, dataclass
+
+from .lexer import Token, check_name
+from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
+from .parser import Parser
+from .references import References
+from .runtime import Jump, Runtime
+from .serializer import ATTRIBUTE, _markup, serialize
+from .structure import declaration, element
+from .values import decimal
+
+VERSION = "0.2"
+BACKEND = f"vela-interpreter/1 {platform.python_implementation()}/{platform.python_version()}"
+TOP = {"xml": XML, "": SVG}
+
+
+@dataclass
+class Sink:
+    nodes: list
+    lexical: dict | None
+    actual: dict
+    root: bool
+    visible: bool
+
+    def batch(self):
+        return Sink([], self.lexical, self.actual, self.root, False)
+
+
+def special(kind, target, value, at, root):
+    if kind in ("comment", "pi", "cdata") and "\r" in value:
+        raise VelaError(at, f"!{kind} 不允许 CR", "E_XML")
+    if kind == "comment" and ("--" in value or value.endswith("-")):
+        raise VelaError(at, "XML 注释不能含 -- 或以 - 结尾", "E_XML")
+    if kind == "pi" and "?>" in value or kind == "cdata" and "]]>" in value:
+        raise VelaError(at, f"!{kind} 含非法终结符", "E_XML")
+    if root and (kind == "cdata" or kind == "text" and value.strip(" \n\t\r")):
+        raise VelaError(at, "根外只能出现 XML 空白、注释或 PI", "E_XML")
+    return Literal(kind, value, at, target)
+
+
+def reconcile(node, parent):
+    """Preserve template names under a caller with different prefix bindings."""
+    actual = parent.copy()
+    declared = set()
+    required = {node.name.partition(":")[0] if ":" in node.name else "": node.namespace}
+    for attr in node.attributes:
+        if declaration(attr.name):
+            prefix = attr.name.partition(":")[2]
+            actual[prefix] = attr.value
+            declared.add(prefix)
+        elif ":" in attr.name:
+            prefix = attr.name.split(":")[0]
+            if required.setdefault(prefix, attr.namespace) != attr.namespace:
+                raise VelaError(attr.offset, f"前缀 {prefix} 冲突", "E_NAMESPACE")
+    for prefix, uri in required.items():
+        if actual.get(prefix, "") != uri:
+            if prefix in declared:
+                raise VelaError(node.offset, f"前缀 {prefix} 冲突", "E_NAMESPACE")
+            key = "xmlns" + (":" + prefix if prefix else "")
+            node.attributes.append(Attribute(key, uri, node.offset, XMLNS))
+            actual[prefix] = uri
+    return actual
+
+
+class Compiler(Runtime):
+    def __init__(self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None):
+        super().__init__(limits, cancel)
+        self.source = source
+        self.strict_refs = strict_refs
+        self.on_step = on_step
+        self.document = Document()
+        self.references = References()
+        self.origins = {}
+        self.locations = {}
+        self.root_count = self.node_count = self.byte_count = 0
+        self.opaque = False
+
+    def event(self, kind, name, at):
+        if self.on_step:
+            self.on_step(
+                {
+                    "kind": kind,
+                    "name": name,
+                    "offset": at,
+                    "pending": sorted(self.references.pending),
+                    "steps": self.steps,
+                    "opaque": self.opaque,
+                    "runtime_checked": False,
+                },
+                self.document,
+            )
+
+    def reserve(self, at, count):
+        self.byte_count += count
+        if self.byte_count > self.limits.output:
+            raise VelaError(at, "超出 SVG 字节预算", "E_BUDGET")
+
+    def svg_value(self, value, at):
+        if isinstance(value, float) and math.isfinite(value):
+            value = decimal(value)
+        if not isinstance(value, str):
+            raise VelaError(at, "SVG 值必须是字符串或有限 Number", "E_SVG_VALUE")
+        if len(value) > self.limits.string:
+            raise VelaError(at, "SVG 值过长", "E_BUDGET")
+        self.charge(at, 1 + len(value) // 64, 96)
+        token = Token("string", value, at)
+        token.check_xml()
+        return token
+
+    def head(self, tag, fields, env, sink):
+        args, named = [], []
+        for source, key, expr in fields:
+            v = self.eval(expr, env)
+            if source == "spread":
+                if not isinstance(v, dict):
+                    raise VelaError(expr.at, "属性展开需要普通对象", "E_TYPE")
+                self.charge(expr.at, len(v), 96 * len(v))
+                for key, value in v.items():
+                    name = Token("word", key, expr.at)
+                    check_name(name)
+                    named.append((name, self.svg_value(value, expr.at)))
+            elif source == "named":
+                named.append((key, self.svg_value(v, expr.at)))
+            else:
+                args.append(self.svg_value(v, expr.at))
+        node, scope = element(tag, args, named, sink.lexical)
+        actual = reconcile(node, sink.actual)
+        if sink.root and (node.namespace, node.local) != (SVG, "svg"):
+            raise tag.error("需要 SVG 命名空间的 svg 根元素", "E_XML")
+        self.reserve(tag.offset, len(tag.value.encode()) + 3)
+        for a in node.attributes:
+            self.reserve(
+                a.offset, len(a.name.encode()) + len(a.value.translate(ATTRIBUTE).encode()) + 4
+            )
+        return node, scope, actual
+
+    def register(self, node, complete=True):
+        if not isinstance(node, Element):
+            return
+        before = set(self.references.pending) if self.on_step else None
+        stack = [node]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, Element):
+                self.references.register(item)
+                if complete:
+                    self.references.close(item)
+                    stack.extend(reversed(item.children))
+        if before is not None:
+            for ref in sorted(self.references.pending.keys() - before):
+                self.event("reference_pending", ref, self.references.pending[ref])
+
+    def validate_roots(self, sink, nodes, at):
+        if sink.root and sink.visible:
+            count = sum(isinstance(n, Element) for n in nodes)
+            if self.root_count + count > 1:
+                raise VelaError(at, "只能输出一个根元素", "E_XML")
+            self.root_count += count
+
+    def commit(self, sink, batch, name, at):
+        if not batch.nodes:
+            return
+        self.validate_roots(sink, batch.nodes, at)
+        sink.nodes.extend(batch.nodes)
+        if sink.visible:
+            for child in batch.nodes:
+                self.register(child)
+            self.event("node", name, at)
+
+    def expand(self, fn, env, sink, at):
+        batch = sink.batch()
+        batch.lexical = fn.scope if fn.scope is not None else TOP
+        try:
+            self.execute(fn.body, env, batch)
+        except Jump as jump:
+            if jump.kind != "return":
+                raise VelaError(at, "无效的跨宏跳转", "E_CONTROL_FLOW")
+        self.commit(sink, batch, fn.name, at)
+
+    def emit(self, stmt, env, sink):
+        at, args = stmt.at, stmt.args
+        name = args[0].value if stmt.kind == "element" else "!" + args[0]
+        self.charge(at, size=320 + len(self.stack) * 8)
+        self.node_count += 1
+        if self.node_count > self.limits.nodes:
+            raise VelaError(at, "超出节点预算", "E_BUDGET")
+        try:
+            if stmt.kind == "literal":
+                kind, target, value = args
+                v = self.svg_value(self.eval(value, env), value.at)
+                node = special(kind, target, v.value, at, sink.root)
+                self.reserve(
+                    at, len((v.value if sink.root and kind == "text" else _markup(node)).encode())
+                )
+                children = None
+            else:
+                tag, fields, children = args
+                node, scope, actual = self.head(tag, fields, env, sink)
+            self.validate_roots(sink, [node], at)
+            calls = tuple(self.stack)
+            self.origins[id(node)] = calls
+            self.locations[at] = (name, at, calls)
+            if isinstance(node, Element):
+                for attr in node.attributes:
+                    self.locations[attr.offset] = (name, at, calls)
+            sink.nodes.append(node)
+            if sink.visible:
+                self.register(node, complete=False)
+            if children is not None:
+                try:
+                    self.execute(children, env, Sink(node.children, scope, actual, False, sink.visible))
+                finally:
+                    if node.children:
+                        self.reserve(at, len(name.encode()) + 2)
+                if sink.visible:
+                    self.references.close(node)
+            if sink.visible:
+                self.event("node", name, at)
+        except VelaError as exc:
+            if not exc.origin:
+                exc.origin = (name, at)
+            raise
+
+    @property
+    def warnings(self):
+        refs = self.references
+        issues = [(offset, f"重复 ID {name!r}") for name, offset in refs.duplicates]
+        issues.extend((offset, f"未解析引用 #{name}") for name, offset in refs.pending.items())
+        results = []
+        for offset, message in issues:
+            error = VelaError(offset, message, "E_REFERENCE")
+            if offset in self.locations:
+                name, at, error.stack = self.locations[offset]
+                error.origin = (name, at)
+            results.append(error)
+        return results
+
+    def compile(self):
+        # CPython 3.11+ can use heap frames for deep mixed control/XML blocks.
+        # Leave native-stack implementations at their interpreter safety limit.
+        previous = sys.getrecursionlimit()
+        if sys.implementation.name == "cpython" and sys.version_info >= (3, 11):
+            sys.setrecursionlimit(max(previous, 8192))
+        try:
+            return self._compile()
+        finally:
+            if previous != sys.getrecursionlimit():
+                sys.setrecursionlimit(previous)
+
+    def _compile(self):
+        self.charge(0, 0, len(self.source) * 4)
+        program = Parser(self.source).parse()
+        self.opaque = bool(program.code and program.code[0].kind == "raw")
+        self.event("syntax", "", 0)
+        try:
+            if self.opaque:
+                raw = program.code[0]
+                self.document.nodes.append(Literal("raw-svg", raw.args[0], raw.at))
+            else:
+                self.execute(
+                    program, self.globals, Sink(self.document.nodes, None, {"xml": XML}, True, True)
+                )
+                if self.root_count != 1:
+                    raise VelaError(len(self.source), "缺少 svg 根元素", "E_XML")
+                if self.strict_refs and self.warnings:
+                    raise self.warnings[0]
+            output = serialize(self.document)
+            if len(output) > self.limits.output:
+                raise VelaError(len(self.source), "超出 SVG 字节预算", "E_BUDGET")
+            self.event("document", "", len(self.source))
+            return output
+        except RecursionError:
+            raise VelaError(len(self.source), "超出解释器嵌套限制", "E_BUDGET") from None
+
+    def manifest(self, output):
+        origins = []
+        stack = list(reversed(self.document.nodes))
+        while stack:
+            node = stack.pop()
+            name = node.name if isinstance(node, Element) else "!" + node.kind
+            origins.append(
+                {"name": name, "offset": node.offset, "calls": self.origins.get(id(node), ())}
+            )
+            if isinstance(node, Element):
+                stack.extend(reversed(node.children))
+        return {
+            "syntax": VERSION,
+            "backend": BACKEND,
+            "platform": platform.platform(),
+            "serialization": "opaque" if self.opaque else "XML 1.0 / UTF-8 / compact",
+            "step_version": 1,
+            "limits": asdict(self.limits),
+            "steps": self.steps,
+            "source_sha256": hashlib.sha256(self.source.encode()).hexdigest(),
+            "output_sha256": hashlib.sha256(output).hexdigest(),
+            "output_bytes": len(output),
+            "opaque": self.opaque,
+            "runtime_checked": False,
+            "origins": origins,
+            "pending": sorted(self.references.pending),
+            "duplicates": self.references.duplicates,
+        }
+
+
+def compile_svg(source, **options):
+    return Compiler(source, **options).compile()
+
+
+def parse(source, **options):
+    compiler = Compiler(source, **options)
+    compiler.compile()
+    return compiler.document

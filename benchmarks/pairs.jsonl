@@ -1,0 +1,8 @@
+{"case_id": "01-basics", "svg": "../examples/01-basics.svg", "pretty": "../examples/01-basics.vela"}
+{"case_id": "02-smil", "svg": "../examples/02-smil.svg", "pretty": "../examples/02-smil.vela"}
+{"case_id": "03-css", "svg": "../examples/03-css.svg", "pretty": "../examples/03-css.vela"}
+{"case_id": "04-text-foreign", "svg": "../examples/04-text-foreign.svg", "pretty": "../examples/04-text-foreign.vela"}
+{"case_id": "05-filter", "svg": "../examples/05-filter.svg", "pretty": "../examples/05-filter.vela"}
+{"case_id": "06-script", "svg": "../examples/06-script.svg", "pretty": "../examples/06-script.vela"}
+{"case_id": "07-ball", "svg": "../examples/07-ball.svg", "pretty": "../examples/07-ball.vela"}
+{"case_id": "08-pelican", "svg": "../examples/08-pelican.svg", "pretty": "../examples/08-pelican.vela"}

@@ -1,0 +1,30 @@
+!vela 0.2;
+function midpoint(a,b) {
+  return [(a[0]+b[0])/2,(a[1]+b[1])/2];
+}
+function distance(p,a,b) {
+  const dx=b[0]-a[0];
+  const dy=b[1]-a[1];
+  const d=dx*dx+dy*dy;
+  const u=d===0?0:Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/d));
+  return Math.sqrt((p[0]-a[0]-u*dx)**2+(p[1]-a[1]-u*dy)**2);
+}
+function sample(a,b,c,d,eps,out) {
+  if (Math.max(distance(b,a,d),distance(c,a,d))<=eps) {
+    out.push(d);
+    return;
+  }
+  const ab=midpoint(a,b);
+  const bc=midpoint(b,c);
+  const cd=midpoint(c,d);
+  const l=midpoint(ab,bc);
+  const r=midpoint(bc,cd);
+  const m=midpoint(l,r);
+  sample(a,ab,l,m,eps,out);
+  sample(m,r,cd,d,eps,out);
+}
+const points=[[0,0]];
+sample(points[0],[0,8],[8,8],[8,0],1,points);
+svg "-1 -1 10 9" {
+  polyline $(points.map(p=>p.join(",")).join(" ")) fill=none stroke=#1e6091 stroke-width=.2;
+}

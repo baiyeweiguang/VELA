@@ -1,4 +1,5 @@
 """A small on-demand scanner. Classify words as names or atoms in context."""
+
 import json
 import re
 from dataclasses import dataclass
@@ -18,8 +19,7 @@ QNAME = re.compile(f"{NCNAME}(?::{NCNAME})?")
 XML_NAME = re.compile(f"[:{START}][:{REST}]*")
 INVALID_XML = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
-SPACE = re.compile(r"[ \t\r\n]*")
-WORD = re.compile(r'[^ \t\r\n{};="]+')
+
 DECODER = json.JSONDecoder()
 
 
@@ -29,68 +29,125 @@ class Token:
     value: str
     offset: int
 
-    def error(self, message: str) -> VelaError:
-        return VelaError(self.offset, message)
+    def error(self, message: str, code="E_PARSE") -> VelaError:
+        return VelaError(self.offset, message, code)
 
     def check_xml(self) -> None:
         bad = INVALID_XML.search(self.value)
         if bad:
-            raise self.error(f"XML 1.0 非法字符 U+{ord(bad[0]):04X}")
+            raise self.error(f"XML 1.0 非法字符 U+{ord(bad[0]):04X}", "E_XML")
+
+
+IDENT = re.compile(r"(?:[^\W\d]|\$)[\w$]*")
+NUMBER = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?", re.ASCII)
+SPACE = re.compile(r"(?:\s+|//[^\n\r]*|/\*.*?\*/)*", re.S)
+OPER = re.compile(r"\.\.\.|===|!==|=>|\+\+|--|\*\*|&&|\|\||[+\-*/!<>=]=|\?\.|.", re.S)
+BARE = re.compile(r'[^ \t\r\n{};="]+')
+ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "f": "\f", "b": "\b", "v": "\v", "0": "\0"}
+
+
+def check_name(token: Token):
+    if not QNAME.fullmatch(token.value):
+        raise token.error(f"无效的 XML QName {token.value!r}", "E_XML")
+
+
+def js_chunk(source: str, start: int, quote: str):
+    """Decode a JS string or one template chunk. Leave the next expression unread."""
+    pos = start + 1
+    out = []
+    while pos < len(source):
+        c = source[pos]
+        pos += 1
+        if c == quote:
+            return "".join(out), pos, False
+        if quote == "`" and c == "$" and source.startswith("{", pos):
+            return "".join(out), pos + 1, True
+        if c in "\r\n":
+            if quote != "`":
+                raise VelaError(pos - 1, "字符串中出现换行")
+            pos += int(c == "\r" and source.startswith("\n", pos))
+            c = "\n"
+        if c == "\\":
+            if pos == len(source):
+                break
+            c = source[pos]
+            pos += 1
+            if c in "\r\n":
+                pos += int(c == "\r" and source.startswith("\n", pos))
+                continue
+            if c == "u" and source.startswith("{", pos):
+                digits = re.match(r"\{([0-9a-fA-F]{1,6})\}", source[pos:])
+                if not digits or int(digits[1], 16) > 0x10FFFF:
+                    raise VelaError(pos, "无效的 Unicode 码点")
+                c = chr(int(digits[1], 16))
+                pos += digits.end()
+            elif c in "xu":
+                end = pos + (2 if c == "x" else 4)
+                if end > len(source) or not re.fullmatch("[0-9a-fA-F]+", source[pos:end]):
+                    raise VelaError(pos, "无效的转义")
+                c, pos = chr(int(source[pos:end], 16)), end
+            elif c.isdigit() and (c != "0" or source[pos : pos + 1].isdigit()):
+                raise VelaError(pos - 1, "不支持八进制转义", "E_UNSUPPORTED")
+            else:
+                c = ESCAPES.get(c, c)
+        out.append(c)
+    raise VelaError(start, "字符串未结束")
 
 
 class Lexer:
+    """Two lexical modes with a common source cursor. Record syntax for fmt."""
+
     def __init__(self, source: str):
         self.source = source
         self.pos = int(source.startswith("\ufeff"))
+        self.pieces = []
 
-    def peek(self) -> str:
+    def skip(self):
         self.pos = SPACE.match(self.source, self.pos).end()
-        return self.source[self.pos:self.pos + 1]
+        if self.source.startswith("/*", self.pos):
+            raise VelaError(self.pos, "块注释未结束")
+        return self.pos
 
-    def take(self) -> Token:
-        ch = self.peek()
-        start = self.pos
-        if not ch:
-            return Token("eof", "", start)
-        if ch in "{};=":
-            self.pos += 1
-            return Token(ch, ch, start)
-        if ch != '"':
-            word = WORD.match(self.source, start)
-            self.pos = word.end()
-            return Token("word", word[0], start)
+    def emit(self, end, role="js"):
+        word = self.source[self.pos : end]
+        self.pieces.append((word, role))
+        self.pos = end
+        return word
 
+    def peek(self):
+        p = self.skip()
+        if p == len(self.source):
+            return ""
+        return (
+            IDENT.match(self.source, p) or NUMBER.match(self.source, p) or OPER.match(self.source, p)
+        )[0]
+
+    def take(self, expected=None, role="js"):
+        word = self.peek()
+        if not word or expected is not None and word != expected:
+            raise VelaError(self.pos, f"需要 {expected or '表达式'}，读到 {word or '文件尾'}")
+        return self.emit(self.pos + len(word), role)
+
+    def accept(self, word, role="js"):
+        if self.peek() == word:
+            return self.take(word, role)
+
+    def xml_token(self, role, pattern=BARE):
+        start = self.skip()
         if self.source.startswith('"""', start):
             end = self.source.find('"""', start + 3)
             if end < 0:
-                raise VelaError(start, '三引号字符串缺少结束标记 """')
-            value = self.source[start + 3:end]
-            self.pos = end + 3
-        else:
+                raise VelaError(start, "三引号字符串未结束")
+            value = self.emit(end + 3, role)[3:-3]
+            return Token("string", value, start)
+        if self.source.startswith('"', start):
             try:
-                value, self.pos = DECODER.raw_decode(self.source, start)
+                value, end = DECODER.raw_decode(self.source, start)
             except json.JSONDecodeError as error:
                 raise VelaError(error.pos, f"JSON 字符串无效 ({error.msg})") from None
-        return Token("string", value, start)
-
-    def expect(self, symbol: str) -> None:
-        token = self.take()
-        if token.kind != symbol:
-            raise token.error(f"需要 '{symbol}'")
-
-    def string(self) -> Token:
-        token = self.take()
-        if token.kind != "string":
-            raise token.error("需要双引号或三引号字符串")
-        return token
-
-
-def check_name(token: Token) -> None:
-    if token.kind != "word" or not QNAME.fullmatch(token.value):
-        raise token.error(f"无效的 XML QName {token.value!r}")
-
-
-def check_value(token: Token) -> None:
-    if token.kind != "string" and not (token.kind == "word" and ATOM.fullmatch(token.value)):
-        raise token.error("需要属性值或位置参数，含特殊字符的值请用双引号包围")
-    token.check_xml()
+            self.emit(end, role)
+            return Token("string", value, start)
+        match = pattern.match(self.source, start)
+        if not match:
+            raise VelaError(start, "缺少名称或值")
+        return Token("word", self.emit(match.end(), role), start)

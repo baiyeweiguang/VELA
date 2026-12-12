@@ -1,0 +1,11 @@
+!vela 0.2;
+const open="M-21 0C-21 -28 21 -28 21 0C21 28 -21 28 -21 0Z";
+const closed="M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z";
+const blink=[open,open,closed,closed,open,open,closed,closed,open,open];
+svg {
+  path $open {
+    animate d values=$(blink.join(";"))
+      keyTimes="0;.284;.30;.311;.328;.776;.792;.804;.821;1"
+      dur=4.8s repeatCount=indefinite;
+  }
+}

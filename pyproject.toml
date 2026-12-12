@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vela-svg"
-version = "0.1.0"
+version = "0.2.0"
 description = "Deterministic VELA to SVG compiler"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -15,6 +15,7 @@ vela = "vela.__main__:main"
 
 [project.optional-dependencies]
 render = ["Pillow", "playwright"]
+bench = ["tiktoken==0.14.0", "tokenizers==0.23.3"]
 
 [tool.setuptools]
 packages = ["vela"]

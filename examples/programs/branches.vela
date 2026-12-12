@@ -1,0 +1,18 @@
+!vela 0.2;
+const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
+function spread(depth) { return 20+depth; }
+macro bud() {
+  circle 0 0 3 fill=#e86f47;
+}
+macro branch(depth,len,angle) {
+  if (depth===0) { bud(); return; }
+  line 0 0 0 $(-len) ...ink stroke-width=$(depth*0.8);
+  for (const side of [-1,1]) {
+    g transform=$(`translate(0 ${-len}) rotate(${angle(depth)*side})`) {
+      branch(depth-1,len*.76,angle);
+    }
+  }
+}
+svg "-120 -165 240 180" {
+  branch(5,48,spread);
+}

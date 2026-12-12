@@ -1,19 +1,29 @@
-!vela 0.1;
+!vela 0.2;
 svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=round {
-  title { "鹈鹕的海岸骑行"; }
-  desc { "一只系着红围巾的白鹈鹕骑着自行车，沿着有灯塔和帆船的海岸公路前行。"; }
+  title {
+    !text "鹈鹕的海岸骑行";
+  }
+  desc {
+    !text "一只系着红围巾的白鹈鹕骑着自行车，沿着有灯塔和帆船的海岸公路前行。";
+  }
   defs {
     linearGradient 0 0 0 1 id=sky {
-      stop 0 #74d2e8; stop .65 #b7ebef; stop 1 #ffefc6;
+      stop 0 #74d2e8;
+      stop .65 #b7ebef;
+      stop 1 #ffefc6;
     }
     linearGradient 0 0 0 1 id=sea {
-      stop 0 #65d2d9; stop 1 #20acb9;
+      stop 0 #65d2d9;
+      stop 1 #20acb9;
     }
     linearGradient 0 0 0 1 id=road {
-      stop 0 #f9d9a5; stop .66 #ffe9b9; stop 1 #ffda92;
+      stop 0 #f9d9a5;
+      stop .66 #ffe9b9;
+      stop 1 #ffda92;
     }
     linearGradient 0 0 0 1 id=sun {
-      stop 0 #fffbd3; stop 1 #ffdf87;
+      stop 0 #fffbd3;
+      stop 1 #ffdf87;
     }
     g id=gull fill=none stroke=#36778c stroke-width=3.7 {
       path "M-20 -4 Q-10 -8 0 3 Q5 -7 19 -10";
@@ -30,13 +40,11 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
     g id=roadmarks {
       path "M65 556l-2 17 M305 556l-2 17 M545 556l-2 17" stroke=#d4996d stroke-width=3;
       path "M68 556l-2 17 M308 556l-2 17 M548 556l-2 17" stroke=#ffd49e stroke-width=3;
-
       path "M20 678h188 M380 678h188" stroke=#fff8d9 stroke-width=10;
       path "M42 618h31 M127 639h13 M260 652h70 M390 599h15 M435 599h64 M583 631h31 M675 641h10 M275 605h14" stroke=#e7b576 stroke-width=4 opacity=.7;
       path "M106 598h92 M224 598h9 M446 650h37 M523 624h75 M79 656h6" stroke=#fff5d1 stroke-width=5;
     }
   }
-
   !comment "海湾";
   rect 0 0 960 405 fill="url(#sky)";
   circle 148 135 97 fill=#fff3bb opacity=.2;
@@ -65,7 +73,9 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
   path "M0 460Q111 448 226 462T460 464T740 465T960 473V550H0" fill=#2eb6c3 opacity=.6;
   path "M0 512Q111 500 226 512T460 514T740 516T960 515V550H0" fill=#1a9fac opacity=.55;
   g {
-    use #ripples;use #ripples x=480;use #ripples x=960;
+    use #ripples;
+    use #ripples x=480;
+    use #ripples x=960;
     animateTransform transform translate from="0 0" to="-480 0" dur=4.8s repeatCount=indefinite;
   }
   g transform="translate(105 404)" {
@@ -81,7 +91,6 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
     }
     path "M-56 11h90m12 0h14m-64 9h-27" stroke=#fff5db stroke-width=4;
   }
-
   !comment "岬角和灯塔";
   g transform="translate(862 0)" {
     path "M-86 378Q-73 341 -45 348Q-43 333 -18 338L41 315L86 320L108 317V393H-86Z" fill=#3b8e99;
@@ -106,7 +115,9 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
   path "M0 565H960" stroke=#e8af7f stroke-width=19;
   path "M0 577H960" stroke=#ffc991 stroke-width=5;
   g fill=none {
-    use #roadmarks;use #roadmarks x=720;use #roadmarks x=1440;
+    use #roadmarks;
+    use #roadmarks x=720;
+    use #roadmarks x=1440;
     animateTransform transform translate from="0 0" to="-720 0" dur=1.2s repeatCount=indefinite;
   }
   g stroke=#fffef3 stroke-width=4 fill=none {
@@ -124,7 +135,6 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
   ellipse 473 647 302 15 fill=#bd7544 opacity=.22;
   ellipse 288 645 66 6 fill=#865751 opacity=.35;
   ellipse 663 645 66 6 fill=#865751 opacity=.35;
-
   !comment "车轮外半径约为 114.6，路面每转后移 720";
   defs {
     g id=wheel fill=none {
@@ -171,7 +181,6 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
     path "M288 530L405 393L588 393L470 533Z M395 366L470 533 M582 356L610 428Q633 501 663 530" id=frame;
     path "M163 530A125 125 0 0 1 382 448 M568 449A125 125 0 0 1 770 466" id=guards;
   }
-
   g transform="translate(288 530)" {
     g {
       use #wheel;
@@ -184,7 +193,6 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
       animateTransform transform rotate from=0 to=360 dur=1.2s repeatCount=indefinite;
     }
   }
-
   !comment "远侧腿，髋和膝的角度由踏板位置确定";
   g transform="translate(395 336)" stroke=#193749 stroke-width=4.6 {
     g {
@@ -192,18 +200,17 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
       g transform="translate(118 0)" {
         g {
           animateTransform transform rotate values="88.64;93.83;98.65;102.99;106.75;109.82;112.11;113.51;113.96;113.45;112.01;109.68;106.56;102.77;98.40;93.56;88.35;82.86;77.16;71.33;65.45;59.60;53.88;48.40;43.34;38.90;35.37;33.07;32.30;33.16;35.53;39.11;43.59;48.69;54.18;59.91;65.77;71.65;77.47;83.16;88.64" dur=1.6s repeatCount=indefinite;
-          path "M0 -13Q36 -8 68 -10Q90 -14 127 -7Q139 0 128 8Q109 6 83 10Q67 14 54 10L0 14Q-18 0 0 -13Z" fill="#e57d2b";
-          path "M1 7Q32 2 65 6Q73 8 87 5L116 4L87 8Q70 12 54 8L0 12Z" fill="#ba552e" stroke=none;
+          path "M0 -13Q36 -8 68 -10Q90 -14 127 -7Q139 0 128 8Q109 6 83 10Q67 14 54 10L0 14Q-18 0 0 -13Z" fill=#e57d2b;
+          path "M1 7Q32 2 65 6Q73 8 87 5L116 4L87 8Q70 12 54 8L0 12Z" fill=#ba552e stroke=none;
           path "M57 -7Q62 -3 60 1 M69 -8Q74 -4 72 1 M112 -7L113 -1" fill=none stroke=#be622b stroke-width=2.7;
         }
       }
-      path "M27 -18Q74 -17 118 -13Q132 -11 131 3Q129 17 112 14L26 22Z" fill="#e57d2b";
+      path "M27 -18Q74 -17 118 -13Q132 -11 131 3Q129 17 112 14L26 22Z" fill=#e57d2b;
       path "M118 -4L104 -4" stroke=#ffdb70 stroke-width=4;
-      path "M-10 -31C14 -34 48 -33 72 -17Q82 -8 70 -5Q82 9 63 9Q71 23 52 24Q25 32 -7 27" fill="#b6d6dd";
-      path "M-7 25Q21 29 54 21Q66 20 57 9Q40 22 -5 12Z" fill="#90bccb" stroke=none;
+      path "M-10 -31C14 -34 48 -33 72 -17Q82 -8 70 -5Q82 9 63 9Q71 23 52 24Q25 32 -7 27" fill=#b6d6dd;
+      path "M-7 25Q21 29 54 21Q66 20 57 9Q40 22 -5 12Z" fill=#90bccb stroke=none;
     }
   }
-
   !comment "远侧曲柄与脚蹼";
   g transform="translate(470 533)" {
     g {
@@ -218,7 +225,6 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
       }
     }
   }
-
   !comment "自行车的车架、挡泥板和车把";
   g stroke=#19364d fill=none {
     path "M172 487L288 530 M744 438L663 530L586 435" stroke-width=4;
@@ -259,7 +265,6 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
   }
   use #drivetrain;
   circle 288 530 8 fill=#b9d5cb stroke=#15384b stroke-width=4;
-
   !comment "近侧腿，髋和膝的角度由踏板位置确定";
   g transform="translate(405 337)" stroke=#193749 stroke-width=4.6 {
     g {
@@ -267,18 +272,17 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
       g transform="translate(118 0)" {
         g {
           animateTransform transform rotate values="70.43;64.82;59.36;54.16;49.36;45.15;41.74;39.38;38.29;38.57;40.20;43.02;46.78;51.26;56.24;61.57;67.10;72.74;78.39;83.96;89.38;94.57;99.43;103.88;107.79;111.07;113.61;115.29;116.05;115.86;114.71;112.67;109.82;106.26;102.12;97.49;92.48;87.19;81.70;76.08;70.43" dur=1.6s repeatCount=indefinite;
-          path "M0 -13Q36 -8 68 -10Q90 -14 127 -7Q139 0 128 8Q109 6 83 10Q67 14 54 10L0 14Q-18 0 0 -13Z" fill="#ffad32";
-          path "M1 7Q32 2 65 6Q73 8 87 5L116 4L87 8Q70 12 54 8L0 12Z" fill="#ec7829" stroke=none;
+          path "M0 -13Q36 -8 68 -10Q90 -14 127 -7Q139 0 128 8Q109 6 83 10Q67 14 54 10L0 14Q-18 0 0 -13Z" fill=#ffad32;
+          path "M1 7Q32 2 65 6Q73 8 87 5L116 4L87 8Q70 12 54 8L0 12Z" fill=#ec7829 stroke=none;
           path "M57 -7Q62 -3 60 1 M69 -8Q74 -4 72 1 M112 -7L113 -1" fill=none stroke=#be622b stroke-width=2.7;
         }
       }
-      path "M27 -18Q74 -17 118 -13Q132 -11 131 3Q129 17 112 14L26 22Z" fill="#ffad32";
+      path "M27 -18Q74 -17 118 -13Q132 -11 131 3Q129 17 112 14L26 22Z" fill=#ffad32;
       path "M118 -4L104 -4" stroke=#ffdb70 stroke-width=4;
-      path "M-10 -31C14 -34 48 -33 72 -17Q82 -8 70 -5Q82 9 63 9Q71 23 52 24Q25 32 -7 27" fill="#fffdf2";
-      path "M-7 25Q21 29 54 21Q66 20 57 9Q40 22 -5 12Z" fill="#c7e2e4" stroke=none;
+      path "M-10 -31C14 -34 48 -33 72 -17Q82 -8 70 -5Q82 9 63 9Q71 23 52 24Q25 32 -7 27" fill=#fffdf2;
+      path "M-7 25Q21 29 54 21Q66 20 57 9Q40 22 -5 12Z" fill=#c7e2e4 stroke=none;
     }
   }
-
   !comment "近侧曲柄与脚蹼";
   g transform="translate(470 533)" {
     g {
@@ -294,20 +298,27 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
     }
   }
   circle 470 533 9 stroke=#19364d stroke-width=4 fill=#fff6d7;
-
   !comment "白鹈鹕";
   defs {
     linearGradient 0 0 .32 1 id=plumage {
-      stop 0 #ffffff;stop .6 #fffef1;stop 1 #d5e9e9;
+      stop 0 #ffffff;
+      stop .6 #fffef1;
+      stop 1 #d5e9e9;
     }
     linearGradient 0 .1 .15 1 id=gular {
-      stop 0 #ffbc42;stop .45 #ff9a30;stop 1 #fa6738;
+      stop 0 #ffbc42;
+      stop .45 #ff9a30;
+      stop 1 #fa6738;
     }
     linearGradient 0 0 0 1 id=bill {
-      stop 0 #ffed88;stop .53 #ffca40;stop 1 #ff9c2c;
+      stop 0 #ffed88;
+      stop .53 #ffca40;
+      stop 1 #ff9c2c;
     }
     linearGradient 0 0 .86 .38 id=wing {
-      stop 0 #fdfdf1;stop .84 #ffeeda;stop 1 #bfdfe6;
+      stop 0 #fdfdf1;
+      stop .84 #ffeeda;
+      stop 1 #bfdfe6;
     }
     path "M-21 0C-21 -28 21 -28 21 0C21 28 -21 28 -21 0Z" id=lid {
       animate d values="M-21 0C-21 -28 21 -28 21 0C21 28 -21 28 -21 0Z;M-21 0C-21 -28 21 -28 21 0C21 28 -21 28 -21 0Z;M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z;M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z;M-21 0C-21 -28 21 -28 21 0C21 28 -21 28 -21 0Z;M-21 0C-21 -28 21 -28 21 0C21 28 -21 28 -21 0Z;M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z;M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z;M-21 0C-21 -28 21 -28 21 0C21 28 -21 28 -21 0Z;M-21 0C-21 -28 21 -28 21 0C21 28 -21 28 -21 0Z" keyTimes="0;.284;.30;.311;.328;.776;.792;.804;.821;1" dur=4.8s repeatCount=indefinite;
@@ -327,7 +338,6 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
   g stroke=#17364b stroke-width=5.6 {
     g {
       animateTransform transform rotate values="-1.5 378 353;1 378 353;-1.5 378 353" calcMode=spline keySplines=".4 0 .6 1;.4 0 .6 1" dur=.8s repeatCount=indefinite;
-
       !comment "尾羽";
       g {
         animateTransform transform rotate values="-2 306 298;4 306 298;-2 306 298" calcMode=spline keySplines=".38 0 .62 1;.38 0 .62 1" dur=.8s repeatCount=indefinite;
@@ -380,7 +390,6 @@ svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=roun
       path "M449 180L445 218 M463 180L460 219" stroke=#ffdf9c stroke-width=5;
       path "M383 163Q403 155 412 179Q414 204 391 207Q370 206 371 187Q371 170 383 163Z" fill=#ff5a44;
       path "M382 182Q381 174 389 172" stroke=#ffb566 stroke-width=4.5 fill=none;
-
     }
     !comment "握住车把的翅膀";
     path "M300 269C308 230 362 212 399 248C431 278 447 297 483 296C509 296 525 277 547 281Q571 283 579 303Q580 321 570 324Q563 326 558 318Q550 328 542 320C513 332 491 343 446 343Q363 342 318 302" fill="url(#wing)";

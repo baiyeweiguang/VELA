@@ -1,114 +1,198 @@
-"""Command-line interface for VELA 0.1."""
+"""VELA command line. Only successful builds replace output files."""
+
+from __future__ import annotations
+
 import argparse
-from bisect import bisect_right
 import json
 import os
-from pathlib import Path
 import re
 import sys
 import unicodedata
+from bisect import bisect_right
+from dataclasses import fields
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-from . import Parser, VelaError, serialize
-from .model import Literal
-
-
-class SourceMap:
-    def __init__(self, source: str, path: str):
-        self.source = source
-        self.path = path
-        self.starts = [0] + [m.end() for m in re.finditer(r"\r\n?|\n", source)]
-
-    def location(self, offset: int) -> tuple[int, int]:
-        line = bisect_right(self.starts, offset)
-        return line, offset - self.starts[line - 1] + 1
-
-    def report(self, offset: int, message: str, level="error") -> None:
-        line, col = self.location(offset)
-        start = self.starts[line - 1]
-        end = self.starts[line] if line < len(self.starts) else len(self.source)
-        left, right = max(start, offset - 60), min(end, offset + 80)
-        excerpt = self.source[left:right].rstrip("\r\n").expandtabs(4)
-        prefix = self.source[left:offset].expandtabs(4)
-        width = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1
-                    for c in prefix if not unicodedata.combining(c))
-        print(f"{self.path}:{line}:{col}: {level}: {message}\n"
-              f"  {excerpt}\n  {' ' * width}^", file=sys.stderr)
+from . import (
+    Compiler,
+    Limits,
+    VelaError,
+    format_source,
+    import_svg,
+    optimize,
+    serialize,
+)
+from .compiler import VERSION
 
 
-def print_steps(parser: Parser, source: SourceMap) -> None:
-    for step in parser.steps():
-        line, col = source.location(step.offset)
-        first = parser.document.nodes[0]
-        raw = isinstance(first, Literal) and first.kind == "raw-svg"
-        pending = sorted(parser.references.pending)
-        print(json.dumps({
-            "kind": step.kind, "name": step.name, "line": line, "column": col,
-            "syntax_complete": True, "structure_valid": None if raw else True,
-            "dependencies": None if raw else ("pending" if pending else "resolved"),
-            "pending": pending, "runtime_checked": False,
-        }, ensure_ascii=False), flush=True)
-
-
-def main(argv=None) -> int:
-    cli = argparse.ArgumentParser(prog="vela", description="VELA 0.1 → SVG")
-    cli.add_argument("input", nargs="?", default="-", help=".vela 文件，默认从标准输入读取")
-    cli.add_argument("-o", "--output", help="SVG 输出文件，默认写入标准输出")
-    mode = cli.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="只验证，不写入 SVG")
-    mode.add_argument("--steps", action="store_true", help="按节点边界输出 JSON Lines")
-    mode.add_argument("--snapshot", action="store_true", help="在节点边界临时闭合尚未结束的块")
-    cli.add_argument("--strict-refs", action="store_true", help="本地引用未解析或 ID 重复时返回失败")
-    cli.add_argument("--version", action="version", version="VELA 0.1")
-    args = cli.parse_args(argv)
-    if args.output and (args.check or args.steps):
-        cli.error("--check 和 --steps 不写入 SVG，请移除 -o")
-    if args.strict_refs and args.snapshot:
-        cli.error("--snapshot 允许前向引用，请在完整文档上使用 --strict-refs")
-
-    filename = "<stdin>" if args.input == "-" else args.input
-    try:
-        data = sys.stdin.buffer.read() if args.input == "-" else Path(args.input).read_bytes()
+def atomic(path, data):
+    if path in (None, "-"):
+        sys.stdout.buffer.write(data)
+        return
+    path = Path(path)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
         try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError as error:
-            prefix = data[:error.start].decode("utf-8")
-            SourceMap(prefix, filename).report(len(prefix), "源文件必须是 UTF-8")
-            return 1
-        source = SourceMap(text, filename)
-        parser = Parser(text)
-        if args.steps:
-            print_steps(parser, source)
+            temp.write(data)
+            temp.close()
+            os.replace(temp.name, path)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+
+
+def report(exc, text, filename, level="error", as_json=False):
+    d = exc.diagnostic(text, filename)
+    if as_json:
+        print(json.dumps({**d, "level": level}, ensure_ascii=False), file=sys.stderr)
+        return
+    col = d["column"] - 1
+    start = max(0, col - 60)
+    snippet = d["snippet"][start : col + 80].expandtabs(4)
+    prefix = d["snippet"][start:col].expandtabs(4)
+    width = sum(
+        2 if unicodedata.east_asian_width(c) in "WF" else 1
+        for c in prefix
+        if not unicodedata.combining(c)
+    )
+    print(
+        f"{filename}:{d['line']}:{col + 1}: {level}: {exc.code} {exc}\n  {snippet}\n  {' ' * width}^",
+        file=sys.stderr,
+    )
+    for item in d["calls"] + ([d["node"]] if d["node"] else []):
+        print(f"  → {item['name']} ({filename}:{item['line']}:{item['column']})", file=sys.stderr)
+
+
+def arguments(argv):
+    cli = argparse.ArgumentParser(prog="vela", description=f"VELA {VERSION} → SVG")
+    cli.add_argument("--version", action="version", version=f"VELA {VERSION}")
+    commands = cli.add_subparsers(dest="command", required=True)
+    for name in ("compile", "check", "steps", "import-svg", "fmt", "optimize"):
+        p = commands.add_parser(name)
+        p.add_argument("input", nargs="?", default="-")
+        p.add_argument("--json-errors", action="store_true")
+        if name not in ("check", "steps"):
+            p.add_argument("-o", "--output")
+        if name in ("compile", "check", "steps"):
+            p.add_argument("--strict-refs", action="store_true")
+            p.add_argument("--manifest")
+            for field in fields(Limits):
+                p.add_argument(
+                    "--max-" + field.name, dest="max_" + field.name, type=int, default=field.default
+                )
+        if name == "steps":
+            p.add_argument("--snapshot-dir", type=Path)
+        if name in ("fmt", "import-svg"):
+            p.add_argument("--compact", action="store_true")
+        if name == "import-svg":
+            p.add_argument("--fidelity", choices=["exact"], default="exact")
+        if name == "optimize":
+            p.add_argument("--encoding", default="o200k_base")
+    bench = commands.add_parser("bench").add_subparsers(dest="action", required=True)
+    bench.add_parser("prepare")
+    p = bench.add_parser("repr")
+    p.add_argument("--manifest", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--encoding", default="o200k_base")
+    p.add_argument("--save-dir", type=Path)
+    p.add_argument("--render-evidence", type=Path)
+    p = bench.add_parser("generate")
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--tasks", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--live", action="store_true", help="实际发送 API 请求，默认 dry-run")
+    args = cli.parse_args(argv)
+    destinations = [
+        Path(d).resolve()
+        for d in [
+            getattr(args, "out", None),
+            getattr(args, "output", None),
+            getattr(args, "manifest", None) if args.command != "bench" else None,
+        ]
+        if d and d != "-"
+    ]
+    if len(destinations) != len(set(destinations)):
+        cli.error("输出路径冲突")
+    for key in (
+        "input",
+        "config",
+        "tasks",
+        "render_evidence",
+        "manifest" if args.command == "bench" else "",
+    ):
+        source = getattr(args, key, None)
+        if source and source != "-" and Path(source).resolve() in destinations:
+            cli.error("输入与输出文件不能相同")
+    return args
+
+
+def build(args, text, filename):
+    starts = [0] + [m.end() for m in re.finditer(r"\r\n?|\n", text)]
+    snapshots = 0
+
+    def step(event, doc):
+        nonlocal snapshots
+        p = event["offset"]
+        line = bisect_right(starts, p)
+        event.update(line=line, column=p - starts[line - 1] + 1)
+        if args.snapshot_dir and event["kind"] == "node" and vm.root_count == 1:
+            snapshots += 1
+            args.snapshot_dir.mkdir(parents=True, exist_ok=True)
+            path = args.snapshot_dir / f"{snapshots:06d}.svg"
+            atomic(path, serialize(doc))
+            event["snapshot"] = str(path)
+        print(json.dumps(event, ensure_ascii=False), flush=True)
+
+    vm = Compiler(
+        text,
+        strict_refs=args.strict_refs,
+        limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
+        on_step=step if args.command == "steps" else None,
+    )
+    output = vm.compile()
+    for warning in vm.warnings:
+        report(warning, text, filename, "warning", args.json_errors)
+    if args.manifest:
+        from .bench import provenance
+
+        manifest = {**provenance(), **vm.manifest(output)}
+        manifest["source"] = filename
+        atomic(args.manifest, json.dumps(manifest, indent=2, ensure_ascii=False).encode())
+    if args.command == "compile":
+        atomic(args.output, output)
+
+
+def main(argv=None):
+    args = arguments(argv)
+    filename, text = "<stdin>", ""
+    try:
+        if args.command == "bench":
+            from .bench import run
+
+            return run(args)
+        if args.input != "-":
+            filename = args.input
+        data = sys.stdin.buffer.read() if args.input == "-" else Path(filename).read_bytes()
+        text = data.decode("utf-8")
+        if args.command == "import-svg":
+            result = import_svg(data, compact=args.compact, fidelity=args.fidelity)
+        elif args.command == "fmt":
+            result = format_source(text, compact=args.compact)
+        elif args.command == "optimize":
+            result = optimize(text, args.encoding)
         else:
-            parser.parse(snapshot=args.snapshot)
-        output = serialize(parser.document)
-        refs = parser.references
-        level = "error" if args.strict_refs else "warning"
-        for name, offset in refs.duplicates:
-            source.report(offset, f"重复的 ID {name!r}", level)
-        for name, offset in refs.pending.items():
-            source.report(offset, f"待解析的本地引用 #{name}", level)
-        if args.strict_refs and (refs.pending or refs.duplicates):
-            return 1
-        if not (args.steps or args.check):
-            if args.output in (None, "-"):
-                sys.stdout.buffer.write(output)
-                sys.stdout.buffer.flush()
-            else:
-                target = Path(args.output)
-                if args.input != "-" and target.exists() and target.samefile(args.input):
-                    cli.error("输入与输出文件不能相同")
-                target.write_bytes(output)
+            build(args, text, filename)
+            return 0
+        atomic(args.output, result.encode())
         return 0
-    except VelaError as error:
-        source.report(error.offset, str(error))
+    except VelaError as exc:
+        report(exc, text, filename, as_json=getattr(args, "json_errors", False))
         return 1
-    except BrokenPipeError:
-        # A consumer such as head may finish before the last step. Avoid
-        # another failed flush when the interpreter shuts down.
-        with open(os.devnull, "wb") as sink:
-            os.dup2(sink.fileno(), sys.stdout.fileno())
+    except RecursionError:
+        report(VelaError(0, "超出嵌套限制", "E_BUDGET"), text, filename)
         return 1
-    except OSError as error:
+    except KeyboardInterrupt:
+        print("vela: 已中断", file=sys.stderr)
+        return 130
+    except (OSError, ValueError, ImportError, KeyError) as error:
         print(f"vela: {error}", file=sys.stderr)
         return 2
 

@@ -1,0 +1,10 @@
+!vela 0.2;
+const x=5;
+const center=[x*2,x+15];
+const values=[0,90,0].map(a=>[a,center[0],center[1]].join(" ")).join(";");
+svg {
+  g {
+    animateTransform transform rotate values=$values
+      dur=2s repeatCount=indefinite;
+  }
+}

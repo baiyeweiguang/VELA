@@ -1,7 +1,7 @@
-!vela 0.1;
-svg "-10 -10 300 150" width=300 height=150 xmlns:xlink="http://www.w3.org/1999/xlink" {
-  rect width=100% height=100% x=-10 y=-10 fill=#101827;
-  g filter="url(#shadow)" opacity=.85 {
+!vela 0.2;
+svg "-10 -10 300 150" xmlns:xlink=http://www.w3.org/1999/xlink width=300 height=150 {
+  rect -10 -10 100% 100% fill=#101827;
+  g opacity=.85 filter="url(#shadow)" {
     use xlink:href=#orb x=68 y=58;
     polygon "138,14 175,78 101,78" fill="url(#glow)";
     ellipse 212 58 32 24 fill="url(#glow)";
@@ -16,12 +16,13 @@ svg "-10 -10 300 150" width=300 height=150 xmlns:xlink="http://www.w3.org/1999/x
       stop 1 #048b89;
     }
     filter id=shadow x=-20% y=-50% width=140% height=200% {
-      feGaussianBlur in=SourceAlpha stdDeviation=3 result=blur;
-      feOffset in=blur dx=4 dy=6 result=offset;
+      feGaussianBlur stdDeviation=3 "in"=SourceAlpha result=blur;
+      feOffset "in"=blur dx=4 dy=6 result=offset;
       feMerge {
-        feMergeNode in=offset;
-        feMergeNode in=SourceGraphic;
+        feMergeNode "in"=offset;
+        feMergeNode "in"=SourceGraphic;
       }
     }
   }
 }
+!text "\n";

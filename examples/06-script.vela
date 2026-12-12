@@ -1,4 +1,4 @@
-!vela 0.1;
+!vela 0.2;
 svg "0 0 240 100" width=240 height=100 {
   path "M20 70Q120 -30 220 70" fill=none stroke=#899bb1;
   circle r=9 fill=#2075aa {
@@ -6,9 +6,10 @@ svg "0 0 240 100" width=240 height=100 {
   }
   rect 98 58 44 22 rx=6 id=button fill=#912f56;
   script {
-    """const button = document.getElementById("button");
+    !text """const button = document.getElementById("button");
 if (button && 1 < 2) {
   button.addEventListener("click", () => button.setAttribute("fill", "#08ae94"));
 }""";
   }
 }
+!text "\n";
