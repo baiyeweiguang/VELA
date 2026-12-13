@@ -405,7 +405,7 @@ class Parser(Lexer):
                     raise t.error("位置参数需要原子或字符串")
                 value = Expr("str", t.offset, (t.value,))
             if named:
-                raise VelaError(value.at, "位置参数必须在具名属性前")
+                raise VelaError(value.at, "位置参数必须在具名属性和属性展开之前")
             fields.append(("arg", None, value))
         return fields
 

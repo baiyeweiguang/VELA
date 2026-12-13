@@ -4,7 +4,7 @@ Use `!vela 0.3;`. Emit one svg root. Preserve case, order, units and omissions. 
 
 Bare values are literal. Use JSON strings or raw triple double quotes. Write actual characters. VELA escapes XML. Indentation emits no text. Preserve spaces with `!text " ";`. Use !comment, !cdata, !pi. Use !text or !cdata inside style/script.
 
-Positional groups precede attributes. Supply all or none, without parentheses.
+Use any positional prefix without parentheses, then named attributes and spreads in any order.
 svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/linearGradient(x1 y1 x2 y2), ellipse(cx cy rx ry), radialGradient(cx cy r), path(d), polygon/polyline(points), text/tspan(x y), use/mpath/textPath(href), stop(offset stop-color), animate/set(attributeName), animateTransform(attributeName type), animateMotion(path).
 
 $name or $(expr) inserts a whole unquoted string or finite number. Spread ...name or ...(expr). Merge overrides inside objects first. Duplicate SVG attributes are errors.
@@ -25,7 +25,7 @@ svg "0 0 100 40" width=100 height=40 {
 
 Use JS braces, semicolons, const/let, dense arrays, objects, computed keys, destructuring, defaults, rest/spread, functions, arrows, recursion, if/else, switch, for, for...of, while, do...while, typeof, ===, !==, ?., ?? and bitwise operators. Functions compute data. Emit nodes in visual loops or macros.
 
-Use only these built-ins. No imports, prototypes, regex or host APIs.
+Built-ins only. No imports, prototypes, regex or host APIs.
 
 - Math has PI E SQRT2 SQRT1_2 abs min max floor ceil round trunc sign sqrt cbrt pow hypot imul log log2 log10 exp sin cos tan asin acos atan atan2 sinh cosh tanh. Math.random() runs during compilation. `!seed 42;` seeds it. `!seed;` restores the initial seed.
 - Number, Number.isFinite/isInteger, String, parseInt, parseFloat, JSON.parse/stringify. Numbers have toFixed and toString(radix).
@@ -37,9 +37,9 @@ Try `Math.max(...xs)`, `Array.from({length:6},(_,i)=>i*60)` and `n.toString(16).
 
 ```vela
 !vela 0.3;
-const angle=30,frames=[1,0.4,1];
+const angle=30,frames=[1,0,1];
 svg "0 0 100 100" {
-  defs { linearGradient id=paint { stop 0 gold; stop 1 coral; } }
+  defs { linearGradient id=paint { stop 0 stop-color=gold; stop 1 coral; } }
   g transform="translate(20 30)" {
     rect 0 0 40 12 fill="url(#paint)" transform=$(`rotate(${angle} 50 50)`) {
       animate opacity dur=2s repeatCount=indefinite values=$(frames.join(";"));

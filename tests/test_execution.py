@@ -342,7 +342,14 @@ class ExpansionTests(unittest.TestCase):
     def test_diagnostics(self):
         cases = {
             "E_VERSION": ["!vela 0.1;svg;"],
-            "E_PARSE": ["svg {", "svg {rect 1 2;}", "svg x=$a+2;", "function f(){return\n1;}svg;"],
+            "E_PARSE": [
+                "svg {",
+                "svg {rect 1 2 3 4 5;}",
+                "svg {stop 0 stop-color=red 1;}",
+                "svg {rect 1 ...({width:2}) 3;}",
+                "svg x=$a+2;",
+                "function f(){return\n1;}svg;",
+            ],
             "E_UNINITIALIZED": [
                 "let x=x;svg;",
                 "svg{x();macro x(){g;}}",
@@ -386,6 +393,8 @@ class ExpansionTests(unittest.TestCase):
                 for v in ["{}", "[]", "null", "undefined", "true", "1/0", "NaN", "x=>x"]
             ],
             "E_DUP_ATTR": [
+                "svg {stop 0 offset=1;}",
+                "svg {rect 1 2 ...({y:3});}",
                 "const a={r:1};svg{circle 1 2 3 ...a;}",
                 "svg ...({x:2}) x=1;",
                 'svg ...({"xmlns:a":"urn:x","a:k":1}) xmlns:b=urn:x b:k=2;',

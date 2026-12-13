@@ -139,9 +139,38 @@ class SpaceTests(unittest.TestCase):
         self.assertEqual(
             compile_svg(space(SEG, "!intrinsic ortho 10 10;")), compile_svg(space(SEG, VIEW))
         )
-        with self.assertRaises(VelaError) as error:
-            compile_svg(space(SEG, "!camera 0 0 5 ez=2;"))
-        self.assertEqual(error.exception.code, "E_DUP_ATTR")
+        self.assertEqual(
+            compile_svg(space(SEG, "!camera 1 1; !intrinsic 30 30 50;")),
+            compile_svg(space(SEG, "!camera 1 1 10 0 0 0; !intrinsic 30 30 50 50;")),
+        )
+
+    def test_mixed_settings_and_shapes(self):
+        mixed = space(
+            "line -1 1 ...({z2:0,x2:1}) y2=1 z1=0; rect 0 0 height=1 width=1 z=0 fill=#abc;",
+            "!camera 0 tz=0 ez=5; !intrinsic ortho 10 cy=50 fy=10; !light 0 z=1 y=0;",
+        )
+        full = space(
+            SEG + "rect 0 0 0 1 1 fill=#abc;",
+            "!camera 0 0 5 0 0 0;" + ORTHO + "!light 0 0 1;",
+        )
+        self.assertEqual(compile_svg(mixed), compile_svg(full))
+        self.assertEqual(
+            compile_svg(space(CUBE + "mesh $V faces=$F;")),
+            compile_svg(space(CUBE + "mesh $V $F;")),
+        )
+
+    def test_field_errors(self):
+        for body in (
+            "!camera 0 0 5 ez=2;",
+            "!intrinsic ortho mode=ortho;",
+            "line 0 0 y1=1;",
+            "point 0 ...({x:1});",
+        ):
+            with self.subTest(body=body), self.assertRaises(VelaError) as error:
+                compile_svg(space(body, ""))
+            self.assertEqual(error.exception.code, "E_DUP_ATTR")
+        with self.assertRaisesRegex(VelaError, "缺少必填字段 y2 z2"):
+            compile_svg(space("line 0 0 0 x2=1;"))
 
     def test_execution_order_and_isolation(self):
         src = document("""
@@ -165,8 +194,10 @@ class SpaceTests(unittest.TestCase):
             document(ORTHO),
             document("!orbit 90;"),
             document("!light 0 0 1;"),
-            space(SEG, "!camera 1 1;"),
-            space(SEG, "!intrinsic 30 30 50;"),
+            space(SEG, "!camera 0 0 10 0 0 0 1;"),
+            space(SEG, "!intrinsic ortho 30 30 50 50 1;"),
+            space("!light 1 y=2;"),
+            space("point 0 0 0 1;"),
             space(SEG, "!intrinsic fx=-1;"),
             space(SEG, "!camera ez=0;"),
             space(CAMERA),

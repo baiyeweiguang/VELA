@@ -53,17 +53,40 @@ class StructureTests(unittest.TestCase):
     def test_signatures(self):
         self.assertEqual(len(SIGNATURES), 22)
         for tag, names in SIGNATURES.items():
-            with self.subTest(tag=tag):
-                args = [f"+0{i}.00" for i in range(len(names))]
-                elem = xml(f"svg {{ {tag} {' '.join(args)}; }}").documentElement.firstChild
-                self.assertEqual(dict(elem.attributes.items()), dict(zip(names, args)))
-                with self.assertRaises(VelaError):
-                    parse(HEADER + f"svg {{ {tag} {' '.join(args)} extra; }}")
+            args = [f"+0{i}.00" for i in range(len(names))]
+            for n in range(len(names) + 1):
+                with self.subTest(tag=tag, positional=n):
+                    named = [f"{k}={v}" for k, v in zip(names[n:], args[n:])]
+                    fields = " ".join(args[:n] + named[::-1])
+                    elem = xml(f"svg {{ {tag} {fields}; }}").documentElement.firstChild
+                    self.assertEqual(dict(elem.attributes.items()), dict(zip(names, args)))
+            src = HEADER + f"svg {{ {tag} {' '.join(args)} extra; }}"
+            with self.subTest(tag=tag), self.assertRaisesRegex(VelaError, "最多接受") as error:
+                parse(src)
+            self.assertEqual(error.exception.offset, src.index("extra"))
+
+    def test_mixed_gradient_and_spread(self):
+        src = """!vela 0.3;
+        const size={height:4,width:3};
+        let i=0;
+        svg {
+          linearGradient id=sky x1=0 y1=0 x2=0 y2=1 {
+            stop 0 stop-color=#f5fbff;
+            stop 1 stop-color=#c2dff2;
+          }
+          rect $(++i) ...size y=$(++i) fill="url(#sky)";
+        }"""
+        self.assertEqual(
+            compile_svg(src, strict_refs=True).decode(),
+            f'<svg xmlns="{SVG}"><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">'
+            '<stop offset="0" stop-color="#f5fbff"/><stop offset="1" stop-color="#c2dff2"/>'
+            '</linearGradient><rect x="1" height="4" width="3" y="2" fill="url(#sky)"/></svg>',
+        )
 
     def test_namespace_scope(self):
         doc = xml(f'''s:svg xmlns:s="{SVG}" xmlns:a="urn:one" {{
           a:图形 属性="✓" a:属性=1;
-          s:circle 1 2 3 xmlns:s="{SVG}" xml:space=preserve;
+          s:circle 1 r=3 cy=2 xmlns:s="{SVG}" xml:space=preserve;
           circle r=8;
           a:元素 a:value=2 xmlns:a="urn:two";
           a:元素;
@@ -84,6 +107,8 @@ class StructureTests(unittest.TestCase):
     def test_no_defaults_or_rewrites(self):
         source = """svg "-25 1 1e2 50" {
           circle r=03.0px;
+          circle 1 2;
+          rect 3 height=50%;
           g opacity=.5 { path "M-1.0-2e-3z" fill=#fff; }
           animateMotion dur=1s { mpath href=#later; }
           animate opacity values="0;.25;1" keyTimes="0;0.3;1" fill=freeze;
@@ -91,6 +116,7 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(
             compile_svg(HEADER + source).decode(),
             f'<svg xmlns="{SVG}" viewBox="-25 1 1e2 50"><circle r="03.0px"/>'
+            '<circle cx="1" cy="2"/><rect x="3" height="50%"/>'
             '<g opacity=".5"><path d="M-1.0-2e-3z" fill="#fff"/></g>'
             '<animateMotion dur="1s"><mpath href="#later"/></animateMotion>'
             '<animate attributeName="opacity" values="0;.25;1" keyTimes="0;0.3;1" fill="freeze"/></svg>',
@@ -161,7 +187,6 @@ class StructureTests(unittest.TestCase):
                     "svg; }",
                     'svg xmlns="";',
                     'svg xmlns="urn:other";',
-                    "svg { circle 1 2; }",
                     "svg 300 200;",
                     "svg { circle 1 2 3 r=4; }",
                     "svg { circle cx=1 2 3; }",

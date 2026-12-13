@@ -71,22 +71,21 @@ PAINT = {
 
 def bind(name, signature, args, attrs, at, defaults=None):
     keys = signature.split()
-    if args:
-        if defaults is not None and len(args) not in (len(keys) // 2, len(keys)):
-            raise invalid(
-                at,
-                f"{name} 需要 0、{len(keys) // 2} 或 {len(keys)} 个位置参数 ({signature})",
-            )
-        if defaults is None and len(args) != len(keys):
-            raise invalid(at, f"{name} 需要 {len(keys)} 个位置参数 ({signature})")
-        for k, v in zip(keys, args):
-            if k in attrs:
-                raise VelaError(at, f"属性 {k} 与位置参数冲突", "E_DUP_ATTR")
-            attrs[k] = v
+    if len(args) > len(keys):
+        if not keys:
+            raise invalid(at, f"{name} 不支持位置参数，请使用具名属性")
+        raise invalid(
+            at, f"{name} 最多接受 {len(keys)} 个位置参数 ({signature})，实际收到 {len(args)} 个"
+        )
+    for k, v in zip(keys, args):
+        if k in attrs:
+            raise VelaError(at, f"属性 {k} 与位置参数冲突", "E_DUP_ATTR")
+        attrs[k] = v
     if defaults is not None:
         return tuple(scalar(attrs.pop(k, v), at) for k, v in zip(keys, defaults))
-    if any(k not in attrs for k in keys):
-        raise invalid(at, f"{name} 需要 {signature}")
+    missing = [k for k in keys if k not in attrs]
+    if missing:
+        raise invalid(at, f"{name} 缺少必填字段 {' '.join(missing)}")
     return [attrs.pop(k) for k in keys]
 
 
@@ -224,7 +223,7 @@ class Scene:
         elif name == "!intrinsic":
             if args and args[0] in ("ortho", "perspective"):
                 if "mode" in attrs:
-                    raise invalid(at, "请只指定一次投影模式")
+                    raise VelaError(at, "属性 mode 与位置参数冲突", "E_DUP_ATTR")
                 mode = args.pop(0)
             else:
                 mode = attrs.pop("mode", "perspective")

@@ -77,10 +77,9 @@ def element(
     if args:
         if not signature:
             raise args[0].error(f"{tag.value} 不支持位置参数，请使用具名属性")
-        if len(args) != len(signature):
-            at = args[len(signature)] if len(args) > len(signature) else tag
-            raise at.error(
-                f"{tag.value} 需要 0 或 {len(signature)} 个位置参数"
+        if len(args) > len(signature):
+            raise args[len(signature)].error(
+                f"{tag.value} 最多接受 {len(signature)} 个位置参数"
                 f" ({' '.join(signature)})，实际收到 {len(args)} 个"
             )
         for name, arg in zip(signature, args):
