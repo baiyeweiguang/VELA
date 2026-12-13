@@ -2,7 +2,7 @@
 const radius=90;
 const pen={fill:"none",stroke:"#94cfd4","stroke-linecap":"round"};
 const ease=[.42,0,.58,1];
-const sweep={calcMode:"spline",keyTimes:[0,.5,1],keySplines:[ease,ease]};
+const sweep={calcMode:"spline",keySplines:[ease,ease]};
 
 macro ticks(n,r) {
   for (let i=0;i<n;i++) {
@@ -24,13 +24,14 @@ svg "-110 -110 220 220" width=360 height=360 {
   circle 0 0 102 fill="url(#glass)" stroke=#152636 stroke-width=4;
   ticks(60,radius);
   // A 240-degree sweep. The arc and needle share the same easing.
-  !timeline dur=4s repeatCount=indefinite {
+  const gap=t=>240*Math.abs(2*t-1);
+  !timeline dur=4s keyTimes=$([0,.5,1]) repeatCount=indefinite {
     circle 0 0 69 pathLength=360 stroke-dasharray="240 360" stroke-width=5
       transform="rotate(150)" ...({...pen,stroke:"#54e0cb"}) {
-      animate stroke-dashoffset values=$([240,0,240]) ...sweep;
+      animate stroke-dashoffset values=$gap ...sweep;
     }
     g transform="rotate(-120)" {
-      animateTransform transform rotate values=$([[-120,0,0],[120,0,0],[-120,0,0]]) ...sweep;
+      animateTransform transform rotate values=$(t=>[120-gap(t),0,0]) ...sweep;
       path "M-4 16L0 -74 4 16Z" fill=#ffc363;
       circle 0 -69 4 fill=#ffeabd;
     }

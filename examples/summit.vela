@@ -233,7 +233,8 @@ svg "0 0 960 540" width=960 height=540 {
     !space3d {
       !camera eye=$(t=>[2.8+3.2*yaw(t),-1.24+1.15*cos(tau*t),17])
               target=$(t=>[.4*sin(tau*t),.57,0]);
-      !intrinsic fx=$(t=>846+19*cos(tau*t)) fy=$(t=>846+19*cos(tau*t));
+      const zoom=t=>846+19*cos(tau*t);
+      !intrinsic $zoom $zoom;
       !light direction=$(t=>[3*sin(tau*t+.2),5,3]) ambient=$(t=>.55+.08*cos(tau*t));
       g stroke=#16253a stroke-linecap=round {
         for(const z of [-2.22,2.22]){

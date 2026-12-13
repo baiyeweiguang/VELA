@@ -13,13 +13,9 @@ const startAngle=tau/48;
 const theta=t=>startAngle+tau*t/seconds, wrap=t=>((t%seconds)+seconds)%seconds;
 const lens=(z,h)=>focus/(L+sn*(target-h)-cs*z);
 const py=(z,h)=>cy+lens(z,h)*(sn*z+cs*(target-h));
-function at(r,a,h,t){
-  const [x,y]=camera.project([r*sin(a),h,r*cos(a)],360*t/seconds);
-  return [num(x),num(y)];
-}
+const position=([x,y])=>[num(x),num(y)];
 function mix(a,b,k){return a.map((x,i)=>x+(b[i]-x)*k);}
 function arcPoint(r,y,i){return [r*cos(i*tau/6),y,r*sin(i*tau/6)];}
-const corner=i=>tau*(.25-i/6);
 const lampH=1.915, lampR=.229, columnR=1.94, postRadius=.088;
 const lip=3.415, lift=.127, tipR=3.716, tipH=3.898;
 const floorY=.278;
@@ -76,17 +72,7 @@ macro block(x,y,z,w,h,d,side,top){
 
 // Wet stone landing. The approach comes straight off one side, just above
 // the water. Its independent full turn preserves the changing point of view.
-// Trace the post shadows to the exact edge of the hexagonal platform.
-function shadePoint(i,dx,dz,w){
-  const x=columnR*cos(i*tau/6)+w*dz,z=columnR*sin(i*tau/6)-w*dx;
-  let length=8;
-  for(let q=0;q<6;q++){
-    const a=(q+.5)*tau/6,u=cos(a),v=sin(a),den=u*dx+v*dz;
-    if(den>0){length=Math.min(length,(2.654*cos(tau/12)-u*x-v*z)/den);}
-  }
-  return [[x,.282,z],[x+length*dx,.282,z+length*dz]];
-}
-macro landing(lx,lz){
+macro landing(){
   block(-.885,.006,-8.36,1.77,.222,6.14,"#232632","#5f4a46");
   block(-.966,.227,-8.42,1.932,.05,6.12,"#392f38","#6b5650");
   for(const x of [-.91,.91]){
@@ -228,7 +214,7 @@ function boatPoint([x,h,z]){
 const hull=[[-1.47,.365,.073],[-1.21,.259,.263],[-.83,.211,.383],
             [-.33,.187,.435],[.38,.19,.412],[.84,.221,.325],[1.24,.287,.158],[1.47,.389,.024]];
 const canopyArc=x=>sequence(13).map(i=>[x,.469+.389*sin(i*tau/24),.365*cos(i*tau/24)]);
-function plankSides(v,w){
+function plankSides(v){
   const faces=[];
   for(let i=0;i<v.length-1;i++){
     const j=i+v.length;
@@ -237,7 +223,7 @@ function plankSides(v,w){
   return faces;
 }
 macro shell(v,w,ink){
-  mesh $(v.concat(w)) $(plankSides(v,w)) fill=$ink;
+  mesh $(v.concat(w)) $(plankSides(v)) fill=$ink;
 }
 macro skiff(){
   const [x,h,z]=boatPoint([0,0,0]);
@@ -576,7 +562,6 @@ svg "0 0 1200 800" width=1200 height=800 {
 
   // One world direction for the sun, the cylinder highlights and their shadows.
   const sunAngle=startAngle+Math.PI+(cx-sunX)*tau/skyWidth;
-  const sunHeight=(horizon-sunY)/focus;
   const sxLight=sin(sunAngle),szLight=cos(sunAngle);
   const sat=x=>Math.max(0,Math.min(1,x));
   function rgb(rgb){
@@ -795,7 +780,7 @@ svg "0 0 1200 800" width=1200 height=800 {
     const silhouette=t=>shape.map(p=>
       "M"+p.map(v=>projected(v,t)).join("L")+(closed?"Z":"")
     ).join("");
-    !timeline dur=$duration repeatCount=indefinite samples=120 {
+    !timeline ...cycle samples=120 {
       path $(silhouette(0)) fill=$(closed?ink:"none") stroke=$ink stroke-width=$weight
           opacity=$alpha stroke-linejoin=round {
         animate d values=$silhouette;
@@ -966,20 +951,20 @@ svg "0 0 1200 800" width=1200 height=800 {
   }
   macro swell(e,index){
     const {a,r,impact:t,power}=e;
-    const times=sequence(14).map(j=>j*.214),p=times.map(u=>at(r,a,0,t+u));
-    const z=r*cos(a-theta(t)),x=r*sin(a-theta(t)),s=lens(z,0);
-    const aspect=eye*s/focus,roll=fix(x*s/focus*aspect*57.3);
+    const times=sequence(14).map(j=>j*.214),point=[r*sin(a),0,r*cos(a)];
+    const samples=times.map(u=>camera.project(point,360*(t+u)/seconds));
+    const [x,_,s]=samples[0],roll=fix((x-cx)*eye*s/focus**2*57.3);
     g id=$("wave"+index) opacity=0 {
-      animateTransform transform translate begin=$(phase(t)) ...cycle keyTimes=$(keys(times)) values=$(states(p));
+      animateTransform transform translate begin=$(phase(t)) ...cycle keyTimes=$(keys(times)) values=$(states(samples.map(position)));
       signal("opacity",t,[0,.135,.47,1.52,2.7],[0,.37,num(.62*power),.34,0]);
       g transform=$("rotate("+roll+")") fill=none {
         for(let j=0;j<3;j++){
           const wait=j*.178;
-          const sizes=times.map(u=>fix(Math.max(0,u-wait)*wave*lens(r*cos(a-theta(t+u)),0)));
+          const sizes=times.map((u,i)=>fix(Math.max(0,u-wait)*wave*samples[i][2]));
           ellipse 0 0 0 0 stroke=$(["#e4c49e","#1c2036","#ffcc8e"][j]) stroke-width=$(j===1?1.89:1.05)
               opacity=$([.74,.63,.45][j]){
             signal("rx",t,times,sizes);
-            signal("ry",t,times,sizes.map((v,i)=>fix(v*eye*lens(r*cos(a-theta(t+times[i])),0)/focus)));
+            signal("ry",t,times,sizes.map((v,i)=>fix(v*eye*samples[i][2]/focus)));
           }
         }
       }
@@ -1004,14 +989,14 @@ svg "0 0 1200 800" width=1200 height=800 {
     onLake([[[.838,.526,-.088],[.838,.734,-.088]].map(boatPoint)],"#ffd877",4.4,.86);
   }
   for(const [x,z,d] of [[1.3,.895,0],[-1.16,-.12,.67]]){
-    const [u,_,v]=boatPoint([x,0,z]),r=Math.hypot(u,v),a=Math.atan2(u,v);
+    const point=boatPoint([x,0,z]),project=t=>camera.project(point,360*t);
     const zoom=t=>{
-      const b=lens(r*cos(a-theta(t*seconds)),0);
+      const b=project(t)[2];
       return [num(b/100),num(eye*b*b/focus/100)];
     };
-    !timeline dur=$duration repeatCount=indefinite samples=168 {
+    !timeline ...cycle samples=168 {
       g {
-        animateTransform transform translate values=$(t=>at(r,a,0,t*seconds));
+        animateTransform transform translate values=$(t=>position(project(t)));
         g {
           animateTransform transform scale values=$zoom;
           for(let i=0;i<3;i++){
@@ -1029,7 +1014,7 @@ svg "0 0 1200 800" width=1200 height=800 {
   ellipse 600 $(py(0,lampH)) 89 91 fill="url(#aura)" opacity=.82;
   !space3d {
     !orbit 360 dur=$duration samples=$N;
-    landing(sxLight,szLight);
+    landing();
     skiff();
   }
   !space3d {
@@ -1054,7 +1039,7 @@ svg "0 0 1200 800" width=1200 height=800 {
       ellipse 0 0 338 5.5 fill="url(#pearl)" opacity=.26;
     }
   }
-  !timeline dur=$duration repeatCount=indefinite samples=240 {
+  !timeline ...cycle samples=240 {
     for(const copy of [-1,0]){
       const offset=copy*skyWidth+sunX;
       const x=t=>offset+skyWidth*t;

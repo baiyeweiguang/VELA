@@ -49,9 +49,12 @@ python -m vela compile examples/orbit.vela -o orbit.svg --manifest orbit.json
 python -m vela compile examples/orbit.vela --projection-digits 3 -o orbit-small.svg
 python -m vela compile examples/west-lake.vela --projection-digits 2 -o west-lake.svg
 python -m vela compile examples/summit.vela --projection-digits 2 -O1 -o summit.svg
+python -m vela compile examples/crane-lantern.vela --projection-digits 2 -O1 -o crane-lantern.svg
 ```
 
 [`visibility.vela`](../examples/visibility.vela) 用正交投影绘制甜甜圈形的环面，`mode=hidden` 只保留可见网格线。将它改成 `mode=wireframe` 可以查看全部网格线。[`orbit.svg`](../examples/orbit.svg) 在浏览器中播放预计算的相机环绕动画。复杂模型可以先用较少的面和 `samples` 检查构图，再逐步增加细节。
+
+[月下鹤灯](../examples/crane-lantern.vela) 用 `mesh` 的 `uv` 坐标把鹤纹贴到灯笼曲面上。`clipId=silk` 让灯骨和高光只出现在可见的灯面上。打开[动画](../examples/crane-lantern.svg)，可以看到蝴蝶在第 1.2 秒飞过灯前，第 5.2 秒隐入灯后。
 
 网格边合并、重复点和共线点清理会在消隐后自动执行。线框需要跨转角连接时，可设置 `stroke-linecap=round`。连接处的抗锯齿可能与逐边绘制略有差异。虚线保留各边的起笔位置。
 
@@ -306,7 +309,7 @@ echo '{"case_id":"orbit","program":"../examples/orbit.vela","svg":"../examples/o
 python -m vela bench repr --manifest .cache/cases.jsonl --out .cache/repr.jsonl
 ```
 
-若需记录逐帧验证结果，运行 `python -m tests.render` 时设置环境变量 `VELA_RENDER_EVIDENCE=.cache/render.json`，再给 `bench repr` 添加 `--render-evidence .cache/render.json`。湖心亭与双峰索道的参考 SVG 使用两位投影精度，在清单中增加 `"projection_digits": 2`。双峰索道还需设置 `"optimization": 1` 对应 `-O1`。
+若需记录逐帧验证结果，运行 `python -m tests.render` 时设置环境变量 `VELA_RENDER_EVIDENCE=.cache/render.json`，再给 `bench repr` 添加 `--render-evidence .cache/render.json`。湖心晚照、双峰索道和月下鹤灯的参考 SVG 使用两位投影精度，在清单中增加 `"projection_digits": 2`。双峰索道和月下鹤灯还需设置 `"optimization": 1` 对应 `-O1`。
 
 `bench generate` 接受本地模型配置和任务清单。任务每行包含 `case_id`、`prompt` 和可选的 `images` 路径数组。配置中的 `rules`、`example`、`spec` 是相对于配置文件的路径，分别指向[模型生成指南](model-guide.md)、自选示例和[完整语言规范](spec.md)。
 

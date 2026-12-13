@@ -87,6 +87,18 @@ svg "-120 -165 240 180" {
       相机环绕正二十面体，轨道随视角显隐。
     </td>
   </tr>
+  <tr>
+    <td width="43%" align="center" valign="top">
+      <a href="examples/dial.svg"><img src="examples/dial.svg" width="100%" alt="橙色指针往复摆动，青色弧线随指针伸缩"></a><br>
+      <strong>仪表盘</strong>　<a href="examples/dial.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/dial.svg">SVG</a><br>
+      指针和弧线共用一条时间轴与同一个运动函数。
+    </td>
+    <td width="57%" align="center" valign="top">
+      <a href="examples/crane-lantern.svg"><img src="examples/crane-lantern.svg" width="100%" alt="月夜湖边，一只青色蝴蝶绕着绘有丹顶鹤的灯笼飞行"></a><br>
+      <strong>月下鹤灯</strong>　<a href="examples/crane-lantern.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/crane-lantern.svg">SVG</a><br>
+      鹤纹沿灯笼曲面展开，蝴蝶绕到灯后时被灯身遮住。
+    </td>
+  </tr>
 </table>
 
 ### 直接编写 SVG 与 VELA 的 Token 对比
@@ -118,16 +130,17 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 
 ## 示例与文档
 
-[examples/](examples/) 收录 15 组示例，每份 `.vela` 源码都配有同名的 `.svg` 编译结果。
+[examples/](examples/) 收录 16 组示例，每份 `.vela` 源码都配有同名的 `.svg` 编译结果。
 
 | 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |
 | 湖心晚照 | [相机投影、倒影与涟漪](examples/west-lake.vela) | [动画](examples/west-lake.svg) |
 | 双峰索道 | [独立运动、动态光照与三维平面贴图](examples/summit.vela) | [动画](examples/summit.svg) |
+| 月下鹤灯 | [曲面 UV 贴图、动态裁剪与非均匀采样](examples/crane-lantern.vela) | [动画](examples/crane-lantern.svg) |
 | 海风顺行 | [关节运动与函数采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
 | 星轨花盘 | [参数化宏与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
 | Orbit | [相机环绕与轨道遮挡](examples/orbit.vela) | [动画](examples/orbit.svg) |
-| 仪表盘 | [刻度循环、画笔复用与缓动曲线](examples/dial.vela) | [动画](examples/dial.svg) |
+| 仪表盘 | [共享关键帧时间、函数采样与缓动曲线](examples/dial.vela) | [动画](examples/dial.svg) |
 | 贝塞尔曲线 | [自适应细分与小球轨迹](examples/curve.vela) | [动画](examples/curve.svg) |
 | 眨眼 | [路径关键帧与裁剪](examples/blink.vela) | [动画](examples/blink.svg) |
 | 星球与卫星 | [CSS 运动路径与点击暂停](examples/css.vela) | [交互动画](examples/css.svg) |
@@ -138,7 +151,7 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 | 滤镜与渐变 | [点列数组、前向引用与滤镜合成](examples/filter.vela) | [图形](examples/filter.svg) |
 | SVG 与 XHTML | [混合文本与命名空间](examples/text-foreign.vela) | [图形](examples/text-foreign.svg) |
 
-复现湖心晚照时加 `--projection-digits 2`，双峰索道用 `--projection-digits 2 -O1`。其余示例使用默认参数。要操作交互动画，请在浏览器中直接打开 SVG 文件。
+复现湖心晚照时加 `--projection-digits 2`，双峰索道和月下鹤灯用 `--projection-digits 2 -O1`。其余示例使用默认参数。要操作交互动画，请在浏览器中直接打开 SVG 文件。
 
 | 文档 | 用途 |
 | --- | --- |

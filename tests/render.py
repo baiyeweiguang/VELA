@@ -54,6 +54,7 @@ CASES = {
     "visibility": ([0], None, (460, 356)),
     "west-lake": ([0, 1.5, 8.5, 12, 21.5, 24], None, (1200, 800)),
     "summit": ([0, 0.6, 1.6, 3, 4.96, 6.99, 7], None, (960, 540)),
+    "crane-lantern": ([0, 1.2, 4.31, 5.2, 6.15, 7.99, 8], None, (960, 640)),
 }
 
 
@@ -330,6 +331,14 @@ class RenderTest(unittest.TestCase):
                 elif name == "dial":
                     self.assertIsNone(ImageChops.difference(actual[0], actual[4]).getbbox())
                     self.assertEqual(actual[1].getpixel((180, 130)), (255, 195, 99))
+                elif name == "crane-lantern":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[8]).getbbox())
+                    # The turquoise wings cross the silk, then pass behind the lantern.
+                    region = (500, 215, 625, 320)
+                    for t, visible in [(1.2, True), (5.2, False)]:
+                        colors = actual[t].crop(region).getcolors(125 * 105)
+                        pixels = sum(count for count, color in colors if color == (78, 220, 208))
+                        self.assertEqual(pixels > 20, visible)
                 elif name == "curve":
                     self.assertIsNone(ImageChops.difference(actual[0], actual[4]).getbbox())
                     for i, p in enumerate([(36, 324), (180, 108), (324, 324)]):

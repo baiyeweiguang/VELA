@@ -1,0 +1,303 @@
+!vela 0.3;
+!seed 305;
+const tau=2*Math.PI;
+const sin=t=>Math.sin(tau*t);
+const cos=t=>Math.cos(tau*t);
+const rand=n=>Math.round(n*Math.random());
+const move=(x,y,s=1)=>"translate("+x+" "+y+") scale("+s+")";
+
+// Half a lantern, unwrapped along the ribs.
+const V=[];
+const F=[];
+const UV=[];
+const N=4;
+for (const [v,r] of [[0,84],[.08,123],[.225,149],[.5,155],[.775,149],[.92,123],[1,84]]) {
+  for(let i=0;i<=N;i++){
+    const u=i/N;
+    const j=V.length;
+    V.push([r*sin(.5*u-.25),160-320*v,r*cos(.5*u-.25)]);
+    UV.push([u,v]);
+    if(v && i){ F.push([j-N-2,j-1,j,j-N-1]); }
+  }
+}
+
+// Ink and cut gold on the silk. The whole design is reused across all facets.
+macro silk() {
+  rect 0 0 440 320 fill="url(#fire)";
+  g fill=none stroke=#ffd275 {
+    for(const y of [0,320]){
+      g transform=$("translate(0 "+y+") scale(1 "+(y? -1:1)+")") {
+        path "M0 14H440M0 29H440M0 32H440";
+        path $(Array.from({length:19},(_,i)=>"M"+(24*i)+" 26v-9h9v6h-4m7-6v9h9v-6h-4").join(""));
+      }
+    }
+    circle 220 159 110 stroke-width=1.5;
+    circle 220 159 106 fill=#ffdc71 fill-opacity=.54;
+    g stroke-width=2 {
+      path "M0 112H105a10 10 0 1 0-10-10h-42a18 18 0 0 1 36 0M0 97H32a12 12 0 0 1 22-6M13 106H86M58 95H72M9 119H62M77 119H143";
+      path "M253 231H406a13 13 0 0 0 0-26a20 20 0 0 0-38-2a12 12 0 0 0-21 9H301M336 217H406M385 209H407M314 224H394M276 238H334M384 238H440";
+      path "M317 79H384a10 10 0 0 0 0-20a18 18 0 0 0-31-1M295 88H440M339 66H374M274 79H303M40 193H138M0 201H122";
+    }
+  }
+  g fill=#252436 {
+    // Trailing legs, far wing, then neck and bill.
+    path "M191 190L111 240l-28 7 21-10-12 1 16-1 80-51ZM180 192L84 226l-26 1 15-5-9 4 20-3 97-37Z";
+    path "M212 157Q239 114 269 104Q292 99 350 62Q311 96 289 105Q315 95 329 87Q311 106 279 115Q296 113 312 107Q297 124 277 127L295 127L272 136L281 138Q259 151 238 171Z";
+    path "M222 157Q235 115 276 104Q267 117 254 122L277 117L257 131L268 130L237 161Z" fill=#efa958;
+    path "M225 153C264 167 288 125 304 123Q317 113 331 126L390 134L329 133Q309 130 298 145C285 158 255 193 220 179Z";
+    path "M222 149C267 164 283 118 310 119L326 124Q304 122 289 139C270 158 249 175 223 164Z" fill=#fff4cb;
+    path "M307 120Q316 112 327 123Z" fill=#c62326;
+    circle 320 126 1.9 fill=#ffd05f;
+    path "M228 183Q193 216 125 208Q140 200 155 198L137 194Q160 180 192 178Z";
+    path "M144 200Q171 187 175 167Q195 143 229 149L244 163Q245 177 224 185Q186 204 144 200Z" fill=#fff2cd;
+    path "M161 195Q193 176 211 175Q187 199 161 195Z" fill=#eea357;
+    // The leading wing.
+    path "M231 161Q235 110 209 89Q173 83 82 32Q121 70 159 83Q125 75 79 53Q108 81 151 94Q114 85 76 73Q103 95 151 104Q116 104 87 95Q115 116 158 116Q122 119 102 113Q123 128 163 129Q138 134 121 131Q135 141 169 140L143 146Q164 157 190 154Z";
+    path "M228 171Q236 107 206 89L148 65L181 91L139 80L178 101L134 91L180 111L139 108L182 121L151 121L185 131L160 135Q166 153 202 163Z" fill=#fff8df;
+    path "M218 159Q184 146 165 135L189 137L169 127L194 132L177 117L203 129L178 102L207 119L194 96Q224 118 218 159Z" fill=#ffe2a7;
+  }
+}
+
+// Extra poses near the lantern edges. The butterfly heads along its flight path.
+const keys=Array.from({length:81},(_,i)=>+(i/80-.009*sin(i/20)).toFixed(5));
+function flight(t) {
+  const a=t-.15;
+  const p=[235*sin(a),80*sin(2*a)-19,300*cos(a)];
+  const angle=360/tau*Math.atan2(160*cos(2*a),235*cos(a));
+  return "translate("+p.join(" ")+") rotateZ("+angle+")";
+}
+macro butterfly(){
+  g transform=$flight {
+    for(const s of [1,-1]){
+      g transform=$(t=>"rotateX("+s*(40+32*cos(13*t+.34))+") scale(1 "+s+" 1)") {
+        polygon "6 1 0 24 21 0 24 28 0 15 30 0 -6 21 0 -6 2 0"
+          fill=#4edcd0 stroke=#112638 stroke-width=4;
+        polygon "-6 2 0 -8 20 0 -20 21 0 -25 16 0 -22 8 0 -13 2 0"
+          fill=#1a8a96 stroke=#112638 stroke-width=3;
+      }
+    }
+    polygon "-18 0 0 -4 3 0 9 3 0 13 0 0 9 -3 0 -4 -3 0" fill=#0c1e30;
+  }
+}
+
+macro lake(){
+  rect 0 0 960 425 fill="url(#sky)";
+  for(let i=0;i<95;i++){
+    circle $(rand(960)) $(rand(260)) $(.3+rand(9)/10) fill=#e6ffff opacity=$((rand(7)+2)/10);
+  }
+  circle 206 213 205 fill="url(#moonlight)";
+  circle 206 213 49 fill=#fff4c8;
+  g fill=#ffcf9d opacity=.46 {
+    path "M0 205Q54 207 91 225L224 233H0ZM0 244H112L277 252H0ZM115 257H328L247 261H145Z";
+    path "M253 181L360 173L450 162V181ZM51 174L95 175L120 184L177 187H13ZM683 211L867 192L960 171V211Z";
+  }
+  g fill=#17354c {
+    use #bird transform="translate(257 198) rotate(-13) scale(.84)";
+    use #bird transform="translate(295 178) rotate(7) scale(.61)";
+    use #bird transform="translate(288 211) rotate(19) scale(.38)";
+  }
+  path "M0 292L50 302L114 330L156 319L178 321L241 291L259 296L288 279L312 283L348 267L363 272L420 256H767L815 276L850 262L960 239V425H0Z" fill=#776883;
+  path "M0 267L52 287L83 316L124 318L200 353L237 337L266 336L352 302L372 305L453 290H693L738 284L783 303L826 290L870 312L928 279L960 281V425H0Z" fill="url(#mist)";
+  path "M0 293L59 315L116 362L185 374L228 369L255 352L278 355L360 325L423 342H726L855 328L940 299L960 302V425H0Z" fill=#304e6a;
+  rect 0 425 960 215 fill="url(#water)";
+  ellipse 206 462 98 160 fill="url(#moonlight)" opacity=.6;
+  ellipse 562 478 166 210 fill="url(#glow)";
+  g stroke-linecap=round {
+    for(let i=0;i<130;i++){
+      const y=rand(209);
+      const x=rand(960);
+      line $x $(429+y) $(x+rand(84)+3) $(429+y) stroke=#95d4dc stroke-width=$(.5+y/180) opacity=$((1+rand(4))/16);
+    }
+    for(let i=0;i<92;i++){
+      const y=i*2;
+      const x=(i%2?206:562)+rand(52+y*.55)-32-y*.27;
+      line $x $(426+y) $(x+rand(32)+4) $(426+y)
+           fill=none stroke=$(i%2?"#fff3b9":"#ffb568") stroke-width=$(1+y/120) {
+        animate opacity values=$([.08,.88,.08]) dur=$([2,4][i%2]+"s") begin=$("-"+rand(200)/100+"s") repeatCount=indefinite;
+      }
+    }
+  }
+  g fill=#132c47 {
+    path "M960 258L922 283L900 311L866 320L818 377L753 397L733 416L672 424L683 430H960Z";
+    path "M0 328L68 372L99 386L127 401L161 412L304 411L350 382L396 379L455 401L548 413L770 419V425H0Z";
+  }
+  g fill=#0b203a {
+    path "M0 337L55 362L123 401L169 420L273 437H0ZM960 313L913 337L896 383L842 393L806 425L692 441H960Z";
+    g transform="translate(106 405)" {
+      path "M-38 0V-18H38V0M-23-20L0-124L23-20";
+      for(let i=0;i<5;i++) {
+        g transform=$(move(0,-19-i*19,1-i*.103)){
+          rect -25 -16 50 22;
+          for(let x=-18;x<=18;x+=9){
+            rect $x -12 4 8 fill=#ffb863;
+          }
+          path "M-45-26Q-33-15-8-31L0-42L8-31Q33-15 45-26L31-14H-31Z";
+          line -28 0 28 0 stroke=#9e6448;
+        }
+      }
+      path "M-4-106L0-143L4-106";
+      circle 0 -131 2.5;
+    }
+    for(const [x,y,s] of [[49,388,.68],[147,411,.47],[172,423,.33],[849,404,1.1],[884,398,.95],[913,382,1.25]]){
+      path "M-3 5V-52L-28-63L-15-67L-11-77L-1-76L6-85L24-72L13-62L26-57L4-51L5-39L28-50L38-42L22-36L3-33L4-1Z" transform=$(move(x,y,s));
+    }
+  }
+  circle 562 255 343 fill="url(#glow)" opacity=.76;
+}
+
+// Lacquer bands, gold wire, and a swaying knot.
+macro frame(){
+  g transform="translate(562 248)" {
+    rect -5 -250 10 46 fill=#1c1422;
+    line -2 -250 -2 -200 stroke=#ab462b stroke-width=2;
+    path "M-31-186Q-28-223 0-223Q28-223 31-186" stroke=#170f21 stroke-width=6 fill=none;
+    path "M-31-186Q-28-223 0-223Q28-223 31-186" stroke=#dd8a38 stroke-width=1.5 fill=none;
+    circle 0 -220 9 fill="url(#gold)";
+    rect -5 166 10 50 fill=#bb3022;
+    for(const s of [-1,1]){
+      g transform=$("scale(1 "+s+")") {
+        rect -83 159 166 25 fill="url(#lacquer)";
+        rect -88 156 176 6 rx=3 fill="url(#gold)";
+        rect -85 181 170 6 rx=3 fill="url(#gold)";
+        rect -63 187 126 4 fill="url(#lacquer)";
+        line -82 165 82 165 stroke=#ffa045;
+        line -82 178 82 178 stroke=#ad542a;
+        for(let i=-5;i<=5;i++){
+          path "M-5 0L0-4L5 0L0 4Z" transform=$(move(74*sin(i/24),171.5,cos(i/27))) fill=#efa842;
+        }
+      }
+    }
+    g {
+      animateTransform transform rotate values=$([[-4,0,190],[5,0,190],[-4,0,190]])
+        calcMode=spline keySplines="0.4 0 .6 1;0.4 0 .6 1" dur=4s repeatCount=indefinite;
+      circle 0 217 14 fill=#a82324 stroke=#ffc453 stroke-width=3;
+      path "M0 206L10 217L0 228L-10 217Z" fill=#ffa742;
+      circle 0 217 4 fill=#962324;
+      circle 0 235 6 fill="url(#gold)";
+      path "M-7 237Q-21 258-21 334Q1 344 21 334Q22 271 7 237Z" fill="url(#tassel)";
+      for(let i=-8;i<=8;i++){
+        path $("M"+i*.8+" 240Q"+i*2.9+" 262 "+i*2.6+" "+(330+rand(15)))
+          fill=none stroke=$(i%2?"#f65c23":"#8f1b24") stroke-width=1.5;
+      }
+      rect -13 250 26 7 rx=2 fill="url(#gold)";
+      rect -13 259 26 2 fill=#ffbe48;
+    }
+  }
+}
+macro spray(x,y,a,s){
+  g transform=$("translate("+x+" "+y+") rotate("+a+") scale("+s+")") {
+    path "M-138 7Q-54-3 5 0Q-48-9-138 1Z";
+    path "M0 0Q39-61 137-66Q102-61 76-40Q39-12 0 0ZM0 0Q99-29 151 11Q81 9 0 0ZM0 0Q74 10 91 91Q29 49 0 0ZM0 0Q16 49-10 111Q-22 19 0 0ZM-38 0Q-9-75 57-95Q26-51-38 0ZM-49 0Q-72 41-25 79Q-28 29-49 0Z";
+  }
+}
+macro foreground(){
+  g fill=#061629 {
+    spray(80,41,15,.82);
+    spray(18,99,23,.69);
+    spray(27,553,-28,1.2);
+    spray(125,610,-22,.9);
+    spray(884,70,165,1.1);
+    spray(935,133,145,.65);
+    spray(939,458,206,.84);
+    spray(871,518,168,.98);
+    spray(945,586,185,1.3);
+    path "M960 456Q809 538 756 661H960ZM0 531Q38 600 207 647H0Z";
+  }
+  for(let i=0;i<23;i++){
+    const x=rand(940);
+    const y=350+rand(290);
+    g transform=$(move(x,y)) {
+      circle 0 0 10 fill="url(#moonlight)";
+      circle 0 0 $(1+rand(10)/10) fill=#ffda7b;
+      animate opacity values=$([.15,.96,.15]) begin=$("-"+rand(400)/100+"s") dur=4s repeatCount=indefinite;
+      animateTransform transform translate values=$([[x,y],[x+13,y-41],[x,y]])
+        begin=$("-"+rand(800)/100+"s") dur=8s repeatCount=indefinite;
+    }
+  }
+}
+
+svg "0 0 960 640" width=960 height=640 {
+  title { !text "月下鹤灯"; }
+  desc { !text "青蝶绕过绘有丹顶鹤的灯笼，月色和灯火映在湖面上。"; }
+  defs {
+    linearGradient 0 0 0 1 id=sky {
+      stop 0 #091b35;
+      stop .34 #1d4567;
+      stop .57 #52748b;
+      stop .84 #ed9980;
+      stop 1 #ffcc89;
+    }
+    linearGradient 0 0 0 1 id=water {
+      stop 0 #7393a2;
+      stop .22 #345e79;
+      stop 1 #071b37;
+    }
+    linearGradient 0 0 0 1 id=mist {
+      stop 0 #2d5274;
+      stop 1 #91a3a7;
+    }
+    linearGradient 0 0 1 0 id=lacquer {
+      stop 0 #1a1525;
+      stop .17 #591e22;
+      stop .25 #c0522a;
+      stop .36 #82301e;
+      stop .61 #482029;
+      stop 1 #13152a;
+    }
+    linearGradient 0 0 1 0 id=gold {
+      stop 0 #81351a;
+      stop .28 #fff2a2;
+      stop .5 #d57321;
+      stop .92 #fbaf40;
+      stop 1 #9e4f25;
+    }
+    radialGradient id=glow {
+      stop 0 #ffb65a stop-opacity=.8;
+      stop .56 #ff772a stop-opacity=.14;
+      stop 1 #ff5533 stop-opacity=0;
+    }
+    radialGradient id=moonlight {
+      stop 0 #fff6c3;
+      stop .32 #ffe399 stop-opacity=.15;
+      stop 1 #ffddab stop-opacity=0;
+    }
+    path id=bird d="M0 0Q9-2 14 5Q23-4 34-2Q23 0 14 9Q10 4 0 0";
+    linearGradient 0 0 1 0 id=tassel {
+      stop 0 #850e20;
+      stop .4 #fd6024;
+      stop .83 #d01d22;
+      stop 1 #781829;
+    }
+    radialGradient .48 .47 .56 id=fire {
+      stop 0 #fff2b0;
+      stop .5 #ff9b37;
+      stop .85 #db2b23;
+      stop 1 #8c1420;
+    }
+  }
+  lake();
+  !timeline dur=8s keyTimes=$keys repeatCount=indefinite {
+    !space3d {
+      !camera 0 0 1800;
+      !intrinsic ortho 1 1 562 248;
+      mesh $V $F uv=$UV viewBox="0 0 440 320" clipId=silk fill=#ed8b34 {
+        silk();
+      }
+      butterfly();
+    }
+    g clip-path="url(#silk)" {
+      for(let y=88;y<408;y+=8){
+        line 403 $y 721 $y stroke=#71171c stroke-opacity=.28;
+        line 403 $(y+1.3) 721 $(y+1.3) stroke=#fff9cb stroke-opacity=.15;
+      }
+      // Only the visible silk flickers, leaving the butterfly in shadow.
+      circle 562 272 226 fill="url(#moonlight)" {
+        animate opacity values=$(t=>+(.3+.14*cos(4*t)+.06*sin(7*t)).toFixed(3));
+        animate cx values=$(t=>Math.round(562+56*sin(3*t)));
+        animate cy values=$(t=>Math.round(287+28*cos(5*t)));
+      }
+    }
+  }
+  frame();
+  foreground();
+}

@@ -320,6 +320,7 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(needle.getAttribute("values"), "-120 0 0;120 0 0;-120 0 0")
         self.assertEqual(ring.getAttribute("values"), "240;0;240")
         for node in (needle, ring):
+            self.assertEqual(node.getAttribute("keyTimes"), "0;0.5;1")
             self.assertEqual(node.getAttribute("calcMode"), "spline")
             self.assertEqual(node.getAttribute("keySplines"), "0.42 0 0.58 1;0.42 0 0.58 1")
             self.assertEqual(node.getAttribute("dur"), "4s")
