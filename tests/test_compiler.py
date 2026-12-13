@@ -11,7 +11,8 @@ from vela.compiler import VERSION
 from vela.model import SVG
 from vela.structure import SIGNATURES
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+from .examples import EXAMPLE_OPTIONS, EXAMPLES
+
 HEADER = "!vela 0.2;\n"
 
 
@@ -40,7 +41,7 @@ class StructureTests(unittest.TestCase):
         self.assertGreaterEqual(len(files), 8)
         for path in files:
             with self.subTest(path=path.name):
-                parser = Compiler(path.read_bytes().decode())
+                parser = Compiler(path.read_bytes().decode(), **EXAMPLE_OPTIONS[path.stem])
                 output = parser.compile()
                 self.assertEqual(parser.version, VERSION)
                 reference = path.with_suffix(".svg").read_bytes()

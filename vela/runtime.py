@@ -25,13 +25,13 @@ from .values import (
 
 @dataclass(frozen=True)
 class Limits:
-    steps: int = 5_000_000
+    steps: int = 100_000_000
     depth: int = 256
     array: int = 1_000_000
     string: int = 8_000_000
     nodes: int = 100_000
     output: int = 32 * 1024**2
-    allocation: int = 256 * 1024**2
+    allocation: int = 2 * 1024**3
 
 
 @dataclass

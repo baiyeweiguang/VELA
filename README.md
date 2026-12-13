@@ -3,9 +3,9 @@
 **VELA（Vector Expression Language for Agents）** 是一种面向大语言模型设计的视觉描述语言，旨在通过对 SVG 进行语法重构与结构化抽象，在保留其视觉表达能力的同时，降低视觉生成过程中的 Token 消耗。
 
 <p align="center">
-  <a href="examples/west-lake/west-lake.svg"><img src="examples/west-lake/west-lake.svg" width="800" alt="镜头环绕夕阳下的西湖湖心亭，乌篷船掠过前景，灯笼的倒影随水波起伏"></a>
+  <a href="examples/west-lake.svg"><img src="examples/west-lake.svg" width="800" alt="镜头环绕夕阳下的西湖湖心亭，乌篷船掠过前景，灯笼的倒影随水波起伏"></a>
   <br>
-  <strong>湖心晚照</strong> · <a href="examples/west-lake/west-lake.vela">VELA 源码</a> · <a href="examples/west-lake/west-lake.svg">SVG 动画</a>
+  <strong>湖心晚照</strong> · <a href="examples/west-lake.vela">VELA 源码</a> · <a href="examples/west-lake.svg">SVG 动画</a>
 </p>
 
 ## 核心特性
@@ -13,7 +13,7 @@
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。`Math.random()` 在编译时取样，`!seed` 可在源码中[重放随机序列](docs/spec.md#54-随机序列)。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。
-- **3D Projection**　用三维坐标描述几何体，编译器负责透视或正交投影、网格消隐、方向光照和相机动画，输出标准 SVG。
+- **3D Graphics**　原生支持三维建模，可用三维图元和网格（Mesh）构建场景，设置光照、相机视角和环绕动画。
 - **SVG Compatibility**　以完整保留 SVG 的表达能力为目标，支持几何、文本、渐变、滤镜和动画（Motion）等功能，编译为可直接渲染的标准 SVG。
 - **Zero-Shot Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，旨在降低模型首次使用 VELA 时的学习成本和上下文开销。
 - **Process-Verifiable**　支持逐步检查节点、跟踪引用和导出中间快照，为增量验证、视觉反馈和后续强化学习提供基础。
@@ -128,7 +128,7 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 
 | 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |
-| [湖心晚照](examples/west-lake/) | [三维环绕与水面反射](examples/west-lake/west-lake.vela) | [动画](examples/west-lake/west-lake.svg) |
+| 湖心晚照 | [三维环绕与水面反射](examples/west-lake.vela) | [动画](examples/west-lake.svg) |
 | 海风顺行 | [运动学与关键帧采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
 | 星轨花盘 | [参数解构与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
 | Orbit | [相机环绕与方向光照](examples/orbit.vela) | [动画](examples/orbit.svg) |

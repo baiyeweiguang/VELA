@@ -15,8 +15,9 @@ from playwright.sync_api import sync_playwright
 from vela import compile_svg, format_source
 from vela.importer import equivalent
 
+from .examples import EXAMPLE_OPTIONS, EXAMPLES
+
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = ROOT / "examples"
 FIXTURES = ROOT / "benchmarks" / "fixtures"
 # Timeline seconds, click target at the last sample, optional viewport size.
 IMPORT_CASES = {
@@ -53,6 +54,7 @@ CASES = {
     "reflection": ([0], None, (720, 440)),
     "orbit": ([0, 2, 4, 5.5, 7.99, 8], None, (720, 540)),
     "visibility": ([0], None, (460, 356)),
+    "west-lake": ([0, 1.5, 8.5, 12, 21.5, 24], None, (1200, 800)),
     "rotate": ([0, 0.5, 1, 2], None, (300, 300)),
     "ticks": ([0], None, (320, 320)),
 }
@@ -252,7 +254,7 @@ class RenderTest(unittest.TestCase):
                 hashes = {}
                 captured = {}
                 for variant, source in variants.items():
-                    svg = compile_svg(source, strict_refs=True)
+                    svg = compile_svg(source, strict_refs=True, **EXAMPLE_OPTIONS.get(name, {}))
                     self.assertTrue(equivalent(svg, reference))
                     digest = hashlib.sha256(svg).hexdigest()
                     hashes[variant] = digest
@@ -285,6 +287,13 @@ class RenderTest(unittest.TestCase):
                     self.assertNotEqual(
                         actual[0].getpixel((360, 270)), actual[2].getpixel((360, 270))
                     )
+                elif name == "west-lake":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[24]).getbbox())
+                    self.assertIsNotNone(ImageChops.difference(actual[0], actual[12]).getbbox())
+                    # At both views a foreground post passes in front of the lamp.
+                    for t in (1.5, 21.5):
+                        self.assertLess(actual[t].getpixel((600, 444))[1], 145)
+                        self.assertGreater(actual[t].getpixel((588, 444))[1], 145)
                 elif name == "astrolabe":
                     self.assertIsNone(ImageChops.difference(actual[0], actual[24]).getbbox())
                     self.assertIsNotNone(ImageChops.difference(actual[7], actual[12]).getbbox())

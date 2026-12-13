@@ -92,7 +92,14 @@ def summarize(rows):
     return report
 
 
-def verify(texts, doc, evidence):
+def projection_options(pair):
+    """Use the projection precision of the reference SVG if specified."""
+    if "projection_digits" in pair:
+        return {"projection_digits": pair["projection_digits"]}
+    return {}
+
+
+def verify(texts, doc, evidence, **options):
     expected = signature(doc)
     results = {}
     verified = set(evidence.get("outputs", {}).values())
@@ -101,7 +108,7 @@ def verify(texts, doc, evidence):
         output = text.encode()
         compiled = name not in ("original", "canonical")
         if compiled:
-            vm = Compiler(text, seed=BENCH_SEED)
+            vm = Compiler(text, seed=BENCH_SEED, **options)
             output = vm.compile()
             if vm.opaque:
                 raise VelaError(0, "opaque", "E_XML")
@@ -153,8 +160,10 @@ def representations(args):
             raise ValueError("invalid case_id")
         start = perf_counter()
         texts, results, changes = {}, {}, []
+        options = projection_options(pair)
         row = {
             **base,
+            **options,
             "case_id": name,
             "source_kind": "authored" if "program" in pair else "imported",
             "source_sha256": None,
@@ -186,7 +195,7 @@ def representations(args):
             evidence = proof.get("cases", {}).get(name, {})
             if evidence.get("reference_sha256") != row["source_sha256"]:
                 evidence = {}
-            results = verify(texts, doc, evidence)
+            results = verify(texts, doc, evidence, **options)
             if all(x["render_status"] == "passed" for x in results.values()):
                 row.update(render_status="passed", frames=evidence["frames"], browser=proof["browser"])
             row["compile_ok"] = True

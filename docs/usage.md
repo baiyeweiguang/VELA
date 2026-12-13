@@ -34,6 +34,7 @@ python -m vela check examples/visibility.vela --strict-refs
 python -m vela compile examples/visibility.vela -o visibility.svg
 python -m vela compile examples/orbit.vela -o orbit.svg --manifest orbit.json
 python -m vela compile examples/orbit.vela --projection-digits 3 -o orbit-small.svg
+python -m vela compile examples/west-lake.vela --projection-digits 2 -o west-lake.svg
 ```
 
 [`visibility.vela`](../examples/visibility.vela) 用正交投影绘制甜甜圈形的环面，`mode=hidden` 只保留可见网格线。将它改成 `mode=wireframe` 可以查看全部网格线。[`orbit.svg`](../examples/orbit.svg) 在浏览器中播放预计算的相机环绕动画。复杂模型可以先用较少的面和 `samples` 检查构图，再逐步增加细节。
@@ -125,13 +126,13 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 | 参数 | 默认上限 |
 | --- | ---: |
-| `--max-steps` | 5,000,000 |
+| `--max-steps` | 100,000,000 |
 | `--max-depth` | 256 次调用，JSON 容器嵌套也以此为上限 |
 | `--max-array` | 单个数组、对象、Map、Set 或展开后的调用实参列表 1,000,000 项 |
 | `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |
 | `--max-nodes` | 100,000 个节点 |
 | `--max-output` | 33,554,432 字节 |
-| `--max-allocation` | 268,435,456 字节的累计分配估算 |
+| `--max-allocation` | 2,147,483,648 字节的累计分配估算 |
 
 清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、数组展开、排序和批量处理都计入预算。迭代器、回调和宏与主程序共用预算。三维顶点、面、遮挡候选、切分片段、动画采样和输出共用这些预算。分配预算采用解释器内部估算，实际进程内存还包括解析树、Python 运行时和输出缓存。极深嵌套还受 Python 栈限制。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
 

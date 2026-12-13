@@ -7,7 +7,8 @@ from xml.dom import minidom
 from vela import Compiler, Limits, VelaError, compile_svg, format_source, serialize
 from vela.model import SVG
 
-from .test_compiler import EXAMPLES, HEADER, xml
+from .examples import EXAMPLE_OPTIONS, EXAMPLES
+from .test_compiler import HEADER, xml
 
 # Every case runs the submitted computation as source, including in the Node oracle.
 CALCULATIONS = [
@@ -250,10 +251,11 @@ class ExpansionTests(unittest.TestCase):
         for path in EXAMPLES.glob("*.vela"):
             with self.subTest(path=path):
                 expected = path.with_suffix(".svg").read_bytes()
-                self.assertEqual(compile_svg(path.read_text(), strict_refs=True), expected)
+                options = EXAMPLE_OPTIONS[path.stem]
+                self.assertEqual(compile_svg(path.read_text(), strict_refs=True, **options), expected)
                 for compact in (True, False):
                     formatted = format_source(path.read_text(), compact)
-                    self.assertEqual(compile_svg(formatted, strict_refs=True), expected)
+                    self.assertEqual(compile_svg(formatted, strict_refs=True, **options), expected)
                     self.assertEqual(format_source(formatted, compact), formatted)
 
     def test_ticks(self):

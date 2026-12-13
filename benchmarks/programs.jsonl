@@ -17,3 +17,4 @@
 {"case_id": "text-foreign", "program": "../examples/text-foreign.vela", "svg": "../examples/text-foreign.svg"}
 {"case_id": "ticks", "program": "../examples/ticks.vela", "svg": "../examples/ticks.svg"}
 {"case_id": "visibility", "program": "../examples/visibility.vela", "svg": "../examples/visibility.svg"}
+{"case_id": "west-lake", "program": "../examples/west-lake.vela", "svg": "../examples/west-lake.svg", "projection_digits": 2}
