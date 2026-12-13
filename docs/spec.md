@@ -6,7 +6,7 @@
 
 VELA 是生成 SVG/XML 的编译期语言。解析器先检查整个文件的语法，包括未执行的分支，再构造语法树。解释器依次执行语句、求值并生成节点。序列化器按生成顺序写出 XML，不添加排版空白。生成的 SVG 动画、CSS 和字面脚本留给浏览器执行。
 
-文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.3;`。编译器也接受 `!vela 0.2;`，该版本不支持第 9 节的三维指令。标识符和 XML 名称区分大小写。
+文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.3;`。编译器也接受 `!vela 0.2;`，该版本不支持动画数组、二维点列数组、时间轴、投影查询和三维指令。标识符和 XML 名称区分大小写。
 
 ```vela
 !vela 0.3;
@@ -57,10 +57,10 @@ svg "0 0 100 40" {
 
 - 裸值仅含 ASCII 字母、数字或 `-+_./:#%@`。`#197b92`、`2.5s`、`http://example.org` 均按原文写入。以注释起始符或 `...` 开头的值须加引号。
 - 双引号字符串按 JSON 解码。三双引号字符串保留内部原文，遇到下一组三双引号结束。两者内部的 `$` 均为普通字符。
-- `$name` 或 `$(expr)` 占据一个完整值，标记后紧接标识符或左括号。结果限字符串或有限数。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
+- `$name` 或 `$(expr)` 占据一个完整值，标记后紧接标识符或左括号。普通字段的结果限字符串或有限数。数组和函数的适用字段见第 2.4、2.5 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
 - `...name` 或 `...(expr)` 将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
 
-元素头从左到右求值，遇到每项时立即固定属性字符串。随后按第 3 节解析名称并展开位置参数。之后修改变量或对象不影响已经生成的属性。未给出的图形属性保持缺省。
+元素头从左到右求值，除第 2.5 节的函数采样外，遇到每项时立即固定属性字符串。随后按第 3 节解析名称并展开位置参数。之后修改变量或对象不影响已经生成的属性。未给出的图形属性保持缺省。
 
 位置参数、显式属性和展开项合计不能产生同名属性。先在对象中覆盖，再把结果展开一次，如 `circle 20 20 8 ...({...pen,stroke:"blue"});`。
 
@@ -89,22 +89,43 @@ svg {
 
 结构化内容遵循 XML 1.0 字符范围。CDATA、注释和处理指令的数据不能含回车。CSS 和脚本可在 `style`、`script` 元素中用 `!text` 或 `!cdata` 承载。
 
-### 2.4 动画
+### 2.4 动画与数组
 
-`animate`、`animateTransform`、`animateMotion`、`mpath` 和 `set` 直接生成同名 SVG 元素。关键帧数据可由计算表达式生成。下例将 `values` 固定为 `0 10 20;90 10 20;0 10 20`。
+`animate`、`animateTransform`、`animateMotion`、`mpath` 和 `set` 直接生成同名 SVG 元素。字符串按原值写出。0.3 在 SVG 命名空间中还允许以下数组插入，位置参数、具名属性和属性包遵循相同规则。
+
+| 元素 | 字段 | 输入及输出 |
+| --- | --- | --- |
+| `polygon`、`polyline` | `points` | `[[0,0],[5,8],[10,0]]` 或 `[0,0,5,8,10,0]` 写为 `0 0 5 8 10 0` |
+| `animate`、`animateTransform`、`animateMotion` | `values` | 外层每项为一个关键值，向量分量以空格连接。如 `[[0,10,20],[90,10,20]]` 写为 `0 10 20;90 10 20` |
+| 同上 | `keyTimes`、`keySplines` | 时间为一维数组，样条每段有四个控制点坐标。各项或各段以分号连接 |
+| `animateMotion` | `keyPoints` | 路径进度的一维数组，长度与 `keyTimes` 相同 |
+
+数组非空，分量为有限数或不含分号的非空字符串。数值使用第 2.2 节的十进制规则。可直接传入颜色和路径的字符串数组。每个数组在其字段求值时固定。普通 SVG 属性不隐式展开任意数组。
+
+`keyTimes` 在 [0,1] 内，从 0 开始且非递减。线性和样条动画有多个时间点时以 1 结束。按时间插值时，关键值数和时间点数相同。`calcMode=spline` 为每一相邻区间提供一组 `keySplines`。在连续插值区间内，路径 `d` 的命令结构和点列 `points` 的点数须分别保持一致。切换不同结构可用 `calcMode=discrete`。相邻关键值的时间相同时直接切换。
+
+### 2.5 时间轴与函数采样
+
+`!timeline` 是 0.3 的视觉块，可以在根 `svg` 内的二维内容中使用。它创建块作用域，节点按原顺序输出，不生成额外的 XML 元素。
 
 ```vela
 !vela 0.3;
-const center=[10,20];
-const frames=[0,90,0].map(a=>[a,...center].join(" "));
-svg {
-  g {
-    path "M10 20L10 2" stroke=black;
-    animateTransform transform rotate values=$(frames.join(";"))
-      dur=2s repeatCount=indefinite;
+svg "0 0 120 60" {
+  !timeline dur=3s samples=60 repeatCount=indefinite {
+    circle 60 30 6 fill=#197b92 {
+      animate cx values=$(t=>60-48*Math.cos(2*Math.PI*t));
+      animate cy values=$(t=>30-20*Math.sin(2*Math.PI*t));
+      animate r values=$([6,10,6]) keyTimes=$([0,.35,1]);
+    }
   }
 }
 ```
+
+- 具名字段和展开项在进入块时求值一次。可用 `begin`、`dur`、`end`、`repeatCount`、`repeatDur`、`fill`、`restart` 为块内的 SVG 动画元素及 `set` 提供默认属性。元素显式给出的同名属性优先。时间轴的 `dur` 可用正的 SVG 时长、`media` 或 `indefinite`，`repeatCount` 可用正数或 `indefinite`。省略的属性保持缺省。
+- 后代元素、视觉循环及调用的宏使用当前时间轴。内层时间轴独立设置，退出后恢复外层。时间轴也可包围根画布下的 `!space3d`，详见第 9.5 节。它不改变 CSS 或脚本。
+- `samples=N` 是区间数，默认为 48，取 1 至 2048 的整数。它不写入 SVG，也不重采样数组或字符串。
+- 时间轴内三种 `animate*` 元素的 `values` 可以是函数。元素头求值完成后，按顺序调用 `fn(t,i)`。未指定 `keyTimes` 时，`i` 从 0 到 N，`t=i/N`，包括两个端点。指定后，以实际时间点为准，每项调用一次。每次返回一个标量、字符串或向量，立即固定。闭环动画由函数自行保证首尾连续。
+- 回调使用普通函数的作用域和执行预算。函数只在编译期运行。函数采样不接受 `calcMode=paced`。`animateMotion` 使用函数且未指定插值模式时写入 `linear`。函数使用 `discrete` 且未指定 `keyTimes` 时写入实际采样时间。
 
 ## 3 名称、命名空间与引用
 
@@ -492,7 +513,7 @@ svg "0 0 400 180" {
 - 省略整条指令表示继承。显式声明时，未写的字段取系统默认值。空指令 `!camera;`、`!intrinsic;` 分别恢复默认相机和默认透视内参。
 - 继承依据同一文档的执行顺序，包括宏调用和循环迭代。未执行的分支不影响配置。单独一次编译不读取其他文档的设置。
 - `!light` 和 `!orbit` 只作用于当前块。每种配置指令在一个块中最多执行一次，须在第一个图元或三维 `g` 之前。配置指令本身不输出 XML。
-- 块内的计算语句遵守第 4 至 7 节。空间几何专用字段还接受数组。每个图元在收集时固定坐标、索引和样式。后续修改数组不影响已收集的几何。
+- 块内的计算语句遵守第 4 至 7 节。空间几何专用字段还接受数组。每个图元在收集时固定局部坐标、索引、样式和变换轨迹。后续修改数组不影响已收集的几何。
 
 ### 9.2 坐标系、外参与内参
 
@@ -534,6 +555,7 @@ svg "0 0 400 300" {
 | `polyline`、`polygon` | `points` | XYZ 三元组数组、扁平数列或坐标字符串。折线可不共面。多边形自动闭合 |
 | `mesh` | `vertices faces` | XYZ 点列和从 0 开始的索引面数组，详见 9.4 |
 | `rect` | `x y z width height` | 局部 XY 平面上沿正 X、正 Y 延伸的矩形，宽高为正 |
+| `plane` | `x y z width height` | 同 `rect` 的不透明矩形，子块包含二维 SVG，详见第 9.7 节 |
 | `circle`、`ellipse` | `cx cy cz r`、`cx cy cz rx ry` | 局部 XY 平面中的圆或椭圆，半径为正。默认优先解析投影。显式指定 `segments` 时按等角度取点构成多边形，取值为 3 到 4096 的整数 |
 | `point` | `x y z` | 以投影点为圆心的标记。`r` 为正的画布半径，默认 2 |
 | `text` | `x y z` | 朝向屏幕的标签，字号使用画布单位。子块支持计算语句和 `!text` |
@@ -541,7 +563,7 @@ svg "0 0 400 300" {
 
 变换可写在组或图元上，例如 `transform="translate(1 2 0) rotateY(35) scale(2)"`。支持 `translate(x y z)`、`rotateX(deg)`、`rotateY(deg)`、`rotateZ(deg)` 和非零 `scale(s)`、`scale(sx sy sz)`。角度为度。先应用最右变换，再向左，子变换先于父变换。投影后不保留三维变换字符串。
 
-三维 `g` 的样式在收集时按字段传递，子项可覆盖。可用 `fill`、`stroke`、`stroke-width`、`stroke-linejoin`、`stroke-linecap`、`stroke-miterlimit`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`opacity`、`color`、`class`、`vector-effect`、`font-size`、`font-family`、`font-weight`、`font-style`、`text-anchor`、`dominant-baseline`、`letter-spacing`。线和折线默认描边为 `currentColor`。宽度和虚线均在成像平面计量。`id` 只生成一次，标识图元的主输出组。图元同时产生面和描边时，主组包含填充路径，描边独立输出。普通 SVG 的 `defs`、滤镜、脚本、`path d` 和任意命名空间放在空间块外。
+三维 `g` 的样式在收集时按字段传递，子项可覆盖。可用 `fill`、`stroke`、`stroke-width`、`stroke-linejoin`、`stroke-linecap`、`stroke-miterlimit`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`opacity`、`color`、`class`、`vector-effect`、`font-size`、`font-family`、`font-weight`、`font-style`、`text-anchor`、`dominant-baseline`、`letter-spacing`。线和折线默认描边为 `currentColor`。宽度和虚线均在成像平面计量。`id` 只生成一次，标识图元的主输出组。图元同时产生面和描边时，主组包含填充路径，描边独立输出。普通 SVG 内容放在空间块外或 `plane` 的二维子块内。
 
 #### 圆和椭圆的投影
 
@@ -580,7 +602,7 @@ svg "0 0 300 240" {
 | `mode=hidden` | 隐去填色，保留遮挡。只绘制可见边，默认 `stroke=currentColor` |
 | `mode=wireframe` | 忽略该网格的面，仅绘制边。边仍可被同一块的其他遮挡面遮住 |
 
-普通平面图元设 `fill=none` 时只绘制轮廓，不遮挡其他图元。遮挡面按双面不透明处理，不支持半透明混合。样式表、渐变透明度和后续脚本不参与编译期深度计算。方向光仅作用于 `#rgb` 或 `#rrggbb` 填色的面。按变换后的顶点绕序求单位法线 N，光源方向归一化为 L，每个 RGB 分量乘以 `ambient + (1 − ambient)·max(0, N·L)` 后舍入。反向绕序改变亮度，不会剔除该面。
+除 `plane` 外，普通平面图元设 `fill=none` 时只绘制轮廓，不遮挡其他图元。遮挡面按双面不透明处理，不支持半透明混合。样式表、渐变透明度和后续脚本不参与编译期深度计算。方向光仅作用于 `#rgb` 或 `#rrggbb` 填色的面。按变换后的顶点绕序求单位法线 N，光源方向归一化为 L，每个 RGB 分量乘以 `ambient + (1 − ambient)·max(0, N·L)` 后舍入。反向绕序改变亮度，不会剔除该面。
 
 消隐按投影重叠区逐段、逐面计算。透视使用 `1/D`，正交使用 `−D`，数值越大越靠前。两者均可在投影面内线性插值。相交处切分并移除隐藏片段，共面重合区域中后写的面优先。切分产生的辅助边不描线。同一图元的同色填充合并公共边。先输出可见填充，再输出可见线条，最后输出锚点未被遮挡的标记和文字。线条按中心线消隐，文字和标记按锚点整体判断。不同空间块之间仅按二维绘制顺序合成。
 
@@ -592,11 +614,89 @@ svg "0 0 300 240" {
 
 同一网格内，只有在原始顶点索引处相接的可见边才可合并。裁剪和遮挡产生的端点不用于连接。实线默认只合并直线上的连续边。指定 `stroke-linecap=round` 且 `stroke-linejoin` 省略或为 `round` 时，允许连接转角并使用圆角接合。虚线、有类名的图元和根 `svg` 带 `class` 或 `style` 的场景保留独立网格边。
 
-### 9.5 相机动画
+### 9.5 时间轴与三维运动
 
-`!orbit` 的 `angle` 默认 360，可为负。`dur` 是带 s 或 ms 的正数，`samples` 是 2 到 2048 的整数，`repeatCount` 为 `indefinite` 或 1 到 1000000 的整数。场景只执行一次。编译器固定几何和随机取样，在每个采样时刻更新相机，重新裁剪、消隐和投影。下一块继承最初的相机配置。
+`!timeline` 可以同步二维动画和三维场景。下面的标牌随支架摆动，红柱按深度遮住标牌的一部分。标牌内的圆沿二维时间轴移动。
 
-一圈分为 N 段时使用 N+1 个关键值，整圈复用首样本闭合。无遮挡面且所有采样点均在视锥内时，命令序列稳定的路径使用线性插值。此时保留顶点次序，不逐帧重排网格边或删除临时共线点。动画中的解析曲线使用 `A` 命令表示。存在遮挡面、裁剪、路径结构变化、弧线扫向反转或长轴角度跳变时使用离散关键值。动画写入标准 SVG `animate`。采样间的运动精度取决于分段数。
+```vela
+!vela 0.3;
+svg "0 0 320 180" {
+  !timeline dur=4s samples=60 repeatCount=indefinite {
+    !space3d {
+      !camera eye=$(t=>[Math.sin(2*Math.PI*t),1,9]) target="0 0 0";
+      !intrinsic 260 260;
+      !light direction=$(t=>[2*Math.cos(2*Math.PI*t),1,2]) ambient=.4;
+      g transform=$(t=>"rotateY("+35*Math.sin(2*Math.PI*t)+")") {
+        rect -.12 -2 0 .24 2 fill=#254562;
+        plane -2 -.25 .1 4 2 viewBox="0 0 120 60" fill=#164463 {
+          circle 30 30 12 fill=gold {
+            animate cx values=$([30,90,30]);
+          }
+        }
+      }
+      rect -.25 -2 2 .5 3 fill=#ed594e;
+    }
+  }
+}
+```
+
+**时钟与取样**
+
+- 三维函数需要外层 `!timeline` 或已经声明的 `!orbit`。仅包围静态场景不会产生运动。时间轴内的三维动画沿用第 2.5 节的计时属性和 `samples`，三维轨道缺省时长为 8 秒，要求有限时长。未设置 `!orbit` 时视角不会自动旋转。
+- 单独使用 `!orbit` 时，`angle` 默认 360，可为负。`dur` 默认 8 秒，显式值是带 s 或 ms 的正数。`samples` 默认为 48，取 2 到 2048 的整数。`repeatCount` 默认为 `indefinite`，也可取 1 到 1000000 的整数。有限重复后保留末帧。
+- 两者组合时，`!orbit` 显式指定的时长、采样数和重复次数覆盖所在空间块的时间轴默认值。此时 `samples` 允许 1。要改变分段数，须在首个三维函数采样之前声明 `!orbit`。每帧先确定当前相机，再按 `angle*t` 环绕当前目标。
+- 设 `samples=N`。按源码顺序收集声明，每个动态声明依次取 `i=0…N`，每次用 `(t,i)` 调用该声明的函数字段，`t=i/N`。同一条指令按字段顺序求值，立即复制返回的向量。回调中的随机数和赋值每次调用都生效。宏、网格拓扑、静态表达式、平面内容仅按普通程序执行一次。后续空间块继承首帧相机和内参。
+
+**可动画字段**
+
+| 声明 | 每次采样的值 |
+| --- | --- |
+| 三维 `g` 或图元的 `transform` | 第 9.3 节的变换字符串。相对于原始局部坐标，父子按同一时刻组合，同组子项共享父变换 |
+| `!camera` | `eye`、`target`、`up` 为三分量向量，也可用独立坐标、`near`、`far`。单个位置向量可给出眼点三分量或眼点和目标六分量 |
+| `!intrinsic` | `fx fy cx cy` 为数值，`mode` 为 `ortho` 或 `perspective` |
+| `!light` | `direction` 或单个位置向量表示光源方向，也可分别写 `x y z`。`ambient` 为环境光比例 |
+
+上述字段都可用常量或函数。向量和对应分量不能重复指定。每帧按变换后的面法线计算光照，反射和非等比缩放会改变法线。所有物体先定位，再在同一空间中重新裁剪、消隐和投影。相机整圈环绕时，独立运动仍按 `t=1` 的结果结束。
+
+**输出与插值**
+
+动画写入标准 SVG `animate`。没有遮挡面且所有采样点均在视锥内时，命令序列稳定的路径使用线性插值。此时保留顶点次序，不逐帧重排网格边或删除临时共线点。动画中的解析曲线使用 `A` 命令。存在遮挡面、裁剪、路径结构变化、弧线扫向反转或长轴角度跳变时使用离散关键值。采样点之间未检查碰撞或遮挡，短暂交错需要更密的采样。
+
+### 9.6 编译期投影查询
+
+在根 `svg` 内容中，`camera.project(P, angle=0)` 将世界坐标 P 投影到根画布的用户坐标系。P 采用第 9.2 节的三维向量格式。可选角度以度计，沿 `!orbit` 的方向相对当前相机环绕。查询不修改相机，也不输出节点。
+
+在 `!space3d` 内，查询使用已配置的相机和内参。在三维采样函数中调用时使用当前采样时刻已生效的配置，包含此前声明的环绕角，显式 `angle` 在此基础上叠加。配置函数求值期间，其自身尚未生效。非采样语句使用首帧。块外使用最近完成的空间块配置。首次配置前使用默认值。查询不套用三维组的局部变换或外层 SVG 变换。
+
+- 深度 D 小于近裁剪距离或大于远裁剪距离时返回 `null`。两个边界上的点可投影。
+- 其余点返回 `[u,v,sx,depth,sy,inView]`。`depth` 为 D，`sx=fx·k`、`sy=fy·k` 为相机横、纵方向的投影比例。返回值保留计算精度。
+- 超出画布侧面时仍返回投影坐标，`inView` 为 `false`。该布尔值只检查视锥，不能判断点是否被网格遮挡。
+
+下面在二维画布上绘制一个跟随相机运动的标记。该点始终在近远面之间。
+
+```vela
+!vela 0.3;
+svg "0 0 240 160" {
+  !space3d { !camera 0 4 8; !intrinsic 240 240; }
+  const track=t=>camera.project([2,0,0],360*t);
+  !timeline dur=6s samples=72 repeatCount=indefinite {
+    g {
+      animateTransform transform translate values=$(t=>track(t).slice(0,2));
+      circle 0 0 6 fill=coral { animate r values=$(t=>.22*track(t)[2]); }
+    }
+  }
+}
+```
+
+### 9.7 平面上的二维 SVG
+
+`plane x y z width height viewBox="u v w h" tolerance=.75 { … }` 在局部 XY 平面放置一块双面不透明的矩形。`(x,y,z)` 为左下角，`width` 和 `height` 为正的世界长度。`viewBox` 默认为 `0 0 width height`，左上角映射到 `(x,y+height,z)`。内容向右、向下延伸，两轴分别缩放至铺满矩形。背面看到镜像。
+
+子块使用普通二维 SVG 语法，支持宏、引用和动画，不能嵌套三维空间。定义在文档中只生成一次，ID 与整份文档共享。请避开内部 ID 前缀 `__vela_plane_`。图案通过 `use` 引用，依赖原始 DOM 层级的选择器和事件目标可能变化。
+
+底板默认白色，不接受 `fill=none`。方向光只改变底板，图案保持原有配色。图案透明处露出底板。整个矩形参与深度测试，图案和底板共用可见边界，投影后超出边界的内容被裁掉。
+
+正交投影或等深平面使用一个仿射变换。倾斜透视面使用分片仿射近似。`tolerance` 是正数，按根画布单位控制片内几何映射误差，默认 0.75。该参数不约束浏览器抗锯齿和片边混合。更小的值会增加三角形数量和 SVG 体积。
 
 ## 附录 文法摘要
 
@@ -604,7 +704,8 @@ svg "0 0 300 240" {
 
 ```ebnf
 file       = "!vela" ( "0.3" | "0.2" ) ";" ( { visual } | "!raw-svg" string ";" ) ;
-visual     = statement | element | special | macro | space | setting ;
+visual     = statement | element | special | macro | space | setting | timeline ;
+timeline   = "!timeline" { attribute | spread } block ;
 space      = "!space3d" block ;
 setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
              { value } { attribute | spread } ";" ;

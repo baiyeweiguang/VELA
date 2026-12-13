@@ -68,6 +68,10 @@ def report(exc, text, filename, level="error", as_json=False):
     )
     for item in d["calls"] + ([d["node"]] if d["node"] else []):
         print(f"  → {item['name']} ({filename}:{item['line']}:{item['column']})", file=sys.stderr)
+    if "frame" in d and "keyframe" not in d:
+        print(f"  三维采样帧 {d['frame']}", file=sys.stderr)
+    if d.get("bindings"):
+        print("  " + "  ".join(f"{k}={v}" for k, v in d["bindings"].items()), file=sys.stderr)
     if "seed" in d:
         print(f"  复现随机序列请使用 --seed {d['seed']}", file=sys.stderr)
 
@@ -76,16 +80,18 @@ def arguments(argv):
     cli = argparse.ArgumentParser(prog="vela", description=f"VELA {VERSION} → SVG")
     cli.add_argument("--version", action="version", version=f"VELA {VERSION}")
     commands = cli.add_subparsers(dest="command", required=True)
-    for name in ("compile", "check", "steps", "import-svg", "fmt", "optimize"):
+    builds = ("compile", "check", "steps", "render", "diff")
+    for name in (*builds, "import-svg", "fmt", "optimize"):
         p = commands.add_parser(name)
         p.add_argument("input", nargs="?", default="-")
         p.add_argument("--json-errors", action="store_true")
         if name not in ("check", "steps"):
             p.add_argument("-o", "--output")
-        if name in ("compile", "check", "steps", "optimize"):
+        if name in (*builds, "optimize"):
             p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
-        if name in ("compile", "check", "steps"):
+        if name in builds:
             p.add_argument("--strict-refs", action="store_true")
+            p.add_argument("--strict-svg", action="store_true", help="校验 SVG 几何、路径与动画数据")
             p.add_argument("--backend", choices=BACKENDS, help="编译期计算后端")
             p.add_argument("--3d-backend", dest="backend3d", choices=BACKENDS)
             p.add_argument(
@@ -102,6 +108,33 @@ def arguments(argv):
             for field in fields(Limits):
                 p.add_argument(
                     "--max-" + field.name, dest="max_" + field.name, type=int, default=field.default
+                )
+        if name in ("render", "diff"):
+            p.add_argument(
+                "--time",
+                nargs=1 if name == "render" else "+",
+                type=float,
+                default=[0.0] if name == "render" else None,
+                required=name == "diff",
+                help="从文档开始计算的秒数",
+            )
+            p.add_argument("--width", type=int)
+            p.add_argument("--height", type=int)
+            p.add_argument(
+                "--region",
+                nargs=4,
+                type=int,
+                metavar=("X", "Y", "W", "H"),
+                help="像素反查区域，不裁剪原图",
+            )
+            p.add_argument(
+                "--probe", type=int, default=8, help="最多逐个隐藏多少个候选图元，0 至 64"
+            )
+            p.add_argument("--report", help="保存源码反查 JSON，使用 - 写标准输出")
+            if name == "diff":
+                p.add_argument("--against", type=Path, help="与同尺寸参考 PNG 比较，只需一个时刻")
+                p.add_argument(
+                    "--threshold", type=int, default=0, help="预乘 RGBA 单通道差值阈值，0 至 255"
                 )
         if name == "steps":
             p.add_argument("--snapshot-dir", type=Path)
@@ -125,10 +158,15 @@ def arguments(argv):
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--live", action="store_true", help="实际发送 API 请求，默认 dry-run")
     args = cli.parse_args(argv)
+    if args.command in ("render", "diff") and args.report == "-" and args.output in (None, "-"):
+        cli.error("PNG 和 JSON 不能同时写入标准输出")
+    if args.command == "diff" and len(args.time) != (1 if args.against else 2):
+        cli.error("diff 需要 --time T1 T2，或 --time T --against 参考.png")
     destinations = [
         Path(d).resolve()
         for d in [
             getattr(args, "out", None),
+            getattr(args, "report", None),
             getattr(args, "output", None),
             getattr(args, "manifest", None) if args.command != "bench" else None,
         ]
@@ -138,6 +176,7 @@ def arguments(argv):
         cli.error("输出路径冲突")
     for key in (
         "input",
+        "against",
         "config",
         "tasks",
         "render_evidence",
@@ -177,6 +216,7 @@ def build(args, text, filename):
     vm = Compiler(
         text,
         strict_refs=args.strict_refs,
+        strict_svg=args.strict_svg,
         projection_digits=args.projection_digits,
         optimization=args.optimization,
         visual_error=args.visual_error,
@@ -190,6 +230,49 @@ def build(args, text, filename):
     output = vm.compile()
     for warning in vm.warnings:
         report(warning, text, filename, "warning", args.json_errors)
+    if args.command in ("render", "diff"):
+        from .preview import inspect_frames
+
+        reference = getattr(args, "against", None)
+        try:
+            image, result = inspect_frames(
+                vm,
+                output,
+                args.time,
+                width=args.width,
+                height=args.height,
+                region=args.region,
+                threshold=getattr(args, "threshold", 0),
+                probe=args.probe,
+                reference=reference.read_bytes() if reference else None,
+            )
+        except VelaError:
+            raise
+        except ValueError as error:
+            raise VelaError(0, str(error), "E_RENDER") from error
+        result["source"] = filename
+        if reference:
+            result["reference"] = str(reference)
+        if args.report:
+            atomic(args.report, json.dumps(result, ensure_ascii=False, indent=2).encode())
+        elif not args.json_errors and (args.command == "diff" or args.region):
+            if args.command == "diff":
+                print(
+                    f"差异像素 {result['changed_pixels']}，最大通道差 {result['max_delta']}，范围 {result['bbox']}",
+                    file=sys.stderr,
+                )
+            for node in result["nodes"]:
+                chain = " → ".join(f"{a['name']}@{a['line']}" for a in node["calls"] + [node])
+                print(
+                    f"  {filename}:{node['line']}:{node['column']}  {chain}  影响 {node['affected_pixels']} 像素",
+                    file=sys.stderr,
+                )
+        for message in result["browser_messages"]:
+            if args.json_errors:
+                report(VelaError(0, message, "E_RENDER"), text, filename, "warning", True)
+            else:
+                print("  Chromium " + message, file=sys.stderr)
+        atomic(args.output, image)
     if args.manifest:
         from .bench import provenance
 

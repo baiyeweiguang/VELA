@@ -20,12 +20,12 @@ from .geometry import (
     mul,
     normal,
     scalar,
-    transform,
     unit,
     vector,
 )
 from .model import VelaError
 from .rotation import sincos
+from .spatial_motion import clock, face_key, sample_track, transforms
 
 DEFAULT_DISTANCE = 10.0
 DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9
@@ -39,6 +39,7 @@ SIGNATURES = {
     "polygon": "points",
     "mesh": "vertices faces",
     "rect": "x y z width height",
+    "plane": "x y z width height",
     "circle": "cx cy cz r",
     "ellipse": "cx cy cz rx ry",
     "point": "x y z",
@@ -102,15 +103,6 @@ def count(value, minimum, maximum, at):
     return int(n)
 
 
-@dataclass(frozen=True)
-class Orbit:
-    angle: float
-    duration: str
-    samples: int
-    repeat: str
-    at: int
-
-
 @dataclass
 class Shape:
     at: int
@@ -123,6 +115,8 @@ class Shape:
     label: str = ""
     oval: tuple[Vec, Vec, Vec] | None = None
     simple_stroke: bool = True
+    motion: tuple | None = None
+    panel: object | None = None
 
     def samples(self, vm):
         """Materialize the fallback perimeter only if some view needs it."""
@@ -178,7 +172,7 @@ def canvas_size(value, at):
 
 
 class Scene:
-    def __init__(self, camera, lens, canvas, at):
+    def __init__(self, camera, lens, canvas, at, timeline=None):
         self.at = at
         self.camera = camera or Camera(DEFAULT_EYE, ORIGIN, Y, DEFAULT_NEAR, DEFAULT_FAR, at)
         attrs = {a.name: a.value for a in canvas.attributes}
@@ -201,17 +195,77 @@ class Scene:
         self.lens = lens or self.default_lens
         self.light = None
         self.orbit = None
+        self.timeline = timeline
+        self.dynamic = False
+        self.cameras = self.lenses = self.lights = self.sample_index = None
+        self.palette, self.colors = {}, {}
         self.seen = set()
         self.started = False
         self.shapes = []
 
-    def configure(self, name, args, attrs, at):
+    def pose(self, i):
+        camera = self.cameras[i] if self.cameras else self.camera
+        lens = self.lenses[i] if self.lenses else self.lens
+        if i and self.orbit and self.orbit.angle:
+            camera = camera.orbit(self.orbit.angle * i / self.orbit.samples)
+        return camera, lens
+
+    def configure(self, vm, name, args, attrs, at):
         if self.started:
             raise invalid(at, f"{name} 必须先于三维图元")
         if name in self.seen:
             raise invalid(at, f"同一 !space3d 重复声明 {name}")
         self.seen.add(name)
+        dynamic = any(vm.is_callable(v) for v in (*args, *attrs.values()))
+        if dynamic and name == "!orbit":
+            raise invalid(at, "!orbit 接受固定角度，任意轨迹请使用 !camera 函数")
+        if not dynamic:
+            self.set_values(name, args, attrs, at)
+            if name == "!camera":
+                self.camera = replace(self.camera, calls=tuple(vm.stack))
+            return
+        field = {"!camera": "camera", "!intrinsic": "lens", "!light": "light"}[name]
+
+        # A callback may reuse one array for all samples. Snapshot its return
+        # before evaluating the next field or advancing the clock.
+        def pose(i, params):
+            def get(v):
+                if vm.is_callable(v):
+                    v = vm.call(v, params, at)
+                if isinstance(v, list):
+                    if len(v) not in (3, 6):
+                        raise invalid(at, "三维采样只接受三分量向量或六分量相机")
+                    v = tuple(v)
+                return v
+
+            a = [get(v) for v in args]
+            fields = {k: get(v) for k, v in attrs.items()}
+            original = getattr(self, field)
+            try:
+                self.set_values(name, a, fields, at)
+                value = getattr(self, field)
+            finally:
+                setattr(self, field, original)
+            return replace(value, calls=tuple(vm.stack)) if name == "!camera" else value
+
+        poses = sample_track(vm, self, at, name, pose)
+        setattr(self, field, poses[0])
+        setattr(self, {"camera": "cameras", "lens": "lenses", "light": "lights"}[field], poses)
+
+    def set_values(self, name, args, attrs, at):
+        def expand(key, keys):
+            if key in attrs:
+                data = vector(attrs.pop(key), at)
+                for k, v in zip(keys, data):
+                    if k in attrs:
+                        raise VelaError(at, f"属性 {key} 与 {k} 重复", "E_DUP_ATTR")
+                    attrs[k] = v
+
         if name == "!camera":
+            if len(args) == 1 and isinstance(args[0], (list, tuple)):
+                args = list(vector(args[0], at, 6 if len(args[0]) == 6 else 3))
+            expand("eye", ("ex", "ey", "ez"))
+            expand("target", ("tx", "ty", "tz"))
             values = bind(name, "ex ey ez tx ty tz", args, attrs, at, DEFAULT_EYE + ORIGIN)
             eye, target = values[:3], values[3:]
             up = unit(vector(attrs.pop("up", Y), at), at)
@@ -239,6 +293,9 @@ class Scene:
                 raise invalid(at, "焦距或正交比例必须为正")
             self.lens = Lens(fx, fy, cx, cy, mode == "ortho")
         elif name == "!light":
+            if len(args) == 1 and isinstance(args[0], (list, tuple)):
+                args = list(vector(args[0], at))
+            expand("direction", ("x", "y", "z"))
             direction = unit(vector(bind(name, "x y z", args, attrs, at), at), at)
             ambient = scalar(attrs.pop("ambient", 0.25), at)
             if not 0 <= ambient <= 1:
@@ -250,18 +307,7 @@ class Scene:
                 if args or "angle" in attrs
                 else 360.0
             )
-            dur = attrs.pop("dur", "8s")
-            if (
-                not isinstance(dur, str)
-                or not (m := re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)(?:ms|s)", dur))
-                or scalar(m[1], at) <= 0
-            ):
-                raise invalid(at, "!orbit dur 需要带 s 或 ms 的正数")
-            samples = count(attrs.pop("samples", 48.0), 2, 2048, at)
-            repeat = attrs.pop("repeatCount", "indefinite")
-            if repeat != "indefinite":
-                repeat = str(count(repeat, 1, 1000000, at))
-            self.orbit = Orbit(angle, dur, samples, repeat, at)
+            self.orbit = clock(self, angle, attrs, at)
         reject(attrs, at)
 
 
@@ -314,7 +360,7 @@ def geometry(kind, values, attrs, vm, at):
             vertices.pop()
         if len(vertices) < 3:
             raise invalid(at, "面至少需要三个顶点")
-    elif kind == "rect":
+    elif kind in ("rect", "plane"):
         x, y, z, w, h = vector(values, at, 5)
         if min(w, h) <= 0:
             raise invalid(at, "矩形宽高必须为正")
@@ -341,6 +387,7 @@ class SpaceContext:
     style: dict = field(default_factory=dict)
     text: list | None = None
     group: bool = False
+    motion: tuple | None = None
 
     def emit(self, vm, stmt, env, sink):
         at = stmt.at
@@ -364,20 +411,16 @@ class SpaceContext:
         if stmt.kind == "setting":
             if self.group:
                 raise invalid(at, f"{kind} 不能放在三维 g 内")
-            self.scene.configure(kind, args, attrs, at)
-            if kind == "!camera":
-                self.scene.camera = replace(self.scene.camera, calls=tuple(vm.stack))
+            self.scene.configure(vm, kind, args, attrs, at)
             return
         if kind not in SIGNATURES:
             raise invalid(at, f"不支持的三维图元 {kind}")
         self.scene.started = True
         vm.charge(at, size=384)
         values = bind(kind, SIGNATURES[kind], args, attrs, at)
-        matrix = self.matrix
+        matrix, motion = self.matrix, self.motion
         if "transform" in attrs:
-            t = vm.svg_value(attrs.pop("transform"), at).value
-            vm.charge(at, len(t))
-            matrix = transform(matrix, t, at)
+            matrix, motion = transforms(vm, self.scene, matrix, motion, attrs.pop("transform"), at)
         style = self.style.copy()
         for k in list(attrs):
             if k in PAINT:
@@ -387,15 +430,23 @@ class SpaceContext:
             reject(attrs, at)
             if children is None or "id" in style:
                 raise invalid(at, "三维 g 需要子块，id 请放在具体图元上")
-            scope = SpaceContext(self.scene, matrix, style, group=True)
+            scope = SpaceContext(self.scene, matrix, style, group=True, motion=motion)
             vm.execute(children, env, replace(sink, space=scope))
             return
-        if children is not None and kind != "text":
+        if children is not None and kind not in ("text", "plane"):
             raise invalid(at, f"三维 {kind} 不支持子节点")
         mode = attrs.pop("mode", "solid") if kind == "mesh" else "solid"
         if mode not in ("solid", "wireframe", "hidden"):
             raise invalid(at, "mesh mode 需要 solid、hidden 或 wireframe")
-        shape = Shape(at, tuple(vm.stack), kind, style, [])
+        shape = Shape(at, tuple(vm.stack), kind, style, [], motion=motion)
+        # Animated geometry stays in local coordinates. Apply absolute poses,
+        # never compound the previous sample's transform.
+        if motion:
+            matrix = IDENTITY
+        if kind == "plane":
+            from .panels import collect
+
+            shape.panel = collect(vm, sink, env, children, values, style, attrs, at)
         shape.simple_stroke = (
             not self.scene.styled
             and "class" not in style
@@ -440,5 +491,5 @@ class SpaceContext:
                 else:
                     vm.charge(at, len(indices), 128)
                     n = normal([shape.vertices[i] for i in indices], at)
-                shape.faces.append((indices, paint(shape, n, self.scene.light)))
+                shape.faces.append((indices, face_key(vm, self.scene, shape, n, paint)))
         self.scene.shapes.append(shape)

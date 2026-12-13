@@ -13,10 +13,11 @@
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。`Math.random()` 在编译时取样，`!seed` 可在源码中[重放随机序列](docs/spec.md#54-随机序列)。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。
-- **3D Graphics**　原生支持三维建模，可用三维图元和网格（Mesh）构建场景，设置光照、相机视角和环绕动画。
+- **3D Graphics**　原生支持三维建模、网格（Mesh）、动态光照和相机轨迹。物体可[独立运动并相互遮挡](docs/spec.md#95-时间轴与三维运动)，也可在[三维平面上绘制二维 SVG](docs/spec.md#97-平面上的二维-svg)。
+- **Animation**　用[时间轴](docs/spec.md#25-时间轴与函数采样)同步多条动画，直接传入关键帧数组，或用函数描述随时间变化的位置、形状与样式。
 - **SVG Compatibility**　以完整保留 SVG 的表达能力为目标，支持几何、文本、渐变、滤镜和动画（Motion）等功能，编译为可直接渲染的标准 SVG。
 - **Zero-Shot Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，旨在降低模型首次使用 VELA 时的学习成本和上下文开销。
-- **Process-Verifiable**　支持逐步检查节点、跟踪引用和导出中间快照，为增量验证、视觉反馈和后续强化学习提供基础。
+- **Process-Verifiable**　逐步检查 SVG 几何、引用和动画数据，支持[比较动画帧并反查对应源码](docs/usage.md#渲染差异检测与源码反查)。
 
 ## 为什么需要 VELA？
 
@@ -24,7 +25,7 @@ SVG 用 XML 描述图形。直接生成 SVG 时，模型需要反复输出标签
 
 VELA 将 SVG 作为编译目标。模型沿用 SVG 的元素名、属性名和文档树，用紧凑语法描述图形，用函数表达几何关系，用宏复用结构。编译器负责计算、展开和序列化，生成的 SVG 可以直接在浏览器中渲染和播放。
 
-VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[模型生成指南](docs/model-guide.md)共 999 个 Token，计数时去除文件末尾换行。
+VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[模型生成指南](docs/model-guide.md)共 1,000 个 Token，计数时去除文件末尾换行。
 
 ### 代码示例 · 递归生成分形树
 
@@ -104,7 +105,7 @@ svg "-120 -165 240 180" {
 使用 Python 3.10 或更高版本，在仓库根目录检查并编译示例。两条命令都只依赖 Python 标准库。
 
 ```bash
-python -m vela check examples/pelican.vela --strict-refs
+python -m vela check examples/pelican.vela --strict-refs --strict-svg
 python -m vela compile examples/pelican.vela -o pelican.svg
 ```
 

@@ -8,18 +8,21 @@ import platform
 import sys
 from dataclasses import asdict, dataclass, replace
 from time import perf_counter
+from types import SimpleNamespace
 
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
+from .motion import Timeline, make_element, timeline
 from .native3d import Backend3D
 from .nativevm import execution, select_backend
 from .parser import Parser
 from .projection import render
 from .references import References
-from .runtime import RANDOM_ALGORITHM, Jump, Runtime
+from .runtime import RANDOM_ALGORITHM, Cell, Jump, Native, Runtime
 from .serializer import ATTRIBUTE, _markup, serialize
 from .space import Scene, SpaceContext
-from .structure import declaration, element
+from .structure import declaration
+from .svg_checks import validate_tree
 from .svg_output import finish_svg
 from .values import decimal
 
@@ -37,6 +40,7 @@ class Sink:
     visible: bool
     canvas: Element | None = None
     space: SpaceContext | None = None
+    timeline: Timeline | None = None
 
     def batch(self):
         return replace(self, nodes=[], visible=False)
@@ -82,7 +86,7 @@ class Compiler(Runtime):
     def __init__(
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
-        optimization=0, visual_error=None, optimize_2d=False,
+        optimization=0, visual_error=None, optimize_2d=False, strict_svg=False,
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
@@ -101,6 +105,7 @@ class Compiler(Runtime):
         self.visual_error = (float(visual_error) if visual_error is not None
                              else 0.15 if optimization == 2 else None)
         self.projected = []
+        self.panel_count = 0
         self.svg_stats = {
             "tracks": 0, "fitted_tracks": 0, "input_keys": 0, "output_keys": 0,
             "style_rules": 0, "style_bytes_saved": 0, "paths_2d": 0,
@@ -110,6 +115,8 @@ class Compiler(Runtime):
         self.backend3d = Backend3D(backend3d, profile3d)
         self.source = source
         self.strict_refs = strict_refs
+        self.strict_svg = strict_svg
+        self.canvas = self.last_scene = self.active_scene = None
         self.on_step = on_step
         self.document = Document()
         self.references = References()
@@ -140,15 +147,16 @@ class Compiler(Runtime):
     def reserve(self, at, count):
         self.byte_count += count
         if self.byte_count > self.limits.output:
-            raise VelaError(at, "超出 SVG 字节预算", "E_BUDGET")
+            raise self.exceeded(at, "output", self.byte_count)
 
     def svg_value(self, value, at):
         if isinstance(value, float) and math.isfinite(value):
             value = decimal(value)
         if not isinstance(value, str):
             raise VelaError(at, "SVG 值必须是字符串或有限 Number", "E_SVG_VALUE")
-        if len(value) > self.limits.string:
-            raise VelaError(at, "SVG 值过长", "E_BUDGET")
+        units = len(value) if value.isascii() else len(value.encode("utf-16-le", "surrogatepass")) // 2
+        if units > self.limits.string:
+            raise self.exceeded(at, "string", units)
         self.charge(at, 1 + len(value) // 64, 96)
         token = Token("string", value, at)
         token.check_xml()
@@ -170,14 +178,7 @@ class Compiler(Runtime):
                 yield key, v, expr.at
 
     def head(self, tag, fields, env, sink):
-        args, named = [], []
-        for key, value, at in self.fields(fields, env):
-            token = self.svg_value(value, at)
-            if key is None:
-                args.append(token)
-            else:
-                named.append((key, token))
-        node, scope = element(tag, args, named, sink.lexical)
+        node, scope = make_element(self, tag, fields, env, sink)
         actual = reconcile(node, sink.actual)
         if sink.root and (node.namespace, node.local) != (SVG, "svg"):
             raise tag.error("需要 SVG 命名空间的 svg 根元素", "E_XML")
@@ -235,24 +236,30 @@ class Compiler(Runtime):
         self.charge(at, size=320 + len(self.stack) * 8)
         self.node_count += 1
         if self.node_count > self.limits.nodes:
-            raise VelaError(at, "超出节点预算", "E_BUDGET")
+            raise self.exceeded(at, "nodes", self.node_count)
 
     def project(self, stmt, env, sink):
         if sink.canvas is None:
             raise VelaError(stmt.at, "!space3d 必须直接位于根 svg 内", "E_3D")
         timings = self.backend3d.timings
         start = perf_counter() if timings else 0
-        scene = Scene(self.camera, self.lens, sink.canvas, stmt.at)
+        scene = Scene(self.camera, self.lens, sink.canvas, stmt.at, sink.timeline)
         batch = sink.batch()
         batch.space = SpaceContext(scene)
         control = None
+        self.active_scene = scene
         try:
             self.execute(stmt.args[0], env, batch)
         except Jump as jump:
             control = jump
+        finally:
+            self.active_scene = None
         if timings:
             timings["collect"] += perf_counter() - start
         nodes = render(self, scene)
+        if self.strict_svg:
+            nodes = list(nodes)
+            validate_tree(self, nodes)
         start = perf_counter() if timings else 0
         for node in nodes:
             before = len(node.attributes)
@@ -261,6 +268,7 @@ class Compiler(Runtime):
                 self.reserve(attr.offset, len(attr.name) + len(attr.value) + 4)
             batch.nodes.append(node)
         self.camera, self.lens = scene.camera, scene.lens
+        self.last_scene = SimpleNamespace(camera=scene.camera, lens=scene.lens, viewport=scene.viewport)
         self.commit(sink, batch, "!space3d", stmt.at)
         if timings:
             timings["assemble"] += perf_counter() - start
@@ -276,6 +284,12 @@ class Compiler(Runtime):
         else:
             name = args[0].value
         try:
+            if stmt.kind == "setting" and name == "!timeline":
+                if sink.root or sink.space is not None:
+                    raise VelaError(at, "!timeline 需要位于二维 SVG 内容中", "E_TIMELINE")
+                clock = timeline(self, args[1], env)
+                yield self.execute_block(args[2], env, replace(sink, timeline=clock))
+                return
             if sink.space is not None:
                 sink.space.emit(self, stmt, env, sink)
                 return
@@ -307,15 +321,32 @@ class Compiler(Runtime):
             if sink.visible:
                 self.register(node, complete=False)
             if children is not None:
+                failed = False
                 try:
                     canvas = node if sink.root else None
+                    if sink.root:
+                        self.canvas = node
                     yield self.execute_block(
                         children,
                         env,
-                        Sink(node.children, scope, actual, False, sink.visible, canvas),
+                        Sink(
+                            node.children,
+                            scope,
+                            actual,
+                            False,
+                            sink.visible,
+                            canvas,
+                            timeline=sink.timeline,
+                        ),
                     )
+                except VelaError:
+                    failed = True
+                    raise
                 finally:
-                    if node.children:
+                    if sink.root:
+                        self.canvas = None
+                    # Never mask a more precise diagnostic raised by a child.
+                    if node.children and not failed:
                         self.reserve(at, len(name.encode()) + 2)
                 if sink.visible:
                     self.references.close(node)
@@ -324,6 +355,7 @@ class Compiler(Runtime):
         except VelaError as exc:
             if not exc.origin:
                 exc.origin = (name, at)
+            self.capture(exc, env)
             raise
 
     @property
@@ -364,11 +396,15 @@ class Compiler(Runtime):
         parser = Parser(self.source)
         program = parser.parse()
         self.version = parser.version
+        if self.version == "0.3":
+            self.globals["camera"] = Cell(Native("camera"))
         self.opaque = bool(program.code and program.code[0].kind == "raw")
         self.event("syntax", "", 0)
         try:
             if self.opaque:
                 raw = program.code[0]
+                if self.strict_svg:
+                    raise VelaError(raw.at, "整文 !raw-svg 无法进行结构化 SVG 校验", "E_SVG_VALUE")
                 self.document.nodes.append(Literal("raw-svg", raw.args[0], raw.at))
             else:
                 self.execute(
@@ -376,14 +412,20 @@ class Compiler(Runtime):
                 )
                 if self.root_count != 1:
                     raise VelaError(len(self.source), "缺少 svg 根元素", "E_XML")
+                if self.panel_count:
+                    for name,at in self.references.duplicates:
+                        if name.startswith("__vela_plane_"):
+                            raise VelaError(at,f"ID {name!r} 与 plane 的内部引用冲突","E_REFERENCE")
                 if self.strict_refs and self.warnings:
                     raise self.warnings[0]
                 if self.projected or self.optimize_2d:
                     root = next(n for n in self.document.nodes if isinstance(n, Element))
                     finish_svg(self, root)
+                    if self.strict_svg and self.optimize_2d:
+                        validate_tree(self, self.document.nodes)
             output = serialize(self.document)
             if len(output) > self.limits.output:
-                raise VelaError(len(self.source), "超出 SVG 字节预算", "E_BUDGET")
+                raise self.exceeded(len(self.source), "output", len(output))
             self.event("document", "", len(self.source))
             return output
         except RecursionError:
@@ -402,6 +444,7 @@ class Compiler(Runtime):
                 stack.extend(reversed(node.children))
         return {
             "syntax": self.version,
+            "strict_svg": self.strict_svg,
             "projection_digits": self.projection_digits,
             "svg_optimization": {
                 "level": self.optimization, "visual_error": self.visual_error,
@@ -414,6 +457,10 @@ class Compiler(Runtime):
             "serialization": "opaque" if self.opaque else "XML 1.0 / UTF-8 / compact",
             "step_version": 2,
             "limits": asdict(self.limits),
+            "budget_used": {
+                "steps": self.steps, "allocation": self.allocated,
+                "nodes": self.node_count, "output": len(output),
+            },
             "steps": self.steps,
             "seed": self.seed,
             "active_seed": self.active_seed,

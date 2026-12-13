@@ -5,16 +5,18 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from copy import copy
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 from .conics import FULL, Ellipse, project
-from .geometry import View
+from .geometry import View, apply, invalid, linear
 from .model import SVG, Attribute, Element, Literal, VelaError
 from .occlusion import Face, Tree, Visibility, bounds
 from .paths import compact, fmt, outlines, xy
 from .serializer import ATTRIBUTE, TEXT
 from .space import Shape
+from .spatial_motion import ColorTrack
 from .tracks import optimize_track, static_path
 
 
@@ -217,10 +219,10 @@ def make_node(vm, shape, name, attrs, children=None):
 def animation(vm, shape, orbit, attr, values, continuous):
     at = shape.at
     if vm.optimization:
-        track = optimize_track(vm, at, attr, values, continuous)
-        attrs = {"attributeName": attr, "dur": orbit.duration, "repeatCount": orbit.repeat}
-        if orbit.repeat != "indefinite":
-            attrs["fill"] = "freeze"
+        track = optimize_track(
+            vm, at, attr, values, continuous, allow_fit=continuous or not orbit.preserve_cuts
+        )
+        attrs = {"attributeName": attr, **orbit.attributes(optimized=True)}
         attrs["values"] = vm.join(track.values, ";", at)
         if track.discrete:
             attrs["calcMode"] = "discrete"
@@ -229,9 +231,7 @@ def animation(vm, shape, orbit, attr, values, continuous):
         return make_node(vm, shape, "animate", attrs)
     attrs = {
         "attributeName": attr,
-        "dur": orbit.duration,
-        "repeatCount": orbit.repeat,
-        "fill": "freeze",
+        **orbit.attributes(),
         "values": vm.join(values, ";", at),
     }
     if not continuous:
@@ -274,7 +274,11 @@ def channel(vm, shape, key, values, orbit, continuous):
     else:
         name = "path"
         if kind == "surface":
-            attrs.update(fill=color, stroke="none")
+            if isinstance(color, ColorTrack):
+                track("fill", color.values)
+                attrs["stroke"] = "none"
+            else:
+                attrs.update(fill=color, stroke="none")
         else:
             attrs["fill"] = "none"
             if (
@@ -316,16 +320,44 @@ def interpolable(paths):
     return True
 
 
+def posed_shape(vm, shape, i):
+    if not shape.motion:
+        return shape
+    m = shape.motion[i]
+    count = 3 if shape.oval else len(shape.vertices)
+    vm.charge(shape.at, count, count * 112)
+    if shape.oval:
+        c, a, b = shape.oval
+        c, a, b = apply(m, c, shape.at), linear(m, a), linear(m, b)
+        if any(abs(o) + math.hypot(u, v) > 1e24 for o, u, v in zip(c, a, b)):
+            raise invalid(shape.at, "变换结果超出三维坐标范围")
+        return replace(shape, vertices=[], oval=(c, a, b))
+    return replace(shape, vertices=[apply(m, p, shape.at) for p in shape.vertices])
+
+
 def sample_python(vm, scene):
     orbit = scene.orbit
     frames = []
     continuous = True
     for i in range(orbit.samples + 1 if orbit else 1):
-        if i and i == orbit.samples and orbit.angle % 360 == 0:
+        if not scene.dynamic and i and i == orbit.samples and orbit.angle % 360 == 0:
             frames.append(frames[0])
             return frames, continuous, i
-        camera = scene.camera.orbit(orbit.angle * i / orbit.samples) if i else scene.camera
-        data, stable = frame(vm, scene, camera)
+        try:
+            camera, lens = scene.pose(i)
+            posed = scene
+            if scene.dynamic:
+                posed = copy(scene)
+                posed.lens = lens
+                posed.shapes = [posed_shape(vm, s, i) for s in scene.shapes]
+            data, stable = frame(vm, posed, camera)
+        except VelaError as exc:
+            exc.frame = i
+            for shape in scene.shapes:
+                if shape.at == exc.offset:
+                    exc.origin, exc.stack = (shape.kind, shape.at), shape.calls
+                    break
+            raise
         continuous &= stable
         frames.append(data)
     return frames, continuous, len(frames)
@@ -339,6 +371,10 @@ def render(vm, scene):
 
 def assemble(vm, scene, frames, continuous):
     orbit = scene.orbit
+    # All visible pieces of moving solids and their decals must change on
+    # the same tick, even when a single track looks safe to interpolate.
+    if orbit and (scene.dynamic or any(s.panel for s in scene.shapes)):
+        orbit = replace(orbit, preserve_cuts=True)
     keys = defaultdict(dict)
     for data in frames:
         for key in data:
@@ -357,6 +393,13 @@ def assemble(vm, scene, frames, continuous):
                 else:
                     stable = continuous
                 channels[key[1]].append(channel(vm, shape, key, values, orbit, stable))
+            if shape.panel:
+                from .panels import draw
+
+                surface = next((key for key in keys[index] if key[1] == "surface"), None)
+                values = [data.get(surface) for data in frames]
+                base = channels["surface"][0] if surface else None
+                channels["surface"] = draw(vm, scene, shape, base, values, make_node)
             if "id" in shape.style:
                 primary = next((kind for kind in layers if kind in channels), "surface")
                 channels[primary] = [

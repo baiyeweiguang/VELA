@@ -78,6 +78,28 @@ class BindingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "allocation limit"):
             self.render()
 
+    def test_dynamic_payload_indices_lengths_and_copy(self):
+        identity = ((1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0))
+        poses = [identity] * 5
+        for motion in [
+            (None, None, [], [0]), (None, None, [poses], [-1]),
+            (None, None, [poses], [1]), (None, None, [poses], []),
+            (None, None, [poses[:4]], [0]), (None, None, [[identity[:3]] * 5], [0]),
+            ([self.scene["camera"]] * 4, None, [], [None]),
+            (None, [self.scene["lens"]] * 4, [], [None]),
+        ]:
+            with self.subTest(motion=motion), self.assertRaises((ValueError, OverflowError)):
+                self.scene["motion"] = motion
+                self.render()
+        self.scene["motion"] = (None, None, [poses], [0])
+        expected = self.render()
+        self.assertEqual(expected["frame_refs"], list(range(5)))
+        def clear_original():
+            poses.clear()
+            self.scene.clear()
+            return False
+        self.assertEqual(self.render(clear_original)["frames"], expected["frames"])
+
     def test_invalid_scene_options(self):
         for key, value in (
             ("camera", ()), ("lens", (1, 1, math.inf, 0, False)),

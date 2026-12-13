@@ -112,8 +112,47 @@ void curve_output(Frame& frame, std::size_t i, const Item& item, const Scene& sc
         frame.entries.push_back({i, Channel::stroke, {}, std::move(payload)});
 }
 
+Vec linear(const Matrix& m, const Vec& p) {
+    return add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2]));
+}
+
+Vec apply_pose(const Matrix& m, const Vec& p, SourceId at) {
+    const auto result = add(linear(m, p), m[3]);
+    for (double x : result)
+        if (!(std::abs(x) <= 1e24))
+            throw Failure(ErrorCode::geometry, at, "变换结果超出三维坐标范围");
+    return result;
+}
+
+// Keep topology and local vertices fixed. All objects move before building
+// visibility for this frame, including objects sharing the same group track.
+void update(Scene& scene, std::size_t i, Budget& budget) {
+    for (const auto& motion : scene.motions) {
+        auto& shape = scene.shapes[motion.shape];
+        const auto& m = scene.transforms[motion.track][i];
+        const auto count = motion.oval ? 3 : motion.rest.size();
+        budget.charge(shape.at, count, count * 112);
+        shape.vertices.clear();
+        if (motion.oval) {
+            const auto& src = *motion.oval;
+            Oval oval{apply_pose(m,src.center,shape.at),linear(m,src.a),linear(m,src.b)};
+            for (int j=0; j<3; ++j)
+                if (!(std::abs(oval.center[j])+norm(oval.a[j],oval.b[j]) <= 1e24))
+                    throw Failure(ErrorCode::geometry, shape.at, "变换结果超出三维坐标范围");
+            shape.oval = oval;
+        } else {
+            shape.vertices.reserve(count);
+            for (const auto& point : motion.rest) {
+                budget.poll(shape.at);
+                shape.vertices.push_back(apply_pose(m, point, shape.at));
+            }
+        }
+    }
+}
+
 Frame render_frame(Scene& scene, const Camera& camera, Budget& budget) {
-    const View view(camera, scene.lens, scene.viewport);
+    const auto& lens = scene.lenses.empty() ? scene.lens : scene.lenses[budget.frame];
+    const View view(camera, lens, scene.viewport);
     auto items = project_items(scene, view, budget);
     Frame frame;
     std::vector<Face> faces;
@@ -206,11 +245,14 @@ Result render_scene(Scene& scene, Budget& budget) {
     const auto n = scene.orbit ? scene.orbit->rotations.size() : 0;
     for (std::size_t i = 0; i <= n; ++i) {
         budget.frame = i;
-        if (i && i == n && std::fmod(scene.orbit->angle, 360.0) == 0.0) {
+        if (!scene.dynamic && i && i == n && std::fmod(scene.orbit->angle, 360.0) == 0.0) {
             result.frame_refs.push_back(0);
             break;
         }
-        const auto camera = i ? orbit(scene.camera, scene.orbit->rotations[i - 1]) : scene.camera;
+        const auto& base = scene.cameras.empty() ? scene.camera : scene.cameras[i];
+        const auto camera = i && scene.orbit->angle != 0.0
+            ? orbit(base, scene.orbit->rotations[i - 1]) : base;
+        update(scene, i, budget);
         result.frame_refs.push_back(result.frames.size());
         result.frames.push_back(render_frame(scene, camera, budget));
     }

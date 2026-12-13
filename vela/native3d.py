@@ -12,7 +12,7 @@ from .model import VelaError
 from .rotation import rotation
 
 MODULE = "_vela_native3d"
-API_VERSION = 2
+API_VERSION = 4
 BACKENDS = ("auto", "python", "cpp")
 
 
@@ -38,13 +38,23 @@ def load_backend(requested, at):
                 "未安装 vela-svg-native，请安装对应的 wheel 或运行 python -m pip install ./native"
             ) from exc
         if getattr(module, "API_VERSION", None) != API_VERSION:
-            raise ImportError(f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}")
+            raise ImportError(
+                f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}，请重新安装 ./native"
+            )
         info = module.build_info()
         if not callable(module.render_scene) or info["backend"] != "cpp":
             raise ImportError(f"{MODULE} 缺少三维内核")
         return module, info
     except Exception as exc:
         raise VelaError(at, f"无法加载 C++ 三维后端：{exc}", "E_BACKEND") from exc
+
+
+def _camera(c):
+    return c.eye, c.target, c.up, c.near, c.far
+
+
+def _lens(l):
+    return l.fx, l.fy, l.cx, l.cy, l.ortho
 
 
 def pack(scene):
@@ -56,27 +66,52 @@ def pack(scene):
             (indices, None if color is None else paints.setdefault(color, len(paints)))
             for indices, color in shape.faces
         ]
-        shapes.append((
-            shape.kind, shape.vertices, faces, shape.paths, shape.oval, shape.simple_stroke,
-            shape.style.get("stroke-linecap") == "round",
-            any("url(" in shape.style.get(k, "") for k in ("fill", "stroke")),
-        ))
+        shapes.append(
+            (
+                "rect" if shape.kind == "plane" else shape.kind,
+                shape.vertices,
+                faces,
+                shape.paths,
+                shape.oval,
+                shape.simple_stroke,
+                shape.style.get("stroke-linecap") == "round",
+                any("url(" in shape.style.get(k, "") for k in ("fill", "stroke")),
+            )
+        )
     camera, lens, orbit = scene.camera, scene.lens, scene.orbit
     motion = None
     if orbit:
         # At most 2048 pairs per scene. Frame zero uses the original camera.
-        rotations = [
-            rotation(orbit.angle * i / orbit.samples) for i in range(1, orbit.samples + 1)
-        ]
+        rotations = [rotation(orbit.angle * i / orbit.samples) for i in range(1, orbit.samples + 1)]
         motion = (orbit.angle, rotations)
-    return {
-        "camera": (camera.eye, camera.target, camera.up, camera.near, camera.far),
-        "lens": (lens.fx, lens.fy, lens.cx, lens.cy, lens.ortho),
+    payload = {
+        "camera": _camera(camera),
+        "lens": _lens(lens),
         "orbit": motion,
         "viewport": scene.viewport,
         "paints": len(paints),
         "shapes": shapes,
-    }, tuple(paints)
+    }
+    if orbit and orbit.timing is not None:
+        payload["timeline"] = True
+    if scene.dynamic:
+        tables, indices, shared = [], [], {}
+        for shape in scene.shapes:
+            if shape.motion is None:
+                indices.append(None)
+            else:
+                key = id(shape.motion)
+                if key not in shared:
+                    shared[key] = len(tables)
+                    tables.append(shape.motion)
+                indices.append(shared[key])
+        payload["motion"] = (
+            list(map(_camera, scene.cameras)) if scene.cameras else None,
+            list(map(_lens, scene.lenses)) if scene.lenses else None,
+            tables,
+            indices,
+        )
+    return payload, tuple(paints)
 
 
 def native_error(scene, error):
@@ -118,16 +153,23 @@ def sample_native(module, vm, scene, timings):
     if "exception" in result:
         raise result["exception"]
     if "error" in result:
-        raise native_error(scene, result["error"])
+        error = native_error(scene, result["error"])
+        if "budget" in result:
+            exc = vm.exceeded(error.offset, *result["budget"])
+            exc.origin, exc.stack, exc.frame = error.origin, error.stack, error.frame
+            raise exc
+        raise error
 
     frames = []
     continuous = True
     for stable, entries in result["frames"]:
         continuous &= stable
-        frames.append({
-            (i, kind, "" if color is None else paints[color]): value
-            for i, kind, color, value in entries
-        })
+        frames.append(
+            {
+                (i, kind, "" if color is None else paints[color]): value
+                for i, kind, color, value in entries
+            }
+        )
     if timings:
         timings["pack"] += result["pack"] + (packed - start)
         timings["kernel"] += result["kernel"]
@@ -139,15 +181,18 @@ class Backend3D:
     def __init__(self, backend, profile):
         self.requested = select_backend(backend)
         self.used = self.module = self.build_info = None
-        self.counters = dict(scenes=0, frames=0, steps=0, allocated=0)
+        self.counters = {"scenes": 0, "frames": 0, "steps": 0, "allocated": 0}
         self.timings = (
             dict.fromkeys(("collect", "pack", "kernel", "unpack", "assemble"), 0.0)
-            if profile else None
+            if profile
+            else None
         )
 
     def manifest(self):
         return {
-            "requested": self.requested, "used": self.used, "build_info": self.build_info,
+            "requested": self.requested,
+            "used": self.used,
+            "build_info": self.build_info,
             "counters": self.counters.copy(),
             **({"timings": self.timings.copy()} if self.timings else {}),
         }

@@ -45,6 +45,12 @@ struct Shape {
     std::optional<Oval> oval;
     bool simple_stroke, round_cap, paint_server;
 };
+using Matrix = std::array<Vec, 4>;
+struct Motion {
+    std::size_t shape, track;
+    Polygon rest;
+    std::optional<Oval> oval;
+};
 struct Scene {
     SourceId at;
     Camera camera;
@@ -53,6 +59,11 @@ struct Scene {
     std::optional<Orbit> orbit;
     std::vector<Shape> shapes;
     int digits;
+    bool dynamic = false;
+    std::vector<Camera> cameras;
+    std::vector<Lens> lenses;
+    std::vector<std::vector<Matrix>> transforms;
+    std::vector<Motion> motions;
 };
 
 struct Line { std::string a, b; };

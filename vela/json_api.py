@@ -53,7 +53,7 @@ def parse(vm, source, reviver, at):
         if text[pos] not in "[{":
             return scalar()
         if depth >= vm.limits.depth:
-            raise VelaError(at, "JSON 嵌套过深", "E_BUDGET")
+            raise vm.exceeded(at, "depth", depth + 1)
         obj = text[pos] == "{"
         pos += 1
         close = "}" if obj else "]"
@@ -162,7 +162,7 @@ def stringify(vm, value, replacer, space, at):
             if id(item) in active:
                 raise VelaError(at, "JSON.stringify 遇到循环引用", "E_TYPE")
             if depth >= vm.limits.depth:
-                raise VelaError(at, "JSON 嵌套过深", "E_BUDGET")
+                raise vm.exceeded(at, "depth", depth + 1)
             active.add(id(item))
             array = isinstance(item, list)
             yield "[" if array else "{"

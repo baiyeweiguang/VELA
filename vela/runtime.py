@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import secrets
 from dataclasses import dataclass
 from io import StringIO
@@ -96,7 +97,7 @@ class Runtime(Library):
             isinstance(value, Closure)
             and value.macro
             or isinstance(value, Native)
-            and value.name in ("Object", "Map", "Set", "Array", "Math", "JSON")
+            and value.name in ("Object", "Map", "Set", "Array", "Math", "JSON", "camera")
         )
 
     def require_callback(self, value, at):
@@ -114,7 +115,7 @@ class Runtime(Library):
         if isinstance(value, str):
             return "string"
         if isinstance(value, Closure) or (
-            isinstance(value, Native) and value.name not in ("Math", "JSON")
+            isinstance(value, Native) and value.name not in ("Math", "JSON", "camera")
         ):
             return "function"
         return "object"
@@ -152,23 +153,53 @@ class Runtime(Library):
         z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
         return ((z ^ (z >> 31)) >> 11) / (1 << 53)
 
+    def capture(self, error, env):
+        # Only numeric bindings, bounded even during deep stack unwinding.
+        # Inner names win. Do not serialize texts, objects or closures.
+        values = error.details.get("bindings", {})
+        for _ in range(12):
+            if env is None or env is self.globals or len(values) >= 12:
+                break
+            for key, cell in env.items():
+                v = cell.value
+                if isinstance(v, float):
+                    values.setdefault(key, v if math.isfinite(v) else decimal(v))
+                    if len(values) == 12:
+                        break
+            env = env.parent
+        if values:
+            error.details["bindings"] = values
+
+    def exceeded(self, at, metric, used):
+        limit = getattr(self.limits, metric)
+        flag = "--max-" + metric
+        error = VelaError(at, f"超出 {metric} 预算，当前 {used}，上限 {limit} ({flag})", "E_BUDGET")
+        error.details["budget"] = {"metric": metric, "used": used, "limit": limit, "option": flag}
+        return error
+
     def charge(self, at, steps=1, size=0):
         self.steps += steps
         self.allocated += size
-        if self.steps > self.limits.steps or self.allocated > self.limits.allocation:
-            raise VelaError(at, "超出执行步数或累计分配预算", "E_BUDGET")
+        if self.steps > self.limits.steps:
+            raise self.exceeded(at, "steps", self.steps)
+        if self.allocated > self.limits.allocation:
+            raise self.exceeded(at, "allocation", self.allocated)
         if self.cancel is not None and self.cancel():
             raise VelaError(at, "已取消编译", "E_BUDGET")
 
     def capacity(self, n, at, added=1):
         if n > self.limits.array:
-            raise VelaError(at, "数组、对象、集合或展开后的实参列表过长", "E_BUDGET")
+            raise self.exceeded(at, "array", n)
         self.charge(at, added, 32 * added)
 
     def string(self, s, at):
         self.charge(at, 1 + len(s) // 64, 4 * len(s))
-        if len(s) > self.limits.string or not s.isascii() and len(utf16(s)) > 2 * self.limits.string:
-            raise VelaError(at, "字符串过长", "E_BUDGET")
+        if (
+            len(s) > self.limits.string
+            or not s.isascii()
+            and len(utf16(s)) > 2 * self.limits.string
+        ):
+            raise self.exceeded(at, "string", len(s) if s.isascii() else len(utf16(s)) // 2)
         return normalize(s)
 
     def build_string(self, pieces, at):
@@ -178,7 +209,7 @@ class Runtime(Library):
         for piece in pieces:
             length += len(piece) if piece.isascii() else len(utf16(piece)) // 2
             if length > self.limits.string:
-                raise VelaError(at, "生成的字符串过长", "E_BUDGET")
+                raise self.exceeded(at, "string", length)
             self.charge(at, 1 + len(piece) // 64, 4 * len(piece))
             result.write(piece)
         return self.string(result.getvalue(), at)
@@ -189,13 +220,13 @@ class Runtime(Library):
             return ""
         seen.add(id(items))
         self.charge(at, len(items), len(items) * 8)
-        length = len(sep) * max(0, len(items) - 1)
+        length = (len(sep) if sep.isascii() else len(utf16(sep)) // 2) * max(0, len(items) - 1)
         parts = []
         for v in items:
             part = "" if v is UNDEFINED or v is None else self.text(v, at, seen)
-            length += len(part)
+            length += len(part) if part.isascii() else len(utf16(part)) // 2
             if length > self.limits.string:
-                raise VelaError(at, "拼接结果过长", "E_BUDGET")
+                raise self.exceeded(at, "string", length)
             parts.append(part)
         seen.remove(id(items))
         return self.string(sep.join(parts), at)
@@ -538,7 +569,7 @@ class Runtime(Library):
         if not isinstance(fn, (Native, Closure)):
             raise VelaError(at, "调用目标不是函数", "E_TYPE")
         if len(self.stack) >= self.limits.depth:
-            raise VelaError(at, "超出调用深度", "E_BUDGET")
+            raise self.exceeded(at, "depth", len(self.stack) + 1)
         self.stack.append((fn.name or "<lambda>", at))
         try:
             if isinstance(fn, Native):
@@ -562,7 +593,11 @@ class Runtime(Library):
                 self.expand(fn, local, sink, at)
                 return UNDEFINED
             if isinstance(fn.body, Expr):
-                return self.eval(fn.body, local)
+                try:
+                    return self.eval(fn.body, local)
+                except VelaError as exc:
+                    self.capture(exc, local)
+                    raise
             try:
                 self.execute(fn.body, local, None)
             except Jump as jump:
@@ -590,8 +625,12 @@ class Runtime(Library):
 
     def execute_block(self, block, parent, sink):
         env = self.scope(block, parent)
-        for stmt in block.code:
-            yield from self.statement(stmt, env, sink)
+        try:
+            for stmt in block.code:
+                yield from self.statement(stmt, env, sink)
+        except VelaError as exc:
+            self.capture(exc, env)
+            raise
 
     def statement(self, stmt, env, sink):
         kind, at, args = stmt.kind, stmt.at, stmt.args

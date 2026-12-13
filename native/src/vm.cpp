@@ -64,7 +64,8 @@ void Machine::charge(Py_ssize_t at, std::uint64_t steps, std::uint64_t size) {
     if (!fast_charge ||
         !count(PyDict_GetItem(state.ptr(), steps_key.ptr()), before) ||
         !count(PyDict_GetItem(state.ptr(), allocation_key.ptr()), allocated) ||
-        steps > max_count - before || size > max_count - allocated) {
+        steps > max_count - before || size > max_count - allocated ||
+        before + steps > step_limit || allocated + size > allocation_limit) {
         vm.attr("charge")(at, steps, size);
         return;
     }
@@ -73,8 +74,6 @@ void Machine::charge(Py_ssize_t at, std::uint64_t steps, std::uint64_t size) {
                                 py::int_(allocated + size).ptr()) < 0)) {
         throw py::error_already_set();
     }
-    if (before + steps > step_limit || allocated + size > allocation_limit)
-        fail(at, "超出执行步数或累计分配预算", "E_BUDGET");
     if ((before >> 10) != ((before + steps) >> 10) && PyErr_CheckSignals() < 0)
         throw py::error_already_set();
 }
@@ -125,7 +124,7 @@ py::object Machine::write(py::handle obj, py::handle key, py::handle value, Py_s
 PYBIND11_MODULE(_vela_nativevm, m) {
     namespace py = pybind11;
     using velavm::Machine;
-    m.attr("API_VERSION") = 1;
+    m.attr("API_VERSION") = 2;
     m.attr("__version__") = VELA3D_VERSION;
     py::class_<Machine>(m, "Machine")
         .def(py::init<py::object>())

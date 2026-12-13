@@ -15,6 +15,7 @@ class VelaError(ValueError):
         super().__init__(message)
         self.offset = offset
         self.code = code
+        self.details: dict = {}
         self.seed: int | None = None
         self.frame: int | None = None
         self.stack: tuple[tuple[str, int], ...] = ()
@@ -35,6 +36,7 @@ class VelaError(ValueError):
         end = lines[pos["line"]] if pos["line"] < len(lines) else len(source)
         return {
             **pos,
+            **self.details,
             "file": str(filename),
             "code": self.code,
             **({"seed": self.seed} if self.seed is not None else {}),

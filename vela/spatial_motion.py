@@ -1,0 +1,154 @@
+"""Compile scene timelines into immutable poses shared by both projection backends."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .geometry import add, cross, invalid, mul, scalar, transform, unit
+from .model import VelaError
+
+
+@dataclass(frozen=True)
+class Orbit:
+    angle: float
+    duration: str
+    samples: int
+    repeat: str
+    at: int
+    timing: tuple | None = None
+    preserve_cuts: bool = False
+
+    def attributes(self, optimized=False):
+        if self.timing is not None:
+            return dict(self.timing)
+        attrs = {"dur": self.duration, "repeatCount": self.repeat}
+        if not optimized or self.repeat != "indefinite":
+            attrs["fill"] = "freeze"
+        return attrs
+
+
+def clock(scene, angle, attrs, at):
+    """A standalone orbit keeps its historical defaults. Inside a timeline
+    the generated tracks share exactly the same SMIL fields as 2D nodes.
+    """
+    timeline = scene.timeline
+    shared = {a.name: a.value for a in timeline.defaults} if timeline else {}
+    duration = attrs.pop("dur", None)
+    if duration is not None:
+        if (
+            not isinstance(duration, str)
+            or not (m := re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)(?:ms|s)", duration))
+            or scalar(m[1], at) <= 0
+        ):
+            raise invalid(at, "!orbit dur 需要带 s 或 ms 的正数")
+        shared["dur"] = duration
+    shared.setdefault("dur", "8s")
+    if shared["dur"] in ("indefinite", "media"):
+        raise invalid(at, "三维采样需要有限的 dur")
+    n = scalar(attrs.pop("samples", float(timeline.samples if timeline else 48)), at)
+    minimum = 1 if timeline else 2
+    if not n.is_integer() or not minimum <= n <= 2048:
+        raise invalid(at, f"需要 {minimum} 到 2048 的整数")
+    if scene.dynamic and scene.orbit.samples != n:
+        raise invalid(at, "三维轨道的采样数已经确定，请将 !orbit 移到首个动态配置之前")
+    if "repeatCount" in attrs:
+        value = attrs.pop("repeatCount")
+        if value != "indefinite":
+            repeat = scalar(value, at)
+            if not repeat.is_integer() or not 1 <= repeat <= 1000000:
+                raise invalid(at, "需要 1 到 1000000 的整数")
+            value = str(int(repeat))
+        shared["repeatCount"] = value
+    return Orbit(
+        angle,
+        shared["dur"],
+        int(n),
+        shared.get("repeatCount", "indefinite"),
+        at,
+        tuple(shared.items()) if timeline else None,
+    )
+
+
+def sample_track(vm, scene, at, field, compute):
+    """Sample once at the declaration, never re-execute meshes, macros or RNG setup."""
+    if scene.orbit is None:
+        if scene.timeline is None:
+            raise VelaError(at, "三维函数采样需要外层 !timeline 或已声明的 !orbit", "E_TIMELINE")
+        scene.orbit = clock(scene, 0.0, {}, at)
+    scene.dynamic = True
+    n = scene.orbit.samples
+    vm.capacity(n + 1, at, n + 1)
+    vm.charge(at, 0, (n + 1) * 576)
+    values = []
+    for i in range(n + 1):
+        t = i / n
+        scene.sample_index = i
+        try:
+            values.append(compute(i, [t, float(i)]))
+        except VelaError as exc:
+            exc.frame = i
+            exc.details.update(attribute=field, keyframe=i, keyframe_count=n + 1, keyframe_time=t)
+            exc.args = (f"三维采样 {field} 第 {i + 1}/{n + 1} 帧，{exc}",)
+            raise
+        finally:
+            scene.sample_index = None
+    return tuple(values)
+
+
+def transforms(vm, scene, parent, track, value, at):
+    """Compose one transform per group, sharing a track between its children."""
+    dynamic = vm.is_callable(value)
+    if not dynamic and track is None:
+        text = vm.svg_value(value, at).value
+        vm.charge(at, len(text))
+        return transform(parent, text, at), None
+
+    def pose(i, args):
+        text = vm.svg_value(vm.call(value, args, at) if dynamic else value, at).value
+        vm.charge(at, len(text))
+        return transform(track[i] if track else parent, text, at)
+
+    matrices = sample_track(vm, scene, at, "transform", pose)
+    return matrices[0], matrices
+
+
+def cofactor(matrix, n, at):
+    # Cofactors preserve the orientation of reflections as well as non-uniform scale.
+    x, y, z, _ = matrix
+    return unit(
+        add(add(mul(cross(y, z), n[0]), mul(cross(z, x), n[1])), mul(cross(x, y), n[2])), at
+    )
+
+
+@dataclass(frozen=True, eq=False)
+class ColorTrack:
+    values: tuple[str, ...]
+
+
+def face_key(vm, scene, shape, n, paint):
+    """A time-varying fill is one channel, not one complete path per frame color."""
+    if not scene.light or (shape.motion is None and scene.lights is None):
+        return paint(shape, n, scene.light)
+    if shape.style.get("fill") == "none":
+        return None
+    key = id(shape.motion), n, shape.style.get("fill", "#000")
+    if key in scene.palette:
+        return scene.palette[key]
+    count = scene.orbit.samples + 1
+    vm.charge(shape.at, count * 4, count * 96)
+    colors = []
+    for i in range(count):
+        try:
+            normal = cofactor(shape.motion[i], n, shape.at) if shape.motion else n
+            colors.append(paint(shape, normal, scene.lights[i] if scene.lights else scene.light))
+        except VelaError as exc:
+            exc.frame = i
+            raise
+    color = (
+        colors[0]
+        if all(v == colors[0] for v in colors)
+        else scene.colors.setdefault(tuple(colors), ColorTrack(tuple(colors)))
+    )
+    scene.palette[key] = color
+    return color

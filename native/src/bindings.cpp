@@ -148,14 +148,21 @@ Scene decode(const py::dict& data, int digits, Count storage) {
     Scene scene{};
     scene.at = 0;
     scene.digits = digits;
-    auto c = sequence(data["camera"], 5);
-    double z0 = scalar(c[3]), z1 = scalar(c[4]);
-    require(z0 >= 1e-15 && z0 < z1, "invalid clipping range");
-    scene.camera = {vec(c[0]), vec(c[1]), vec(c[2]), z0, z1, 1};
-    auto l = sequence(data["lens"], 5);
-    scene.lens = {scalar(l[0]), scalar(l[1]), scalar(l[2], 1.5e24),
-                  scalar(l[3], 1.5e24), boolean(l[4])};
-    require(scene.lens.fx > 0 && scene.lens.fy > 0, "invalid lens");
+    auto camera = [](py::handle value) -> Camera {
+        auto c = sequence(value, 5);
+        double z0 = scalar(c[3]), z1 = scalar(c[4]);
+        require(z0 >= 1e-15 && z0 < z1, "invalid clipping range");
+        return {vec(c[0]), vec(c[1]), vec(c[2]), z0, z1, 1};
+    };
+    auto lens = [](py::handle value) -> Lens {
+        auto l = sequence(value, 5);
+        Lens result{scalar(l[0]), scalar(l[1]), scalar(l[2], 1.5e24),
+                    scalar(l[3], 1.5e24), boolean(l[4])};
+        require(result.fx > 0 && result.fy > 0, "invalid lens");
+        return result;
+    };
+    scene.camera = camera(data["camera"]);
+    scene.lens = lens(data["lens"]);
     if (!data["viewport"].is_none()) {
         auto v = sequence(data["viewport"], 4);
         Bounds b{scalar(v[0]), scalar(v[1]), scalar(v[2]), scalar(v[3])};
@@ -167,7 +174,8 @@ Scene decode(const py::dict& data, int digits, Count storage) {
         auto o = sequence(data["orbit"], 2);
         auto rotations = sequence(o[1]);
         const auto samples = py::len(rotations);
-        require(samples >= 2 && samples <= 2048, "invalid orbit samples");
+        const bool timeline = data.contains("timeline") && boolean(data["timeline"]);
+        require(samples >= (timeline ? 1u : 2u) && samples <= 2048, "invalid orbit samples");
         input.reserve(samples, sizeof(Rotation));
         Orbit motion{scalar(o[0]), {}};
         motion.rotations.reserve(samples);
@@ -183,6 +191,41 @@ Scene decode(const py::dict& data, int digits, Count storage) {
     scene.shapes.reserve(py::len(shapes));
     for (auto entry : shapes)
         scene.shapes.push_back(input.shape(entry, scene.shapes.size() + 2, paints));
+    if (data.contains("motion")) {
+        require(scene.orbit.has_value(), "missing sample clock");
+        scene.dynamic = true;
+        const auto count = scene.orbit->rotations.size() + 1;
+        const auto motion = sequence(data["motion"], 4);
+        if (!motion[0].is_none()) {
+            input.reserve(count, sizeof(Camera));
+            for (auto item : sequence(motion[0], count)) scene.cameras.push_back(camera(item));
+        }
+        if (!motion[1].is_none()) {
+            input.reserve(count, sizeof(Lens));
+            for (auto item : sequence(motion[1], count)) scene.lenses.push_back(lens(item));
+        }
+        for (auto table : sequence(motion[2])) {
+            input.reserve(count, sizeof(Matrix));
+            auto& track = scene.transforms.emplace_back();
+            track.reserve(count);
+            for (auto item : sequence(table, count)) {
+                auto m = sequence(item, 4);
+                track.push_back(Matrix{vec(m[0]), vec(m[1]), vec(m[2]), vec(m[3])});
+            }
+        }
+        std::size_t i = 0;
+        for (auto index : sequence(motion[3], scene.shapes.size())) {
+            if (!index.is_none()) {
+                require(!scene.transforms.empty(), "missing transform track");
+                const auto track = integer(index, scene.transforms.size() - 1);
+                auto& shape = scene.shapes[i];
+                input.reserve(shape.vertices.size(), sizeof(Vec));
+                scene.motions.push_back({i, static_cast<std::size_t>(track),
+                                         std::move(shape.vertices), shape.oval});
+            }
+            ++i;
+        }
+    }
     return scene;
 }
 
@@ -257,6 +300,7 @@ py::dict run(const py::dict& data, const py::dict& options,
         const char* code = exc.code == ErrorCode::geometry ? "E_3D" :
                            exc.code == ErrorCode::budget ? "E_BUDGET" : "E_BACKEND";
         error(code, exc.at, exc.what());
+        if (exc.metric) out["budget"] = py::make_tuple(exc.metric, exc.used);
     } catch (py::error_already_set& exc) {
         if (!running) throw;
         // Restore Python signals and user exceptions after the adapter has
@@ -276,7 +320,7 @@ py::dict run(const py::dict& data, const py::dict& options,
 } // namespace
 
 PYBIND11_MODULE(_vela_native3d, m) {
-    m.attr("API_VERSION") = 2;
+    m.attr("API_VERSION") = 4;
     m.def("build_info", &build_info);
     m.def("render_scene", &run, py::arg("scene"), py::arg("options"),
           py::arg("state"), py::arg("cancel") = py::none());

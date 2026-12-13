@@ -93,7 +93,9 @@ py::object Machine::call(py::handle fn, py::handle args, Py_ssize_t at, py::hand
     py::list stack = vm.attr("stack");
     const auto depth = PyList_Size(stack.ptr());
     if (py::int_(depth) >= py::object(vm.attr("limits").attr("depth"))) {
-        fail(at, "超出调用深度", "E_BUDGET");
+        auto exc = vm.attr("exceeded")(at, "depth", depth + 1);
+        PyErr_SetObject(error_type.ptr(), exc.ptr());
+        throw py::error_already_set();
     }
     check_stack();
     py::object name = fn.attr("name");
@@ -109,7 +111,14 @@ py::object Machine::call(py::handle fn, py::handle args, Py_ssize_t at, py::hand
             return undefined;
         }
         py::object body = fn.attr("body");
-        if (py::isinstance(body, expr_type)) return eval(body, local);
+        if (py::isinstance(body, expr_type)) {
+            try {
+                return eval(body, local);
+            } catch (py::error_already_set& exc) {
+                if (exc.matches(error_type)) vm.attr("capture")(exc.value(), local);
+                throw;
+            }
+        }
         try {
             return function_body(body, local);
         } catch (py::error_already_set& exc) {

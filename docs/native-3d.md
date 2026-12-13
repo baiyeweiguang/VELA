@@ -12,7 +12,7 @@ python -m pip install ./native
 python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
-第二条命令从源代码构建扩展。使用计算虚拟机需要 `vela-svg-native` 0.2.0。已安装 0.1.x 的环境可重新执行这条命令升级。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
+第二条命令从源代码构建扩展。当前源码对应 `vela-svg-native` 0.3.0，三维接口版本为 4，计算虚拟机接口版本为 2。升级时请在同一环境重新安装 `./native`。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
 
 源码构建需要 Python 开发头文件、CMake 3.18 以上版本和支持 C++20 的编译器与标准库。pip 的隔离构建会安装 scikit-build-core 和 pybind11，并按需安装 CMake 与 Ninja。
 
@@ -31,7 +31,7 @@ python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orb
 | 编译期计算 | `--backend` | `backend` | `VELA_BACKEND` | `python` |
 | 三维采样与投影 | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
 
-`compile`、`check`、`steps` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
+`compile`、`check`、`steps`、`render`、`diff` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
 
 已安装的扩展如果缺少动态库、接口版本不匹配或初始化失败，`auto` 和 `cpp` 都会报错。原生执行失败后不会切换到 Python 重算。出现加载问题时，可用 `python -m pip show vela-svg-native` 检查安装位置，并在同一解释器里重新安装匹配的版本。
 
@@ -61,9 +61,9 @@ Python 解析器生成同一棵语法树。参考解释器直接执行语法树�
 
 | 阶段 | 工作内容 |
 | --- | --- |
-| `collect` | Python 依次执行空间块内的 VELA 程序，完成参数校验、世界变换、光照着色、样式和来源记录。随机数与宏只在收集阶段执行一次。 |
-| `pack` | 每个空间块调用一次 `render_scene`。相机环绕最多传入 2,048 组正弦和余弦系数。绑定检查类型、索引、范围和复制上限，把数值与拓扑复制到 C++ 自有缓冲区。 |
-| `kernel` | 计算所有相机采样、透视或正交投影、裁剪、BVH 遮挡候选、线段与面片可见性、解析椭圆与可见弧、边界连接、简化和坐标格式化。 |
+| `collect` | 按声明顺序生成局部几何、样式、变换、相机和光照轨迹。函数按 `(t,i)` 取样，宏和网格拓扑只收集一次。 |
+| `pack` | 每个空间块调用一次 `render_scene`。相机环绕最多传入 2,048 组正弦和余弦系数。动态场景另传相机、内参及每组变换的绝对矩阵序列，子图元按索引共享。绑定检查类型、索引、范围和复制上限，把数值与拓扑复制到 C++ 自有缓冲区。 |
+| `kernel` | 逐帧从局部顶点应用变换，计算相机姿态、透视或正交投影、裁剪、BVH 遮挡候选、线段与面片可见性、解析椭圆与可见弧、边界连接、简化和坐标格式化。 |
 | `unpack` | 把已格式化的路径、锚点、解析图元属性及帧索引转换为原有的输出通道。 |
 | `assemble` | Python 按原顺序生成元素和 ID、处理样式与引用、选择连续或离散动画、提交整个空间块。 |
 

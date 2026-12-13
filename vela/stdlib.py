@@ -95,6 +95,7 @@ COLLECTION = ITERATORS | {"has", "delete", "clear", "forEach"}
 MAP = COLLECTION | {"get", "set"}
 SET = COLLECTION | {"add"}
 STATIC = {
+    "camera.project",
     "JSON.parse",
     "JSON.stringify",
     "Object.keys",
@@ -164,7 +165,7 @@ class Library:
                     return METHODS[key]
                 if key in ("parseInt", "parseFloat"):
                     return GLOBALS[key]
-            if value.name in ("Array", "Object", "Map", "JSON"):
+            if value.name in ("Array", "Object", "Map", "JSON", "camera"):
                 return METHODS.get(value.name + "." + key, UNSET)
         if isinstance(value, float) and key in ("toFixed", "toString"):
             return METHODS[key]
@@ -182,6 +183,10 @@ class Library:
     def native(self, name, args, receiver, at):
         v = args[0] if args else UNDEFINED
         second = args[1] if len(args) > 1 else UNDEFINED
+        if name == "camera.project":
+            from .camera import project
+
+            return project(self, args, at)
         if name == "Number":
             return self.numeric(v, at) if args else 0.0
         if name == "String":
@@ -346,7 +351,7 @@ class Library:
                 return ""
             size = len(s) * count
             if size > self.limits.string:
-                raise VelaError(at, "重复后字符串过长", "E_BUDGET")
+                raise self.exceeded(at, "string", size)
             self.charge(at, size=4 * size)
             return self.string(s * count, at)
         if name in ("startsWith", "endsWith", "includes"):
@@ -370,7 +375,7 @@ class Library:
             if not pad:
                 return text
             if count + len(s) > self.limits.string:
-                raise VelaError(at, "补齐后字符串过长", "E_BUDGET")
+                raise self.exceeded(at, "string", count + len(s))
             self.charge(at, size=4 * count)
             n, extra = divmod(count, len(pad))
             padding = pad * n + pad[:extra]

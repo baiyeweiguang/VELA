@@ -309,6 +309,9 @@ struct Flow {
                 step(body->code->instructions[body->pc++], body->env, body->sink);
                 return;
             }
+            if (pending && py::isinstance(pending, m.error_type)) {
+                m.vm.attr("capture")(pending, body->env);
+            }
             const auto* owner = body->owner;
             auto sink = std::move(body->sink);
             stack.pop_back();

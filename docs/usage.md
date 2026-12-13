@@ -25,7 +25,7 @@ python -m vela compile dots.vela -o dots.svg
 
 ## 选择计算后端
 
-`compile`、`check` 和 `steps` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
+`compile`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
 
 ```bash
 python -m pip install ./native
@@ -38,7 +38,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 0.3 编译器兼容 `!vela 0.2;`。使用[三维空间](spec.md#9-三维空间)时请写 `!vela 0.3;`。默认安装仅需 Python 标准库即可使用全部三维功能。
 
-可选的 C++20 三维内核用于加速三维投影、网格消隐和相机动画。`compile`、`check` 和 `steps` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
+可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
 
 可以直接在 `!space3d` 中绘制。默认相机从 `(0,0,10)` 看向原点，主点居中，竖直视场角为 60°。修改视角时可单独写 `!camera 4 3 8;`。后续块沿用最近的相机和内参，写 `!camera; !intrinsic;` 可恢复默认配置。
 
@@ -58,9 +58,21 @@ python -m vela compile examples/west-lake.vela --projection-digits 2 -o west-lak
 
 `compile`、`check` 和 `steps` 接受 `--projection-digits N`，范围为 0 至 6，默认 6。Python 接口可用 `compile_svg(source, projection_digits=3)`。它只对输出的三维投影坐标取舍，不降低裁剪和深度计算精度，也不改写普通二维 SVG、描边宽度或关键帧时间。低精度可能让极短线段重合或消失。可从 3 位开始比较，在小范围 `viewBox`、精细线条或高倍放大时保留 6 位。
 
+### 检查三维动画
+
+将[标牌样例](spec.md#95-时间轴与三维运动)保存为 `sign.vela`。先在低采样数下核对位置和光照，再提高 `samples` 检查交错时刻。每秒的采样数等于 `samples` 除以时长秒数。投影函数返回无效变换、零光向量或退化相机时，诊断中的 `frame` 从 0 开始，`keyframe_time` 是该帧在周期中的归一化时间。
+
+```bash
+python -m vela compile sign.vela --strict-svg --strict-refs -O1 -o sign.svg
+python -m vela render sign.vela --time 1 -o sign.png
+python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
+```
+
+对倾斜的 `plane`，先调整 `tolerance`，再调整 `samples`。前者控制透视图案的三角形细分，后者控制姿态数量。正交相机、等深平面和重复姿态可以减少生成的节点。`-O2` 保留含有独立运动或 `plane` 的场景中的离散遮挡切换，避免贴图与轮廓分离。
+
 ## 压缩 SVG 动画
 
-`compile`、`check` 和 `steps` 可用 `-O` 选择 SVG 输出优化级别。Python 和 C++ 后端共用这一步。要压缩 VELA 源码的 Token 数，见[精确优化](#精确优化)。
+`compile`、`check`、`steps`、`render` 和 `diff` 可用 `-O` 选择 SVG 输出优化级别。Python 和 C++ 后端共用这一步。要压缩 VELA 源码的 Token 数，见[精确优化](#精确优化)。
 
 ```bash
 python -m vela compile examples/west-lake.vela --projection-digits 2 -O1 -o lake-compact.svg
@@ -85,13 +97,15 @@ Python 接口可写 `compile_svg(source, optimization=2, visual_error=0.15, opti
 
 ```bash
 python -m vela compile examples/pelican.vela -o pelican.svg --manifest pelican.json
-python -m vela check examples/filter.vela --strict-refs
+python -m vela check examples/filter.vela --strict-refs --strict-svg
 python -m vela steps examples/filter.vela --snapshot-dir snapshots
 python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize` 省略 `-o` 时写标准输出。文件输出在完整处理成功后原子替换。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec.md#32-id-与本地引用)。
+省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize`、`render`、`diff` 省略 `-o` 时写标准输出。文件输出在完整处理成功后原子替换。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec.md#32-id-与本地引用)。
+
+`--strict-svg` 在节点提交前检查路径命令及参数、坐标有限性、点对、常用长度、viewBox、变换、SMIL 时长、关键值、时间点、样条和连续插值的路径结构。三维投影结果也接受检查。整文 `!raw-svg` 不支持该选项。静态检查不解析完整 CSS、脚本或全部 SVG 属性语义。`--strict-refs` 独立控制本地引用。普通字符串默认保持透传，使用数组或函数作为动画数据时会自动检查相应节点。
 
 诊断含错误码、文件、行列、片段和可用的调用链及输出节点。`--json-errors` 以 JSON Lines 写入标准错误。位置按 Unicode 码点计算，行列从 1 开始，源码偏移从 0 开始。
 
@@ -101,10 +115,50 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_NAME`、`E_UNINITIALIZED`、`E_TYPE` | 绑定、初始化、数据类型 |
 | `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
 | `E_SVG_VALUE`、`E_DUP_ATTR` | 插入值和重复属性 |
+| `E_SVG_PATH`、`E_SVG_ANIMATION` | 路径数据、动画值及插值约束 |
+| `E_TIMELINE` | 时间轴位置、参数及采样方式 |
+| `E_RENDER` | 浏览器环境、渲染输入或 DOM 与来源映射不匹配 |
 | `E_NAMESPACE`、`E_XML`、`E_REFERENCE` | 前缀、XML 合法性、静态引用 |
 | `E_3D` | 空间块位置、镜头参数、索引、面几何、变换及投影错误 |
 | `E_BACKEND` | 三维扩展缺失、版本不兼容、加载或执行失败 |
 | `E_BUDGET` | 预算耗尽或取消 |
+
+运行错误的 `bindings` 最多列出 12 个可见数值绑定，便于查看循环索引、几何参数等。非有限数用字符串表示。动画错误可含 `attribute`、从 0 开始的 `keyframe`、总数 `keyframe_count` 及回调失败时的归一化时间 `keyframe_time`。路径错误的 `subpath` 和 `segment` 从 1 开始，移动命令也占一段。`coordinate` 是出错分量，`value_offset` 是当前路径字符串内的字符偏移。三维采样的 `frame` 从 0 开始。
+
+## 渲染、差异检测与源码反查
+
+普通编译不依赖浏览器。以下命令在仓库根目录运行。已有系统 Chromium 时可跳过第二行。
+
+```bash
+python -m pip install ".[render]"
+python -m playwright install chromium
+python -m vela render examples/pelican.vela --time 1.5 -o frame.png
+python -m vela render examples/orbit.vela --time 2 --width 800 --height 600 --region 360 260 80 80 -o orbit.png --report hit.json
+python -m vela diff examples/pelican.vela --time 0 0.25 --threshold 12 -o delta.png --report delta.json
+python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comparison.png
+```
+
+`render` 在指定秒数截取一帧，默认为 0。加 `--region X Y W H` 可反查矩形区域，坐标使用输出 PNG 像素，左上角为原点，输出保留完整画布。反查单个像素时把宽高设为 1。
+
+`diff` 只编译一次，在同一个 SVG 文档的两个时刻截图。适合检查循环接缝、前后景切换和短暂的闪烁。两张图先把 RGB 乘以透明度，再计算每个像素的 R、G、B、A 四个通道中最大的绝对差。严格大于 `--threshold` 的像素以红黄标出，阈值可取 0 至 255，默认 0。指定区域时仅统计和高亮区域内的差异。
+
+使用 `--against frame.png` 时只给一个时间点。参考 PNG 必须与输出宽高一致，逐像素比较时不缩放、不对齐。反查只隐藏当前源文件的图元，保持参考图不变。报告中的 `reference_sha256` 可用来确认对照文件。
+
+- `--width` 和 `--height` 可单独设置，另一边按画布比例计算。默认优先用无单位或 px 宽高，其次用 viewBox 尺寸，最后用 300 × 150。宽高范围为 1 至 8192，总像素数最多 16,777,216。
+- `--report file.json` 保存结构化结果。用 `--report -` 写标准输出时须用 `-o` 指定 PNG 文件。省略报告时，反查结果摘要写入标准错误。`--json-errors` 仅在标准错误中输出诊断。
+- `--probe N` 最多逐个隐藏 N 个候选图元并重新截图。默认 8，范围 0 至 64。设为 0 可以快速查看差异图。相交区域、笔画和候选框用于筛选，滤镜、蒙版、实例、混合及复合遮挡都可能影响排名。多个图元的贡献可重叠。
+- 渲染器在新建的 Chromium 页面中定位 SMIL 和 CSS 动画，禁用文档脚本与外部资源，允许内嵌样式和 data 图片及字体。依赖脚本、外链或用户事件的播放效果需单独验证。使用结构化 VELA 输入，整文 `!raw-svg` 无法反查。浏览器、字体及取整精度可能影响像素比较。
+
+| 报告字段 | 读法 |
+| --- | --- |
+| `times`、`actual_times` | 请求的秒数及浏览器返回的 SVG 播放时间 |
+| `source_sha256`、`svg_sha256`、`seed`、`browser` | 对应的源文件、编译结果、随机种子和 Chromium 版本 |
+| `region`、`bbox` | 分析区域和差异包围盒，均为左、上、右、下，右下端点不计入。没有差异时 `bbox` 为 null |
+| `changed_pixels`、`max_delta` | 超阈值的像素数和区域内最大通道差 |
+| `nodes` | 候选图元的名称、行列、偏移、宏调用链、相关 SMIL 动画及直接引用的定义。CSS 动画附名称和可能关联的样式节点 |
+| `overlap_pixels` | 候选包围框覆盖的目标像素数。单帧时目标是选区，双帧时目标是超阈值的像素 |
+| `affected_pixels` | 隐藏候选图元后，至少一帧变化超过阈值的目标像素数 |
+| `resolved_pixels` | 隐藏后两帧差值回到阈值以内的原差异像素数。该值只衡量此次干预的效果 |
 
 ## 随机生成与复现
 
@@ -141,11 +195,13 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 `steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链，`syntax` 记录输入版本。
 
-`compile`、`check` 和 `steps` 可用 `--manifest 文件名` 保存 JSON 清单。
+`compile`、`check`、`steps`、`render` 和 `diff` 可用 `--manifest 文件名` 保存 JSON 清单。
 
 | 字段 | 含义 |
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和输出的摘要、输出字节数 |
+| `strict_svg` | 是否启用全局 SVG 语义检查 |
+| `budget_used` | 累计步数、估算分配字节数、节点计数和最终 SVG 字节数 |
 | `syntax`、`backend`、`platform`、`serialization` | 语言版本、计算后端、平台和序列化方式 |
 | `vm` | 计算后端的请求值 `requested` 和实际值 `used`。C++ 模式还记录扩展版本、已编译的语句块数和表达式数 |
 | `backend3d` | 请求和实际使用的三维后端、构建信息与内核计数。纯二维文件的 `used` 为 `null` |
@@ -155,13 +211,13 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | `active_seed`、`random_position` | 结束时的种子及自上次重置以来的取样次数 |
 | `origins` | 按前序排列的节点名、源码偏移和调用链 |
 | `pending`、`duplicates` | 未解析引用与重复 ID |
-| `opaque`、`runtime_checked` | 是否整文直出、是否验证了浏览器运行效果。后者始终为 `false` |
+| `opaque`、`runtime_checked` | 是否整文直出、是否验证了浏览器运行效果。编译清单中的后者始终为 `false`。浏览器观测数据单独写入 `--report` |
 
 打开来源不明的 SVG 前应检查脚本及外部引用。
 
 ## 执行预算
 
-以下参数适用于 `compile`、`check` 和 `steps`。例如，`python -m vela check dots.vela --max-steps 10000` 会在超出步数预算时报 `E_BUDGET`。
+以下参数适用于 `compile`、`check`、`steps`、`render` 和 `diff` 的编译阶段。例如，`python -m vela check dots.vela --max-steps 10000` 会在超出步数预算时报 `E_BUDGET`。
 
 | 参数 | 默认上限 |
 | --- | ---: |
@@ -172,6 +228,8 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | `--max-nodes` | 100,000 个节点 |
 | `--max-output` | 33,554,432 字节 |
 | `--max-allocation` | 2,147,483,648 字节的累计分配估算 |
+
+超过可配置的上限时，错误的 `budget` 给出指标、触发错误时的计数、上限和对应命令行选项。例如，`{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` 表示第 101 个节点触发限制。计数包括本次未获准的操作，批量操作可一次超过上限多项。优化前的中间输出也受预算限制。取消、宿主栈或系统内存限制不对应某个可调计数器。
 
 清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、数组展开、排序和批量处理都计入预算。迭代器、回调和宏与主程序共用预算。三维顶点、面、遮挡候选、切分片段、动画采样和输出共用这些预算。分配预算采用解释器内部估算，实际进程内存还包括解析树、Python 运行时和输出缓存。极深嵌套还受 Python 栈限制。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
 
@@ -204,7 +262,7 @@ from vela import Compiler, Limits, VelaError, compile_svg, format_source, import
 
 source = import_svg(Path("examples/ball.svg").read_bytes())
 compact = format_source(source, compact=True)
-svg_bytes = compile_svg(compact, strict_refs=True)
+svg_bytes = compile_svg(compact, strict_refs=True, strict_svg=True)
 short = optimize(compact, encoding="o200k_base")
 
 vm = Compiler(short, limits=Limits(steps=100_000), cancel=lambda: False)
@@ -216,6 +274,8 @@ except VelaError as error:
 ```
 
 `Compiler`、`compile_svg` 和 `parse` 分别用 `backend` 选择计算后端、`backend3d` 选择三维后端。两个参数都接受 `"python"`、`"cpp"` 和 `"auto"`，省略时遵循上述环境变量和默认值。`Compiler(source, profile3d=True)` 会在清单的 `backend3d.timings` 里记录各阶段的秒数。
+
+安装渲染依赖后，可调用 `from vela.preview import inspect_frames`，再用 `png, report = inspect_frames(vm, output, [0, 0.25], threshold=12)` 获取 PNG 字节和报告字典。`output` 应为同一实例编译出的 SVG 字节。传入单个时间的列表可截取单帧。另传 `reference=Path("frame.png").read_bytes()` 可与参考 PNG 对比。
 
 每次构造一个 `Compiler` 实例。`on_step(event, document)` 在步骤处同步调用，传入当前文档。需要历史快照时请在回调内调用 `serialize(document)` 保存字节。`cancel` 返回真时终止。`Parser(source).parse()` 返回源语法树，`parse(source)` 返回执行后的 XML 树。
 

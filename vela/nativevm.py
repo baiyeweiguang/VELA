@@ -8,7 +8,7 @@ from importlib.util import find_spec
 from .model import VelaError
 
 MODULE = "_vela_nativevm"
-API_VERSION = 1
+API_VERSION = 2
 BACKENDS = ("python", "cpp", "auto")
 
 
@@ -31,9 +31,9 @@ def _load(requested):
                 raise
             if requested == "auto":
                 return None
-            raise ImportError("请安装 vela-svg-native 0.2.0 或运行 python -m pip install ./native") from exc
+            raise ImportError("请安装 vela-svg-native 0.3.0 或运行 python -m pip install ./native") from exc
         if getattr(module, "API_VERSION", None) != API_VERSION:
-            raise ImportError(f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}")
+            raise ImportError(f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}，请重新安装 ./native")
         if not callable(module.Machine) or not isinstance(module.__version__, str):
             raise TypeError(f"{MODULE} 缺少计算内核或版本信息")
         return module

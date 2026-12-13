@@ -256,13 +256,16 @@ class Parser(Lexer):
         elif self.context != "function" and word == "!" and DIRECTIVE.match(self.source, at):
             directive = self.xml_token("tag", DIRECTIVE)
             kind = directive.value[1:]
-            if kind in ("space3d", "camera", "intrinsic", "light", "orbit"):
+            if kind in ("space3d", "camera", "intrinsic", "light", "orbit", "timeline"):
                 if self.version != "0.3":
                     raise directive.error(f"{directive.value} 需要 !vela 0.3;", "E_VERSION")
                 if kind == "space3d":
                     body = yield self.block()
                     return Expr("space", at, (body,))
                 fields = self.fields()
+                if kind == "timeline":
+                    body = yield self.block()
+                    return Expr("setting", at, (directive, fields, body))
                 self.take(";", "end")
                 return Expr("setting", at, (directive, fields))
             if kind not in ("text", "comment", "cdata", "pi"):

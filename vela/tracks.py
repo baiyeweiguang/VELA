@@ -152,7 +152,7 @@ def static_path(vm, at, value, *, authored=False):
     return encode(paths, digits)[0]
 
 
-def optimize_track(vm, at, attr, values, continuous, *, authored=False):
+def optimize_track(vm, at, attr, values, continuous, *, authored=False, allow_fit=True):
     """Select the cheapest legal encoding, comparing whole SMIL attributes."""
     n = len(values) - 1
     times = _times(n, not continuous)
@@ -174,7 +174,7 @@ def optimize_track(vm, at, attr, values, continuous, *, authored=False):
         held = _holds(encoded, times, not continuous)
         if held.cost() < best.cost():
             best = held
-    if vm.optimization == 2:
+    if vm.optimization == 2 and allow_fit:
         candidate = None
         if paths:
             candidate = _motion(vm, at, paths, times, not continuous, digits)
