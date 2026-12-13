@@ -5,9 +5,9 @@
 ## 核心特性
 
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
-- **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。
+- **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。`Math.random()` 在编译时取样，`!seed` 可在源码中[重放随机序列](docs/spec.md#54-随机序列)。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。
-- **SVG Compatibility**　以完整保留 SVG 的表达能力为目标，支持几何、文本、渐变、滤镜和动画（Motion）等功能，通过确定性编译器生成标准 SVG。
+- **SVG Compatibility**　以完整保留 SVG 的表达能力为目标，支持几何、文本、渐变、滤镜和动画（Motion）等功能，编译为可直接渲染的标准 SVG。
 - **Zero-Shot Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，旨在降低模型首次使用 VELA 时的学习成本和上下文开销。
 - **Process-Verifiable**　支持逐步检查节点、跟踪引用和导出中间快照，为增量验证、视觉反馈和后续强化学习提供基础。
 
@@ -17,7 +17,7 @@ SVG 用 XML 描述图形。直接生成 SVG 时，模型需要反复输出标签
 
 VELA 将 SVG 作为编译目标。模型沿用 SVG 的元素名、属性名和文档树，用紧凑语法描述图形，用函数表达几何关系，用宏复用结构。编译器负责计算、展开和序列化，生成的 SVG 可以直接在浏览器中渲染和播放。
 
-VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[模型生成指南](docs/model-guide.md)共 938 个 Token，计数时去除文件末尾换行。
+VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[模型生成指南](docs/model-guide.md)共 930 个 Token，计数时去除文件末尾换行。
 
 ### 代码示例 · 递归生成分形树
 
@@ -111,6 +111,7 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 | --- | --- | --- |
 | 海风顺行 | [运动学与关键帧采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
 | 星轨花盘 | [参数解构与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
+| 湖光 | [用相同随机种子生成山脊与倒影](examples/reflection.vela) | [图形](examples/reflection.svg) |
 | 圆的半径 | [变量插值](examples/insertion.vela) | [图形](examples/insertion.svg) |
 | 共用画笔 | [属性展开](examples/pen.vela) | [图形](examples/pen.svg) |
 | 渐变与裁剪 | [宏与图形复用](examples/basics.vela) | [图形](examples/basics.svg) |

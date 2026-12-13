@@ -1,0 +1,78 @@
+!vela 0.2;
+
+// Subdivide each ridge, adding progressively smaller variations.
+function ridge(a,b,height,depth) {
+  if (!depth) { return [Math.round(a)]; }
+  const mid=(a+b)/2+(Math.random()-.5)*height;
+  return ridge(a,mid,height*.57,depth-1).concat(ridge(mid,b,height*.57,depth-1));
+}
+
+macro valley(colors) {
+  // Replay the same series for the reflection, with a different palette.
+  !seed 42;
+  const levels=[
+    [108,65,111,138,165,137,86,104,63,114],
+    [123,154,120,164,183,176,158,124,151,115],
+    [164,179,195,204,216,199,188,183,165,186]
+  ];
+  for (const [i,heights] of levels.entries()) {
+    const ys=heights.slice(1).flatMap((end,j)=>ridge(heights[j],end,51-i*12,4));
+    const outline=ys.map((y,j)=>`${j*5},${y}`).join(" ");
+    polygon $(`${outline} 720,${heights.at(-1)} 720,220 0,220`) fill=$(colors[i]);
+  }
+}
+
+svg "0 0 720 440" width=720 height=440 {
+  title { !text "湖光"; }
+  defs {
+    linearGradient 0 0 0 1 id=sky {
+      stop 0 #24305e; stop .34 #ad6480; stop .68 #ff9877; stop 1 #ffe5a6;
+    }
+    linearGradient 0 0 0 1 id=lake {
+      stop 0 #ffcc98; stop .28 #ec8f79; stop 1 #24416a;
+    }
+    path "M-10 -3Q-5 -4 0 0Q4 -5 10 -5Q4 -3 0 2Q-6 -2 -10 -3Z" id=bird;
+  }
+  rect 0 0 720 220 fill="url(#sky)";
+  !seed 7;
+  for (let i=0;i<63;i++) {
+    circle $(Math.floor(Math.random()*720)) $(Math.floor(Math.random()**2*96))
+      $((.3+Math.random()*.8).toFixed(1)) fill=#fff4ce opacity=.8;
+  }
+  g fill=#ffedb6 {
+    circle 423 109 80 opacity=.06;
+    circle 423 109 64 opacity=.12;
+    circle 423 109 50;
+  }
+  g fill=#412f56 {
+    use #bird transform="translate(311 76) scale(.75)";
+    use #bird transform="translate(337 85)";
+    use #bird transform="translate(357 74) scale(.54)";
+  }
+  valley(["#b76070","#67456a","#263456"]);
+  rect 0 220 720 220 fill="url(#lake)";
+  g transform="translate(0 440) scale(1 -1)" opacity=.8 {
+    circle 423 109 50 fill=#ffcb85;
+    valley(["#9a5267","#544669","#1f3155"]);
+  }
+  g stroke-linecap=round {
+    line 0 220 720 220 stroke=#ffdf91;
+    for (let i=0;i<130;i++) {
+      const x=Math.floor(Math.random()*720), y=222+Math.floor(Math.random()*216);
+      line $x $y $(x+Math.round(4+Math.random()*49)) $y stroke=#ffc898 opacity=.25;
+    }
+    for (let i=0;i<90;i++) {
+      const y=224+Math.floor(Math.random()*213);
+      const x=423+Math.round((Math.random()-.5)*(y-170)*.45);
+      const w=Math.round(2+Math.random()*11);
+      line $(x-w) $y $(x+w) $y stroke=#ffe7a7 stroke-width=2 opacity=.77;
+    }
+  }
+  g transform="translate(289 262)" fill=#1a2948 {
+    path "M-32 0H30L21 7H-21Z M-2 0V-60H0V0Z";
+    path "M2 -54Q28 -24 24 -5H2Z" fill=#fff2cc;
+    path "M-4 -42L-24 -5H-4Z" fill=#ff9560;
+    path "M0 -61L-15 -58L0 -55Z" fill=#ff734f;
+    path "M-27 10H24M-19 14H9M-9 18H17M-4 22H3" fill=none stroke=#343252 stroke-width=2;
+  }
+}

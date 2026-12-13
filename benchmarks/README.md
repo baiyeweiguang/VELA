@@ -1,6 +1,6 @@
 # VELA 0.2 基准报告（历史快照）
 
-本报告保留了 16 份原创程序和 8 份 SVG 导入样本的测量结果。编译器、[语言文档](https://github.com/baiyeweiguang/VELA/tree/8089caf8351a6cad0c5c6eb42bb5d16808fc5433/docs)和[实验配置](https://github.com/baiyeweiguang/VELA/blob/8089caf8351a6cad0c5c6eb42bb5d16808fc5433/benchmarks/api.json)均采用提交 `8089caf` 的版本。样本以本目录的清单和记录中的 SHA-256 为准。
+本报告保留了 16 份原创程序和 8 份 SVG 导入样本的测量结果。编译器、[语言文档](https://github.com/baiyeweiguang/VELA/tree/8089caf8351a6cad0c5c6eb42bb5d16808fc5433/docs)和[实验配置](https://github.com/baiyeweiguang/VELA/blob/8089caf8351a6cad0c5c6eb42bb5d16808fc5433/benchmarks/api.json)均采用提交 `8089caf` 的版本。样本以报告所链接的清单和记录中的 SHA-256 为准。
 
 当时的 G3 由语法规范和独立 API 文档拼接而成。当前 [G3 配置](api.json) 只读取[完整语言规范](../docs/spec.md)。表中的指南成本和哈希均对应历史输入。[使用当前文档重新测量](../docs/usage.md#测试与复现)
 
@@ -95,9 +95,9 @@
 
 ## 16 个 VELA 样例
 
-[样例目录](../examples/) 中的 16 份程序均通过编译、结构核对和浏览器渲染检查。基准以每份程序生成的同名 SVG 为分母。上面的导入实验则从 [8 组固定输入](fixtures/) 出发，单独验证导入器与优化器。
+[历史样例目录](https://github.com/baiyeweiguang/VELA/tree/80e530e5b3c0fa5f6b93eabb31a9c7e0ff9a0b97/examples) 中的 16 份程序均通过编译、结构核对和浏览器渲染检查。基准以每份程序生成的同名 SVG 为分母。上面的导入实验则从 [8 组固定输入](fixtures/) 出发，单独验证导入器与优化器。
 
-[程序清单](programs.jsonl) · [完整记录](results/programs.jsonl) · [四种词表汇总](results/programs.summary.json)
+[当时的程序清单](https://github.com/baiyeweiguang/VELA/blob/80e530e5b3c0fa5f6b93eabb31a9c7e0ff9a0b97/benchmarks/programs.jsonl) · [完整记录](results/programs.jsonl) · [四种词表汇总](results/programs.summary.json)
 
 | 分词器 | 编译后的 SVG | 可读 VELA | 紧凑 VELA | 紧凑版整体节省 | 紧凑版逐例平均节省 |
 | --- | ---: | ---: | ---: | ---: | ---: |

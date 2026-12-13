@@ -45,6 +45,7 @@ CASES = {
     "curve": ([0], None, (400, 360)),
     "insertion": ([0], None, (100, 100)),
     "pen": ([0], None, (400, 200)),
+    "reflection": ([0], None, (720, 440)),
     "rotate": ([0, 0.5, 1, 2], None, (300, 300)),
     "ticks": ([0], None, (320, 320)),
 }

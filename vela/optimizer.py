@@ -168,12 +168,12 @@ class Search:
         return self.text, self.report
 
 
-def optimize(source, encoding="o200k_base", *, report=None):
+def optimize(source, encoding="o200k_base", *, report=None, seed=None):
     count, _ = tokenizer(encoding)
-    vm = Compiler(source)
+    vm = Compiler(source, seed=seed)
     output = vm.compile()
     compact = format_source(source, compact=True)
-    if compile_svg(compact) != output:
+    if compile_svg(compact, seed=vm.seed) != output:
         raise VelaError(0, "格式化改变了输出", "E_XML")
     baseline = min([source, compact], key=count)
     if vm.opaque or not static(Parser(source).parse()):

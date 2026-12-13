@@ -12,7 +12,7 @@ from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
 from .parser import Parser
 from .references import References
-from .runtime import Jump, Runtime
+from .runtime import RANDOM_ALGORITHM, Jump, Runtime
 from .serializer import ATTRIBUTE, _markup, serialize
 from .structure import declaration, element
 from .values import decimal
@@ -71,8 +71,8 @@ def reconcile(node, parent):
 
 
 class Compiler(Runtime):
-    def __init__(self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None):
-        super().__init__(limits, cancel)
+    def __init__(self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None, seed=None):
+        super().__init__(limits, cancel, seed)
         self.source = source
         self.strict_refs = strict_refs
         self.on_step = on_step
@@ -92,6 +92,8 @@ class Compiler(Runtime):
                     "offset": at,
                     "pending": sorted(self.references.pending),
                     "steps": self.steps,
+                    "active_seed": self.active_seed,
+                    "random_position": self.random_position,
                     "opaque": self.opaque,
                     "runtime_checked": False,
                 },
@@ -251,6 +253,12 @@ class Compiler(Runtime):
             sys.setrecursionlimit(max(previous, 8192))
         try:
             return self._compile()
+        except VelaError as exc:
+            # A failed compile has no output manifest. Retain enough information
+            # to reproduce the failing execution, even with an automatic seed.
+            if self.random_calls:
+                exc.seed = self.seed
+            raise
         finally:
             if previous != sys.getrecursionlimit():
                 sys.setrecursionlimit(previous)
@@ -299,6 +307,11 @@ class Compiler(Runtime):
             "step_version": 2,
             "limits": asdict(self.limits),
             "steps": self.steps,
+            "seed": self.seed,
+            "active_seed": self.active_seed,
+            "random_position": self.random_position,
+            "random_algorithm": RANDOM_ALGORITHM,
+            "random_calls": self.random_calls,
             "source_sha256": hashlib.sha256(self.source.encode()).hexdigest(),
             "output_sha256": hashlib.sha256(output).hexdigest(),
             "output_bytes": len(output),

@@ -1,4 +1,4 @@
-"""Deterministic JavaScript built-ins. All callbacks re-enter the bounded interpreter."""
+"""Compile-time JavaScript built-ins. All callbacks re-enter the bounded interpreter."""
 
 from __future__ import annotations
 
@@ -8,13 +8,16 @@ import struct
 from dataclasses import dataclass
 from functools import cmp_to_key
 
+from . import json_api
 from .model import VelaError
 from .values import (
     INF,
     MATH,
+    MATH_CONSTANTS,
     NAN,
     UNDEFINED,
     UNSET,
+    WHITESPACE,
     fixed,
     math_call,
     parse_float,
@@ -33,13 +36,28 @@ class Native:
 
 GLOBALS = {
     name: Native(name)
-    for name in ("String", "Number", "Math", "Array", "Object", "Map", "Set", "parseFloat", "parseInt")
+    for name in (
+        "String",
+        "Number",
+        "Math",
+        "Array",
+        "Object",
+        "Map",
+        "Set",
+        "JSON",
+        "parseFloat",
+        "parseInt",
+    )
 }
 GLOBALS.update({"undefined": UNDEFINED, "Infinity": INF, "NaN": NAN})
 ITERATORS = {"keys", "values", "entries"}
 ARRAY = ITERATORS | {
     "push",
     "pop",
+    "shift",
+    "unshift",
+    "fill",
+    "splice",
     "join",
     "slice",
     "map",
@@ -51,6 +69,8 @@ ARRAY = ITERATORS | {
     "flatMap",
     "concat",
     "reverse",
+    "toReversed",
+    "toSorted",
     "find",
     "findIndex",
     "some",
@@ -58,21 +78,43 @@ ARRAY = ITERATORS | {
     "includes",
     "at",
 }
-STRING = {"padStart", "slice", "split", "replace"}
+STRING = {
+    "padStart",
+    "padEnd",
+    "slice",
+    "split",
+    "replace",
+    "replaceAll",
+    "trim",
+    "repeat",
+    "startsWith",
+    "endsWith",
+    "includes",
+}
 COLLECTION = ITERATORS | {"has", "delete", "clear", "forEach"}
 MAP = COLLECTION | {"get", "set"}
 SET = COLLECTION | {"add"}
 STATIC = {
+    "JSON.parse",
+    "JSON.stringify",
     "Object.keys",
     "Object.entries",
     "Object.values",
     "Object.fromEntries",
+    "Object.groupBy",
+    "Map.groupBy",
     "Array.from",
     "Array.isArray",
 }
 METHODS = {
     name: Native(name)
-    for name in MATH | ARRAY | STRING | MAP | SET | STATIC | {"isFinite", "toFixed", "toString", "next"}
+    for name in MATH
+    | ARRAY
+    | STRING
+    | MAP
+    | SET
+    | STATIC
+    | {"random", "isFinite", "isInteger", "toFixed", "toString", "next"}
 }
 INDEX = re.compile(r"(?:0|[1-9][0-9]*)")
 
@@ -113,16 +155,16 @@ class Library:
     def method(self, value, key):
         if isinstance(value, Native):
             if value is GLOBALS["Math"]:
-                if key in ("PI", "E"):
-                    return math.pi if key == "PI" else math.e
-                if key in MATH:
+                if key in MATH_CONSTANTS:
+                    return MATH_CONSTANTS[key]
+                if key in MATH or key == "random":
                     return METHODS[key]
             if value is GLOBALS["Number"]:
-                if key == "isFinite":
+                if key in ("isFinite", "isInteger"):
                     return METHODS[key]
                 if key in ("parseInt", "parseFloat"):
                     return GLOBALS[key]
-            if value in (GLOBALS["Array"], GLOBALS["Object"]):
+            if value.name in ("Array", "Object", "Map", "JSON"):
                 return METHODS.get(value.name + "." + key, UNSET)
         if isinstance(value, float) and key in ("toFixed", "toString"):
             return METHODS[key]
@@ -146,13 +188,25 @@ class Library:
             return self.string(self.text(v, at), at) if args else ""
         if name == "isFinite":
             return isinstance(v, float) and math.isfinite(v)
+        if name == "isInteger":
+            return isinstance(v, float) and v.is_integer()
+        if name == "random":
+            return self.random_number()
+        if name == "JSON.parse":
+            return json_api.parse(self, v, second, at)
+        if name == "JSON.stringify":
+            return json_api.stringify(self, v, second, args[2] if len(args) > 2 else UNDEFINED, at)
         if name in ("parseInt", "parseFloat"):
             text = self.text(v, at)
             self.charge(at, 1 + len(text) // 64)
             return (
-                parse_float(text) if name == "parseFloat" else parse_int(text, self.numeric(second, at))
+                parse_float(text)
+                if name == "parseFloat"
+                else parse_int(text, self.numeric(second, at))
             )
         if name in MATH:
+            if name not in ("hypot", "min", "max"):
+                args = args[:2] if name in ("atan2", "pow", "imul") else args[:1]
             return math_call(name, [self.numeric(x, at) for x in args])
         if isinstance(receiver, float) and name in ("toFixed", "toString"):
             if name == "toString":
@@ -169,6 +223,8 @@ class Library:
             return self.array_from(v, second, at)
         if name == "Array.isArray":
             return isinstance(v, list)
+        if name in ("Object.groupBy", "Map.groupBy"):
+            return self.group_by(v, second, name == "Map.groupBy", at)
         if name == "Object.fromEntries":
             result = {}
             self.charge(at, size=80)
@@ -208,6 +264,27 @@ class Library:
         if isinstance(value, Cursor):
             return value.iterator
         raise VelaError(at, "需要数组、字符串、Map、Set 或迭代器", "E_TYPE")
+
+    def group_by(self, source, callback, as_map, at):
+        self.require_callback(callback, at)
+        self.charge(at, size=128)
+        result = Collection("Map") if as_map else {}
+        for i, item in enumerate(self.iterable(source, at)):
+            key = self.call(callback, [item, float(i)], at)
+            if as_map:
+                group = self.collection_method("get", result, key, UNDEFINED, at)
+                if group is UNDEFINED:
+                    group = []
+                    self.collection_method("set", result, key, group, at)
+            else:
+                key = self.property_key(key, at)
+                if key not in result:
+                    self.capacity(len(result) + 1, at)
+                    result[key] = []
+                group = result[key]
+            self.capacity(len(group) + 1, at)
+            group.append(item)
+        return result
 
     def own_items(self, value, at):
         if nullish(value):
@@ -258,9 +335,34 @@ class Library:
 
     def string_method(self, name, text, v, second, at):
         s = self.units(text, at)
+        if name == "trim":
+            return self.string(s.strip(WHITESPACE), at)
+        if name == "repeat":
+            times = self.numeric(v, at)
+            if math.isinf(times) or times <= -1:
+                raise VelaError(at, "repeat 次数必须是非负有限整数", "E_TYPE")
+            count = 0 if math.isnan(times) else int(times)
+            if not s or not count:
+                return ""
+            size = len(s) * count
+            if size > self.limits.string:
+                raise VelaError(at, "重复后字符串过长", "E_BUDGET")
+            self.charge(at, size=4 * size)
+            return self.string(s * count, at)
+        if name in ("startsWith", "endsWith", "includes"):
+            needle = self.units(self.text(v, at), at)
+            if name == "endsWith" and second is UNDEFINED:
+                pos = len(s)
+            else:
+                pos = min(len(s), self.length(second, at))
+            if name == "startsWith":
+                return s.startswith(needle, pos)
+            if name == "endsWith":
+                return s.endswith(needle, 0, pos)
+            return s.find(needle, pos) >= 0
         if name == "slice":
             return self.string(s[self.bounds(len(s), v, second, at)], at)
-        if name == "padStart":
+        if name in ("padStart", "padEnd"):
             count = self.length(v, at) - len(s)
             if count <= 0:
                 return text
@@ -271,7 +373,8 @@ class Library:
                 raise VelaError(at, "补齐后字符串过长", "E_BUDGET")
             self.charge(at, size=4 * count)
             n, extra = divmod(count, len(pad))
-            return self.string(pad * n + pad[:extra] + s, at)
+            padding = pad * n + pad[:extra]
+            return self.string(padding + s if name == "padStart" else s + padding, at)
         if name == "split":
             limit = 0xFFFFFFFF if second is UNDEFINED else uint32(self.numeric(second, at))
             if not limit:
@@ -289,31 +392,49 @@ class Library:
             self.capacity(n, at, n)
             return [self.string(item, at) for item in s.split(sep, n)[:n]]
         needle = self.units(self.text(v, at), at)
-        start = s.find(needle)
-        if start < 0:
+        return self.replace(text, s, needle, second, name == "replaceAll", at)
+
+    def replace(self, text, s, needle, replacement, replace_all, at):
+        # Search and callbacks use UTF-16 offsets. Empty needles match at
+        # every code-unit boundary, including the end of the string.
+        callback = self.is_callable(replacement)
+        template = None if callback else self.units(self.text(replacement, at), at)
+        first = s.find(needle)
+        if first < 0:
             return text
-        before, after = s[:start], s[start + len(needle) :]
-        if self.is_callable(second):
-            replacement = self.text(
-                self.call(second, [self.string(needle, at), float(start), text], at), at
-            )
-            return self.join([before, replacement, after], "", at)
-        template = self.text(second, at)
-        tokens = {"$": "$", "&": needle, "`": before, "'": after}
-        parts = [before]
-        cursor = 0
-        length = len(before) + len(after)
-        for match in re.finditer(r"\$([$&`'])", template):
-            piece = template[cursor : match.start()]
-            inserted = tokens[match[1]]
-            length += len(piece) + len(inserted)
-            if length > self.limits.string:
-                raise VelaError(at, "替换结果过长", "E_BUDGET")
-            self.charge(at, size=32)
-            parts.extend((piece, inserted))
-            cursor = match.end()
-        parts.extend((template[cursor:], after))
-        return self.join(parts, "", at)
+
+        def pieces():
+            start, cursor = first, 0
+            while start >= 0:
+                self.charge(at)
+                end = start + len(needle)
+                yield s[cursor:start]
+                if callback:
+                    value = self.call(
+                        replacement, [self.string(needle, at), float(start), text], at
+                    )
+                    yield self.text(value, at)
+                else:
+                    self.charge(at, 1 + len(template) // 64)
+                    pos = 0
+                    for match in re.finditer(r"\$([$&`'])", template):
+                        yield template[pos : match.start()]
+                        token = match[1]
+                        if token == "`":
+                            yield s[:start]
+                        elif token == "'":
+                            yield s[end:]
+                        else:
+                            yield needle if token == "&" else "$"
+                        pos = match.end()
+                    yield template[pos:]
+                cursor = end
+                if not replace_all:
+                    break
+                start = s.find(needle, end if needle else end + 1)
+            yield s[cursor:]
+
+        return self.build_string(pieces(), at)
 
     def array_from(self, source, mapper, at):
         if mapper is not UNDEFINED:
@@ -323,7 +444,9 @@ class Library:
         elif nullish(source):
             raise VelaError(at, "Array.from 不能读取空值", "E_TYPE")
         else:
-            size = self.length(source.get("length", UNDEFINED), at) if isinstance(source, dict) else 0
+            size = (
+                self.length(source.get("length", UNDEFINED), at) if isinstance(source, dict) else 0
+            )
             self.capacity(size, at, 0)
             values = (source.get(str(i), UNDEFINED) for i in range(size))
         out = []
@@ -413,16 +536,48 @@ class Library:
             return out
         if name == "flat":
             return self.flatten(receiver, v, at)
+        if name in ("toReversed", "toSorted"):
+            self.capacity(n, at, n)
+            if name == "toReversed":
+                return receiver[::-1]
+            return self.sort_array(receiver.copy(), v, at)
         if name == "reverse":
             self.charge(at, n)
             receiver.reverse()
             return receiver
-        if name == "push":
+        if name in ("push", "unshift"):
             self.capacity(n + len(args), at, len(args))
-            receiver.extend(args)
+            if name == "unshift" and args:
+                self.charge(at, n)
+                receiver[:0] = args
+            else:
+                receiver.extend(args)
             return float(len(receiver))
-        if name == "pop":
-            return receiver.pop() if n else UNDEFINED
+        if name in ("pop", "shift"):
+            if name == "shift":
+                self.charge(at, n)
+            return receiver.pop(0 if name == "shift" else -1) if n else UNDEFINED
+        if name == "fill":
+            start = args[1] if len(args) > 1 else UNDEFINED
+            end = args[2] if len(args) > 2 else UNDEFINED
+            part = self.bounds(n, start, end, at)
+            self.charge(at, max(0, part.stop - part.start))
+            for i in range(part.start, part.stop):
+                receiver[i] = v
+            return receiver
+        if name == "splice":
+            start = self.bounds(n, v, UNDEFINED, at).start
+            count = n - start if len(args) == 1 else 0
+            if len(args) >= 2:
+                count = min(n - start, self.length(args[1], at))
+            added = max(0, len(args) - 2)
+            self.capacity(n - count + added, at, added)
+            self.capacity(count, at, count)
+            if added != count:
+                self.charge(at, n - start - count)
+            removed = receiver[start : start + count]
+            receiver[start : start + count] = args[2:]
+            return removed
         if name == "join":
             return self.join(receiver, "," if v is UNDEFINED else self.text(v, at), at)
         if name == "slice":

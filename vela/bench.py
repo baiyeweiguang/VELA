@@ -16,6 +16,7 @@ from .parser import Parser
 from .token_count import FILES, prepare, sha, tokenizer
 
 ROOT = Path(__file__).resolve().parent.parent
+BENCH_SEED = 42
 VARIANTS = ("original", "canonical", "pretty", "compact", "optimized")
 
 
@@ -100,7 +101,7 @@ def verify(texts, doc, evidence):
         output = text.encode()
         compiled = name not in ("original", "canonical")
         if compiled:
-            vm = Compiler(text)
+            vm = Compiler(text, seed=BENCH_SEED)
             output = vm.compile()
             if vm.opaque:
                 raise VelaError(0, "opaque", "E_XML")
@@ -137,6 +138,7 @@ def representations(args):
     base = {
         **provenance(),
         "fidelity_mode": "exact",
+        "compiler_seed": BENCH_SEED,
         "target_encoding": args.encoding,
         "guide_variant": "G1",
         "guide_sha256": sha(guide.encode()),
@@ -180,7 +182,7 @@ def representations(args):
                 if stored != texts["pretty"].encode():
                     raise ValueError("stored pretty source differs from verified import")
             texts["compact"] = format_source(texts["pretty"], compact=True)
-            texts["optimized"] = optimize(texts["compact"], args.encoding, report=changes)
+            texts["optimized"] = optimize(texts["compact"], args.encoding, report=changes, seed=BENCH_SEED)
             evidence = proof.get("cases", {}).get(name, {})
             if evidence.get("reference_sha256") != row["source_sha256"]:
                 evidence = {}

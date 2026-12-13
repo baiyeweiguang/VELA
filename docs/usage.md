@@ -46,11 +46,40 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_NAMESPACE`、`E_XML`、`E_REFERENCE` | 前缀、XML 合法性、静态引用 |
 | `E_BUDGET` | 预算耗尽或取消 |
 
+## 随机生成与复现
+
+`Math.random()` 在编译时取样。将下面的程序保存为 `stars.vela`。每颗星的位置和闪烁周期会写入 SVG，浏览器直接播放动画。
+
+```vela
+!vela 0.2;
+svg "0 0 320 180" {
+  rect 0 0 320 180 fill=#112640;
+  for (let i=0;i<60;i++) {
+    const x=Math.random()*320,y=Math.random()*180;
+    circle $x $y 1 fill=white {
+      animate opacity values="0.2;1;0.2" dur=$((1+Math.random()*3)+"s") repeatCount=indefinite;
+    }
+  }
+}
+```
+
+```bash
+python -m vela compile stars.vela -o stars.svg --manifest stars.json
+python -m vela compile stars.vela --seed 42 -o stars-42.svg
+python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
+```
+
+第一条命令自动选择种子，在 `stars.json` 的 `seed` 字段中记录实际值。若编译在取样后失败，错误诊断会给出种子，`--json-errors` 输出也包含 `seed`。将此值传给 `--seed` 可重现这次编译。后两条命令共用种子 42，便于对照输出和快照。使用相同源码、编译器版本、执行环境及选项复现作品。
+
+`compile`、`check`、`steps` 和 `optimize` 接受 `--seed`，范围为 0 至 9007199254740991 的整数。`optimize` 用同一种子核对原文与紧凑版，保留源码中的随机调用。单独编译优化结果时仍需传入相同的种子。Python 接口 `Compiler`、`compile_svg`、`parse`、`optimize` 接受同名关键字，例如 `compile_svg(source, seed=42)`。
+
+要让源码自行指定随机序列，可在取样前写 `!seed 42;`。这条指令从执行处开始生效，即使传入其他 `--seed` 也会从 42 重新取样。无参数的 `!seed;` 回到初始种子。详见[随机序列](spec.md#54-随机序列)和[湖面倒影示例](../examples/reflection.vela)。
+
 ## 分步调试与来源追踪
 
 运行 `python -m vela steps examples/filter.vela --snapshot-dir snapshots` 后，可将标准输出中的事件与 `snapshots/` 下的 SVG 对照。前向引用在相应定义出现前会保留在 `pending` 中。
 
-`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。
+`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。
 
 `compile`、`check` 和 `steps` 可用 `--manifest 文件名` 保存 JSON 清单。
 
@@ -59,6 +88,8 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和输出的摘要、输出字节数 |
 | `syntax`、`backend`、`platform`、`serialization` | 语言版本、计算后端、平台和序列化方式 |
 | `limits`、`steps`、`step_version` | 本次限制、执行步数和计数规则版本 |
+| `seed`、`random_algorithm`、`random_calls` | 初始种子、算法版本（`splitmix64-v1`）和累计取样次数。未指定种子且没有取样时 `seed` 为 `null` |
+| `active_seed`、`random_position` | 结束时的种子及自上次重置以来的取样次数 |
 | `origins` | 按前序排列的节点名、源码偏移和调用链 |
 | `pending`、`duplicates` | 未解析引用与重复 ID |
 | `opaque`、`runtime_checked` | 是否整文直出、是否验证了浏览器运行效果。后者始终为 `false` |
@@ -72,7 +103,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | 参数 | 默认上限 |
 | --- | ---: |
 | `--max-steps` | 5,000,000 |
-| `--max-depth` | 256 次调用 |
+| `--max-depth` | 256 次调用，JSON 容器嵌套也以此为上限 |
 | `--max-array` | 单个数组、对象、Map、Set 或展开后的调用实参列表 1,000,000 项 |
 | `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |
 | `--max-nodes` | 100,000 个节点 |
@@ -137,6 +168,6 @@ python -m vela bench generate --config benchmarks/api.json --tasks benchmarks/ta
 python benchmarks/export_csv.py .cache/bench
 ```
 
-`bench repr` 比较导入样本和原创程序各自的表示成本。`bench generate` 默认只构造离线请求，记录各条件下的输入摘要和指南 Token 数。SVG 与 G0 不含指南，G1 使用[模型生成指南](model-guide.md)，G2 追加[固定示例](../benchmarks/g2.vela)，G3 只读取[完整语言规范](spec.md)。读取文档时去除末尾换行。实际发送请求需要显式添加 `--live` 并设置[配置文件](../benchmarks/api.json)指定的环境变量。
+`bench repr` 和 `bench generate` 在验证 VELA 时固定初始种子为 42，记录在 `compiler_seed` 字段。模型采样参数单独配置。`bench repr` 比较导入样本和原创程序各自的表示成本。`bench generate` 默认只构造离线请求，记录各条件下的输入摘要和指南 Token 数。SVG 与 G0 不含指南，G1 使用[模型生成指南](model-guide.md)，G2 追加[固定示例](../benchmarks/g2.vela)，G3 只读取[完整语言规范](spec.md)。读取文档时去除末尾换行。实际发送请求需要显式添加 `--live` 并设置[配置文件](../benchmarks/api.json)指定的环境变量。
 
-Node.js 用于计算结果对照。浏览器测试优先使用系统 Chromium，也可预先运行 `python -m playwright install chromium`。缺少 Node.js 或词表时，相关单元测试标为跳过。渲染测试仅加载已审查的项目样例并拦截外部请求。
+Node.js 用于计算结果对照，包含 `groupBy` 的测试需要 Node.js 22 或更高版本。浏览器测试优先使用系统 Chromium，也可预先运行 `python -m playwright install chromium`。缺少 Node.js 或词表时，相关单元测试标为跳过。渲染测试仅加载已审查的项目样例并拦截外部请求。

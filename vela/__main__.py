@@ -23,6 +23,14 @@ from . import (
     serialize,
 )
 from .compiler import VERSION
+from .runtime import validate_seed
+
+
+def parse_seed(text):
+    try:
+        return validate_seed(int(text))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def atomic(path, data):
@@ -59,6 +67,8 @@ def report(exc, text, filename, level="error", as_json=False):
     )
     for item in d["calls"] + ([d["node"]] if d["node"] else []):
         print(f"  → {item['name']} ({filename}:{item['line']}:{item['column']})", file=sys.stderr)
+    if "seed" in d:
+        print(f"  复现随机序列请使用 --seed {d['seed']}", file=sys.stderr)
 
 
 def arguments(argv):
@@ -71,6 +81,8 @@ def arguments(argv):
         p.add_argument("--json-errors", action="store_true")
         if name not in ("check", "steps"):
             p.add_argument("-o", "--output")
+        if name in ("compile", "check", "steps", "optimize"):
+            p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
         if name in ("compile", "check", "steps"):
             p.add_argument("--strict-refs", action="store_true")
             p.add_argument("--manifest")
@@ -144,6 +156,7 @@ def build(args, text, filename):
     vm = Compiler(
         text,
         strict_refs=args.strict_refs,
+        seed=args.seed,
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
         on_step=step if args.command == "steps" else None,
     )
@@ -177,7 +190,7 @@ def main(argv=None):
         elif args.command == "fmt":
             result = format_source(text, compact=args.compact)
         elif args.command == "optimize":
-            result = optimize(text, args.encoding)
+            result = optimize(text, args.encoding, seed=args.seed)
         else:
             build(args, text, filename)
             return 0

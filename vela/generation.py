@@ -9,7 +9,7 @@ import os
 from time import perf_counter
 from urllib.request import Request, urlopen
 
-from .bench import lines, provenance
+from .bench import BENCH_SEED, lines, provenance
 from .compiler import Compiler
 from .importer import read_xml
 from .model import VelaError
@@ -32,7 +32,7 @@ def validate(condition, text):
     if condition == "SVG":
         read_xml(text)
         return len(text.encode())
-    vm = Compiler(text, strict_refs=True)
+    vm = Compiler(text, strict_refs=True, seed=BENCH_SEED)
     output = vm.compile()
     if vm.opaque:
         raise VelaError(0, "opaque output excluded", "E_XML")
@@ -100,6 +100,7 @@ def generate(args):
         "config_sha256": sha(args.config.read_bytes()),
         "tokenizer": meta,
         "fidelity_mode": "generation",
+        "compiler_seed": BENCH_SEED,
         "structure_equal": None,
         "render_status": "not_run",
         "quality": None,

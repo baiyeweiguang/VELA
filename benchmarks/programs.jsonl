@@ -9,6 +9,7 @@
 {"case_id": "insertion", "program": "../examples/insertion.vela", "svg": "../examples/insertion.svg"}
 {"case_id": "pelican", "program": "../examples/pelican.vela", "svg": "../examples/pelican.svg"}
 {"case_id": "pen", "program": "../examples/pen.vela", "svg": "../examples/pen.svg"}
+{"case_id": "reflection", "program": "../examples/reflection.vela", "svg": "../examples/reflection.svg"}
 {"case_id": "rotate", "program": "../examples/rotate.vela", "svg": "../examples/rotate.svg"}
 {"case_id": "script", "program": "../examples/script.vela", "svg": "../examples/script.svg"}
 {"case_id": "smil", "program": "../examples/smil.vela", "svg": "../examples/smil.svg"}

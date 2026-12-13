@@ -133,7 +133,7 @@ svg {
 
 ### 4.2 数组和对象
 
-数组 `[a,b]` 从零开始，`xs.length` 是项数。只支持密集数组。可覆盖已有项或写入恰好等于长度的下标，越界读取为 `undefined`。数组字面量不允许空位，不能跳跃追加、写负下标、修改 `length`、增加命名字段或删除元素。
+数组 `[a,b]` 从零开始，`xs.length` 是项数。只支持密集数组。可覆盖已有项或写入恰好等于长度的下标，越界读取为 `undefined`。数组字面量不允许空位，不能跳跃追加、写负下标、修改 `length`、增加命名字段或用 `delete` 留下空位。`splice` 等原地方法移除项时会移动后续元素。
 
 普通对象包含字符串键的数据字段。`o.name` 和 `o["stroke-width"]` 读写字段，缺失时返回 `undefined`。对象字面量可用标识符、字符串、数值、计算属性名 `[expr]` 和同名字段简写 `{x}`。每项先求键、转成字符串，再求值。后写的同名字段覆盖前值。禁止使用 `__proto__`。
 
@@ -160,7 +160,7 @@ svg {
 | 从高到低 | 运算 |
 | --- | --- |
 | 访问、调用、后缀更新 | `.key`、`[expr]`、`(args)`、`?.key`、`?.[expr]`、`?.(args)`、`++`、`--` |
-| 前缀 | `!`、`~`、`+`、`-`、`++`、`--` |
+| 前缀 | `typeof`、`!`、`~`、`+`、`-`、`++`、`--` |
 | 幂 | `**`，右结合，左侧一元表达式须加括号 |
 | 乘除与余数 | `* / %` |
 | 加减与字符串连接 | `+ -` |
@@ -174,13 +174,15 @@ svg {
 
 位运算把操作数截断到 32 位，移位量只使用低 5 位，`>>>` 作无符号右移。`?.` 遇到 `null` 或 `undefined` 时跳过连续链的剩余部分并返回 `undefined`，包括跳过下标和实参的求值。括号可以结束链。`??` 只在左值为 `null` 或 `undefined` 时求右值，保留 `0`、`false` 和空串。逻辑赋值只在相应运算会求右值时写入目标。
 
+`typeof expr` 返回 `"undefined"`、`"boolean"`、`"number"`、`"string"`、`"function"` 或 `"object"`。`null`、数组、集合、`Math` 和 `JSON` 属于 `"object"`。对未声明的标识符使用 `typeof` 得到 `"undefined"`。已声明但尚未初始化的绑定仍报 `E_UNINITIALIZED`。成员访问和调用中的错误照常报告。宏不能作为值使用。
+
 一般二元运算从左到右求值。`+` 在基本值转换后有一边为字符串时拼接，否则做数值加法。两个字符串按 UTF-16 顺序比较，其他关系比较先做数值转换。`&&` 和 `||` 返回决定结果的操作数，条件表达式只求选中分支。前缀更新返回新值，后缀更新返回旧值。
 
 ## 5 绑定与控制流
 
 ### 5.1 声明与作用域
 
-标识符可用字母、下划线或 `$` 开头，后续可有数字。保留字不能用作绑定名。每条 `let` 或 `const` 声明写一个标识符或一个解构模式。`let x;` 初始化为 `undefined`。`const` 与解构声明需要初始值，`for...of` 的绑定由迭代提供。
+标识符可用字母、下划线或 `$` 开头，后续可有数字。保留字不能用作绑定名。`let` 和 `const` 可在一条声明中用逗号分隔多个绑定，如 `const x=3,y=x*2,[u,v]=p;`。绑定依次初始化，后项可读取前项。`let x;` 初始化为 `undefined`。`const` 与解构声明需要初始值，`for...of` 的绑定由迭代提供。
 
 每个块建立词法作用域。变量、函数和宏共享名称空间，同一作用域不得重复声明，内层可遮蔽外层。函数声明在进入块时可用。其他声明在执行到初始化之前不可读。`const` 固定绑定，绑定所指向的对象仍可修改。赋值和更新的目标可以是可写绑定、普通对象字段或合法数组下标，不能是可选链。
 
@@ -194,11 +196,33 @@ svg {
 
 ### 5.3 分支、循环与跳转
 
-条件和循环体使用花括号。`if` 可接 `else if` 和 `else`。`while` 先判断条件，`do { … } while (test);` 先执行一次。普通 `for` 依次执行初始化、条件判断、循环体和更新，省略条件表示恒真。`for...of` 每次将下一项绑定到 `let` 或 `const` 模式。普通 `for` 的 `let` 循环变量和 `for...of` 绑定按迭代分离，闭包能捕获各次迭代的值。
+条件和循环体使用花括号。`if` 可接 `else if` 和 `else`。`while` 先判断条件，`do { … } while (test);` 先执行一次。普通 `for` 依次执行初始化、条件判断、循环体和更新，省略条件表示恒真。更新部分可用逗号分隔多个表达式，按从左到右执行，如 `for(let i=0,j=n-1;i<j;i++,j--){…}`。`for...of` 只允许一个无初始值的声明模式，每次将下一项绑定到该模式。普通 `for` 的 `let` 循环变量和 `for...of` 绑定按迭代分离，闭包能捕获各次迭代的值。
 
 `switch` 依次用严格相等匹配 `case`。命中后从该处连续执行，直到跳转或块结束。未命中时从可选且唯一的 `default` 开始。所有分支共享一个块作用域。
 
 `break` 退出最近的循环或 `switch`。`continue` 进入最近循环的更新、取下一项或条件判断阶段。两者都不能跨函数或宏。
+
+### 5.4 随机序列
+
+每次编译有一条独立的伪随机序列。变量初始化、函数、宏和回调按执行顺序共享这条序列。只有实际调用 `Math.random()` 才取样。生成的 SVG 保留求值结果，浏览器播放动画时不会重新取样。
+
+- `!seed 42;` 将序列重置到种子 42 的起点。也可以写 `!seed $name;` 或 `!seed $(expr);`，先在当前状态下计算种子，再重置序列。种子必须是 0 至 9007199254740991 之间的整数。
+- `!seed;` 回到本次编译的初始种子。若调用方指定了种子，就用该值作为初始种子。否则，在首次取样前执行的第一条带参 `!seed` 确定初始种子。两者均未指定时，首次取样自动选择种子。
+- `!seed` 是编译期语句，可在顶层、元素、函数或宏中执行。它不生成 XML 节点。重置后的状态在离开代码块时保留。相同算法和种子产生相同序列，重置不返还执行预算。
+
+下面两行圆点的横坐标和半径逐项相同。每次调用宏都从同一位置开始取样。
+
+```vela
+!vela 0.2;
+macro row(y) {
+  !seed 42;
+  for (let i=0;i<8;i++) {
+    const x=10+i*20+Math.random()*6,r=2+Math.random()*5;
+    circle $x $y $r fill=#197b92;
+  }
+}
+svg "0 0 166 60" { row(15); row(45); }
+```
 
 ## 6 函数与宏
 
@@ -240,21 +264,27 @@ svg "0 0 60 60" {
 
 ### 7.1 数值与转换
 
-`Math.PI`、`Math.E` 是常量。三角函数使用弧度。数值运算可产生非有限值，插入 SVG 前可用 `Number.isFinite` 检查。
+常量包括 `Math.PI`、`Math.E`、`Math.SQRT2`（√2）和 `Math.SQRT1_2`（√½）。三角函数使用弧度。数值运算可产生非有限值，插入 SVG 前可用 `Number.isFinite` 检查。
 
 | 调用 | 结果 |
 | --- | --- |
+| `Math.random()` | 编译时取下一个伪随机数，范围为 [0, 1)。实参会求值，但不设种子。重置序列见[第 5.4 节](#54-随机序列) |
 | `Math.abs(x)` | 绝对值 |
+| `Math.sign(x)` | 正数返回 1，负数返回 −1，保留正负零和 `NaN` |
+| `Math.imul(x,y)` | 先转为 32 位整数，乘积的低 32 位按有符号整数返回 |
 | `Math.min(...xs)`、`Math.max(...xs)` | 返回全部实参的最小值或最大值。空数组展开后没有实参，分别返回正无穷或负无穷 |
 | `Math.floor(x)`、`Math.ceil(x)`、`Math.trunc(x)` | 向下、向上或向零取整 |
 | `Math.round(x)` | 最近整数，恰好居中时向正无穷取整，`Math.round(-1.5)` 得到 `-1` |
-| `Math.sqrt(x)`、`Math.pow(x,y)` | 平方根、乘幂 |
+| `Math.sqrt(x)`、`Math.cbrt(x)`、`Math.pow(x,y)` | 平方根、实数立方根、乘幂 |
 | `Math.hypot(...xs)` | 各项平方和的平方根。`Math.hypot(x2-x1,y2-y1)` 计算两点距离 |
-| `Math.log(x)`、`Math.exp(x)` | 自然对数、以 e 为底的指数。`Math.log(0)` 为 `-Infinity` |
+| `Math.log(x)`、`Math.log2(x)`、`Math.log10(x)` | 分别以 e、2、10 为底。零的对数为 `-Infinity`，负数的对数为 `NaN` |
+| `Math.exp(x)` | 以 e 为底的指数 |
+| `Math.sinh(x)`、`Math.cosh(x)`、`Math.tanh(x)` | 双曲正弦、双曲余弦、双曲正切 |
 | `Math.sin(x)`、`Math.cos(x)`、`Math.tan(x)` | 三角函数 |
 | `Math.asin(x)`、`Math.acos(x)`、`Math.atan(x)`、`Math.atan2(y,x)` | 反三角函数和带象限的角度 |
 | `Number([value])`、`String([value])` | 转成数值或字符串。无参数时分别得到 `0` 和 `""` |
 | `Number.isFinite(value)` | 仅当参数本身是有限数时为真 |
+| `Number.isInteger(value)` | 仅当参数本身为有限整数时为真，不转换字符串或布尔值 |
 | `parseInt(s[,radix])`、`Number.parseInt(s[,radix])` | 读取开头的整数。进制范围为 2 至 36，省略或为 0 时按十进制解析，`0x` 前缀选十六进制 |
 | `parseFloat(s)`、`Number.parseFloat(s)` | 读取开头的十进制数，可含指数。`parseFloat("3.5px")` 得到 `3.5` |
 | `x.toFixed([digits])` | 固定小数位的字符串。位数默认为 0，范围为 0 到 100 |
@@ -269,9 +299,14 @@ svg "0 0 60 60" {
 | 调用 | 返回值 |
 | --- | --- |
 | `s.slice([start[,end]])` | 区间内的子串 |
-| `s.padStart(n[,pad])` | 左侧重复填充至长度 `n`，默认补空格。填充串为空或原串足够长时返回原串 |
+| `s.padStart(n[,pad])`、`s.padEnd(n[,pad])` | 分别在左侧或右侧重复填充至长度 `n`，默认补空格。填充串为空或原串足够长时返回原串 |
+| `s.trim()` | 去除首尾的 JavaScript 空白和行终止符 |
+| `s.repeat(count)` | 将字符串重复指定次数。次数向零取整后为负数或无穷时报 `E_TYPE` |
+| `s.startsWith(search[,start])`、`s.includes(search[,start])` | 从 `start` 处开头匹配或向后查找，返回布尔值。默认从 0 开始 |
+| `s.endsWith(search[,end])` | 检查截止到 `end` 的前缀是否以指定子串结尾，默认使用整个字符串。以上三项的位置均截到 0 与字符串长度之间 |
 | `s.split([sep[,limit]])` | 按字面分隔符拆分成数组。省略分隔符返回包含原串的一项，空分隔符按码元拆分。`limit` 转为无符号 32 位整数并限制项数，0 得到空数组 |
 | `s.replace(search,replacement)` | 替换第一个字面匹配后得到的字符串。可传替换串或回调 `(match,index,source)=>text`。未命中返回原串 |
+| `s.replaceAll(search,replacement)` | 按原串从左到右替换全部不重叠的字面匹配。替换规则与 `replace` 相同，空搜索串匹配每个码元边界，包括首尾 |
 
 替换串中的 `$$` 输出美元符，`$&` 插入匹配内容，<code>$&#96;</code> 和 `$'` 分别插入匹配前后的文本。回调的返回值直接作为替换文本。
 
@@ -302,9 +337,13 @@ svg "0 0 100 100" {
 | `xs.flat([depth])` | 按原顺序递归展开指定层数的嵌套数组。省略或传 `undefined` 时展开一层，非正深度返回浅副本，`Infinity` 展开所有层，遇到循环引用时报 `E_BUDGET` |
 | `xs.join([sep])` | 拼接为字符串，默认分隔符为逗号。`null` 和 `undefined` 作为空串 |
 | `xs.push(...items)` | 原地追加各项，返回新长度 |
-| `xs.pop()` | 原地移除并返回尾项，空数组返回 `undefined` |
+| `xs.pop()`、`xs.shift()` | 原地移除并返回尾项或首项，空数组返回 `undefined` |
+| `xs.unshift(...items)` | 按参数顺序原地插入到开头，返回新长度 |
+| `xs.fill(value[,start[,end]])` | 在切片区间内原地填入同一值，返回原数组。填入对象时共享该对象 |
+| `xs.splice([start[,deleteCount[,...items]]])` | 从 `start` 开始原地删除指定项数并插入新项，返回删除项组成的数组。无参数时不修改。只传 `start` 时删至末尾。显式传入 `undefined` 或负删除数按 0 处理 |
 | `xs.reverse()` | 原地反转顺序，返回原数组 |
 | `xs.sort([compare])` | 原地稳定排序，返回原数组。默认按字符串的 UTF-16 顺序排序，`undefined` 排在末尾。比较器 `(a,b)` 返回负数、零、正数分别表示在前、等序、在后，`NaN` 按零处理。数值升序用 `(a,b)=>a-b` |
+| `xs.toReversed()`、`xs.toSorted([compare])` | 返回反转或稳定排序后的新数组，规则与 `reverse`、`sort` 相同，保留原数组顺序 |
 
 连接两条边界时，在副本上反转下边界就能保留原始点序。
 
@@ -312,7 +351,7 @@ svg "0 0 100 100" {
 !vela 0.2;
 const upper=[[4,18],[32,4],[60,12]];
 const lower=[[4,28],[32,14],[60,22]];
-const boundary=upper.concat(lower.slice().reverse());
+const boundary=upper.concat(lower.toReversed());
 svg "0 0 64 32" {
   polygon $(boundary.map(p=>p.join(",")).join(" ")) fill=#197b92;
 }
@@ -342,6 +381,7 @@ svg "0 0 64 32" {
 | `Object.values(o)` | 对应的值数组 |
 | `Object.entries(o)` | 对应的 `[key,value]` 数组 |
 | `Object.fromEntries(pairs)` | 从可迭代键值对创建普通对象。键转成字符串，后项覆盖同名字段 |
+| `Object.groupBy(items,fn)` | 遍历可迭代值，按 `fn(item,index)` 的结果转成字符串分组，返回以分组名为键、组内原始项数组为值的对象 |
 
 前三个方法遇到空值时报错。`Object.fromEntries` 和 `new Map` 以数组或普通对象作为每个键值对，从字段 `0`、`1` 读取键和值，缺失字段取 `undefined`。字符串等基本值不能作为一对。Map 本身可以直接传给 `Object.fromEntries`。
 
@@ -369,6 +409,7 @@ svg "0 0 60 40" {
 | 写法 | 行为与返回值 |
 | --- | --- |
 | `new Map([pairs])`、`new Set([values])` | 从可迭代值创建集合。省略参数或传入空值时创建空集合 |
+| `Map.groupBy(items,fn)` | 与 `Object.groupBy` 一样按遍历顺序收集各组的原始项，直接使用回调结果作为 Map 键，按 SameValueZero 比较 |
 | `m.get(k)`、`m.set(k,v)` | 读取对应值，缺失时返回 `undefined`。写入或更新后返回原 Map |
 | `s.add(v)` | 添加值，返回原 Set |
 | `c.size`、`c.has(k)` | 项数、是否包含指定键或值 |
@@ -391,22 +432,32 @@ svg "0 0 120 40" {
 }
 ```
 
+### 7.7 JSON
+
+`JSON.parse(text[,reviver])` 按严格 JSON 语法解析，数值使用 binary64，重复对象键保留最后的值。可选回调 `reviver(key,value)` 按先子项后父项的顺序转换数据。根键为 `""`，数组下标作为字符串传入。返回 `undefined` 可移除对象字段，移除数组项会产生空位，报 `E_UNSUPPORTED`。`__proto__` 键受第 4 节的对象限制。非法 JSON 报 `E_TYPE`。
+
+`JSON.stringify(value[,replacer[,space]])` 按对象枚举顺序生成 JSON 文本。可调用的 `toJSON(key)` 在替换前执行。`replacer` 可为 `(key,value)=>result` 回调，或指定对象字段及顺序的字符串、数字数组。`space` 可为缩进空格数或缩进字符串，最多使用 10 个 UTF-16 码元。回调沿用编译期函数的调用规则，不提供 `this` 或额外的解析上下文。
+
+- 非有限数写成 `null`。函数和 `undefined` 在对象中省略，在数组中写成 `null`，作为根值时返回 `undefined`。
+- Map、Set 的条目不会被枚举。需要保留条目时先转成数组，例如 `JSON.stringify([...palette])`。
+- 循环引用报 `E_TYPE`。嵌套深度、输出长度和处理量受编译预算限制。
+
 ## 8 JavaScript 兼容边界
 
 编译期支持的语法和内置成员以上文为准。下表列出常见差异。写入 SVG 的字面脚本仍使用浏览器提供的 JavaScript 环境。
 
 | JavaScript 写法 | VELA 编译期限制与可用写法 |
 | --- | --- |
-| `var`、多变量声明、自动插入分号 | 使用显式分号和单个声明模式，如 `const [x,y]=p;` |
+| `var`、自动插入分号 | 使用 `let`、`const` 和显式分号，如 `const x=10,y=20;` |
 | 无花括号的分支或循环、`for...in` | 使用块。遍历对象用 `for (const [k,v] of Object.entries(o)) { … }` |
-| `==`、`!=`、`typeof`、`instanceof` | 使用 `===`、`!==`、`Array.isArray`、`Number.isFinite` 等。读取可选配置可用 `theme?.stroke?.width??2` |
+| `==`、`!=`、`instanceof` | 使用 `===`、`!==`、`Array.isArray`、`Number.isFinite` 等。读取可选配置可用 `theme?.stroke?.width??2` |
 | BigInt、稀疏数组、`delete` 运算符 | 数值和数组遵循第 4 节。集合可调用 `delete(k)` |
 | 类、`this`、存取器、原型、自定义构造器 | 使用普通对象和闭包。`new` 只允许直接构造内置 Map 和 Set |
 | `Symbol.iterator`、生成器、自定义迭代协议 | 仅支持第 4 节的内置可迭代值和迭代器，带 `next` 字段的普通对象不可迭代 |
 | `thisArg`、将宏用作回调 | 回调通过参数或闭包访问数据。生成节点时在视觉块中使用 `for...of` 调用宏 |
-| 正则表达式、`replaceAll` | `split`、`replace` 按字面字符串匹配 |
+| 正则表达式 | `split`、`replace`、`replaceAll` 按字面字符串匹配 |
 | `try/catch`、`throw`、模块、`async/await` | 无对应语法。编译诊断由调用方处理 |
-| `JSON`、`Date`、`Math.random`、`eval`、DOM、文件和网络接口 | 无对应编译期内置对象或方法 |
+| `Date`、`eval`、DOM、文件和网络接口 | 无对应编译期内置对象或方法 |
 
 ## 附录 文法摘要
 
@@ -436,14 +487,17 @@ field      = identifier | fieldName ":" expr | "..." expr ;
 array      = "[" [ argument { "," argument } [ "," ] ] "]" ;
 arguments  = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ "..." ] expr ;
-statement  = binding ";" | expr ";" | function | block | condition | loop | selection
+statement  = binding ";" | expr ";" | seed | function | block | condition | loop | selection
            | "return" [ expr ] ";" | "break" ";" | "continue" ";" ;
-binding    = ( "let" | "const" ) pattern "=" expr | "let" identifier ;
+seed       = "!seed" [ number | "$" identifier | "$(" expr ")" ] ";" ;
+binding    = "const" initialized { "," initialized } | "let" mutable { "," mutable } ;
+initialized = pattern "=" expr ;
+mutable    = initialized | identifier ;
 function   = "function" identifier parameters computationBlock [ ";" ] ;
 condition  = "if" "(" expr ")" block [ "else" ( block | condition ) ] ;
 loop       = "while" "(" expr ")" block
            | "do" block "while" "(" expr ")" ";"
-           | "for" "(" [ binding | expr ] ";" [ expr ] ";" [ expr ] ")" block
+           | "for" "(" [ binding | expr ] ";" [ expr ] ";" [ expr { "," expr } ] ")" block
            | "for" "(" ( "let" | "const" ) pattern "of" expr ")" block ;
 selection  = "switch" "(" expr ")" "{" { label { visual } } "}" ;
 label      = "case" expr ":" | "default" ":" ;

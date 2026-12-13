@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
+from io import StringIO
 
 from .model import VelaError
 from .parser import Block, Expr, binding_names
@@ -43,7 +45,7 @@ class Env(dict):
         super().__init__()
         self.parent = parent
 
-    def resolve(self, name, at):
+    def resolve(self, name, at, *, allow_missing=False):
         current = self
         while current is not None:
             if name in current:
@@ -52,6 +54,8 @@ class Env(dict):
                     raise VelaError(at, f"{name} 尚未初始化", "E_UNINITIALIZED")
                 return cell
             current = current.parent
+        if allow_missing:
+            return None
         code = "E_UNSUPPORTED" if name in ("Date", "eval", "Function", "Promise") else "E_NAME"
         raise VelaError(at, f"未定义的名称 {name}", code)
 
@@ -76,6 +80,15 @@ class Jump(Exception):
         self.value = value
 
 
+RANDOM_ALGORITHM = "splitmix64-v1"
+
+
+def validate_seed(seed):
+    if type(seed) is not int or not 0 <= seed < 2**53:
+        raise ValueError("seed 需要 0 至 9007199254740991 之间的整数")
+    return seed
+
+
 class Runtime(Library):
     @staticmethod
     def is_callable(value):
@@ -83,20 +96,61 @@ class Runtime(Library):
             isinstance(value, Closure)
             and value.macro
             or isinstance(value, Native)
-            and value.name in ("Object", "Map", "Set", "Array", "Math")
+            and value.name in ("Object", "Map", "Set", "Array", "Math", "JSON")
         )
 
     def require_callback(self, value, at):
         if not self.is_callable(value):
             raise VelaError(at, "需要编译期函数作为回调", "E_TYPE")
 
-    def __init__(self, limits=None, cancel=None):
+    @staticmethod
+    def type_of(value):
+        if value is UNDEFINED:
+            return "undefined"
+        if isinstance(value, bool):
+            return "boolean"
+        if isinstance(value, float):
+            return "number"
+        if isinstance(value, str):
+            return "string"
+        if isinstance(value, Closure) or (
+            isinstance(value, Native) and value.name not in ("Math", "JSON")
+        ):
+            return "function"
+        return "object"
+
+    def __init__(self, limits=None, cancel=None, seed=None):
         self.limits = limits or Limits()
         self.cancel = cancel
+        self.seed = None if seed is None else validate_seed(seed)
+        self.active_seed = self.seed
+        self.random_position = 0
+        self.random_calls = 0
         self.steps = self.allocated = 0
         self.stack = []
         self.globals = Env()
         self.globals.update({key: Cell(value) for key, value in GLOBALS.items()})
+
+    def reset_random(self, seed):
+        # The initial seed is the replay key for the whole compilation.
+        # A source directive can restart the stream without resetting budgets.
+        if self.seed is None:
+            self.seed = seed
+        self.active_seed = self.seed if seed is None else seed
+        self.random_position = 0
+
+    def random_number(self):
+        # Only a program that actually samples needs an automatic seed.
+        # Keep the seed exactly representable in a JSON Number.
+        if self.seed is None:
+            self.reset_random(secrets.randbits(53))
+        self.random_calls += 1
+        self.random_position += 1
+        mask = (1 << 64) - 1
+        z = (self.active_seed + self.random_position * 0x9E3779B97F4A7C15) & mask
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & mask
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
+        return ((z ^ (z >> 31)) >> 11) / (1 << 53)
 
     def charge(self, at, steps=1, size=0):
         self.steps += steps
@@ -116,6 +170,18 @@ class Runtime(Library):
         if len(s) > self.limits.string or not s.isascii() and len(utf16(s)) > 2 * self.limits.string:
             raise VelaError(at, "字符串过长", "E_BUDGET")
         return normalize(s)
+
+    def build_string(self, pieces, at):
+        # Bound growing output before copying the next piece into the buffer.
+        result = StringIO()
+        length = 0
+        for piece in pieces:
+            length += len(piece) if piece.isascii() else len(utf16(piece)) // 2
+            if length > self.limits.string:
+                raise VelaError(at, "生成的字符串过长", "E_BUDGET")
+            self.charge(at, 1 + len(piece) // 64, 4 * len(piece))
+            result.write(piece)
+        return self.string(result.getvalue(), at)
 
     def join(self, items, sep, at, seen=None):
         seen = set() if seen is None else seen
@@ -344,6 +410,18 @@ class Runtime(Library):
         if kind == "choose":
             return self.eval(args[1] if truth(self.eval(args[0], env)) else args[2], env)
         if kind == "unary":
+            if args[0] == "typeof":
+                operand = args[1]
+                while operand.kind == "group":
+                    operand = operand.args[0]
+                # Only an unbound identifier is special. A binding in its
+                # temporal dead zone or a failing member access still throws.
+                if operand.kind == "id":
+                    cell = env.resolve(operand.args[0], operand.at, allow_missing=True)
+                    if cell is None:
+                        return "undefined"
+                    return self.type_of(self.get((cell, None), operand.at))
+                return self.type_of(self.eval(operand, env))
             value = self.eval(args[1], env)
             if args[0] == "!":
                 return not truth(value)
@@ -515,8 +593,21 @@ class Runtime(Library):
         if kind == "function":
             return
         if kind in ("let", "const"):
-            pattern, init = args
-            self.bind(pattern, self.eval(init, env) if init else UNDEFINED, env)
+            if len(args) > 1:
+                self.charge(at, len(args) - 1)
+            for pattern, init in args:
+                self.bind(pattern, self.eval(init, env) if init else UNDEFINED, env)
+        elif kind == "seed":
+            seed = None
+            if args:
+                value = self.eval(args[0], env)
+                if not isinstance(value, float) or not value.is_integer():
+                    raise VelaError(args[0].at, "!seed 需要有限整数", "E_TYPE")
+                try:
+                    seed = validate_seed(int(value))
+                except ValueError as error:
+                    raise VelaError(args[0].at, str(error), "E_TYPE") from None
+            self.reset_random(seed)
         elif kind == "macro":
             env[args[0]].value = Closure(*args, env, True, sink.lexical)
         elif kind == "expr":
@@ -561,11 +652,15 @@ class Runtime(Library):
         names = ()
         if init:
             if init.kind != "expr":
-                names = tuple(binding_names(init.args[0]))
+                names = tuple(binding_names(init))
                 for name in names:
                     env[name] = Cell(UNSET, init.kind == "let")
             if kind != "of":
                 self.statement(init, env, sink)
+        per_iteration = bool(names) and kind == "for" and init.kind == "let"
+        if per_iteration:
+            # Closures in the initializer keep the initial environment.
+            env = self.next_iteration(env, names, at)
         if kind == "of":
             iterator = self.iterable(self.eval(cond, env), at)
         while True:
@@ -578,7 +673,7 @@ class Runtime(Library):
                 self.charge(at, size=96 + 80 * len(names))
                 for name in names:
                     env[name] = Cell(UNSET, init.kind == "let")
-                self.bind(init.args[0], x, env)
+                self.bind(init.args[0][0], x, env)
             elif kind != "do" and cond and not truth(self.eval(cond, env)):
                 break
             batch = sink.batch() if sink is not None else None
@@ -592,13 +687,11 @@ class Runtime(Library):
                     self.commit(sink, batch, "iteration", at)
                 raise control
             if not control or control.kind != "break":
-                if names and kind == "for" and init.kind == "let":
-                    previous, env = env, Env(parent)
-                    self.charge(at, size=96 + 80 * len(names))
-                    for name in names:
-                        env[name] = Cell(previous[name].value, True)
+                if per_iteration:
+                    env = self.next_iteration(env, names, at)
                 if update:
-                    self.eval(update, env)
+                    for expr in update:
+                        self.eval(expr, env)
             stop = control and control.kind == "break"
             if kind == "do" and not stop:
                 stop = not truth(self.eval(cond, env))
@@ -606,3 +699,10 @@ class Runtime(Library):
                 self.commit(sink, batch, "iteration", at)
             if stop:
                 break
+
+    def next_iteration(self, previous, names, at):
+        self.charge(at, size=96 + 80 * len(names))
+        env = Env(previous.parent)
+        for name in names:
+            env[name] = Cell(previous[name].value, True)
+        return env

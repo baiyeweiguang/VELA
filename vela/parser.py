@@ -66,6 +66,7 @@ RESERVED = set(
 )
 BANNED = {"==", "!="}
 DIRECTIVE = re.compile(r"![\w-]+")
+SEED_DIRECTIVE = re.compile(r"!seed(?=\s|;|//|/\*|$)")
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,10 @@ class Expr:
 
 
 def binding_names(pattern):
-    if pattern.kind == "id":
+    if pattern.kind in ("let", "const"):
+        for target, _ in pattern.args:
+            yield from binding_names(target)
+    elif pattern.kind == "id":
         yield pattern.args[0]
     elif pattern.kind in ("default", "rest"):
         yield from binding_names(pattern.args[0])
@@ -97,7 +101,7 @@ class Block:
     def append(self, stmt, params=()):
         names = ()
         if stmt.kind in ("let", "const"):
-            names = binding_names(stmt.args[0])
+            names = binding_names(stmt)
         elif stmt.kind in ("function", "macro"):
             names = (stmt.args[0],)
         for name in names:
@@ -169,6 +173,19 @@ class Parser(Lexer):
             return Expr(word, at, (name, params, body))
         if word in ("let", "const"):
             node = self.variable()
+        elif word == "!" and SEED_DIRECTIVE.match(self.source, at):
+            self.xml_token("tag", SEED_DIRECTIVE)
+            token = self.peek()
+            if token == ";":
+                node = Expr("seed", at)
+            elif token.startswith("$"):
+                node = Expr("seed", at, (self.insert("field", "$"),))
+            elif NUMBER.fullmatch(token):
+                pos = self.pos
+                value = number(self.take(role="field").replace("_", ""))
+                node = Expr("seed", at, (Expr("const", pos, (value,)),))
+            else:
+                raise VelaError(self.pos, "!seed 后需要非负整数、$name、$(expr) 或分号")
         elif word == "{":
             return Expr("block", at, (self.block(),))
         elif word == "if":
@@ -223,7 +240,7 @@ class Parser(Lexer):
         return node
 
     def computation(self, word):
-        if word in ("(", "++", "--", "[", "!", "new"):
+        if word in ("(", "++", "--", "[", "!", "new", "typeof", "true", "false", "null", "'", "`"):
             return True
         # Keep XML names with dots or dashes intact, including names like "if-x".
         if not IDENT.fullmatch(word):
@@ -242,17 +259,25 @@ class Parser(Lexer):
     def variable(self, allow_of=False):
         at = self.skip()
         kind = self.take()
-        pattern = self.pattern()
-        init = None
-        if self.accept("="):
-            init = self.expr()
-        elif (kind == "const" or pattern.kind != "id") and not (allow_of and self.peek() == "of"):
-            raise VelaError(at, "const 和解构声明必须初始化")
+        declarations = []
+        while True:
+            pattern = self.pattern()
+            init = None
+            if self.accept("="):
+                init = self.expr()
+            elif (kind == "const" or pattern.kind != "id") and not (allow_of and self.peek() == "of"):
+                raise VelaError(pattern.at, "const 和解构声明必须初始化")
+            declarations.append((pattern, init))
+            if not self.accept(","):
+                break
+            if self.peek() in (";", ")", ""):
+                raise VelaError(self.pos, "逗号后需要声明绑定")
+        stmt = Expr(kind, at, tuple(declarations))
         if allow_of:
-            names = list(binding_names(pattern))
+            names = list(binding_names(stmt))
             if len(set(names)) != len(names):
                 raise VelaError(at, "循环中重复声明", "E_NAME")
-        return Expr(kind, at, (pattern, init))
+        return stmt
 
     def switch(self, at):
         self.take()
@@ -298,8 +323,8 @@ class Parser(Lexer):
             elif self.peek() != ";":
                 init = Expr("expr", self.pos, (self.expr(),))
             if self.accept("of"):
-                if not init or init.kind == "expr" or init.args[1]:
-                    raise VelaError(at, "for/of 需要未初始化的 let 或 const")
+                if not init or init.kind == "expr" or len(init.args) != 1 or init.args[0][1]:
+                    raise VelaError(at, "for/of 需要单个未初始化的 let 或 const 绑定")
                 word = "of"
                 cond = self.expr()
             else:
@@ -308,7 +333,9 @@ class Parser(Lexer):
                     cond = self.expr()
                 self.take(";")
                 if self.peek() != ")":
-                    update = self.expr()
+                    update = [self.expr()]
+                    while self.accept(","):
+                        update.append(self.expr())
         self.take(")")
         self.loops += 1
         body = self.block()
@@ -551,7 +578,7 @@ class Parser(Lexer):
                 raise VelaError(at, "new 仅支持 Map 和 Set", "E_UNSUPPORTED")
             name = self.take()
             return Expr("new", at, (name, self.arguments() if self.peek() == "(" else []))
-        if word in ("+", "-", "!", "~", "++", "--"):
+        if word in ("+", "-", "!", "~", "++", "--", "typeof"):
             self.take()
             arg = self.expr(PRECEDENCE["**"] + 1)
             if len(word) == 2:

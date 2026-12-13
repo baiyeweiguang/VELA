@@ -217,6 +217,12 @@ def arithmetic(op, x, y):
     raise ValueError(op)
 
 
+MATH_CONSTANTS = {
+    "PI": math.pi,
+    "E": math.e,
+    "SQRT2": math.sqrt(2),
+    "SQRT1_2": math.sqrt(0.5),
+}
 MATH = {
     "abs",
     "max",
@@ -237,6 +243,14 @@ MATH = {
     "hypot",
     "log",
     "exp",
+    "imul",
+    "sign",
+    "cbrt",
+    "log2",
+    "log10",
+    "sinh",
+    "cosh",
+    "tanh",
 }
 
 
@@ -245,9 +259,22 @@ def math_call(name, args):
     y = args[1] if len(args) > 1 else NAN
     if name == "pow":
         return power(x, y)
+    if name == "imul":
+        # Retain the low 32 bits before conversion back to binary64.
+        return float(int32(int32(x) * int32(y)))
+    if name == "sign":
+        return x if math.isnan(x) or not x else math.copysign(1.0, x)
+    if name == "cbrt":
+        if not x or not math.isfinite(x):
+            return x
+        # Scale the mantissa first, including on Python 3.10 without math.cbrt.
+        mantissa, exponent = math.frexp(abs(x))
+        power_of_two, remainder = divmod(exponent, 3)
+        root = (mantissa * (1 << remainder)) ** (1 / 3)
+        return math.copysign(math.ldexp(root, power_of_two), x)
     if name == "hypot":
         return math.hypot(*args)
-    if name == "log" and x == 0:
+    if name in ("log", "log2", "log10") and x == 0:
         return -INF
     if name in ("min", "max"):
         if any(math.isnan(n) for n in args):
@@ -269,4 +296,4 @@ def math_call(name, args):
     except ValueError:
         return NAN
     except OverflowError:
-        return INF
+        return math.copysign(INF, x) if name == "sinh" else INF

@@ -1,13 +1,13 @@
 VELA is a compile-time language that emits SVG/XML. Variables, functions, loops and macros execute during compilation. Emitted SVG animations, CSS and literal scripts retain their normal browser behavior.
 
-Output one `!vela 0.2;` file with one svg root. Preserve SVG names, case, order, units and omitted attributes. Write `tag key=value;` or `tag key=value { children }`. Quote keyword names. Declare XML prefixes with xmlns:prefix. Macros capture namespaces where declared. IDs are never renamed. Give repeated definitions unique IDs.
+Start with `!vela 0.2;`. Emit one svg root. Preserve SVG case, order, units and omitted attributes. Write `tag key=value;` or `tag key=value { children }`. Quote keyword names. Declare xmlns:prefix. Macros capture declaration namespaces and never rename IDs. Keep IDs unique.
 
-Bare values are literal. Use JSON double quotes or raw triple double quotes for complex values. Write actual characters in text and attributes. The compiler escapes XML. Indentation creates no text nodes. Emit spaces with `!text " ";`. Use !comment, !cdata or !pi for other nodes. Put CSS and scripts inside style or script with !text or !cdata.
+Bare values are literal. Use JSON strings or raw triple double quotes. Write actual characters. VELA escapes XML. Indentation emits no text. Preserve spaces with `!text " ";`. Use !comment, !cdata, !pi. Embed CSS/scripts in style/script via !text or !cdata.
 
-Optional positional groups precede named attributes. Supply all fields without parentheses or omit the group.
+Positional groups precede attributes. Supply all fields without parentheses or none.
 svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/linearGradient(x1 y1 x2 y2), ellipse(cx cy rx ry), radialGradient(cx cy r), path(d), polygon/polyline(points), text/tspan(x y), use/mpath/textPath(href), stop(offset stop-color), animate/set(attributeName), animateTransform(attributeName type), animateMotion(path).
 
-Insert a string or finite number with $name or $(expression) as a whole unquoted value. Spread attributes with ...name or ...(expression). Merge overrides inside the object first. Duplicate SVG attributes are errors.
+$name or $(expr) inserts a whole unquoted string or finite number. Spread ...name or ...(expr). Merge overrides inside objects first. Duplicate SVG attributes are errors.
 
 ```vela
 !vela 0.2;
@@ -23,21 +23,21 @@ svg "0 0 100 40" width=100 height=40 {
 }
 ```
 
-Use JavaScript syntax with braces, semicolons and one binding pattern per declaration. Use const/let, dense arrays, objects, computed keys, destructuring, defaults, rest/spread, functions, arrows, recursion, if/else, switch, for, for...of, while, do...while, ===, !==, ?., ?? and bitwise operators. Functions and callbacks compute data. Emit nodes in visual loops or call macros after declaration.
+Use JavaScript braces, semicolons, const/let, dense arrays, objects, computed keys, destructuring, defaults, rest/spread, functions, arrows, recursion, if/else, switch, for, for...of, while, do...while, typeof, ===, !==, ?., ?? and bitwise operators. Functions and callbacks compute data. Emit nodes in visual loops or declared macros.
 
-Use only these built-ins. No imports, prototypes, randomness or host APIs.
+Use only these built-ins. No imports, prototypes, regex or host APIs.
 
-- Math has PI E abs min max floor ceil round trunc sqrt pow hypot log exp sin cos tan asin acos atan atan2.
-- Use Number, Number.isFinite, String, parseInt, parseFloat. Numbers have toFixed and toString(radix). Strings have length, slice, padStart, split and replace (first literal match).
-- Use Array.from and Array.isArray. Arrays have length, at, includes, join, slice, concat, flat, flatMap, map, filter, reduce, forEach, find, findIndex, some and every. push, pop, reverse and sort mutate the array.
-- Use Object.keys/values/entries/fromEntries. Both new Map() and new Set() have size, has, delete, clear and forEach. Use get and set on Map and add on Set. On arrays, Map and Set, keys(), values() and entries() return iterators with next().
+- Math has PI E SQRT2 SQRT1_2 abs min max floor ceil round trunc sign sqrt cbrt pow hypot imul log log2 log10 exp sin cos tan asin acos atan atan2 sinh cosh tanh. Math.random() runs at compile time. `!seed 42;` sets the seed. `!seed;` restores the initial seed.
+- Number, Number.isFinite/isInteger, String, parseInt, parseFloat, JSON.parse/stringify. Numbers have toFixed and toString(radix).
+- Strings have length slice padStart padEnd trim repeat startsWith endsWith includes split replace replaceAll (literal matches).
+- Array.from/isArray. Arrays have length at includes join slice concat flat flatMap map filter reduce forEach find findIndex some every toSorted toReversed. push pop shift unshift splice fill reverse sort mutate.
+- Object.keys/values/entries/fromEntries/groupBy and Map.groupBy. new Map() and new Set() share size has delete clear forEach. Map has get/set. Set has add. Their keys/values/entries and array equivalents return iterators with next().
 
-Use `Math.max(...xs)` for extrema, `Array.from({length:6},(_,i)=>i*60)` for angles and `n.toString(16).padStart(2,"0")` for color channels.
+Try `Math.max(...xs)`, `Array.from({length:6},(_,i)=>i*60)` and `n.toString(16).padStart(2,"0")`.
 
 ```vela
 !vela 0.2;
-const angle=30;
-const frames=[1,0.4,1];
+const angle=30,frames=[1,0.4,1];
 svg "0 0 100 100" {
   defs { linearGradient id=paint { stop 0 gold; stop 1 coral; } }
   g transform="translate(20 30)" {

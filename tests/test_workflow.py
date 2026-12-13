@@ -30,10 +30,10 @@ class ConversionTests(unittest.TestCase):
             self.assertTrue(samples, name)
             for index, source in enumerate(samples):
                 with self.subTest(document=name, example=index + 1):
-                    svg = compile_svg(source, strict_refs=True)
+                    svg = compile_svg(source, strict_refs=True, seed=42)
                     for compact in (False, True):
                         formatted = format_source(source, compact=compact)
-                        self.assertEqual(compile_svg(formatted, strict_refs=True), svg)
+                        self.assertEqual(compile_svg(formatted, strict_refs=True, seed=42), svg)
                     self.assertEqual(ElementTree.fromstring(svg).tag, f"{{{SVG}}}svg")
 
     def test_xml_characters_and_explicit_spaces(self):
