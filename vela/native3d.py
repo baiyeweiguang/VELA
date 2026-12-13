@@ -53,8 +53,8 @@ def _camera(c):
     return c.eye, c.target, c.up, c.near, c.far
 
 
-def _lens(l):
-    return l.fx, l.fy, l.cx, l.cy, l.ortho
+def _lens(lens):
+    return lens.fx, lens.fy, lens.cx, lens.cy, lens.ortho
 
 
 def pack(scene):
@@ -82,7 +82,7 @@ def pack(scene):
     motion = None
     if orbit:
         # At most 2048 pairs per scene. Frame zero uses the original camera.
-        rotations = [rotation(orbit.angle * i / orbit.samples) for i in range(1, orbit.samples + 1)]
+        rotations = [rotation(orbit.degrees(i)) for i in range(1, orbit.samples + 1)]
         motion = (orbit.angle, rotations)
     payload = {
         "camera": _camera(camera),
@@ -92,7 +92,7 @@ def pack(scene):
         "paints": len(paints),
         "shapes": shapes,
     }
-    if orbit and orbit.timing is not None:
+    if orbit and (orbit.timing is not None or orbit.times is not None):
         payload["timeline"] = True
     if scene.dynamic:
         tables, indices, shared = [], [], {}
@@ -197,12 +197,15 @@ class Backend3D:
             **({"timings": self.timings.copy()} if self.timings else {}),
         }
 
-    def sample(self, vm, scene, reference):
+    def sample(self, vm, scene, reference, *, refinement=False):
         if self.used is None:
             self.module, self.build_info = load_backend(self.requested, scene.at)
             self.used = "cpp" if self.module else "python"
         steps, allocated = vm.steps, vm.allocated
-        self.counters["scenes"] += 1
+        if refinement:
+            self.counters.setdefault("refinement_frames", 0)
+        else:
+            self.counters["scenes"] += 1
         try:
             if self.module:
                 frames, continuous, count = sample_native(self.module, vm, scene, self.timings)
@@ -214,5 +217,5 @@ class Backend3D:
         finally:
             self.counters["steps"] += vm.steps - steps
             self.counters["allocated"] += vm.allocated - allocated
-        self.counters["frames"] += count
+        self.counters["refinement_frames" if refinement else "frames"] += count
         return frames, continuous

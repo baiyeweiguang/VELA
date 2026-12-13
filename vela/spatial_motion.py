@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .geometry import add, cross, invalid, mul, scalar, transform, unit
 from .model import VelaError
+from .paths import fmt
+from .values import decimal
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,26 @@ class Orbit:
     at: int
     timing: tuple | None = None
     preserve_cuts: bool = False
+    times: tuple[float, ...] | None = None
+
+    def time(self, i):
+        return self.times[i] if self.times is not None else i / self.samples
+
+    def degrees(self, i):
+        # Preserve the original operation order on uniform clocks.
+        if self.times is None:
+            return self.angle * i / self.samples
+        return self.angle * self.times[i]
+
+    def stamp(self, i):
+        return decimal(self.times[i]) if self.times is not None else fmt(i / self.samples)
+
+    def expanded(self, times):
+        # Generated uniform schedules use the same precision as stamp().
+        # Never quantize hand-authored keys, including closely spaced cuts.
+        if self.times is None:
+            times = [round(t, 6) for t in times]
+        return replace(self, times=tuple(times), samples=len(times) - 1)
 
     def attributes(self, optimized=False):
         if self.timing is not None:
@@ -46,12 +68,15 @@ def clock(scene, angle, attrs, at):
     shared.setdefault("dur", "8s")
     if shared["dur"] in ("indefinite", "media"):
         raise invalid(at, "三维采样需要有限的 dur")
+    # A local schedule (uniform or explicit) supersedes the enclosing default.
+    inherited = timeline.times if timeline and "samples" not in attrs else None
+    times = attrs.pop("keyTimes", inherited)
     n = scalar(attrs.pop("samples", float(timeline.samples if timeline else 48)), at)
     minimum = 1 if timeline else 2
     if not n.is_integer() or not minimum <= n <= 2048:
         raise invalid(at, f"需要 {minimum} 到 2048 的整数")
-    if scene.dynamic and scene.orbit.samples != n:
-        raise invalid(at, "三维轨道的采样数已经确定，请将 !orbit 移到首个动态配置之前")
+    if times is not None:
+        n = len(times) - 1
     if "repeatCount" in attrs:
         value = attrs.pop("repeatCount")
         if value != "indefinite":
@@ -60,14 +85,21 @@ def clock(scene, angle, attrs, at):
                 raise invalid(at, "需要 1 到 1000000 的整数")
             value = str(int(repeat))
         shared["repeatCount"] = value
-    return Orbit(
+    orbit = Orbit(
         angle,
         shared["dur"],
         int(n),
         shared.get("repeatCount", "indefinite"),
         at,
         tuple(shared.items()) if timeline else None,
+        times=times,
     )
+    if scene.dynamic and (
+        scene.orbit.samples != orbit.samples
+        or any(scene.orbit.time(i) != orbit.time(i) for i in range(orbit.samples + 1))
+    ):
+        raise invalid(at, "三维轨道的采样时间已经确定，请将 !orbit 移到首个动态配置之前")
+    return orbit
 
 
 def sample_track(vm, scene, at, field, compute):
@@ -82,7 +114,7 @@ def sample_track(vm, scene, at, field, compute):
     vm.charge(at, 0, (n + 1) * 576)
     values = []
     for i in range(n + 1):
-        t = i / n
+        t = scene.orbit.time(i)
         scene.sample_index = i
         try:
             values.append(compute(i, [t, float(i)]))

@@ -19,19 +19,41 @@ TIMING = {"begin", "dur", "repeatCount", "repeatDur", "fill", "end", "restart"}
 class Timeline:
     samples: int
     defaults: tuple[Attribute, ...]
+    times: tuple[float, ...] | None = None
+
+
+def key_times(vm, value, at):
+    """Freeze one function/scene sampling clock before evaluating the next field."""
+    if isinstance(value, list):
+        size = len(value)
+    elif isinstance(value, str):
+        size = value.count(";") + int(not value.rstrip().endswith(";"))
+    else:
+        raise VelaError(at, "keyTimes 需要数组或分号分隔的字符串", "E_TIMELINE")
+    if not 2 <= size <= 2049:
+        raise VelaError(at, "keyTimes 需要 2 至 2049 个时间点", "E_TIMELINE")
+    vm.capacity(size, at, size)
+    if isinstance(value, list):
+        value = sequence(vm, "keyTimes", value, size, at)
+    text = vm.svg_value(value, at).value
+    return tuple(times_of(Attribute("keyTimes", text, at), "linear"))
 
 
 def timeline(vm, fields, env):
     samples = 48
+    times = None
     defaults = []
     seen = set()
     for key, value, at in vm.fields(fields, env):
-        if key is None or key.value not in TIMING | {"samples"}:
-            raise VelaError(at, "!timeline 需要具名时间参数或 samples", "E_TIMELINE")
+        if key is None or key.value not in TIMING | {"samples", "keyTimes"}:
+            raise VelaError(at, "!timeline 需要具名时间参数、samples 或 keyTimes", "E_TIMELINE")
         name = key.value
         if name in seen:
             raise VelaError(at, f"!timeline 重复参数 {name}", "E_DUP_ATTR")
         seen.add(name)
+        if name == "keyTimes":
+            times = key_times(vm, value, at)
+            continue
         s = vm.svg_value(value, at).value
         if name == "samples":
             if not re.fullmatch("[0-9]{1,4}", s) or not 1 <= int(s) <= 2048:
@@ -41,7 +63,7 @@ def timeline(vm, fields, env):
         attr = Attribute(name, s, at)
         timing_attribute(attr, "E_TIMELINE")
         defaults.append(attr)
-    return Timeline(samples, tuple(defaults))
+    return Timeline(len(times) - 1 if times else samples, tuple(defaults), times)
 
 
 def sequence(vm, name, items, size, at):
@@ -102,6 +124,10 @@ def sampled(vm, node, fn, at, clock):
         size = table.value.count(";") + int(not table.value.rstrip().endswith(";"))
         vm.capacity(size, table.offset, size)
         times = times_of(table, mode)
+    elif clock.times is not None:
+        times = clock.times
+        size = len(times)
+        node.attributes.append(Attribute("keyTimes", vm.join(times, ";", at), at))
     else:
         size = clock.samples + 1
         vm.capacity(size, at, size)

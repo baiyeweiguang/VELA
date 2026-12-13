@@ -146,10 +146,12 @@ class EncodingTests(unittest.TestCase):
             len(compile_svg(src, optimization=2)), len(compile_svg(src, optimization=1))
         )
         src = space("!orbit 360 samples=6; circle 0 0 0 2 fill=none stroke=red;")
+        reference = xml(src)[0][0]
         for level in (1, 2):
             a = xml(src, optimization=level)[0][0]
-            self.assertEqual(a.get("values"), xml(src)[0][0].get("values"))
-            self.assertEqual(a.get("calcMode"), "discrete")
+            self.assertEqual(a.get("values"), reference.get("values"))
+            self.assertEqual(a.get("keyTimes"), reference.get("keyTimes"))
+            self.assertEqual(a.get("calcMode", "linear"), "linear")
 
     def test_occluded_paths_and_bounded_fit(self):
         src = space("""!orbit 360 samples=96 repeatCount=2;

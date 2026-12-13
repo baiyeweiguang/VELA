@@ -88,7 +88,9 @@ class PreviewTests(unittest.TestCase):
         }"""
         vm = Compiler(src, strict_svg=True, strict_refs=True, optimization=2)
         out = vm.compile()
-        for time, center in [(0.1, (255, 215, 0)), (1.9, (255, 215, 0)), (2.1, (255, 0, 0))]:
+        # At the centre the mesh crosses the panel at t = 3/8 (1.5 seconds).
+        gold, red = (255, 215, 0), (255, 0, 0)
+        for time, center in [(0.1, gold), (1.4, gold), (1.9, red), (2.1, red)]:
             data, report = inspect_frames(vm, out, [time])
             self.assertFalse(report["browser_messages"])
             im = Image.open(io.BytesIO(data)).convert("RGB")
@@ -121,7 +123,8 @@ class PreviewTests(unittest.TestCase):
         )
         out = vm.compile()
         self.assertEqual(vm.byte_count, len(out))
-        for t, expected in ((0.75, 97), (2.2, 127)):
+        # Light varies continuously between the original samples.
+        for t, expected in ((0, 97), (0.75, 109), (2.2, 127)):
             png, _ = inspect_frames(vm, out, [t])
             region = Image.open(io.BytesIO(png)).convert("L").crop((65, 45, 112, 75))
             lo, hi = region.getextrema()

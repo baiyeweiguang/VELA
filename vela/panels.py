@@ -1,4 +1,4 @@
-"""Map a reusable SVG subtree onto a depth-tested rectangle in world space.
+"""Map one reusable SVG subtree onto a depth-tested plane or UV mesh.
 
 SVG exposes only affine transforms for ordinary graphics. Parallel projections
 need one transform. A perspective pose is a mesh of clipped vector instances
@@ -8,11 +8,11 @@ sharing a single source definition, never a bitmap or a script.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, replace
 
 from .geometry import View, apply, dot, invalid, lerp, scalar, vector
 from .model import SVG, Attribute, VelaError
-from .paths import fmt
 
 
 @dataclass
@@ -20,25 +20,62 @@ class Panel:
     content: list
     box: tuple
     tolerance: float
+    uv: tuple | None = None
 
 
-def collect(vm, sink, env, body, values, style, attrs, at):
+def uv_points(vm, data, count, box, at):
+    """Freeze normalized vertex UVs in the source artwork's coordinate system."""
+    if isinstance(data, str):
+        vm.charge(at, len(data), len(data) * 32)
+        data = re.split(r"[\s,]+", data.strip())
+    vm.charge(at, count * 2, count * 160)
+    if isinstance(data, list) and data and not isinstance(data[0], list):
+        if len(data) != count * 2:
+            raise invalid(at, "mesh uv 必须为每个顶点提供一对坐标")
+        data = [data[i : i + 2] for i in range(0, len(data), 2)]
+    if not isinstance(data, list) or len(data) != count:
+        raise invalid(at, "mesh uv 必须为每个顶点提供一对坐标")
+    x, y, w, h = box
+    result = []
+    for i, pair in enumerate(data):
+        u, v = vector(pair, at, 2)
+        if not (0 <= u <= 1 and 0 <= v <= 1):
+            raise invalid(at, f"mesh uv[{i}] 的坐标必须在 [0,1] 内")
+        result.append((x + w * u, y + h * v))
+    return tuple(result)
+
+
+def triangles(vm, faces, uv, at):
+    """Fan-triangulate the fill only. Strokes still use the authored edges."""
+    for face in faces:
+        for i in range(1, len(face) - 1):
+            vm.charge(at, 3, 224)
+            tri = (face[0], face[i], face[i + 1])
+            (x, y), (a, b), (c, d) = (uv[j] for j in tri)
+            if (a - x) * (d - y) == (b - y) * (c - x):
+                raise invalid(at, f"mesh uv 三角形 {tri} 退化，请检查坐标与 viewBox")
+            yield tri
+
+
+def collect(vm, sink, env, body, values, style, attrs, at, vertex_count=None):
     if body is None:
         raise invalid(at, "plane 需要二维 SVG 子块")
-    width, height = vector(values[3:], at, 2)
+    kind = "plane" if vertex_count is None else "mesh"
+    width, height = vector(values[3:], at, 2) if kind == "plane" else (1.0, 1.0)
     box = vector(attrs.pop("viewBox", (0.0, 0.0, width, height)), at, 4)
     tol = scalar(attrs.pop("tolerance", 0.75), at)
     if min(width, height, box[2], box[3], tol) <= 0:
-        raise invalid(at, "plane 的宽、高、viewBox 尺寸和 tolerance 必须为正")
+        raise invalid(at, f"{kind} 的宽、高、viewBox 尺寸和 tolerance 必须为正")
     if box[0] + box[2] == box[0] or box[1] + box[3] == box[1]:
-        raise invalid(at, "plane 的 viewBox 超出浮点精度")
+        raise invalid(at, f"{kind} 的 viewBox 超出浮点精度")
     if style.setdefault("fill", "#fff") == "none":
-        raise invalid(at, "plane 是不透明矩形，请为底板指定填色")
+        raise invalid(at, f"{kind} 贴图需要不透明底色")
+    uv = uv_points(vm, attrs.pop("uv"), vertex_count, box, at) if kind == "mesh" else None
     actual = {**sink.actual, "": SVG}
     lexical = {"": SVG, **sink.lexical}
     children = replace(sink.batch(), space=None, canvas=None, actual=actual, lexical=lexical)
     vm.execute(body, env, children)
-    return Panel(children.nodes, box, tol)
+    return Panel(children.nodes, box, tol, uv)
 
 
 def clip(vertices, view):
@@ -78,16 +115,13 @@ def affine(triangle, at):
     d = ((y2 - y) * du - (y1 - y) * eu) / det
     coeff = (a, b, c, d, x - a * u - c * v, y - b * u - d * v)
     if not all(math.isfinite(q) for q in coeff):
-        raise invalid(at, "plane 投影矩阵超出范围")
+        raise invalid(at, "贴图投影矩阵超出范围")
     return "matrix(" + " ".join(map(num, coeff)) + ")"
 
 
-def tiles(vm, shape, view, corners):
+def tiles(vm, shape, view, pairs):
     at = shape.at
-    x, y, w, h = shape.panel.box
-    uv = ((x, y), (x + w, y), (x + w, y + h), (x, y + h))
-    pairs = list(zip(reversed(corners), uv))
-    if view.lens.ortho or all(p[2] == corners[0][2] for p in corners):
+    if view.lens.ortho or all(p[2] == pairs[0][0][2] for p, _ in pairs):
         # Orthographic projection remains affine even across the near plane.
         triangle = [
             (p, u, view.project((p[0], p[1], 1.0) if view.lens.ortho else p)[:2])
@@ -95,7 +129,7 @@ def tiles(vm, shape, view, corners):
         ]
         matrix = affine(triangle, at)
         if not matrix:
-            raise invalid(at, "plane 的 viewBox 超出浮点精度")
+            raise invalid(at, "贴图的 viewBox 超出浮点精度")
         yield matrix, None
         return
 
@@ -122,31 +156,63 @@ def tiles(vm, shape, view, corners):
         a, b, c = tri[i:] + tri[:i]
         mid = vertex(lerp(a[0], b[0], 0.5), tuple((x + y) * 0.5 for x, y in zip(a[1], b[1])))
         if mid[1] in (a[1], b[1]):
-            raise invalid(at, "plane 细分超过浮点精度，请增大 tolerance")
+            raise invalid(at, "贴图细分超过浮点精度，请增大 tolerance")
         work.extend(((mid, b, c), (a, mid, c)))
 
 
-def draw(vm, scene, shape, surface, values, make):
-    """Use the kernel's visible surface as the final clip, including holes."""
-    at = shape.at
+def draw(vm, scene, shape, surfaces, make):
+    """Share the artwork across faces and retain it even when fully hidden."""
     if not shape.panel.content:
-        return [surface] if surface else []
+        return [node for _, node, _ in surfaces]
     prefix = f"__vela_plane_{vm.panel_count}_"
     vm.panel_count += 1
     source = prefix + "content"
     defs = [make(vm, shape, "g", {"id": source}, shape.panel.content)]
-    if not surface:
-        return [make(vm, shape, "defs", {}, defs)]
+    if shape.panel.uv:
+        vm.charge(shape.at, len(shape.faces), len(shape.faces) * 96)
+        faces = {paint: indices for indices, paint in shape.faces}
+    parts = []
+    for i, (paint, surface, values) in enumerate(surfaces):
+        if shape.panel.uv:
+            indices = faces[paint]
+            uv = tuple(shape.panel.uv[j] for j in indices)
+            name = f"{prefix}{i}_"
+        else:
+            indices = (3, 2, 1, 0)
+            x, y, w, h = shape.panel.box
+            uv = ((x, y), (x + w, y), (x + w, y + h), (x, y + h))
+            name = prefix
+        corners = [(shape.vertices[j], coord) for j, coord in zip(indices, uv)]
+        parts.extend(
+            project_face(vm, scene, shape, surface, values, make, name, defs, source, corners)
+        )
+    return [make(vm, shape, "defs", {}, defs), *parts]
+
+
+def project_face(vm, scene, shape, surface, values, make, prefix, defs, source, corners):
+    """Use the kernel's visible surface as the final clip, including holes."""
+    at = shape.at
     base = prefix + "face"
     surface.attributes.append(Attribute("id", base, at))
     vm.reserve(at, len(base) + 6)
     mask = prefix + "clip"
     ref = make(vm, shape, "use", {"href": "#" + base})
-    defs.append(make(vm, shape, "clipPath", {"id": mask}, [ref]))
+    if shape.panel.uv and len(shape.faces) > 1:
+        # Two independent antialiased clips leave a hairline of background
+        # along their common edge. Sample the same binary coverage for both
+        # the visible fill and the decal, independent of the lit fill colour.
+        surface.attributes.append(Attribute("shape-rendering", "crispEdges", at))
+        vm.reserve(at, len(' shape-rendering="crispEdges"'))
+        defs.append(make(vm, shape, "mask", {"id": mask, "mask-type": "alpha"}, [ref]))
+        crop = "mask"
+    else:
+        defs.append(make(vm, shape, "clipPath", {"id": mask}, [ref]))
+        crop = "clip-path"
     cache = {}
 
     def stamp(matrix, uv):
-        attrs = {"href": "#" + source, "transform": matrix}
+        target = prefix + "backed" if uv and shape.panel.uv else source
+        attrs = {"href": "#" + target, "transform": matrix}
         if uv:
             if uv not in cache:
                 name = prefix + str(len(cache))
@@ -179,12 +245,16 @@ def draw(vm, scene, shape, surface, values, make):
         cam, lens = scene.pose(i)
         m = shape.motion[i] if shape.motion else None
         poses.setdefault((cam, lens, m), []).append(i)
+    if not poses:
+        # A stationary patch can first be revealed by a moving occluder
+        # between authored samples. Its visible clip carries that event.
+        poses[(*scene.pose(0), None)] = [0]
     contents = []
     for (cam, lens, m), steps in poses.items():
         try:
             view = View(cam, lens, scene.viewport)
-            points = [view.local(apply(m, p, at) if m else p) for p in shape.vertices]
-            parts = [stamp(matrix, uv) for matrix, uv in tiles(vm, shape, view, points)]
+            pairs = [(view.local(apply(m, p, at) if m else p), uv) for p, uv in corners]
+            parts = [stamp(matrix, part) for matrix, part in tiles(vm, shape, view, pairs)]
             if len(poses) == 1:
                 contents.extend(parts)
                 continue
@@ -197,7 +267,7 @@ def draw(vm, scene, shape, surface, values, make):
             states = []
             for i, mode in switches.items():
                 if not states or states[-1][1] != mode:
-                    states.append((fmt(i / scene.orbit.samples), mode))
+                    states.append((scene.orbit.stamp(i), mode))
             attrs = {
                 "attributeName": "display",
                 **scene.orbit.attributes(bool(vm.optimization)),
@@ -222,9 +292,13 @@ def draw(vm, scene, shape, surface, values, make):
             if fields.get("attributeName") == "fill":
                 children.append(make(vm, shape, "animate", fields))
         backing = make(vm, shape, "rect", attrs, children)
-        defs[0].children.insert(0, backing)
+        if shape.panel.uv:
+            # Different face normals can give different backing colors.
+            art = make(vm, shape, "use", {"href": "#" + source})
+            defs.append(make(vm, shape, "g", {"id": prefix + "backed"}, [backing, art]))
+        else:
+            defs[0].children.insert(0, backing)
     return [
-        make(vm, shape, "defs", {}, defs),
         surface,
-        make(vm, shape, "g", {"clip-path": "url(#" + mask + ")"}, contents),
+        make(vm, shape, "g", {crop: "url(#" + mask + ")"}, contents),
     ]

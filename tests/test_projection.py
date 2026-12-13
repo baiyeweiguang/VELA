@@ -9,7 +9,15 @@ from pathlib import Path
 
 from vela import Limits, VelaError, compile_svg, format_source
 
-from .test_space import CAMERA, ORTHO, PINHOLE, space, xml
+from .test_space import (
+    CAMERA,
+    ORTHO,
+    PINHOLE,
+    check_path_cuts,
+    sampled_values,
+    space,
+    xml,
+)
 
 
 def edges(d):
@@ -257,9 +265,9 @@ class ConicTests(unittest.TestCase):
     def test_animated_visibility_and_budget(self):
         src = space("!orbit 360 samples=8; rect -1 -3 1 2 6; circle 0 0 0 2 fill=none stroke=red;")
         track = xml(src)[-1][0]
-        self.assertEqual(track.get("calcMode"), "discrete")
-        frames = track.get("values").split(";")
-        self.assertEqual(len(frames), 9)
+        frames = sampled_values(self, track, 8)
+        cuts = check_path_cuts(self, track)
+        self.assertIn(0.25, cuts)
         self.assertEqual(frames[0], frames[-1])
         self.assertRegex(frames[0], r"A.*M.*A")
         self.assertIn("L", frames[2])
@@ -269,7 +277,11 @@ class ConicTests(unittest.TestCase):
         # Sweep changes from front to back, even with the same command count.
         src = space("!orbit 360 samples=6; circle 0 0 0 2 fill=none stroke=red;")
         track = xml(src)[0][0]
-        self.assertEqual(track.get("calcMode"), "discrete")
-        self.assertTrue(
-            all(re.fullmatch(r"M[^L]+Z", frame) for frame in track.get("values").split(";"))
-        )
+        frames = sampled_values(self, track, 6)
+        cuts = check_path_cuts(self, track)
+        self.assertEqual(len(cuts), 2)
+        self.assertAlmostEqual(cuts[0], 2 / 6, places=6)
+        self.assertAlmostEqual(cuts[1], 5 / 6, places=6)
+        self.assertTrue(all(re.fullmatch(r"M[^L]+Z", d) for d in track.get("values").split(";")))
+        for frame, sweep in zip(frames, "0011100"):
+            self.assertEqual([arc.split()[4] for arc in frame.split("A")[1:]], [sweep] * 3)

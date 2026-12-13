@@ -8,6 +8,7 @@ from itertools import pairwise
 
 from .path_encoding import encode, read_path
 from .paths import fmt
+from .values import decimal
 
 
 @dataclass
@@ -152,29 +153,44 @@ def static_path(vm, at, value, *, authored=False):
     return encode(paths, digits)[0]
 
 
-def optimize_track(vm, at, attr, values, continuous, *, authored=False, allow_fit=True):
+def optimize_track(vm, at, attr, values, continuous, *, authored=False, allow_fit=True, times=None):
     """Select the cheapest legal encoding, comparing whole SMIL attributes."""
     n = len(values) - 1
-    times = _times(n, not continuous)
+    # Explicit keys include cuts and visibility events. Keep them exactly,
+    # even for constant runs and values inside the fitting tolerance.
+    explicit = times is not None
+    times = [decimal(t) for t in times] if explicit else _times(n, not continuous)
     vm.charge(at, n, (n + 1) * 128)
     digits = 6 if authored else vm.projection_digits
-    paths = _read(vm, at, values, digits, authored) if attr == "d" else None
-    if continuous and paths and any(p.commands != paths[0].commands for p in paths):
-        paths = None
-    if authored and not paths:
-        return None
-    encoded = values
-    if paths:
-        if continuous:
-            encoded = encode(paths, digits)
-        else:
-            encoded = [encode([p], digits)[0] for p in paths]
-    best = Track(encoded, None if continuous else times, not continuous)
-    if any(a == b for a, b in pairwise(encoded)):
+    encoded, paths = values, None
+    if attr == "d" and continuous and explicit:
+        # An equal-time cut has no interpolated edge. Optimize either side
+        # independently, preserving arcs and other unsupported runs verbatim.
+        cuts = [i for i, (a, b) in enumerate(pairwise(times), 1) if a == b]
+        encoded = []
+        for start, stop in pairwise([0, *cuts, len(values)]):
+            run = values[start:stop]
+            segment = _read(vm, at, run, digits, authored)
+            if segment and all(p.commands == segment[0].commands for p in segment):
+                run = encode(segment, digits)
+            encoded.extend(run)
+    elif attr == "d":
+        paths = _read(vm, at, values, digits, authored)
+        if continuous and paths and any(p.commands != paths[0].commands for p in paths):
+            paths = None
+        if authored and not paths:
+            return None
+        if paths:
+            if continuous:
+                encoded = encode(paths, digits)
+            else:
+                encoded = [encode([p], digits)[0] for p in paths]
+    best = Track(encoded, times if explicit or not continuous else None, not continuous)
+    if not explicit and any(a == b for a, b in pairwise(encoded)):
         held = _holds(encoded, times, not continuous)
         if held.cost() < best.cost():
             best = held
-    if vm.optimization == 2 and allow_fit:
+    if vm.optimization == 2 and allow_fit and not explicit:
         candidate = None
         if paths:
             candidate = _motion(vm, at, paths, times, not continuous, digits)
@@ -186,7 +202,7 @@ def optimize_track(vm, at, attr, values, continuous, *, authored=False, allow_fi
         if candidate and candidate.cost() < best.cost():
             best = candidate
             vm.svg_stats["fitted_tracks"] += 1
-    if authored and best.cost() >= sum(map(len, values)) + n:
+    if authored and not explicit and best.cost() >= sum(map(len, values)) + n:
         best = Track(values, None, False)
     vm.svg_stats["tracks"] += 1
     vm.svg_stats["input_keys"] += len(values)

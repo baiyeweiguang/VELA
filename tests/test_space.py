@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+import re
 import unittest
+from bisect import bisect_right
+from itertools import pairwise
 from xml.etree import ElementTree as ET
 
 from vela import (
@@ -43,6 +46,43 @@ def xml(program, **kw):
 
 def coords(node):
     return tuple(float(node.get(k)) for k in ("x1", "y1", "x2", "y2"))
+
+
+def sampled_values(case, track, intervals):
+    """Read the authored grid, skipping adaptive samples and taking the right side of cuts."""
+    times = list(map(float, track.get("keyTimes").split(";")))
+    frames = track.get("values").split(";")
+    case.assertEqual(len(times), len(frames))
+    case.assertEqual(times, sorted(times))
+    case.assertEqual((times[0], times[-1]), (0, 1))
+    result = []
+    for i in range(intervals + 1):
+        t = i / intervals
+        # Uniform SMIL times may be rounded to six decimals.
+        index = bisect_right(times, t + 5.001e-7) - 1
+        case.assertAlmostEqual(times[index], t, delta=5.001e-7)
+        result.append(frames[index])
+    return result
+
+
+def check_path_cuts(case, track):
+    """Check SMIL can interpolate each positive-duration path segment."""
+    case.assertEqual(track.get("calcMode", "linear"), "linear")
+    times = list(map(float, track.get("keyTimes").split(";")))
+    frames = track.get("values").split(";")
+    moving = False
+    cuts = []
+    for (ta, a), (tb, b) in pairwise(zip(times, frames)):
+        if ta == tb:
+            cuts.append(ta)
+        else:
+            case.assertEqual(re.findall("[A-Za-z]", a), re.findall("[A-Za-z]", b))
+            flags = r"A[^ ]+ [^ ]+ [^ ]+ ([01] [01]) "
+            case.assertEqual(re.findall(flags, a), re.findall(flags, b))
+            moving |= a != b
+    case.assertTrue(moving)
+    case.assertTrue(cuts)
+    return cuts
 
 
 class SpaceTests(unittest.TestCase):
@@ -367,12 +407,13 @@ class PrecisionTests(unittest.TestCase):
         small = xml(src, projection_digits=2)
         self.assertEqual(compile_svg(src), compile_svg(src, projection_digits=6))
 
-        def tracks(root):
-            return [e.get("keyTimes") for e in root.findall(".//{*}animate")]
+        def edges_at_samples(root):
+            # Rounding the geometry may move an intermediate visibility event.
+            tracks = root.findall(".//{*}animate")
+            self.assertEqual(len(tracks), 2)
+            return [[d.count("L") for d in sampled_values(self, t, 12)] for t in tracks]
 
-        self.assertTrue(tracks(original))
-        self.assertEqual(tracks(original), tracks(small))
-        self.assertIn("0.083333", tracks(small)[0])
+        self.assertEqual(edges_at_samples(original), edges_at_samples(small))
         self.assertLess(len(ET.tostring(small)), len(ET.tostring(original)))
 
 
@@ -496,9 +537,9 @@ class OrbitTests(unittest.TestCase):
         root = xml(src)
         self.assertEqual(len(root.findall(".//*[@id='box']")), 1)
         track = root.find(".//{*}animate")
-        self.assertEqual(track.get("calcMode"), "discrete")
-        self.assertEqual(track.get("keyTimes"), "0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1")
-        values = track.get("values").split(";")
+        values = sampled_values(self, track, 8)
+        cuts = check_path_cuts(self, track)
+        self.assertIn(0.25, cuts)
         self.assertEqual(values[0], values[-1])
         self.assertNotEqual(values[0], values[1])
         for k, eye in [(0, "0 0 10"), (2, "10 0 0"), (4, "0 0 -10")]:

@@ -2,11 +2,12 @@
 
 import importlib.util
 import unittest
+from itertools import pairwise
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
 
-from .test_space import CUBE, ORTHO, document, space
+from .test_space import CUBE, ORTHO, document, sampled_values, space
 
 
 def animated(body, timing="dur=2s samples=2 fill=freeze", lens=ORTHO):
@@ -137,6 +138,15 @@ class Dynamic(unittest.TestCase):
         )
         self.assertEqual(len(root), 2)
 
+    def check_visibility_switch(self, track, expected):
+        self.assertEqual(track.get("calcMode"), "discrete")
+        frames = track.get("values").split(";")
+        times = list(map(float, track.get("keyTimes").split(";")))
+        changes = [times[i] for i, (a, b) in enumerate(pairwise(frames), 1) if a != b]
+        self.assertEqual(len(changes), 1)
+        self.assertAlmostEqual(changes[0], expected, delta=1 / 2048)
+        return sampled_values(self, track, 2)
+
     def test_mesh_crossing_and_independent_clipping(self):
         src = animated(
             CUBE
@@ -146,15 +156,15 @@ class Dynamic(unittest.TestCase):
         line -4 0 -3 4 0 -3 stroke=black;
         """
         )
-        root = self.check_scene(src)
-        red, blue = series(root, "d")
-        self.assertEqual(red[0], "M0 0")
-        self.assertEqual(blue[1:], [red[0], red[0]])
-        self.assertEqual(red[1:], blue[:1] * 2)
-        self.assertEqual(root[-1].get("d").count("M"), 2)
-        for level in (1, 2):
+        # The front faces exchange depth at 3t = 1 - 2t.
+        for level in range(3):
             root = self.check_scene(src, optimization=level)
-            self.assertTrue(all(a.get("calcMode") == "discrete" for a in tracks(root, "d")))
+            red, blue = [self.check_visibility_switch(a, 0.2) for a in tracks(root, "d")]
+            self.assertEqual(red[0], "M0 0")
+            self.assertNotEqual(red[0], blue[0])
+            self.assertEqual(blue[1:], [red[0], red[0]])
+            self.assertEqual(red[1:], blue[:1] * 2)
+            self.assertEqual(root[-1].get("d").upper().count("M"), 2)
 
     def test_moving_hidden_mesh_cuts_lines_but_wireframe_does_not(self):
         body = """
@@ -163,9 +173,8 @@ class Dynamic(unittest.TestCase):
             mode=hidden transform=$(t=>"translate(0 0 "+(3*t-1)+")");
         """
         hidden = self.check_scene(animated(body))
-        self.assertEqual(
-            series(hidden, "d")[0], ["M30 50L70 50"] + ["M30 50L40 50M60 50L70 50"] * 2
-        )
+        line = self.check_visibility_switch(tracks(hidden, "d")[0], 1 / 3)
+        self.assertEqual(line, ["M30 50L70 50"] + ["M30 50L40 50M60 50L70 50"] * 2)
         wire = self.check_scene(animated(body.replace("hidden", "wireframe")))
         self.assertEqual(wire[0].get("d"), "M30 50L70 50")
         self.assertFalse(series(wire, "d"))

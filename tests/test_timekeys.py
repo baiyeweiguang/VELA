@@ -1,0 +1,202 @@
+"""A single authored sampling clock for 2D callbacks, 3D poses and SVG output."""
+
+import unittest
+from xml.etree import ElementTree as ET
+
+from vela import Compiler, Limits, VelaError, compile_svg, format_source
+from vela.tracks import optimize_track
+
+from .test_dynamic3d import BACKENDS, MOVE, animated, tracks
+from .test_space import document, space
+from .test_svg_optimization import decode
+
+
+class TimeKeys(unittest.TestCase):
+    def render(self, source, level=0):
+        expected = None
+        for backend, renderer in BACKENDS:
+            vm = Compiler(
+                source,
+                backend=backend,
+                backend3d=renderer,
+                strict_refs=True,
+                strict_svg=True,
+                optimization=level,
+                seed=12,
+            )
+            out = vm.compile()
+            self.assertEqual(vm.byte_count, len(out))
+            result = out, vm.steps, vm.allocated, vm.random_calls
+            if expected is not None:
+                self.assertEqual(result, expected)
+            expected = result
+        return ET.fromstring(out)
+
+    def test_shared_callback_clock_and_unrelated_values(self):
+        source = document("""
+            const keys=[0,.125,1];
+            !timeline ...({dur:"2s",keyTimes:keys}) samples=8 {
+                keys[1]=.7;
+                g {
+                    animate x values=$((t,i)=>t*100+i);
+                    animate y values=$(t=>t) keyTimes=$keys;
+                    animate opacity values=$([0,1]);
+                    animate fill values="red;teal";
+                    animateMotion values=$(t=>[10*t,t]);
+                    set opacity to=1;
+                }
+                !timeline samples=1 {g {animate x values=$(t=>t);}}
+                !space3d { !intrinsic ortho 10 10; point 0 0 0 transform=$(t=>"translate("+2*t+" 0 0)"); }
+            }
+        """)
+        root = self.render(source)
+        self.assertEqual(root[0][0].get("values"), "0;13.5;102")
+        self.assertEqual(root[0][1].get("values"), "0;0.7;1")
+        self.assertEqual(root[0][4].get("values"), "0 0;1.25 0.125;10 1")
+        self.assertEqual(root[0][4].get("calcMode"), "linear")
+        self.assertEqual(root[1][0].get("values"), "0;1")
+        for e in (root[0][2], root[0][3], root[0][5], root[1][0]):
+            self.assertNotIn("keyTimes", e.attrib)
+        cx = tracks(root, "cx")[0]
+        self.assertEqual(cx.get("values"), "50;52.5;70")
+        for e in (root[0][0], root[0][4], cx):
+            self.assertEqual(e.get("keyTimes"), "0;0.125;1")
+        self.assertEqual(compile_svg(format_source(source, True)), compile_svg(source))
+
+    def test_orbit_angles_and_query_use_true_times(self):
+        root = self.render(
+            document("""
+            const xs=[];
+            !space3d {
+                !intrinsic ortho 10 10;
+                !orbit 180 keyTimes="0;.3333333333333333;1";
+                point 1 0 0 transform=$(t=>{
+                    xs.push(Math.round(camera.project([1,0,0])[0]));
+                    return "scale(1)";
+                });
+            }
+            text { !text $(xs.join(";")); }
+        """)
+        )
+        track = tracks(root, "cx")[0]
+        self.assertEqual(track.get("keyTimes"), "0;0.3333333333333333;1")
+        self.assertEqual(track.get("values"), "60;55;40")
+        self.assertEqual(root[-1].text, track.get("values"))
+
+    def test_orbit_overrides_and_snapshots(self):
+        timing = 'keyTimes="0;.3;1" dur=2s'
+        uniform = self.render(animated("!orbit 0 samples=2;" + MOVE, timing))
+        self.assertEqual(tracks(uniform, "cx")[0].get("values"), "50;60;70")
+        local = animated(
+            """const table=[0,.2,1];
+               !orbit 0 keyTimes=$table samples=4 repeatCount=$((table[1]=.6)+.4);"""
+            + MOVE,
+            timing,
+        )
+        track = tracks(self.render(local), "cx")[0]
+        self.assertEqual(track.get("values"), "50;54;70")
+        self.assertEqual(track.get("keyTimes"), "0;0.2;1")
+        standalone = space("!orbit 0 keyTimes=$([0,1]);" + MOVE)
+        self.assertEqual(tracks(self.render(standalone), "cx")[0].get("values"), "50;70")
+
+    def test_repeated_keys_and_close_cuts_survive_optimization(self):
+        source = animated(
+            """
+            point 0 0 0 transform=$((t,i)=>"translate("+i+" 0 0)");
+            line 0 1 0 1 1 0 transform=$(t=>"translate("+t+" 0 0)");
+        """,
+            "dur=1s keyTimes=$([0,.4,.4,.40000004,1])",
+        )
+        for level in range(3):
+            root = self.render(source, level)
+            self.assertEqual(tracks(root, "cx")[0].get("values"), "50;60;70;80;90")
+            for attr in ("cx", "d"):
+                track = tracks(root, attr)[0]
+                self.assertEqual(track.get("keyTimes"), "0;0.4;0.4;0.40000004;1")
+                self.assertEqual(len(track.get("values").split(";")), 5)
+
+    def test_repeated_time_splits_path_encoding_runs(self):
+        values = [
+            "M100 100L190 100L190 150Z",
+            "M130 100L220 100L220 150Z",
+            "M0 0",
+            "M0 0",
+            "M110 110L110 130",
+            "M120 140L120 160",
+        ]
+        keys = [0.0, 0.3, 0.3, 0.48, 0.48, 1.0]
+        for level in (1, 2):
+            vm = Compiler("", optimization=level)
+            track = optimize_track(vm, 0, "d", values, True, times=keys)
+            self.assertEqual(track.times, ["0", "0.3", "0.3", "0.48", "0.48", "1"])
+            self.assertFalse(track.discrete)
+            self.assertEqual(list(map(decode, values)), list(map(decode, track.values)))
+            self.assertTrue(all(len(track.values[i]) < len(values[i]) for i in (0, 1, 4, 5)))
+            # A command change at unequal times cannot be optimized as a cut.
+            unsafe = optimize_track(vm, 0, "d", values[:3], True, times=[0.0, 0.3, 1.0])
+            self.assertEqual(unsafe.values, values[:3])
+            # Preserve an analytic arc without penalizing other independent runs.
+            arc = "M1 1A2 2 0 0 1 3 3"
+            path = optimize_track(
+                vm, 0, "d", [*values[:2], arc, arc], True, times=[0.0, 0.3, 0.3, 1.0]
+            )
+            self.assertEqual(path.values, [*track.values[:2], arc, arc])
+
+    def test_dynamic_callbacks_only_run_at_authored_keys(self):
+        source = document("""
+            let calls=0;
+            !timeline keyTimes=$([0,.07,.07,.95,1]) dur=1s {
+                !space3d {
+                    !intrinsic ortho 10 10;
+                    !camera eye=$(t=>{calls++;return [Math.random(),0,10];});
+                    !orbit 30;
+                    g transform=$(t=>"translate("+Math.random()+" 0 0)") {
+                        point 0 0 0;
+                        rect -1 -1 1 1 2;
+                    }
+                }
+            }
+            text { !text $calls; }
+        """)
+        for backend, renderer in BACKENDS:
+            vm = Compiler(source, backend=backend, backend3d=renderer, seed=171)
+            self.assertEqual(ET.fromstring(vm.compile())[-1].text, "5")
+            self.assertEqual(vm.random_calls, 10)
+
+    def test_invalid_or_late_schedules(self):
+        for table in (
+            "$([0])",
+            '"0;.8"',
+            '"1;1"',
+            '"0;.7;.6;1"',
+            '"0;;1"',
+            "$([0,NaN,1])",
+            '$([0,".2;.4",1])',
+            "$([0,...Array.from({length:2048},()=>.2),1])",
+        ):
+            for src in (
+                document("!timeline keyTimes=" + table + " {}"),
+                space("!orbit keyTimes=" + table + ";"),
+            ):
+                with self.subTest(table=table), self.assertRaises(VelaError) as err:
+                    compile_svg(src)
+                self.assertEqual(err.exception.offset, src.index(table.removeprefix("$(")))
+        late = animated('!camera eye=$(t=>[t,0,10]); !orbit 90 keyTimes="0;.4;1"; point 0 0 0;')
+        with self.assertRaisesRegex(VelaError, "!orbit"):
+            compile_svg(late)
+        with self.assertRaises(VelaError) as err:
+            compile_svg(document('!timeline keyTimes="0;.5;1" {}'), limits=Limits(array=2))
+        self.assertEqual(err.exception.details["budget"]["metric"], "array")
+
+    def test_actual_time_in_diagnostics(self):
+        for body in (
+            "g {animate x values=$((t,i)=>i===1?missing:t);}",
+            "!space3d {!camera eye=$(t=>t===.17?[0,0,0]:[0,0,10]); point 0 0 0;}",
+        ):
+            src = document('!timeline dur=1s keyTimes="0;.17;.29;1" {' + body + "}")
+            for backend, renderer in BACKENDS:
+                with self.assertRaises(VelaError) as err:
+                    compile_svg(src, backend=backend, backend3d=renderer)
+                self.assertEqual(err.exception.frame, 1)
+                self.assertEqual(err.exception.details["keyframe_time"], 0.17)
+                self.assertEqual(err.exception.details["keyframe_count"], 4)

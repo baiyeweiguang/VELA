@@ -256,11 +256,14 @@ class Compiler(Runtime):
             self.active_scene = None
         if timings:
             timings["collect"] += perf_counter() - start
+            # Refinement can schedule several kernel batches. Include the
+            # scheduling, track assembly and strict validation exactly once.
+            kernel_before = timings["pack"] + timings["kernel"] + timings["unpack"]
+            start = perf_counter()
         nodes = render(self, scene)
         if self.strict_svg:
             nodes = list(nodes)
             validate_tree(self, nodes)
-        start = perf_counter() if timings else 0
         for node in nodes:
             before = len(node.attributes)
             reconcile(node, sink.actual)
@@ -271,7 +274,8 @@ class Compiler(Runtime):
         self.last_scene = SimpleNamespace(camera=scene.camera, lens=scene.lens, viewport=scene.viewport)
         self.commit(sink, batch, "!space3d", stmt.at)
         if timings:
-            timings["assemble"] += perf_counter() - start
+            kernel_after = timings["pack"] + timings["kernel"] + timings["unpack"]
+            timings["assemble"] += perf_counter() - start - (kernel_after - kernel_before)
         if control:
             raise control
 

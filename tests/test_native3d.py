@@ -130,6 +130,7 @@ class NativeParityTests(unittest.TestCase):
         out, counters = self.compare((EXAMPLES / "orbit.vela").read_text(encoding="utf-8"))
         self.assertEqual(out, (EXAMPLES / "orbit.svg").read_bytes())
         self.assertEqual(counters["frames"], 120)
+        self.assertGreater(counters["refinement_frames"], 0)
 
     def test_large_limits_and_opt_in_timing(self):
         huge = 1 << 80

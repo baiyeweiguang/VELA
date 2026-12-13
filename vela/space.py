@@ -25,7 +25,7 @@ from .geometry import (
 )
 from .model import VelaError
 from .rotation import sincos
-from .spatial_motion import clock, face_key, sample_track, transforms
+from .spatial_motion import ColorTrack, clock, face_key, sample_track, transforms
 
 DEFAULT_DISTANCE = 10.0
 DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9
@@ -117,6 +117,8 @@ class Shape:
     simple_stroke: bool = True
     motion: tuple | None = None
     panel: object | None = None
+    clip_id: str | None = None
+    motion_group: object | None = None
 
     def samples(self, vm):
         """Materialize the fallback perimeter only if some view needs it."""
@@ -207,7 +209,7 @@ class Scene:
         camera = self.cameras[i] if self.cameras else self.camera
         lens = self.lenses[i] if self.lenses else self.lens
         if i and self.orbit and self.orbit.angle:
-            camera = camera.orbit(self.orbit.angle * i / self.orbit.samples)
+            camera = camera.orbit(self.orbit.degrees(i))
         return camera, lens
 
     def configure(self, vm, name, args, attrs, at):
@@ -388,6 +390,7 @@ class SpaceContext:
     text: list | None = None
     group: bool = False
     motion: tuple | None = None
+    motion_group: object | None = None
 
     def emit(self, vm, stmt, env, sink):
         at = stmt.at
@@ -407,6 +410,10 @@ class SpaceContext:
             elif key.value in attrs:
                 raise key.error(f"重复属性 {key.value}", "E_DUP_ATTR")
             else:
+                if kind == "!orbit" and key.value == "keyTimes":
+                    from .motion import key_times
+
+                    value = key_times(vm, value, pos)
                 attrs[key.value] = value
         if stmt.kind == "setting":
             if self.group:
@@ -430,15 +437,24 @@ class SpaceContext:
             reject(attrs, at)
             if children is None or "id" in style:
                 raise invalid(at, "三维 g 需要子块，id 请放在具体图元上")
-            scope = SpaceContext(self.scene, matrix, style, group=True, motion=motion)
+            # Use one identity for all parts of the outermost moving group.
+            group = self.motion_group or (object() if motion else None)
+            scope = SpaceContext(
+                self.scene, matrix, style, group=True, motion=motion, motion_group=group
+            )
             vm.execute(children, env, replace(sink, space=scope))
             return
-        if children is not None and kind not in ("text", "plane"):
+        textured = kind == "mesh" and ("uv" in attrs or children is not None)
+        if children is not None and kind not in ("text", "plane", "mesh"):
             raise invalid(at, f"三维 {kind} 不支持子节点")
         mode = attrs.pop("mode", "solid") if kind == "mesh" else "solid"
         if mode not in ("solid", "wireframe", "hidden"):
             raise invalid(at, "mesh mode 需要 solid、hidden 或 wireframe")
-        shape = Shape(at, tuple(vm.stack), kind, style, [], motion=motion)
+        if textured and (mode != "solid" or "uv" not in attrs or children is None):
+            raise invalid(at, "mesh 贴图需要 mode=solid、uv 和二维 SVG 子块")
+        shape = Shape(
+            at, tuple(vm.stack), kind, style, [], motion=motion, motion_group=self.motion_group
+        )
         # Animated geometry stays in local coordinates. Apply absolute poses,
         # never compound the previous sample's transform.
         if motion:
@@ -465,6 +481,11 @@ class SpaceContext:
             vertices, faces, paths = geometry(kind, values, attrs, vm, at)
             vm.charge(at, len(vertices), len(vertices) * 112)
             shape.vertices = [apply(matrix, v, at) for v in vertices]
+        if textured:
+            from .panels import collect, triangles
+
+            shape.panel = collect(vm, sink, env, children, values, style, attrs, at, len(vertices))
+            faces = triangles(vm, faces, shape.panel.uv, at)
         if kind == "point":
             radius = scalar(attrs.pop("r", 2.0), at)
             if radius <= 0:
@@ -475,6 +496,13 @@ class SpaceContext:
             if children is not None:
                 vm.execute(children, env, replace(sink, space=replace(self, text=parts)))
             shape.label = vm.join(parts, "", at)
+        if "clipId" in attrs:
+            if not faces or mode != "solid" or style.get("fill") == "none":
+                raise invalid(at, "clipId 需要有填充的三维图元")
+            name = vm.svg_value(attrs.pop("clipId"), at).value
+            if not name or name.startswith("#") or any(c.isspace() for c in name):
+                raise invalid(at, "clipId 需要不带 # 前缀和空白的非空 ID")
+            shape.clip_id = name
         reject(attrs, at)
         if mode != "solid":
             style["fill"] = "none"
@@ -485,11 +513,24 @@ class SpaceContext:
         if faces and mode != "wireframe" and (kind == "mesh" or style.get("fill") != "none"):
             if "opacity" in style and scalar(style["opacity"], at) != 1:
                 raise invalid(at, "三维遮挡面要求不透明")
+            tracks = {}
             for indices in faces:
                 if shape.oval:
                     n = unit(cross(*shape.oval[1:]), at)
                 else:
                     vm.charge(at, len(indices), 128)
                     n = normal([shape.vertices[i] for i in indices], at)
-                shape.faces.append((indices, face_key(vm, self.scene, shape, n, paint)))
+                color = face_key(vm, self.scene, shape, n, paint)
+                if textured:
+                    # Visibility merges equal paints. Distinct UV triangles need
+                    # their own clip even when all faces have the same colour.
+                    if isinstance(color, ColorTrack):
+                        color = ColorTrack(color.values)
+                    else:
+                        if color not in tracks:
+                            count = self.scene.orbit.samples + 1 if self.scene.orbit else 1
+                            vm.charge(at, count, count * 8)
+                            tracks[color] = (color,) * count
+                        color = ColorTrack(tracks[color])
+                shape.faces.append((indices, color))
         self.scene.shapes.append(shape)

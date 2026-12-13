@@ -13,8 +13,8 @@
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。`Math.random()` 在编译时取样，`!seed` 可在源码中[重放随机序列](docs/spec.md#54-随机序列)。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。
-- **3D Graphics**　原生支持三维建模、网格（Mesh）、动态光照和相机轨迹。物体可[独立运动并相互遮挡](docs/spec.md#95-时间轴与三维运动)，也可在[三维平面上绘制二维 SVG](docs/spec.md#97-平面上的二维-svg)。
-- **Animation**　用[时间轴](docs/spec.md#25-时间轴与函数采样)同步多条动画，直接传入关键帧数组，或用函数描述随时间变化的位置、形状与样式。
+- **3D Graphics**　原生支持三维建模、网格（Mesh）、动态光照和相机轨迹。物体可[独立运动并相互遮挡](docs/spec.md#95-时间轴与三维运动)，二维 SVG 图案可贴合[平面](docs/spec.md#97-平面上的二维-svg)或[曲面](docs/spec.md#98-网格贴图)。
+- **Animation**　用[时间轴](docs/spec.md#25-时间轴与函数采样)同步二维与三维动画，直接传入关键帧数组，或用函数描述随时间变化的位置、形状与样式。
 - **SVG Compatibility**　以完整保留 SVG 的表达能力为目标，支持几何、文本、渐变、滤镜和动画（Motion）等功能，编译为可直接渲染的标准 SVG。
 - **Zero-Shot Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，旨在降低模型首次使用 VELA 时的学习成本和上下文开销。
 - **Process-Verifiable**　逐步检查 SVG 几何、引用和动画数据，支持[比较动画帧并反查对应源码](docs/usage.md#渲染差异检测与源码反查)。

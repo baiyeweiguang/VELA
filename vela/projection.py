@@ -14,10 +14,12 @@ from .geometry import View, apply, invalid, linear
 from .model import SVG, Attribute, Element, Literal, VelaError
 from .occlusion import Face, Tree, Visibility, bounds
 from .paths import compact, fmt, outlines, xy
+from .refinement import expand, pinned_shapes, refine, signature, synchronized
 from .serializer import ATTRIBUTE, TEXT
 from .space import Shape
 from .spatial_motion import ColorTrack
 from .tracks import optimize_track, static_path
+from .visible_clip import visible_clip
 
 
 def boundary(vm, pieces, at):
@@ -220,7 +222,13 @@ def animation(vm, shape, orbit, attr, values, continuous):
     at = shape.at
     if vm.optimization:
         track = optimize_track(
-            vm, at, attr, values, continuous, allow_fit=continuous or not orbit.preserve_cuts
+            vm,
+            at,
+            attr,
+            values,
+            continuous,
+            times=orbit.times,
+            allow_fit=continuous or not orbit.preserve_cuts,
         )
         attrs = {"attributeName": attr, **orbit.attributes(optimized=True)}
         attrs["values"] = vm.join(track.values, ";", at)
@@ -236,22 +244,32 @@ def animation(vm, shape, orbit, attr, values, continuous):
     }
     if not continuous:
         attrs["calcMode"] = "discrete"
-        attrs["keyTimes"] = vm.join(
-            [fmt(i / orbit.samples) for i in range(orbit.samples + 1)], ";", at
-        )
+    if not continuous or orbit.times is not None:
+        attrs["keyTimes"] = vm.join([orbit.stamp(i) for i in range(orbit.samples + 1)], ";", at)
     return make_node(vm, shape, "animate", attrs)
 
 
-def channel(vm, shape, key, values, orbit, continuous):
+def channel(vm, shape, key, values, orbit, continuous, events, shared):
     _, kind, color = key
     attrs = shape.style.copy()
     attrs.pop("id", None)
     children = []
 
+    if shared:
+        clock, poses = shared
+        values = [p.get(key) for p in poses]
+    else:
+        clock, values = expand(vm, shape.at, orbit, values, events)
+
     def track(attr, series):
         attrs[attr] = series[0]
-        if orbit and any(v != series[0] for v in series):
-            children.append(animation(vm, shape, orbit, attr, series, continuous))
+        if not orbit or not any(v != series[0] for v in series):
+            return
+        timing = orbit if attr == "fill" else clock
+        linear = continuous and attr != "display"
+        if attr == "d" and linear:
+            timing, series, linear = path_motion(vm, shape, timing, series)
+        children.append(animation(vm, shape, timing, attr, series, linear))
 
     if kind == "anchor":
         point = shape.kind == "point"
@@ -265,7 +283,14 @@ def channel(vm, shape, key, values, orbit, continuous):
         if None in values:
             track("display", ["none" if p is None else "inline" for p in values])
         for i, k in enumerate(("cx", "cy") if point else ("x", "y")):
-            track(k, [p[i] if p else "0" for p in values])
+            # Hold the outgoing coordinate until the object disappears.
+            last = next(p[i] for p in values if p)
+            series = []
+            for p in values:
+                if p:
+                    last = p[i]
+                series.append(last)
+            track(k, series)
     elif isinstance(values[0], tuple):
         name = "line"
         a, b = values[0]
@@ -300,24 +325,59 @@ def channel(vm, shape, key, values, orbit, continuous):
     return node
 
 
-def interpolable(paths):
-    """Different commands, reversed sweeps or an axis wrap require a discrete track."""
-    commands = None
-    previous = None
-    for path in paths:
-        current = re.sub("[^MLAZ]", "", path or "")
-        if commands is not None and current != commands:
-            return False
-        commands = current
-        if "A" in current:
-            # Only complete ellipses can reach the continuous branch. All
-            # three arcs in a sample use the same rotation and sweep.
-            args = path.partition("A")[2].split(" ", 5)
-            angle, sweep = float(args[2]), args[4]
-            if previous and (sweep != previous[1] or abs(angle - previous[0]) > 90):
+def compatible(a, b):
+    """Check contour order as well as the SMIL command sequence."""
+    if signature(a) != signature(b):
+        return False
+    if "A" in a:
+        for old, new in zip(a.split("A")[1:], b.split("A")[1:]):
+            x, y = old.split(" ", 5), new.split(" ", 5)
+            if x[3:5] != y[3:5] or abs(float(x[2]) - float(y[2])) > 90:
                 return False
-            previous = angle, sweep
+        return True
+    # A changing winding or a reordered ring may retain the same command
+    # sequence. Interpolating its coordinates can collapse the entire face.
+    old = new = None
+    for p, q in zip(_VERTEX.finditer(a), _VERTEX.finditer(b)):
+        a1, a2 = float(p[2]), float(p[3])
+        b1, b2 = float(q[2]), float(q[3])
+        if p[1] == "L":
+            if (a1 - old[0]) * (b1 - new[0]) + (a2 - old[1]) * (b2 - new[1]) <= 0:
+                return False
+        old, new = (a1, a2), (b1, b2)
     return True
+
+
+_VERTEX = re.compile(r"([ML])([-0-9.]+) ([-0-9.]+)")
+
+
+def path_motion(vm, shape, clock, values):
+    """Linear runs separated by repeated times, never morph incompatible paths."""
+    vm.charge(shape.at, len(values) + sum(map(len, values)) // 8, len(values) * 32)
+    cuts = set()
+    moving = False
+    for i, (a, b) in enumerate(pairwise(values), 1):
+        if a == b:
+            continue
+        if not compatible(a, b):
+            cuts.add(i)
+        elif clock.time(i) > clock.time(i - 1):
+            moving = True
+    if not cuts:
+        return clock, values, True
+    if not moving:
+        return clock, values, False
+    # A cut holds the previous pose right up to the new one. Both poses
+    # have the same time at the boundary, so there is no cross-fade.
+    samples, times = [], []
+    for i, v in enumerate(values):
+        time = clock.time(i)
+        if i in cuts and times[-1] < time:
+            samples.append(samples[-1])
+            times.append(time)
+        samples.append(v)
+        times.append(time)
+    return clock.expanded(times), samples, True
 
 
 def posed_shape(vm, shape, i):
@@ -365,41 +425,62 @@ def sample_python(vm, scene):
 
 def render(vm, scene):
     """Share style, ID and animation assembly across the two numerical kernels."""
+    steps, allocated = vm.steps, vm.allocated
     frames, continuous = vm.backend3d.sample(vm, scene, sample_python)
-    return assemble(vm, scene, frames, continuous)
+    pinned = pinned_shapes(scene) if scene.orbit else set()
+    snapshots = {}
+    extra = (
+        {}
+        if continuous
+        else refine(
+            vm,
+            scene,
+            frames,
+            sample_python,
+            vm.steps - steps,
+            vm.allocated - allocated,
+            pinned,
+            snapshots,
+        )
+    )
+    return assemble(vm, scene, frames, extra, pinned, snapshots)
 
 
-def assemble(vm, scene, frames, continuous):
+def assemble(vm, scene, frames, extra, pinned, snapshots):
     orbit = scene.orbit
-    # All visible pieces of moving solids and their decals must change on
-    # the same tick, even when a single track looks safe to interpolate.
-    if orbit and (scene.dynamic or any(s.panel for s in scene.shapes)):
+    if orbit:
         orbit = replace(orbit, preserve_cuts=True)
     keys = defaultdict(dict)
     for data in frames:
         for key in data:
             keys[key[0]][key] = None
+    for key in extra:
+        keys[key[0]][key] = None
+    shared = synchronized(vm, scene, frames, keys, extra, snapshots, pinned, compatible)
     # A visible line in front of a later surface must stay in front, even
     # when authored first. Only the surviving part of each stroke is emitted.
+    definitions = []
     layers = {"surface": [], "stroke": [], "anchor": []}
     for index, shape in enumerate(scene.shapes):
         try:
             channels = defaultdict(list)
+            surfaces = []
             for key in keys[index]:
                 vm.charge(shape.at, len(frames), len(frames) * 24)
                 values = [data.get(key) for data in frames]
-                if continuous and scene.orbit and key[1] == "stroke":
-                    stable = interpolable(values)
-                else:
-                    stable = continuous
-                channels[key[1]].append(channel(vm, shape, key, values, orbit, stable))
+                stable = bool(orbit) and index not in pinned
+                node = channel(
+                    vm, shape, key, values, orbit, stable, extra.get(key), shared.get(key)
+                )
+                channels[key[1]].append(node)
+                if shape.panel and key[1] == "surface":
+                    surfaces.append((key[2], node, values))
+            if shape.clip_id is not None:
+                definitions.append(visible_clip(vm, shape, channels.get("surface", ()), make_node))
             if shape.panel:
                 from .panels import draw
 
-                surface = next((key for key in keys[index] if key[1] == "surface"), None)
-                values = [data.get(surface) for data in frames]
-                base = channels["surface"][0] if surface else None
-                channels["surface"] = draw(vm, scene, shape, base, values, make_node)
+                channels["surface"] = draw(vm, scene, shape, surfaces, make_node)
             if "id" in shape.style:
                 primary = next((kind for kind in layers if kind in channels), "surface")
                 channels[primary] = [
@@ -411,5 +492,6 @@ def assemble(vm, scene, frames, continuous):
             error.origin = (shape.kind, shape.at)
             error.stack = shape.calls
             raise
+    yield from definitions
     for nodes in layers.values():
         yield from nodes
