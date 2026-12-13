@@ -251,7 +251,7 @@ class ExpansionTests(unittest.TestCase):
         for path in EXAMPLES.glob("*.vela"):
             with self.subTest(path=path):
                 expected = path.with_suffix(".svg").read_bytes()
-                options = EXAMPLE_OPTIONS[path.stem]
+                options = EXAMPLE_OPTIONS.get(path.stem, {})
                 self.assertEqual(compile_svg(path.read_text(), strict_refs=True, **options), expected)
                 for compact in (True, False):
                     formatted = format_source(path.read_text(), compact)

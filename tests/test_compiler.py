@@ -41,7 +41,7 @@ class StructureTests(unittest.TestCase):
         self.assertGreaterEqual(len(files), 8)
         for path in files:
             with self.subTest(path=path.name):
-                parser = Compiler(path.read_bytes().decode(), **EXAMPLE_OPTIONS[path.stem])
+                parser = Compiler(path.read_bytes().decode(), **EXAMPLE_OPTIONS.get(path.stem, {}))
                 output = parser.compile()
                 self.assertEqual(parser.version, VERSION)
                 reference = path.with_suffix(".svg").read_bytes()

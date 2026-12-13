@@ -15,10 +15,10 @@ from vela.importer import equivalent
 from vela.model import SVG
 from vela.token_count import asset, sha, tokenizer
 
-from .test_compiler import EXAMPLES, HEADER
+from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES
+from .test_compiler import HEADER
 
 ROOT = EXAMPLES.parent
-BENCH = ROOT / "benchmarks"
 READY = asset("o200k_base").is_file()
 
 
@@ -90,26 +90,28 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue(vm.manifest(svg)["opaque"])
 
     def test_fixtures(self):
-        for case in lines(BENCH / "pairs.jsonl"):
-            source = BENCH / case["pretty"]
-            with self.subTest(pair=case["case_id"]):
-                xml = (BENCH / case["svg"]).read_bytes()
+        sources = sorted(FIXTURES.glob("*.vela"))
+        self.assertTrue(sources)
+        self.assertCountEqual([p.with_suffix(".svg") for p in sources], FIXTURES.glob("*.svg"))
+        for source in sources:
+            with self.subTest(pair=source.stem):
+                xml = source.with_suffix(".svg").read_bytes()
                 pretty = import_svg(xml)
-                self.assertEqual(pretty, source.read_text())
-                optimized = (BENCH / "optimized" / source.name).read_text()
-                for variant in (pretty, format_source(pretty, True), optimized):
+                self.assertEqual(pretty, source.read_text(encoding="utf-8"))
+                compact = format_source(pretty, compact=True)
+                self.assertEqual(compact, import_svg(xml, compact=True))
+                # Exercise the optimizer offline. Token costs are checked separately.
+                with patch("vela.optimizer.tokenizer", return_value=(len, {})):
+                    optimized = optimize(pretty)
+                for variant in (pretty, compact, optimized):
                     output = compile_svg(variant, strict_refs=True)
                     self.assertTrue(equivalent(xml, output))
 
-    def test_examples_manifest(self):
+    def test_example_pairs(self):
         sources = {p.stem for p in EXAMPLES.glob("*.vela")}
+        self.assertTrue(sources)
         self.assertEqual(sources, {p.stem for p in EXAMPLES.glob("*.svg")})
-        cases = list(lines(BENCH / "programs.jsonl"))
-        self.assertCountEqual(sources, [row["case_id"] for row in cases])
-        for row in cases:
-            for key, suffix in (("program", ".vela"), ("svg", ".svg")):
-                path = EXAMPLES / (row["case_id"] + suffix)
-                self.assertEqual((BENCH / row[key]).resolve(), path)
+        self.assertLessEqual(set(EXAMPLE_OPTIONS), sources)
 
     def test_showcase_programs(self):
         for name in ("pelican", "astrolabe", "orbit", "visibility"):
@@ -117,7 +119,7 @@ class ConversionTests(unittest.TestCase):
                 program = (EXAMPLES / f"{name}.vela").read_text()
                 svg = (EXAMPLES / f"{name}.svg").read_bytes()
                 compact = format_source(program, compact=True)
-                self.assertEqual(compact, (BENCH / "optimized" / f"{name}.vela").read_text())
+                self.assertEqual(format_source(compact, compact=True), compact)
                 for variant in (program, compact):
                     self.assertEqual(compile_svg(variant, strict_refs=True), svg)
                 self.assertTrue(equivalent(compile_svg(import_svg(svg), strict_refs=True), svg))
@@ -197,25 +199,29 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_actual_tokenizer(self):
         count, meta = tokenizer("o200k_base")
-        self.assertEqual(count((BENCH / "fixtures/08-pelican-import.svg").read_text()), 11274)
-        self.assertEqual(count((EXAMPLES / "pelican.svg").read_text()), 51912)
-        self.assertEqual(count((EXAMPLES / "pelican.vela").read_text()), 6998)
-        self.assertEqual(count((BENCH / "optimized/pelican.vela").read_text()), 6195)
-        self.assertEqual(count((EXAMPLES / "astrolabe.svg").read_text()), 20356)
-        self.assertEqual(count((EXAMPLES / "astrolabe.vela").read_text()), 961)
-        self.assertEqual(count((BENCH / "optimized/astrolabe.vela").read_text()), 863)
-        self.assertEqual(count((EXAMPLES / "orbit.svg").read_text()), 121246)
-        self.assertEqual(count((EXAMPLES / "orbit.vela").read_text()), 653)
-        self.assertEqual(count((BENCH / "optimized/orbit.vela").read_text()), 609)
-        self.assertLessEqual(count((ROOT / "docs/model-guide.md").read_text().rstrip("\r\n")), 1000)
+        original = (FIXTURES / "08-pelican-import.svg").read_text(encoding="utf-8")
+        self.assertEqual(count(original), 11274)
+        for name, svg_tokens, source_tokens, compact_tokens in (
+            ("pelican", 51912, 6998, 6195),
+            ("astrolabe", 20356, 961, 863),
+            ("orbit", 121246, 653, 609),
+        ):
+            with self.subTest(name=name):
+                source = (EXAMPLES / f"{name}.vela").read_text(encoding="utf-8")
+                svg = (EXAMPLES / f"{name}.svg").read_text(encoding="utf-8")
+                self.assertEqual(count(svg), svg_tokens)
+                self.assertEqual(count(source), source_tokens)
+                self.assertEqual(count(format_source(source, compact=True)), compact_tokens)
+        guide = (ROOT / "docs/model-guide.md").read_text(encoding="utf-8").rstrip("\r\n")
+        self.assertLessEqual(count(guide), 1000)
         self.assertEqual(meta["library"], "tiktoken/0.14.0")
 
     def test_all_passes(self):
         count, _ = tokenizer("o200k_base")
-        text = (BENCH / "fixtures/08-pelican-import.vela").read_text()
+        text = (FIXTURES / "08-pelican-import.vela").read_text(encoding="utf-8")
         report = []
         short = optimize(text, report=report)
-        self.assertEqual(short, (BENCH / "optimized/08-pelican-import.vela").read_text())
+        self.assertEqual(count(short), 9070)
         self.assertEqual({r["pass"] for r in report}, {"string", "macro", "attributes", "sequence"})
         self.assertTrue(all(r["saved"] > 0 for r in report))
         self.assertEqual(
@@ -234,12 +240,28 @@ class BenchmarkTests(unittest.TestCase):
         self.assertIn("function next", optimize(stateful))
 
     def test_generation_mock_and_dry_run(self):
-        args = ["bench", "generate", "--config", str(BENCH / "api.json")]
         with TemporaryDirectory() as directory:
+            config = Path(directory) / "config.json"
+            settings = {
+                "endpoint": "https://example.invalid",
+                "api_key_env": "VELA_TEST_KEY",
+                "model": "mock",
+                "settings": {},
+                "max_repairs": 1,
+                "conditions": ["SVG", "G0", "G1", "G2", "G3"],
+                "rules": str(ROOT / "docs/model-guide.md"),
+                "example": str(EXAMPLES / "ball.vela"),
+                "spec": str(ROOT / "docs/spec.md"),
+                "encoding": "o200k_base",
+            }
+            config.write_text(json.dumps(settings), encoding="utf-8")
             task = Path(directory) / "task.jsonl"
             out = Path(directory) / "out.jsonl"
             task.write_text('{"case_id":"x","prompt":"test"}\n')
-            args += ["--out", str(out), "--tasks", str(task)]
+            args = [
+                "bench", "generate", "--config", str(config),
+                "--out", str(out), "--tasks", str(task),
+            ]
             with patch("vela.generation.request") as request, redirect_stdout(StringIO()):
                 self.assertEqual(main(args), 0)
                 request.assert_not_called()
@@ -247,6 +269,7 @@ class BenchmarkTests(unittest.TestCase):
                 all(row["api_usage"] is None and row["repair_count"] is None for row in lines(out))
             )
             guides = {row["guide_variant"]: row["guide_sha256"] for row in lines(out)}
+            self.assertCountEqual(guides, settings["conditions"])
             for variant, name in (("G1", "model-guide.md"), ("G3", "spec.md")):
                 expected = (ROOT / "docs" / name).read_text(encoding="utf-8").rstrip("\r\n")
                 self.assertEqual(guides[variant], sha(expected.encode()))
@@ -270,7 +293,7 @@ class BenchmarkTests(unittest.TestCase):
                 }
 
             with (
-                patch.dict("os.environ", {"OPENAI_API_KEY": "test-only"}),
+                patch.dict("os.environ", {"VELA_TEST_KEY": "test-only"}),
                 patch("vela.generation.request", side_effect=reply),
                 redirect_stdout(StringIO()),
             ):

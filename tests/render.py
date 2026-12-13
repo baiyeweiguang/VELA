@@ -12,13 +12,12 @@ from pathlib import Path
 from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
-from vela import compile_svg, format_source
+from vela import compile_svg, format_source, optimize
 from vela.importer import equivalent
+from vela.token_count import asset
 
-from .examples import EXAMPLE_OPTIONS, EXAMPLES
+from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES
 
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "benchmarks" / "fixtures"
 # Timeline seconds, click target at the last sample, optional viewport size.
 IMPORT_CASES = {
     "01-basics": ([0], None),
@@ -247,10 +246,10 @@ class RenderTest(unittest.TestCase):
                     originals[name] = expected
                 pretty = sources[name].read_bytes().decode()
                 variants = {"pretty": pretty, "compact": format_source(pretty, True)}
-                if name in IMPORT_CASES or name in ("pelican", "astrolabe", "orbit", "visibility"):
-                    variants["optimized"] = (
-                        (ROOT / "benchmarks" / "optimized" / f"{name}.vela").read_bytes().decode()
-                    )
+                if asset("o200k_base").is_file() and (
+                    name in IMPORT_CASES or name in ("pelican", "astrolabe", "orbit", "visibility")
+                ):
+                    variants["optimized"] = optimize(variants["compact"], seed=42)
                 hashes = {}
                 captured = {}
                 for variant, source in variants.items():

@@ -81,11 +81,8 @@ python -m pip wheel --no-deps --wheel-dir wheelhouse ./native
 VELA_3D_BACKEND=python python -m unittest discover -v
 VELA_3D_BACKEND=cpp python -m unittest discover -v
 VELA_3D_BACKEND=cpp python -m tests.render
-python benchmarks/compile_3d.py --out .cache/compile-3d.json
 ```
 
-以上环境变量写法适用于 Bash。PowerShell 中先运行 `$env:VELA_3D_BACKEND = "cpp"` 或设置为 `"python"`，再分别运行相应的 Python 命令。浏览器对照和可选分词测试所需依赖见[编译器使用说明](usage.md)。性能脚本只需主包和 Release 扩展。
+以上环境变量写法适用于 Bash。PowerShell 中先运行 `$env:VELA_3D_BACKEND = "cpp"` 或设置为 `"python"`，再分别运行相应的 Python 命令。浏览器对照和可选分词测试所需依赖见[编译器使用说明](usage.md)。
 
 [跨平台 CI](../.github/workflows/native-3d.yml) 分开验证纯 Python 环境与安装后的扩展。原生矩阵包含 Windows x64、Linux x86-64 和 macOS 两种架构，各构建 CPython 3.10、3.12 的 wheel。Linux CI 目标为 manylinux_2_28，macOS 部署目标为 14.0。每个系统和 Python 版本组合独立运行测试，逐字节检查示例 SVG，并比较同机两种后端的输出、动画、步骤事件和预算计数。
-
-本次在 Linux 上的测量结果、平台验证范围及限制见[三维性能与一致性报告](../benchmarks/native-3d.md)。

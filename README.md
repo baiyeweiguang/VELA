@@ -65,7 +65,7 @@ svg "-120 -165 240 180" {
 
 <a href="examples/pelican.svg"><img src="examples/pelican.svg" alt="戴红围巾的白鹈鹕骑着红色自行车沿海岸前进，远处有灯塔和海鸟" width="600"></a>
 
-[查看 VELA 源码](examples/pelican.vela) · [播放 SVG 动画](examples/pelican.svg) · [查看紧凑版](benchmarks/optimized/pelican.vela)
+[查看 VELA 源码](examples/pelican.vela) · [播放 SVG 动画](examples/pelican.svg)
 
 这段动画每 8 秒循环一次。鹈鹕的两条腿共用一个 `pose` 函数，两个脚踏相差半圈。编译器每圈采样 48 次，根据脚踏位置和固定的腿长计算膝盖与脚踝的坐标，生成腿部运动的关键帧。围巾的形变由 `ribbon` 函数按波形生成。
 
@@ -73,7 +73,7 @@ svg "-120 -165 240 180" {
 
 <a href="examples/astrolabe.svg"><img src="examples/astrolabe.svg" alt="深蓝星空中，青绿、蓝紫和金色曲线交织成三层花瓣，在金色刻度环内旋转" width="520"></a>
 
-[查看 VELA 源码](examples/astrolabe.vela) · [播放 SVG 动画](examples/astrolabe.svg) · [查看紧凑版](benchmarks/optimized/astrolabe.vela)
+[查看 VELA 源码](examples/astrolabe.vela) · [播放 SVG 动画](examples/astrolabe.svg)
 
 三层花盘共用一个 `plate` 宏。每层只需指定颜色、半径、花瓣数和转角。编译器为 28 片花瓣生成 252 条贝塞尔路径，再按角度排布 120 个刻度。浏览器播放三组 `animateTransform` 动画，24 秒后花盘回到初始图案。
 
@@ -81,7 +81,7 @@ svg "-120 -165 240 180" {
 
 <a href="examples/orbit.svg"><img src="examples/orbit.svg" alt="相机环绕青色正二十面体，两条金色轨道随视角变化被遮住或显现" width="580"></a>
 
-[查看 VELA 源码](examples/orbit.vela) · [播放 SVG 动画](examples/orbit.svg) · [查看紧凑版](benchmarks/optimized/orbit.vela)
+[查看 VELA 源码](examples/orbit.vela) · [播放 SVG 动画](examples/orbit.svg)
 
 在 `!space3d` 中，12 个顶点和 20 个三角面构成正二十面体，两条金色轨道各用一个 `circle` 描述。`!orbit 360 dur=8s samples=120;` 让相机在 8 秒内环绕一周。编译器逐帧计算投影和遮挡，用椭圆弧画出轨道的可见部分，生成浏览器可直接播放的 SVG 动画。
 
@@ -91,15 +91,13 @@ svg "-120 -165 240 180" {
 
 | 作品 | 直写 SVG | 可读版 VELA | Token 差值 | 相对变化 | 紧凑版 VELA |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 海风顺行 | 8,353 | [6,998](examples/pelican.vela) | -1,355 | **-16.22%** | [6,195](benchmarks/optimized/pelican.vela) |
-| 星轨花盘 | 3,821 | [961](examples/astrolabe.vela) | -2,860 | **-74.85%** | [863](benchmarks/optimized/astrolabe.vela) |
-| Orbit | 6,124 | [653](examples/orbit.vela) | -5,471 | **-89.34%** | [609](benchmarks/optimized/orbit.vela) |
+| 海风顺行 | 8,353 | [6,998](examples/pelican.vela) | -1,355 | **-16.22%** | 6,195 |
+| 星轨花盘 | 3,821 | [961](examples/astrolabe.vela) | -2,860 | **-74.85%** | 863 |
+| Orbit | 6,124 | [653](examples/orbit.vela) | -5,471 | **-89.34%** | 609 |
 
-用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释和空白。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版 VELA 仅供参考。
+用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释和空白。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
 
 两种实现的画面和运动细节有差异。例如，Orbit 的直写 SVG 用二维关键帧近似多面体的旋转和轨道遮挡，VELA 则直接描述三维模型和相机运动。这组数字只比较三对源码的长度，不能据此推算同等画质下的普遍节省比例。
-
-[查看历史基准报告中的四套词表、逐例计数与渲染验证](benchmarks/README.md)
 
 ## 快速开始
 

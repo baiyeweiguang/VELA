@@ -1,8 +1,0 @@
-{"case_id": "01-basics", "svg": "fixtures/01-basics.svg", "pretty": "fixtures/01-basics.vela"}
-{"case_id": "02-smil", "svg": "fixtures/02-smil.svg", "pretty": "fixtures/02-smil.vela"}
-{"case_id": "03-css", "svg": "fixtures/03-css.svg", "pretty": "fixtures/03-css.vela"}
-{"case_id": "04-text-foreign", "svg": "fixtures/04-text-foreign.svg", "pretty": "fixtures/04-text-foreign.vela"}
-{"case_id": "05-filter", "svg": "fixtures/05-filter.svg", "pretty": "fixtures/05-filter.vela"}
-{"case_id": "06-script", "svg": "fixtures/06-script.svg", "pretty": "fixtures/06-script.vela"}
-{"case_id": "07-ball", "svg": "fixtures/07-ball.svg", "pretty": "fixtures/07-ball.vela"}
-{"case_id": "08-pelican-import", "svg": "fixtures/08-pelican-import.svg", "pretty": "fixtures/08-pelican-import.vela"}

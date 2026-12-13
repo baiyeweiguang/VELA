@@ -66,7 +66,7 @@ jobs:
           # cibuildwheel installs the repaired extension into a fresh venv.
           # Only test data is copied to the temporary test directory.
           CIBW_BEFORE_TEST: 'python -m pip install "{project}"'
-          CIBW_TEST_SOURCES: "tests examples benchmarks docs README.md"
+          CIBW_TEST_SOURCES: "tests examples docs README.md"
           CIBW_TEST_COMMAND: >-
             python -I -c "import _vela_native3d as native;
             from pathlib import Path; from vela import Compiler;

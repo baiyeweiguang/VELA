@@ -186,20 +186,50 @@ except VelaError as error:
 
 ## 测试与复现
 
-下面的命令以当前实现和文档重新测量，将结果写入 `.cache/bench/`，保留 [历史基准报告](../benchmarks/README.md) 和配套记录。
+在仓库根目录运行以下命令，检查语言行为、示例的 SVG 结构和浏览器渲染。词表和渲染记录保存在本机的 `.cache/` 目录中。
 
 ```bash
 python -m pip install '.[bench,render]'
 python -m vela bench prepare
 python -m unittest discover -v
-mkdir -p .cache/bench
-VELA_RENDER_EVIDENCE=.cache/bench/render.json python -m tests.render
-python -m vela bench repr --manifest benchmarks/pairs.jsonl --render-evidence .cache/bench/render.json --out .cache/bench/repr.jsonl
-python -m vela bench repr --manifest benchmarks/programs.jsonl --render-evidence .cache/bench/render.json --out .cache/bench/programs.jsonl
-python -m vela bench generate --config benchmarks/api.json --tasks benchmarks/tasks.jsonl --out .cache/bench/dry-run.jsonl
-python benchmarks/export_csv.py .cache/bench
+python -m tests.render
 ```
 
-`bench repr` 和 `bench generate` 在验证 VELA 时固定初始种子为 42，记录在 `compiler_seed` 字段。模型采样参数单独配置。`bench repr` 比较导入样本和原创程序各自的表示成本。`bench generate` 默认只构造离线请求，记录各条件下的输入摘要和指南 Token 数。SVG 与 G0 不含指南，G1 使用[模型生成指南](model-guide.md)，G2 追加[固定示例](../benchmarks/g2.vela)，G3 只读取[完整语言规范](spec.md)。读取文档时去除末尾换行。实际发送请求需要显式添加 `--live` 并设置[配置文件](../benchmarks/api.json)指定的环境变量。
-
 Node.js 用于计算结果对照，包含 `groupBy` 的测试需要 Node.js 22 或更高版本。浏览器测试优先使用系统 Chromium，也可预先运行 `python -m playwright install chromium`。缺少 Node.js 或词表时，相关单元测试标为跳过。渲染测试仅加载已审查的项目样例并拦截外部请求。
+
+### 自定义评测
+
+`bench repr` 读取本地 JSONL 清单，每行描述一个样例。文件路径相对于清单所在目录。比较手写程序时提供 `program`，测量从 SVG 导入的结果时省略它。以下示例将清单和结果放在仓库根目录的 `.cache/` 中。
+
+```bash
+echo '{"case_id":"orbit","program":"../examples/orbit.vela","svg":"../examples/orbit.svg"}' > .cache/cases.jsonl
+python -m vela bench repr --manifest .cache/cases.jsonl --out .cache/repr.jsonl
+```
+
+若需记录逐帧验证结果，运行 `python -m tests.render` 时设置环境变量 `VELA_RENDER_EVIDENCE=.cache/render.json`，再给 `bench repr` 添加 `--render-evidence .cache/render.json`。湖心亭的参考 SVG 使用两位投影精度，在清单中增加 `"projection_digits": 2`。
+
+`bench generate` 接受本地模型配置和任务清单。任务每行包含 `case_id`、`prompt` 和可选的 `images` 路径数组。配置中的 `rules`、`example`、`spec` 是相对于配置文件的路径，分别指向[模型生成指南](model-guide.md)、自选示例和[完整语言规范](spec.md)。
+
+```json
+{
+  "encoding": "o200k_base",
+  "conditions": ["SVG", "G0", "G1", "G2", "G3"],
+  "rules": "../docs/model-guide.md",
+  "example": "../examples/ticks.vela",
+  "spec": "../docs/spec.md",
+  "model": "your-model",
+  "settings": {"temperature": 0},
+  "max_repairs": 1,
+  "endpoint": "https://example.org/v1/chat/completions",
+  "api_key_env": "VELA_API_KEY"
+}
+```
+
+将上述配置保存为 `.cache/config.json`，即可离线检查请求。
+
+```bash
+echo '{"case_id":"clock","prompt":"画一个有 60 根刻度的钟面。"}' > .cache/tasks.jsonl
+python -m vela bench generate --config .cache/config.json --tasks .cache/tasks.jsonl --out .cache/dry-run.jsonl
+```
+
+SVG 与 G0 不含指南，G1 使用模型生成指南，G2 追加示例，G3 只读取完整语言规范。实际发送请求前，需设置模型名、服务地址及配置指定的环境变量，并显式添加 `--live`。两条评测命令编译 VELA 时都使用初始种子 42，模型采样参数单独配置。
