@@ -58,6 +58,29 @@ python -m vela compile examples/west-lake.vela --projection-digits 2 -o west-lak
 
 `compile`、`check` 和 `steps` 接受 `--projection-digits N`，范围为 0 至 6，默认 6。Python 接口可用 `compile_svg(source, projection_digits=3)`。它只对输出的三维投影坐标取舍，不降低裁剪和深度计算精度，也不改写普通二维 SVG、描边宽度或关键帧时间。低精度可能让极短线段重合或消失。可从 3 位开始比较，在小范围 `viewBox`、精细线条或高倍放大时保留 6 位。
 
+## 压缩 SVG 动画
+
+`compile`、`check` 和 `steps` 可用 `-O` 选择 SVG 输出优化级别。Python 和 C++ 后端共用这一步。要压缩 VELA 源码的 Token 数，见[精确优化](#精确优化)。
+
+```bash
+python -m vela compile examples/west-lake.vela --projection-digits 2 -O1 -o lake-compact.svg
+python -m vela compile examples/west-lake.vela --projection-digits 2 -O2 --visual-error 0.15 -o lake-smooth.svg --manifest lake.json
+```
+
+| 选项 | 适用场景 | 对输出的影响 |
+| --- | --- | --- |
+| `-O0`（默认） | 需要保留原有 SVG 结构和属性 | 关闭输出优化 |
+| `-O1` | 需要保留采样坐标与切帧时刻 | 在绝对、相对、水平和垂直路径命令之间选择短写法，压缩连续重复的关键帧，保留线性动画停顿的两端，合并重复绘制样式 |
+| `-O2` | 允许在采样点之间平滑运动 | 在 `-O1` 基础上按时间拟合顶点轨迹和连续运动的锚点，保留可见性和路径结构变化处的切换。部分离散轨道会变成分段线性动画 |
+
+默认只处理 `!space3d` 生成的图元。`--visual-error` 仅用于 `-O2`，取有限正数，默认 0.15。阈值按投影取舍后的原始采样时刻计算，单位是路径所在坐标系的用户单位。它不约束采样之间的画面、变换后的屏幕像素或抗锯齿差异。需要保持逐帧切换时选 `-O1`。
+
+手写二维折线也可显式添加 `--optimize-2d`。适用范围为绝对 `M`、`L`、`Z` 和省略 `L` 的坐标对，最多六位小数。路径可以是静态的，也可以只带一个等间隔、结构一致的线性 `animate d` 动画。曲线、自定 `keyTimes`、叠加动画等保持原样。
+
+样式复用会将部分绘制属性移入文档内的 `<style>`，并在图元上添加 `class`。仅在节省字节时启用。文档含脚本、样式表、现有类名、内联样式、事件处理器或 `foreignObject` 等内容时，跳过样式复用和手写二维路径优化。嵌入有外部 CSS 的页面或依赖 DOM 属性的程序应使用 `-O0`。
+
+Python 接口可写 `compile_svg(source, optimization=2, visual_error=0.15, optimize_2d=True)`。`--manifest` 的 `svg_optimization` 记录优化选项、处理的轨道数、拟合轨道数、优化前后的关键帧数、二维路径数和样式节省字节数。全局处理在 `document` 事件前完成，输出以最后一次快照为准。优化过程也计入编译预算。
+
 ## 命令行与诊断
 
 ```bash

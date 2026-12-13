@@ -133,6 +133,31 @@ class RenderTest(unittest.TestCase):
         finally:
             page.close()
 
+    def test_optimized_orbit_and_visibility(self):
+        source = """!vela 0.3;
+        svg "0 0 100 100" width=100 height=100 {
+          rect 0 0 100 100 fill=#e0e0ee;
+          !space3d {
+            !intrinsic ortho 10 10 50 50;
+            !orbit 360 samples=64 dur=4s repeatCount=1;
+            rect -1 -2 0 2 4 fill=navy;
+            for(let i=0;i<8;i++){
+              line -3 $(i*.4-1.4) -1 3 $(i*.4-1.4) -1 stroke=#ffbc11 stroke-width=2;
+            }
+          }
+        }"""
+        times = [0, 0.5001, 0.9376, 1.0001, 1.0626, 2.0001, 3.0001, 3.9376, 4.01]
+        original = self.capture(compile_svg(source), times, None, (100, 100))
+        for level in (1, 2):
+            svg = compile_svg(source, optimization=level)
+            self.assertIn(b"<style>", svg)
+            rendered = self.capture(svg, times, None, (100, 100))
+            for t in times:
+                diff = ImageChops.difference(original[t], rendered[t]).convert("L")
+                # Include antialiased edges, immediately before and after clipping.
+                mean = sum(i * n for i, n in enumerate(diff.histogram())) / 10000
+                self.assertLess(mean, 0.05 if level == 1 else 1.5, (level, t))
+
     def test_partial_line_occlusion(self):
         # One segment pierces the surface and continues beyond its edge.
         line = "line -4 0 -1 4 0 1 stroke=#00b6ac stroke-width=6;"

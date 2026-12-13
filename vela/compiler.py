@@ -20,6 +20,7 @@ from .runtime import RANDOM_ALGORITHM, Jump, Runtime
 from .serializer import ATTRIBUTE, _markup, serialize
 from .space import Scene, SpaceContext
 from .structure import declaration, element
+from .svg_output import finish_svg
 from .values import decimal
 
 VERSION = "0.3"
@@ -81,10 +82,29 @@ class Compiler(Runtime):
     def __init__(
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
+        optimization=0, visual_error=None, optimize_2d=False,
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
             raise ValueError("projection_digits 需要 0 到 6 的整数")
+        if type(optimization) is not int or optimization not in (0, 1, 2):
+            raise ValueError("optimization 需要 0、1 或 2")
+        if visual_error is not None:
+            if optimization != 2:
+                raise ValueError("--visual-error 仅适用于 -O2")
+            if type(visual_error) not in (int, float) or not 0 < visual_error <= sys.float_info.max:
+                raise ValueError("visual_error 需要有限正数")
+        if type(optimize_2d) is not bool or (optimize_2d and not optimization):
+            raise ValueError("--optimize-2d 需要 -O1 或 -O2")
+        self.optimize_2d = optimize_2d
+        self.optimization = optimization
+        self.visual_error = (float(visual_error) if visual_error is not None
+                             else 0.15 if optimization == 2 else None)
+        self.projected = []
+        self.svg_stats = {
+            "tracks": 0, "fitted_tracks": 0, "input_keys": 0, "output_keys": 0,
+            "style_rules": 0, "style_bytes_saved": 0, "paths_2d": 0,
+        }
         self.projection_digits = projection_digits
         self.vm = {"requested": select_backend(backend), "used": None}
         self.backend3d = Backend3D(backend3d, profile3d)
@@ -235,7 +255,10 @@ class Compiler(Runtime):
         nodes = render(self, scene)
         start = perf_counter() if timings else 0
         for node in nodes:
+            before = len(node.attributes)
             reconcile(node, sink.actual)
+            for attr in node.attributes[before:]:
+                self.reserve(attr.offset, len(attr.name) + len(attr.value) + 4)
             batch.nodes.append(node)
         self.camera, self.lens = scene.camera, scene.lens
         self.commit(sink, batch, "!space3d", stmt.at)
@@ -355,6 +378,9 @@ class Compiler(Runtime):
                     raise VelaError(len(self.source), "缺少 svg 根元素", "E_XML")
                 if self.strict_refs and self.warnings:
                     raise self.warnings[0]
+                if self.projected or self.optimize_2d:
+                    root = next(n for n in self.document.nodes if isinstance(n, Element))
+                    finish_svg(self, root)
             output = serialize(self.document)
             if len(output) > self.limits.output:
                 raise VelaError(len(self.source), "超出 SVG 字节预算", "E_BUDGET")
@@ -377,6 +403,10 @@ class Compiler(Runtime):
         return {
             "syntax": self.version,
             "projection_digits": self.projection_digits,
+            "svg_optimization": {
+                "level": self.optimization, "visual_error": self.visual_error,
+                "optimize_2d": self.optimize_2d, **self.svg_stats,
+            },
             "backend": BACKEND if self.vm["used"] != "cpp" else f"vela-cpp-vm/{self.vm['version']}",
             "vm": self.vm.copy(),
             "backend3d": self.backend3d.manifest(),

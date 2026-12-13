@@ -15,6 +15,7 @@ from .occlusion import Face, Tree, Visibility, bounds
 from .paths import compact, fmt, outlines, xy
 from .serializer import ATTRIBUTE, TEXT
 from .space import Shape
+from .tracks import optimize_track, static_path
 
 
 def boundary(vm, pieces, at):
@@ -215,6 +216,17 @@ def make_node(vm, shape, name, attrs, children=None):
 
 def animation(vm, shape, orbit, attr, values, continuous):
     at = shape.at
+    if vm.optimization:
+        track = optimize_track(vm, at, attr, values, continuous)
+        attrs = {"attributeName": attr, "dur": orbit.duration, "repeatCount": orbit.repeat}
+        if orbit.repeat != "indefinite":
+            attrs["fill"] = "freeze"
+        attrs["values"] = vm.join(track.values, ";", at)
+        if track.discrete:
+            attrs["calcMode"] = "discrete"
+        if track.times:
+            attrs["keyTimes"] = vm.join(track.times, ";", at)
+        return make_node(vm, shape, "animate", attrs)
     attrs = {
         "attributeName": attr,
         "dur": orbit.duration,
@@ -276,7 +288,12 @@ def channel(vm, shape, key, values, orbit, continuous):
             attrs.update(values[0])
         else:
             track("d", [v or "M0 0" for v in values])
-    return make_node(vm, shape, name, attrs, children)
+    if vm.optimization and name == "path":
+        attrs["d"] = static_path(vm, shape.at, attrs["d"])
+    node = make_node(vm, shape, name, attrs, children)
+    if vm.optimization:
+        vm.projected.append(node)
+    return node
 
 
 def interpolable(paths):

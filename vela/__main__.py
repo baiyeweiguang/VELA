@@ -92,6 +92,12 @@ def arguments(argv):
                 "--projection-digits", type=int, choices=range(7), default=6,
                 help="三维投影坐标保留的小数位数，默认 6",
             )
+            p.add_argument("-O", "--optimization", type=int, choices=(0, 1, 2), default=0,
+                           help="三维 SVG 输出优化，0 保留原输出，1 紧凑编码，2 自适应插值")
+            p.add_argument("--visual-error", type=float,
+                           help="-O2 投影顶点拟合阈值，单位为画布坐标，默认 0.15")
+            p.add_argument("--optimize-2d", action="store_true",
+                           help="同时优化简单二维折线及其等间隔线性 d 动画，需 -O1 或 -O2")
             p.add_argument("--manifest")
             for field in fields(Limits):
                 p.add_argument(
@@ -158,12 +164,23 @@ def build(args, text, filename):
             path = args.snapshot_dir / f"{snapshots:06d}.svg"
             atomic(path, serialize(doc))
             event["snapshot"] = str(path)
+        if (
+            args.snapshot_dir and event["kind"] == "document"
+            and (vm.svg_stats["style_rules"] or vm.svg_stats["paths_2d"])
+        ):
+            # Document-wide passes need the full tree. Keep the last snapshot in sync.
+            path = args.snapshot_dir / f"{snapshots:06d}.svg"
+            atomic(path, serialize(doc))
+            event["snapshot"] = str(path)
         print(json.dumps(event, ensure_ascii=False), flush=True)
 
     vm = Compiler(
         text,
         strict_refs=args.strict_refs,
         projection_digits=args.projection_digits,
+        optimization=args.optimization,
+        visual_error=args.visual_error,
+        optimize_2d=args.optimize_2d,
         backend=args.backend,
         backend3d=args.backend3d,
         seed=args.seed,
