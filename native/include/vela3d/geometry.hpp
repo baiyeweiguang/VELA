@@ -33,7 +33,7 @@ struct Budget;
 
 [[nodiscard]] double positive_mod(double x, double modulus);
 [[nodiscard]] double norm(double x, double y, double z = 0.0);
-[[nodiscard]] Camera orbit(const Camera& camera, double degrees);
+[[nodiscard]] Camera orbit(const Camera& camera, Rotation rotation);
 
 [[nodiscard]] std::optional<Interval> interval(
     const Vec& a, const Vec& b, std::span<const Plane> planes,

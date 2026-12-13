@@ -25,6 +25,7 @@ from .geometry import (
     vector,
 )
 from .model import VelaError
+from .rotation import sincos
 
 DEFAULT_DISTANCE = 10.0
 DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9
@@ -325,14 +326,10 @@ def geometry(kind, values, attrs, vm, at):
             raise invalid(at, "半径必须为正")
         n = count(attrs.pop("segments"), 3, 4096, at)
         vm.charge(at, n, n * 128)
-        vertices = [
-            (
-                x + rx * math.cos(math.tau * i / n),
-                y + ry * math.sin(math.tau * i / n),
-                z,
-            )
-            for i in range(n)
-        ]
+        vertices = []
+        for i in range(n):
+            s, c = sincos(math.tau * i / n)
+            vertices.append((x + rx * c, y + ry * s, z))
     ring = tuple(range(len(vertices)))
     return vertices, [ring], [ring + (0,)]
 

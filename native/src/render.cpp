@@ -203,14 +203,14 @@ Frame render_frame(Scene& scene, const Camera& camera, Budget& budget) {
 
 Result render_scene(Scene& scene, Budget& budget) {
     Result result;
-    const auto n = scene.orbit ? scene.orbit->samples : 0;
+    const auto n = scene.orbit ? scene.orbit->rotations.size() : 0;
     for (std::size_t i = 0; i <= n; ++i) {
         budget.frame = i;
         if (i && i == n && std::fmod(scene.orbit->angle, 360.0) == 0.0) {
             result.frame_refs.push_back(0);
             break;
         }
-        const auto camera = i ? orbit(scene.camera, scene.orbit->angle * i / n) : scene.camera;
+        const auto camera = i ? orbit(scene.camera, scene.orbit->rotations[i - 1]) : scene.camera;
         result.frame_refs.push_back(result.frames.size());
         result.frames.push_back(render_frame(scene, camera, budget));
     }

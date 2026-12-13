@@ -9,9 +9,10 @@ from dataclasses import asdict
 from time import perf_counter
 
 from .model import VelaError
+from .rotation import rotation
 
 MODULE = "_vela_native3d"
-API_VERSION = 1
+API_VERSION = 2
 BACKENDS = ("auto", "python", "cpp")
 
 
@@ -61,10 +62,17 @@ def pack(scene):
             any("url(" in shape.style.get(k, "") for k in ("fill", "stroke")),
         ))
     camera, lens, orbit = scene.camera, scene.lens, scene.orbit
+    motion = None
+    if orbit:
+        # At most 2048 pairs per scene. Frame zero uses the original camera.
+        rotations = [
+            rotation(orbit.angle * i / orbit.samples) for i in range(1, orbit.samples + 1)
+        ]
+        motion = (orbit.angle, rotations)
     return {
         "camera": (camera.eye, camera.target, camera.up, camera.near, camera.far),
         "lens": (lens.fx, lens.fy, lens.cx, lens.cy, lens.ortho),
-        "orbit": (orbit.angle, orbit.samples) if orbit else None,
+        "orbit": motion,
         "viewport": scene.viewport,
         "paints": len(paints),
         "shapes": shapes,

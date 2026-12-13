@@ -4,6 +4,8 @@ import math
 import re
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
+from .rotation import sincos
+
 UNDEFINED = object()
 UNSET = object()
 NAN = float("nan")
@@ -272,6 +274,10 @@ def math_call(name, args):
         power_of_two, remainder = divmod(exponent, 3)
         root = (mantissa * (1 << remainder)) ** (1 / 3)
         return math.copysign(math.ldexp(root, power_of_two), x)
+    if name == "sin":
+        return sincos(x)[0]
+    if name == "cos":
+        return sincos(x)[1]
     if name == "hypot":
         return math.hypot(*args)
     if name in ("log", "log2", "log10") and x == 0:

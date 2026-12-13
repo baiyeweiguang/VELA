@@ -23,7 +23,8 @@ class BindingTests(unittest.TestCase):
         self.scene = {
             "camera": ((0, 0, 4), (0, 0, 0), (0, 1, 0), 0.01, 1e9),
             "lens": (10, 10, 50, 50, False),
-            "viewport": None, "orbit": (360, 4), "paints": 0, "shapes": [self.line],
+            "viewport": None, "paints": 0, "shapes": [self.line],
+            "orbit": (360, [(1, 0), (0, -1), (-1, 0), (0, 1)]),
         }
 
     def render(self, cancel=None):
@@ -50,6 +51,7 @@ class BindingTests(unittest.TestCase):
 
         def clear_original():
             self.line[1].clear()
+            self.scene["orbit"][1].clear()
             self.scene.clear()
             return False
 
@@ -79,7 +81,11 @@ class BindingTests(unittest.TestCase):
     def test_invalid_scene_options(self):
         for key, value in (
             ("camera", ()), ("lens", (1, 1, math.inf, 0, False)),
-            ("orbit", (360, 2049)), ("viewport", (0, 0, 0, 1)),
+            ("viewport", (0, 0, 0, 1)), ("orbit", (360, 4)),
+            ("orbit", (360, [(0, 1)])), ("orbit", (360, [(0, 1)] * 2049)),
+            ("orbit", (360, [(math.nan, 0), (0, 1)])),
+            ("orbit", (360, [(0, 2), (0, 1)])),
+            ("orbit", (360, [(0,), (0, 1)])),
         ):
             old = self.scene[key]
             self.scene[key] = value

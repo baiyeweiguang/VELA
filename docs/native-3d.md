@@ -12,7 +12,7 @@ python -m pip install ./native
 python -m vela compile examples/orbit.vela --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
-第二条命令从源代码构建扩展。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
+第二条命令从源代码构建扩展。当前主包使用 `vela-svg-native` 0.1.1 的场景接口。已安装 0.1.0 的环境也需要重新执行这条命令。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
 
 源码构建需要 Python 开发头文件、CMake 3.18 以上版本和支持 C++20 的编译器与标准库。pip 的隔离构建会安装 scikit-build-core 和 pybind11，并按需安装 CMake 与 Ninja。
 
@@ -55,12 +55,14 @@ print(info["counters"], info["timings"])
 | 阶段 | 工作内容 |
 | --- | --- |
 | `collect` | Python 依次执行空间块内的 VELA 程序，完成参数校验、世界变换、光照着色、样式和来源记录。随机数与宏只在收集阶段执行一次。 |
-| `pack` | 每个空间块调用一次 `render_scene`。绑定检查类型、索引、范围和复制上限，把数值与拓扑复制到 C++ 自有缓冲区。 |
+| `pack` | 每个空间块调用一次 `render_scene`。相机环绕最多传入 2,048 组正弦和余弦系数。绑定检查类型、索引、范围和复制上限，把数值与拓扑复制到 C++ 自有缓冲区。 |
 | `kernel` | 计算所有相机采样、透视或正交投影、裁剪、BVH 遮挡候选、线段与面片可见性、解析椭圆与可见弧、边界连接、简化和坐标格式化。 |
 | `unpack` | 把已格式化的路径、锚点、解析图元属性及帧索引转换为原有的输出通道。 |
 | `assemble` | Python 按原顺序生成元素和 ID、处理样式与引用、选择连续或离散动画、提交整个空间块。 |
 
 Python 后端复用相同的收集和装配逻辑，`pack`、`unpack` 均为零。五个阶段的和是三维耗时。解析源码、空间块外的 VELA 计算以及最终 XML 序列化等也计入端到端耗时。
+
+`Math.sin`、`Math.cos`、三维旋转和环绕相机共用定点角度约简和统一的舍入顺序。相机系数随场景一次性传入，C++ 在内核中构造各帧的相机和投影。其他超越函数仍可能受平台数学库的末位舍入影响。
 
 原生内核串行运行，计算期间释放 GIL。长循环定期短暂获取 GIL 检查 Python 信号和取消回调，单个静态帧内也能取消。取消返回 `E_BUDGET`，回调主动抛出的异常原样传播。步数、累计分配和字符串限制沿用原有计费规则。成功和失败都会回写已消费的计数。逻辑分配预算与进程实际内存峰值分开统计。
 
@@ -84,6 +86,6 @@ python benchmarks/compile_3d.py --out .cache/compile-3d.json
 
 以上环境变量写法适用于 Bash。PowerShell 中先运行 `$env:VELA_3D_BACKEND = "cpp"` 或设置为 `"python"`，再分别运行相应的 Python 命令。浏览器对照和可选分词测试所需依赖见[编译器使用说明](usage.md)。性能脚本只需主包和 Release 扩展。
 
-[跨平台 CI](../.github/workflows/native-3d.yml) 分开验证纯 Python 环境与安装后的扩展。原生矩阵包含 Windows x64、Linux x86-64 和 macOS 两种架构，各构建 CPython 3.10、3.12 的 wheel。Linux CI 目标为 manylinux_2_28，macOS 部署目标为 14.0。各平台数学库可能存在浮点末位差异，同机差分以输出字节、几何拓扑、动画与预算计数逐项比较。
+[跨平台 CI](../.github/workflows/native-3d.yml) 分开验证纯 Python 环境与安装后的扩展。原生矩阵包含 Windows x64、Linux x86-64 和 macOS 两种架构，各构建 CPython 3.10、3.12 的 wheel。Linux CI 目标为 manylinux_2_28，macOS 部署目标为 14.0。每个系统和 Python 版本组合独立运行测试，逐字节检查示例 SVG，并比较同机两种后端的输出、动画、步骤事件和预算计数。
 
 本次在 Linux 上的测量结果、平台验证范围及限制见[三维性能与一致性报告](../benchmarks/native-3d.md)。

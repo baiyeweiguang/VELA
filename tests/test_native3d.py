@@ -16,6 +16,7 @@ from xml.etree import ElementTree as ET
 from vela import Compiler, Limits, VelaError, compile_svg
 from vela.__main__ import main
 
+from .examples import EXAMPLES
 from .test_space import CUBE, ORTHO, PINHOLE, SEG, document, space
 
 EXTENSION = "_vela_native3d"
@@ -59,6 +60,7 @@ class BackendSelectionTests(unittest.TestCase):
             {"side_effect": OSError("missing shared library")},
             {"return_value": SimpleNamespace(API_VERSION=-1)},
             {"return_value": SimpleNamespace(API_VERSION=1)},
+            {"return_value": SimpleNamespace(API_VERSION=2)},
         ):
             with (
                 self.subTest(problem=problem),
@@ -122,6 +124,11 @@ class NativeParityTests(unittest.TestCase):
             runs[backend] = (out, vm.steps, vm.allocated, manifest["origins"], events)
         self.assertEqual(runs["python"], runs["cpp"])
         return out, info["counters"]
+
+    def test_orbit_reference_and_accounting(self):
+        out, counters = self.compare((EXAMPLES / "orbit.vela").read_text(encoding="utf-8"))
+        self.assertEqual(out, (EXAMPLES / "orbit.svg").read_bytes())
+        self.assertEqual(counters["frames"], 120)
 
     def test_large_limits_and_opt_in_timing(self):
         huge = 1 << 80

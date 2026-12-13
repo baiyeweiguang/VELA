@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <stdexcept>
 
 namespace vela3d {
@@ -50,9 +49,8 @@ Vec unit(const Vec& v, SourceId at) {
 }
 }  // namespace
 
-Camera orbit(const Camera& camera, double degrees) {
-    const double t = positive_mod(degrees, 360.0) * (std::numbers::pi / 180.0);
-    const double s = std::sin(t), c = std::cos(t);
+Camera orbit(const Camera& camera, Rotation rotation) {
+    const auto [s, c] = rotation;
     const Vec v = sub(camera.eye, camera.target);
     const auto& axis = camera.up;
     const Vec relative = add(add(mul(v, c), mul(cross(axis, v), s)),

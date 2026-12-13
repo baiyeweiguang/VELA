@@ -29,9 +29,10 @@ struct Lens {
     double fx, fy, cx, cy;
     bool ortho;
 };
+struct Rotation { double sine, cosine; };
 struct Orbit {
     double angle;
-    std::size_t samples;
+    std::vector<Rotation> rotations;
 };
 struct Oval { Vec center, a, b; };
 enum class Kind { line, polyline, polygon, mesh, rect, circle, ellipse, point, text };

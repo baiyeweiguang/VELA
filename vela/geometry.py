@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, replace
 
 from .model import VelaError
+from .rotation import rotation
 from .values import DECIMAL
 
 Vec = tuple[float, float, float]
@@ -71,8 +72,7 @@ def unit(v, at):
 
 
 def rotate(v, axis, angle):
-    t = math.radians(angle % 360)
-    s, c = math.sin(t), math.cos(t)
+    s, c = rotation(angle)
     return add(add(mul(v, c), mul(cross(axis, v), s)), mul(axis, dot(axis, v) * (1 - c)))
 
 

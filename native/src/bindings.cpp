@@ -162,15 +162,23 @@ Scene decode(const py::dict& data, int digits, Count storage) {
         require(b[2] > 0 && b[3] > 0, "invalid viewport");
         scene.viewport = b;
     }
+    Input input{storage};
     if (!data["orbit"].is_none()) {
         auto o = sequence(data["orbit"], 2);
-        auto samples = integer(o[1], 2048);
-        require(samples >= 2, "invalid orbit samples");
-        scene.orbit = Orbit{scalar(o[0]), static_cast<std::size_t>(samples)};
+        auto rotations = sequence(o[1]);
+        const auto samples = py::len(rotations);
+        require(samples >= 2 && samples <= 2048, "invalid orbit samples");
+        input.reserve(samples, sizeof(Rotation));
+        Orbit motion{scalar(o[0]), {}};
+        motion.rotations.reserve(samples);
+        for (auto pair : rotations) {
+            auto sc = sequence(pair, 2);
+            motion.rotations.push_back({scalar(sc[0], 1.0), scalar(sc[1], 1.0)});
+        }
+        scene.orbit = std::move(motion);
     }
     auto paints = integer(data["paints"], std::numeric_limits<std::size_t>::max());
     auto shapes = sequence(data["shapes"]);
-    Input input{storage};
     input.reserve(py::len(shapes), sizeof(Shape));
     scene.shapes.reserve(py::len(shapes));
     for (auto entry : shapes)
@@ -268,7 +276,7 @@ py::dict run(const py::dict& data, const py::dict& options,
 } // namespace
 
 PYBIND11_MODULE(_vela_native3d, m) {
-    m.attr("API_VERSION") = 1;
+    m.attr("API_VERSION") = 2;
     m.def("build_info", &build_info);
     m.def("render_scene", &run, py::arg("scene"), py::arg("options"),
           py::arg("state"), py::arg("cancel") = py::none());
