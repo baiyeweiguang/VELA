@@ -1,4 +1,4 @@
-!vela 0.2;
+!vela 0.3;
 macro panel(attrs={}) {
   rect 16 16 288 148 rx=16 ...attrs;
 }

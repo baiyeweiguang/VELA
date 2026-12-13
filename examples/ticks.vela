@@ -1,4 +1,4 @@
-!vela 0.2;
+!vela 0.3;
 macro ticks(n,radius) {
   for (let i=0;i<n;i++) {
     const length=i%5===0 ? 12 : 5;

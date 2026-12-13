@@ -1,4 +1,4 @@
-!vela 0.2;
+!vela 0.3;
 const route="M20 70Q120 -30 220 70";
 
 svg "0 0 240 100" width=240 height=100 {

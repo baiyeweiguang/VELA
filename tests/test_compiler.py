@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from xml.dom import Node, minidom
 
 from vela import Compiler, VelaError, compile_svg, parse
+from vela.compiler import VERSION
 from vela.model import SVG
 from vela.structure import SIGNATURES
 
@@ -41,6 +42,7 @@ class StructureTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 parser = Compiler(path.read_bytes().decode())
                 output = parser.compile()
+                self.assertEqual(parser.version, VERSION)
                 reference = path.with_suffix(".svg").read_bytes()
                 self.assertEqual(
                     tree(minidom.parseString(output)), tree(minidom.parseString(reference))

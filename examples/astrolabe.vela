@@ -1,4 +1,4 @@
-!vela 0.2;
+!vela 0.3;
 // Each plate turns through an integral number of petals per cycle.
 const palette=new Map(Object.entries({sea:0x59e1dc,sky:0x82a4ff,sun:0xffc578}));
 const color=name=>"#"+palette.get(name).toString(16).padStart(6,"0");

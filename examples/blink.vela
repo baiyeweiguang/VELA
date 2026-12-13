@@ -1,4 +1,4 @@
-!vela 0.2;
+!vela 0.3;
 const open="M-21 0C-11 -19 11 -19 21 0C11 19 -11 19 -21 0Z";
 const closed="M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z";
 const blink=[open,open,closed,closed];

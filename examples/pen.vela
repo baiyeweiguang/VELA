@@ -1,4 +1,4 @@
-!vela 0.2;
+!vela 0.3;
 const pen={fill:"none",stroke:"#197b92","stroke-width":2};
 svg "0 0 80 40" {
   circle 20 20 10 ...pen;
