@@ -23,11 +23,22 @@ python -m vela compile dots.vela -o dots.svg
 
 在浏览器中打开 `dots.svg`，可以看到三个从左到右逐渐变大的圆。
 
+## 选择计算后端
+
+`compile`、`check` 和 `steps` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
+
+```bash
+python -m pip install ./native
+python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --manifest pelican.json
+```
+
+`--backend` 控制表达式与程序执行，`--3d-backend` 单独控制三维投影。复现随机程序时，请对每次编译使用相同的 `--seed`。
+
 ## 编译三维图形
 
 0.3 编译器兼容 `!vela 0.2;`。使用[三维空间](spec.md#9-三维空间)时请写 `!vela 0.3;`。默认安装仅需 Python 标准库即可使用全部三维功能。
 
-可选的 [C++20 后端](native-3d.md)用于加速三维投影、网格消隐和相机动画。`compile`、`check` 和 `steps` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
+可选的 C++20 三维内核用于加速三维投影、网格消隐和相机动画。`compile`、`check` 和 `steps` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
 
 可以直接在 `!space3d` 中绘制。默认相机从 `(0,0,10)` 看向原点，主点居中，竖直视场角为 60°。修改视角时可单独写 `!camera 4 3 8;`。后续块沿用最近的相机和内参，写 `!camera; !intrinsic;` 可恢复默认配置。
 
@@ -113,6 +124,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和输出的摘要、输出字节数 |
 | `syntax`、`backend`、`platform`、`serialization` | 语言版本、计算后端、平台和序列化方式 |
+| `vm` | 计算后端的请求值 `requested` 和实际值 `used`。C++ 模式还记录扩展版本、已编译的语句块数和表达式数 |
 | `backend3d` | 请求和实际使用的三维后端、构建信息与内核计数。纯二维文件的 `used` 为 `null` |
 | `projection_digits` | 三维投影坐标输出的小数位数上限 |
 | `limits`、`steps`、`step_version` | 本次限制、执行步数和计数规则版本 |
@@ -180,7 +192,7 @@ except VelaError as error:
     print(error.diagnostic(short, "short.vela"))
 ```
 
-`Compiler` 和 `compile_svg` 均接受 `backend3d="cpp"`、`"python"` 或 `"auto"`。省略时遵循上述环境变量设置。`Compiler(source, profile3d=True)` 会在清单的 `backend3d.timings` 里记录各阶段的秒数。
+`Compiler`、`compile_svg` 和 `parse` 分别用 `backend` 选择计算后端、`backend3d` 选择三维后端。两个参数都接受 `"python"`、`"cpp"` 和 `"auto"`，省略时遵循上述环境变量和默认值。`Compiler(source, profile3d=True)` 会在清单的 `backend3d.timings` 里记录各阶段的秒数。
 
 每次构造一个 `Compiler` 实例。`on_step(event, document)` 在步骤处同步调用，传入当前文档。需要历史快照时请在回调内调用 `serialize(document)` 保存字节。`cancel` 返回真时终止。`Parser(source).parse()` 返回源语法树，`parse(source)` 返回执行后的 XML 树。
 

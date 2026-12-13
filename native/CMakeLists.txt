@@ -24,6 +24,14 @@ if(Python_VERSION VERSION_LESS "3.12")
     target_compile_definitions(vela3d_core PRIVATE VELA_PY_LEGACY_SUM=1)
 endif()
 
+pybind11_add_module(_vela_nativevm MODULE NO_EXTRAS
+    src/vm.cpp
+    src/vm_expr.cpp
+    src/vm_values.cpp
+    src/vm_flow.cpp
+    src/vm_call.cpp
+)
+target_include_directories(_vela_nativevm PRIVATE include)
 pybind11_add_module(_vela_native3d MODULE NO_EXTRAS src/bindings.cpp)
 target_link_libraries(_vela_native3d PRIVATE vela3d_core)
 target_compile_features(_vela_native3d PRIVATE cxx_std_20)
@@ -36,7 +44,7 @@ target_compile_definitions(_vela_native3d PRIVATE
     VELA3D_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
 )
 
-set_target_properties(vela3d_core _vela_native3d PROPERTIES
+set_target_properties(vela3d_core _vela_native3d _vela_nativevm PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
@@ -47,7 +55,7 @@ if(MSVC)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     set(fp_options -fno-fast-math -ffp-contract=off)
 endif()
-foreach(target IN ITEMS vela3d_core _vela_native3d)
+foreach(target IN ITEMS vela3d_core _vela_native3d _vela_nativevm)
     target_compile_options(${target} PRIVATE ${fp_options})
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8 /Zc:__cplusplus /bigobj)
@@ -67,4 +75,6 @@ endforeach()
 list(JOIN fp_options " " floating_point)
 target_compile_definitions(_vela_native3d PRIVATE VELA3D_FLAGS="${optimizer} ${floating_point}")
 
-install(TARGETS _vela_native3d LIBRARY DESTINATION . RUNTIME DESTINATION .)
+target_compile_definitions(_vela_nativevm PRIVATE VELA3D_VERSION="${SKBUILD_PROJECT_VERSION}")
+
+install(TARGETS _vela_native3d _vela_nativevm LIBRARY DESTINATION . RUNTIME DESTINATION .)

@@ -12,6 +12,7 @@ from time import perf_counter
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
 from .native3d import Backend3D
+from .nativevm import execution, select_backend
 from .parser import Parser
 from .projection import render
 from .references import References
@@ -79,12 +80,13 @@ def reconcile(node, parent):
 class Compiler(Runtime):
     def __init__(
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
-        seed=None, projection_digits=6, backend3d=None, profile3d=False,
+        seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
             raise ValueError("projection_digits 需要 0 到 6 的整数")
         self.projection_digits = projection_digits
+        self.vm = {"requested": select_backend(backend), "used": None}
         self.backend3d = Backend3D(backend3d, profile3d)
         self.source = source
         self.strict_refs = strict_refs
@@ -322,7 +324,8 @@ class Compiler(Runtime):
         if sys.implementation.name == "cpython" and sys.version_info >= (3, 11):
             sys.setrecursionlimit(max(previous, 8192))
         try:
-            return self._compile()
+            with execution(self):
+                return self._compile()
         except VelaError as exc:
             # A failed compile has no output manifest. Retain enough information
             # to reproduce the failing execution, even with an automatic seed.
@@ -374,7 +377,8 @@ class Compiler(Runtime):
         return {
             "syntax": self.version,
             "projection_digits": self.projection_digits,
-            "backend": BACKEND,
+            "backend": BACKEND if self.vm["used"] != "cpp" else f"vela-cpp-vm/{self.vm['version']}",
+            "vm": self.vm.copy(),
             "backend3d": self.backend3d.manifest(),
             "platform": platform.platform(),
             "serialization": "opaque" if self.opaque else "XML 1.0 / UTF-8 / compact",

@@ -334,6 +334,19 @@ class Runtime(Library):
                 out.append(self.eval(arg, env))
         return out
 
+    def spread_object(self, out, value, at):
+        if value is None or value is UNDEFINED or isinstance(value, (bool, float)):
+            return
+        if isinstance(value, dict):
+            self.capacity(len(out) + len(value), at, len(value))
+            out.update(value)
+        elif isinstance(value, (list, str, Collection, Cursor)):
+            for k, v in self.own_items(value, at):
+                self.capacity(len(out) + int(k not in out), at)
+                out[k] = v
+        else:
+            raise VelaError(at, "对象展开需要数据", "E_TYPE")
+
     def collection(self, node, env):
         at = node.at
         obj = node.kind == "object"
@@ -345,17 +358,7 @@ class Runtime(Library):
             value = self.eval(item, env)
             if kind == "spread":
                 if obj:
-                    if value is None or value is UNDEFINED or isinstance(value, (bool, float)):
-                        continue
-                    if isinstance(value, dict):
-                        self.capacity(len(out) + len(value), at, len(value))
-                        out.update(value)
-                    elif isinstance(value, (list, str, Collection, Cursor)):
-                        for k, v in self.own_items(value, at):
-                            self.capacity(len(out) + int(k not in out), at)
-                            out[k] = v
-                    else:
-                        raise VelaError(at, "对象展开需要数据", "E_TYPE")
+                    self.spread_object(out, value, at)
                 else:
                     self.extend_sequence(out, value, at)
             elif obj:

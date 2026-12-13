@@ -1,4 +1,4 @@
-name: Native 3D
+name: Native VM and 3D
 
 on:
   push:
@@ -28,13 +28,16 @@ jobs:
           from vela import Compiler
 
           assert find_spec("_vela_native3d") is None
-          vm = Compiler(Path("examples/orbit.vela").read_text(), backend3d="auto")
+          assert find_spec("_vela_nativevm") is None
+          vm = Compiler(Path("examples/orbit.vela").read_text(), backend="auto", backend3d="auto")
           svg = vm.compile()
+          assert vm.manifest(svg)["vm"]["used"] == "python"
           assert vm.manifest(svg)["backend3d"]["used"] == "python"
           assert svg == Path("examples/orbit.svg").read_bytes()
           PY
       - run: python -m unittest discover -v
         env:
+          VELA_BACKEND: python
           VELA_3D_BACKEND: python
 
   wheels:
@@ -62,7 +65,7 @@ jobs:
           CIBW_ARCHS: native
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           MACOSX_DEPLOYMENT_TARGET: "14.0"
-          CIBW_ENVIRONMENT: "PYTHONUTF8=1 VELA_3D_BACKEND=cpp"
+          CIBW_ENVIRONMENT: "PYTHONUTF8=1 VELA_BACKEND=cpp VELA_3D_BACKEND=cpp"
           # cibuildwheel installs the repaired extension into a fresh venv.
           # Only test data is copied to the temporary test directory.
           CIBW_BEFORE_TEST: 'python -m pip install "{project}"'
@@ -74,6 +77,8 @@ jobs:
             assert info['build_type'] == 'Release';
             vm = Compiler(Path('examples/orbit.vela').read_text(encoding='utf-8'), backend3d='cpp');
             svg = vm.compile();
+            assert vm.manifest(svg)['vm']['used'] == 'cpp';
+            assert vm.manifest(svg)['vm']['expressions'] > 0;
             assert vm.manifest(svg)['backend3d']['used'] == 'cpp'"
             && python -m unittest discover -v
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

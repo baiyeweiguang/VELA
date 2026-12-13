@@ -86,6 +86,7 @@ def arguments(argv):
             p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
         if name in ("compile", "check", "steps"):
             p.add_argument("--strict-refs", action="store_true")
+            p.add_argument("--backend", choices=BACKENDS, help="编译期计算后端")
             p.add_argument("--3d-backend", dest="backend3d", choices=BACKENDS)
             p.add_argument(
                 "--projection-digits", type=int, choices=range(7), default=6,
@@ -163,6 +164,7 @@ def build(args, text, filename):
         text,
         strict_refs=args.strict_refs,
         projection_digits=args.projection_digits,
+        backend=args.backend,
         backend3d=args.backend3d,
         seed=args.seed,
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),

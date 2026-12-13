@@ -4,8 +4,8 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "vela-svg-native"
-version = "0.1.1"
-description = "Optional C++20 3D kernel for the VELA SVG compiler"
+version = "0.2.0"
+description = "Optional C++20 computation VM and 3D kernel for the VELA SVG compiler"
 requires-python = ">=3.10"
 
 [tool.scikit-build]
@@ -13,4 +13,4 @@ minimum-version = "build-system.requires"
 cmake.version = ">=3.18"
 cmake.build-type = "Release"
 wheel.packages = []
-sdist.include = ["CMakeLists.txt", "include/vela3d/*.hpp", "src/*.cpp"]
+sdist.include = ["CMakeLists.txt", "include/vela3d/*.hpp", "include/velavm/*.hpp", "src/*.cpp"]

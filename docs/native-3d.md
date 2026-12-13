@@ -1,6 +1,6 @@
-# VELA 三维编译加速
+# VELA 编译加速
 
-`vela-svg-native` 为 VELA 0.3 提供可选的 C++20 三维内核。它适用于网格消隐、可见轮廓和相机动画。原有 `.vela` 文件可以直接使用。输出仍为标准矢量 SVG，动画使用原有的 SMIL 结构。纯二维文档不会加载原生扩展。
+`vela-svg-native` 提供编译期计算虚拟机和三维内核。两个模块可独立使用，均支持原有的 `.vela` 程序。二维文档不会加载三维内核。
 
 ## 安装与检查
 
@@ -9,10 +9,10 @@
 ```sh
 python -m pip install .
 python -m pip install ./native
-python -m vela compile examples/orbit.vela --3d-backend cpp -o orbit.svg --manifest orbit.json
+python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
-第二条命令从源代码构建扩展。当前主包使用 `vela-svg-native` 0.1.1 的场景接口。已安装 0.1.0 的环境也需要重新执行这条命令。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
+第二条命令从源代码构建扩展。使用计算虚拟机需要 `vela-svg-native` 0.2.0。已安装 0.1.x 的环境可重新执行这条命令升级。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
 
 源码构建需要 Python 开发头文件、CMake 3.18 以上版本和支持 C++20 的编译器与标准库。pip 的隔离构建会安装 scikit-build-core 和 pybind11，并按需安装 CMake 与 Ninja。
 
@@ -22,17 +22,16 @@ python -m vela compile examples/orbit.vela --3d-backend cpp -o orbit.svg --manif
 | Linux x86-64 | 可用 GCC 14 或具备同等 C++20 标准库支持的 Clang。Debian 系统可安装 `build-essential` 和对应版本的 Python 开发包。 |
 | macOS Apple Silicon / Intel | 安装近期的 Xcode Command Line Tools。确保 Python 与编译目标架构一致。 |
 
-查看 `orbit.json` 中的 `backend3d.used`。值为 `cpp` 表示这次编译确实使用了原生内核。`build_info` 给出扩展版本、编译器、优化选项和构建类型。
+查看 `orbit.json` 中的 `vm.used` 和 `backend3d.used`。两者都为 `cpp` 时，这次编译使用了两个原生模块。纯二维程序的 `backend3d.used` 为 `null`。
 
 ## 选择后端
 
-`compile`、`check`、`steps` 支持 `--3d-backend`。Python 接口支持 `backend3d`。显式参数优先于环境变量 `VELA_3D_BACKEND`，两者均未指定时使用 `auto`。
+| 执行阶段 | 命令行选项 | Python 参数 | 环境变量 | 默认值 |
+| --- | --- | --- | --- | --- |
+| 编译期计算 | `--backend` | `backend` | `VELA_BACKEND` | `python` |
+| 三维采样与投影 | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
 
-| 选项 | 遇到第一个三维场景时的行为 |
-| --- | --- |
-| `auto` | 优先使用 C++。只在没有安装扩展时选择 Python。 |
-| `python` | 强制使用 Python 参考实现，跳过原生扩展加载。 |
-| `cpp` | 强制使用 C++。找不到扩展会报 `E_BACKEND`。 |
+`compile`、`check`、`steps` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
 
 已安装的扩展如果缺少动态库、接口版本不匹配或初始化失败，`auto` 和 `cpp` 都会报错。原生执行失败后不会切换到 Python 重算。出现加载问题时，可用 `python -m pip show vela-svg-native` 检查安装位置，并在同一解释器里重新安装匹配的版本。
 
@@ -48,9 +47,17 @@ assert info["used"] == "cpp"
 print(info["counters"], info["timings"])
 ```
 
-清单保留 `backend` 和 `step_version`。新增的 `backend3d` 记录请求值 `requested`、实际选择 `used`、`build_info` 和 `counters`。没有执行三维场景时 `used` 为 `null`。`counters` 统计场景数、实际计算的帧数以及采样阶段消耗的步数和逻辑分配字节数。整周动画最后一个时间点复用首帧，不重复计入帧数。只有显式开启 `profile3d=True` 才记录分阶段耗时，单位为秒。
+清单中的 `backend3d` 记录请求值 `requested`、实际选择 `used`、`build_info` 和 `counters`。没有执行三维场景时 `used` 为 `null`。`counters` 统计场景数、实际计算的帧数以及采样阶段消耗的步数和逻辑分配字节数。整周动画最后一个时间点复用首帧，不重复计入帧数。只有显式开启 `profile3d=True` 才记录分阶段耗时，单位为秒。
 
-## 执行与诊断
+## 编译期计算
+
+Python 解析器生成同一棵语法树。参考解释器直接执行语法树，C++ 虚拟机按需编译语句块和表达式，缓存仅在本次编译内有效。表达式使用带源码偏移的栈指令，分支和可选链通过跳转跳过未选中的操作。空值短路不会消耗被跳过的随机数或触发被跳过的赋值。
+
+虚拟机执行运算、控制流、函数和宏调用。它与参考解释器共享 Python 数据对象、解构辅助函数、标准库、随机数生成器、节点提交和 XML 序列化。标准库回调回到当前虚拟机。计算期间持有 GIL，三维采样阶段独立释放 GIL。
+
+语句块与 XML 嵌套使用显式栈。函数递归仍受 `--max-depth` 和宿主线程可用栈空间限制。超深表达式或递归可能在两个后端的不同位置触及宿主限制，诊断代码均为 `E_BUDGET`。
+
+## 三维执行与诊断
 
 | 阶段 | 工作内容 |
 | --- | --- |
@@ -78,11 +85,12 @@ python -m pip wheel --no-deps --wheel-dir wheelhouse ./native
 将两个 wheel 安装到新虚拟环境，在仓库目录外运行 `python -I -c "import vela, _vela_native3d as n; print(vela.__file__, n.__file__, n.build_info())"` 检查来源。开发环境也可执行 `python -m pip install -e . -e ./native`，修改 C++ 后重新安装扩展。
 
 ```sh
-VELA_3D_BACKEND=python python -m unittest discover -v
-VELA_3D_BACKEND=cpp python -m unittest discover -v
-VELA_3D_BACKEND=cpp python -m tests.render
+python -m unittest tests.test_vm tests.test_vm_arithmetic -v
+VELA_BACKEND=python VELA_3D_BACKEND=python python -m unittest discover -v
+VELA_BACKEND=cpp VELA_3D_BACKEND=cpp python -m unittest discover -v
+VELA_BACKEND=cpp VELA_3D_BACKEND=cpp python -m tests.render
 ```
 
-以上环境变量写法适用于 Bash。PowerShell 中先运行 `$env:VELA_3D_BACKEND = "cpp"` 或设置为 `"python"`，再分别运行相应的 Python 命令。浏览器对照和可选分词测试所需依赖见[编译器使用说明](usage.md)。
+第一条命令用同一份输入对照 Python 和 C++ 的输出、事件、诊断和预算。运行前需安装扩展，否则原生差分用例会跳过。其余命令的环境变量写法适用于 Bash。PowerShell 中可分别设置 `$env:VELA_BACKEND` 和 `$env:VELA_3D_BACKEND`。浏览器对照和可选分词测试所需依赖见[编译器使用说明](usage.md)。
 
 [跨平台 CI](../.github/workflows/native-3d.yml) 分开验证纯 Python 环境与安装后的扩展。原生矩阵包含 Windows x64、Linux x86-64 和 macOS 两种架构，各构建 CPython 3.10、3.12 的 wheel。Linux CI 目标为 manylinux_2_28，macOS 部署目标为 14.0。每个系统和 Python 版本组合独立运行测试，逐字节检查示例 SVG，并比较同机两种后端的输出、动画、步骤事件和预算计数。
