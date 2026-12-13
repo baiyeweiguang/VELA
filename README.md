@@ -2,6 +2,12 @@
 
 **VELA（Vector Expression Language for Agents）** 是一种面向大语言模型设计的视觉描述语言，旨在通过对 SVG 进行语法重构与结构化抽象，在保留其视觉表达能力的同时，降低视觉生成过程中的 Token 消耗。
 
+<p align="center">
+  <a href="examples/west-lake/west-lake.svg"><img src="examples/west-lake/west-lake.svg" width="800" alt="镜头环绕夕阳下的西湖湖心亭，乌篷船掠过前景，灯笼的倒影随水波起伏"></a>
+  <br>
+  <strong>湖心晚照</strong> · <a href="examples/west-lake/west-lake.vela">VELA 源码</a> · <a href="examples/west-lake/west-lake.svg">SVG 动画</a>
+</p>
+
 ## 核心特性
 
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
@@ -122,6 +128,7 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 
 | 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |
+| [湖心晚照](examples/west-lake/) | [三维环绕与水面反射](examples/west-lake/west-lake.vela) | [动画](examples/west-lake/west-lake.svg) |
 | 海风顺行 | [运动学与关键帧采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
 | 星轨花盘 | [参数解构与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
 | Orbit | [相机环绕与方向光照](examples/orbit.vela) | [动画](examples/orbit.svg) |

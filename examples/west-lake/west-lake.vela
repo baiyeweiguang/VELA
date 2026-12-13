@@ -1,0 +1,1075 @@
+!vela 0.3;
+// 湖心晚照  /  SUNSET OVER WEST LAKE
+// A 24-second closed orbit. All geometry, optics and timing run in VELA.
+!seed 731;
+const N=144, seconds=24, duration="24s", tau=2*Math.PI;
+const loop={repeatCount:"indefinite"}, cycle={dur:duration,...loop};
+const D=19.5, eye=1.62, target=3.2, focus=1430, cx=600, cy=350;
+const L=Math.hypot(D,eye-target), sn=(eye-target)/L, cs=D/L;
+const sin=Math.sin,cos=Math.cos,sqrt=Math.sqrt,abs=Math.abs,rnd=Math.random;
+const num=x=>Math.round(x*100)/100, fix=x=>Math.round(x*10)/10, ir=Math.round;
+const sequence=n=>Array.from({length:n},(_,i)=>i);
+const startAngle=tau/48;
+const theta=t=>startAngle+tau*t/seconds, wrap=t=>((t%seconds)+seconds)%seconds;
+const lens=(z,h)=>focus/(L+sn*(target-h)-cs*z);
+const py=(z,h)=>cy+lens(z,h)*(sn*z+cs*(target-h));
+function at(r,a,h,t){
+  const z=r*cos(a-theta(t));
+  return [num(cx+r*sin(a-theta(t))*lens(z,h)),num(py(z,h))];
+}
+function mix(a,b,k){return a.map((x,i)=>x+(b[i]-x)*k);}
+function arcPoint(r,y,i){return [r*cos(i*tau/6),y,r*sin(i*tau/6)];}
+const corner=i=>tau*(.25-i/6);
+const lampH=1.915, lampR=.229, columnR=1.94, postRadius=.088;
+const lip=3.415, lift=.127, tipR=3.716, tipH=3.898;
+const floorY=.278;
+macro camera(){
+  !camera $(D*sin(startAngle)) $eye $(D*cos(startAngle)) 0 $target 0;
+  !intrinsic $focus $focus $cx $cy;
+  !orbit 360 dur=$duration samples=$N;
+}
+// All six bays have the same construction. Reuse the sector every 4s.
+macro sector(){
+  !orbit 60 dur=4s samples=$(N/6);
+}
+macro track(name,v){
+  animate $name values=$(v.join(";")) ...cycle;
+}
+macro drift(x){
+  animateTransform transform translate from="0 0" to=$(x+" 0") ...cycle;
+}
+macro wavespeed(op,a,b,c,s){
+  animate $op values=$(a+";"+b+";"+c) dur=$(s+"s") ...loop;
+}
+
+// Hexagonal bays and turned fittings. Winding runs in the same direction
+// on all rings, so a pair of sections produces a band of planar faces.
+function ring(r,y,n=6,k=0) {
+  return sequence(n).map(i=>{
+    const angle=tau*i/n;
+    const d=(k && i%2===1) ? r*cos(tau/12) : r;
+    return [d*cos(angle),y+(i%2===0?r*k:0),d*sin(angle)];
+  });
+}
+function loft(rings){
+  const n=rings[0].length,f=[];
+  for(let j=0;j<rings.length-1;j++){
+    for(let i=0;i<n;i++){
+      const a=j*n+i,b=j*n+(i+1)%n;
+      f.push([a,a+n,b+n,b]);
+    }
+  }
+  return [rings.flat(),f];
+}
+macro band(a,b,paint){
+  const [v,f]=loft([a,b]);
+  mesh $v $f fill=$paint;
+}
+macro lathe(profile,sides,paint){
+  const [v,f]=loft(profile.map(([r,y])=>ring(r,y,sides)));
+  mesh $v $f fill=$paint;
+}
+macro edge(points,color,w,alpha=1){
+  polyline $(points.concat([points[0]])) fill=none stroke=$color stroke-width=$w opacity=$alpha stroke-linejoin=round;
+}
+macro rod(a,b,ink,w,alpha=1){
+  line $(a[0]) $(a[1]) $(a[2]) $(b[0]) $(b[1]) $(b[2])
+    stroke=$ink stroke-width=$w stroke-linecap=round opacity=$alpha;
+}
+macro block(x,y,z,w,h,d,side,top){
+  const a=[[x,y,z],[x+w,y,z],[x+w,y,z+d],[x,y,z+d]];
+  const b=a.map(([s,t,u])=>[s,t+h,u]);
+  band(a,b,side);
+  polygon $b fill=$top;
+}
+
+// Wet stone landing. The approach comes straight off one side, just above
+// the water. Its independent full turn preserves the changing point of view.
+// Trace the post shadows to the exact edge of the hexagonal platform.
+function shadePoint(i,dx,dz,w){
+  const x=columnR*cos(i*tau/6)+w*dz,z=columnR*sin(i*tau/6)-w*dx;
+  let length=8;
+  for(let q=0;q<6;q++){
+    const a=(q+.5)*tau/6,u=cos(a),v=sin(a),den=u*dx+v*dz;
+    if(den>0){length=Math.min(length,(2.654*cos(tau/12)-u*x-v*z)/den);}
+  }
+  return [[x,.282,z],[x+length*dx,.282,z+length*dz]];
+}
+macro landing(lx,lz){
+  block(-.885,.006,-8.36,1.77,.222,6.14,"#232632","#5f4a46");
+  block(-.966,.227,-8.42,1.932,.05,6.12,"#392f38","#6b5650");
+  for(const x of [-.91,.91]){
+    line $x .283 -8.4 $x .283 -2.3 stroke=#db9f72 stroke-width=1.25 opacity=.72;
+    line $x .19 -8.4 $x .19 -2.3 stroke=#181927 stroke-width=2.1;
+  }
+  for(let j=0;j<16;j++){
+    const z=-8.39+j*.386;
+    line -.946 .278 $z .946 .278 $z stroke=#291f29 stroke-width=1.13 opacity=.84;
+    line -.919 .279 $(z+.024) .919 .279 $(z+.024) stroke=#edac6b stroke-width=.72 opacity=.43;
+  }
+  band(ring(2.59,-.03),ring(2.59,.163),"url(#wetStone)");
+  band(ring(2.73,.16),ring(2.73,.25),"#49353a");
+  band(ring(2.73,.25),ring(2.693,floorY),"#99837b");
+  polygon $(ring(2.693,floorY)) fill="url(#boards)";
+  edge(ring(2.73,.25),"#f7ba86",1.18,.75);
+  edge(ring(2.59,.14),"#110f19",3.2,.71);
+  for(let j=-8;j<=8;j++){
+    const z=j*.28,b=2.69-abs(z)*.57735;
+    line $(-b) .279 $z $b .279 $z stroke=#251823 stroke-width=.9 opacity=.74;
+  }
+  edge(ring(1.27,.279),"#bb8055",1.25,.68);
+  edge(ring(1.17,.279),"#472222",1.12,.85);
+}
+// Timberwork, in a local frame with the post along the X axis.
+macro upright(i){
+  g transform=$("rotateY("+(-60*i)+")") {
+
+
+    g transform=$("translate("+columnR+" 0 0)"){
+      edge(ring(.135,.281,8),"#100f18",3.3,.6);
+      lathe([[.15,.28],[.155,.34],[.137,.395],[.101,.46]],8,"url(#foot)");
+      edge(ring(.139,.39,8),"#bf9b79",1.16);
+      lathe([[postRadius,.454],[.084,2.831]],8,"url(#lacquer)");
+      for(const y of [.46,.493,2.519,2.55]){
+        edge(ring(.091,y,8),"#ebac53",1.1,.83);
+      }
+      lathe([[.103,2.574],[.149,2.651],[.149,2.732]],6,"#4e2322");
+      edge(ring(.149,2.669),"#a86033",1.7);
+    }
+    block(1.82,2.73,-.213,.626,.137,.426,"#421e20","#63351e");
+    block(1.78,2.875,-.315,.818,.123,.63,"#1b1d23","#462420");
+    line 1.93 2.57 0 2.48 2.92 0 stroke=#632722 stroke-width=7.2;
+    line 1.97 2.59 0 2.52 2.94 0 stroke=#c78547 stroke-width=1.4;
+  }
+}
+// Lattice valance. Consecutive fret and cross motifs share the top rail.
+macro lace(i,r,base,h,count,upper){
+  const pos=(t,k)=>mix(arcPoint(r,base+k*h,i),arcPoint(r,base+k*h,i+1),t);
+  const ink=upper?"#40191b":"#33181d";
+  for(const level of [0,.64,1]){
+    rod(pos(.02,level),pos(.98,level),ink,upper?2.84:2.56);
+  }
+  rod(pos(.02,1.035),pos(.98,1.035),"#dd9150",1.08);
+  const step=.91/count;
+  for(let j=0;j<count;j++){
+    const s=.045+j*step;
+    const q=(u,k)=>pos(s+step*u,k);
+    const linework=upper? [[0,0],[0,1],[.77,1],[.77,.21],[.27,.21],[.27,.61],[.52,.61],[.52,.39]]
+                    : [[0,0],[0,.64],[.38,.64],[.38,.31],[.68,.31],[.68,1],[1,1],[1,0]];
+    polyline $(linework.map(([u,k])=>q(u,k))) fill=none stroke=$ink stroke-width=$(upper?1.73:1.67) stroke-linejoin=round;
+    if(j===count-1){ rod(q(1,0),q(1,1),ink,1.86); }
+  }
+  if(!upper){
+    for (const end of [0,1]){
+      const dir=end===0?1:-1;
+      const knee=[[.041,-1.07],[.105,-.98],[.099,-.65],[.149,-.64],[.149,-.27],[.214,-.27],[.214,0]];
+      const path=knee.map(([t,k])=>pos(end+t*dir,k));
+      polyline $path stroke=#3b181b stroke-width=4.8 fill=none;
+      polyline $path stroke=#b76539 stroke-width=1.12 fill=none;
+      rod(pos(end+dir*.039,-1.18),pos(end+dir*.214,.071),"#522320",3.6);
+    }
+  }
+}
+// The thin band between the two roofs is occupied by a lantern chamber.
+macro clerestory(){
+  const r=1.44;
+  band(ring(r,3.69),ring(r,4.727),"url(#silkScreen)");
+  for (const y of [3.926,4.026,4.441,4.564]){
+    edge(ring(r+.005,y),"#341821",5);
+    edge(ring(r+.009,y+.03),"#dc9450",1.24);
+  }
+  for(let i=0;i<6;i++){
+    const mid=(t,y)=>mix(arcPoint(r+.013,y,i),arcPoint(r+.013,y,i+1),t);
+    lace(i,r+.011,4.048,.36,6,true);
+    for(const u of [.044,.5,.956]){
+      rod(mid(u,3.891),mid(u,4.66),"#461f20",6);
+      rod(mid(u-.015,3.954),mid(u-.015,4.58),"#d99954",1.12);
+    }
+    rod(arcPoint(r+.013,3.843,i),arcPoint(r+.013,4.666,i),"#542328",12);
+    rod(arcPoint(r+.048,3.86,i),arcPoint(r+.048,4.57,i),"#934428",3.8);
+  }
+  band(ring(1.48,4.504),ring(1.553,4.649),"#37171e");
+  band(ring(1.48,3.73),ring(1.522,4.003),"#311621");
+}
+// The lamp and all six columns share one visibility calculation.
+macro palaceLamp(){
+  const profile=[[.108,1.626],[.202,1.712],[.238,lampH],[.211,2.093],[.119,2.177]];
+  const [v,f]=loft(profile.map(([r,h])=>ring(r,h,12)));
+  mesh $v $f id=palaceLight fill="url(#silk)";
+  lathe([[.114,1.576],[.138,1.638]],12,"#681f17");
+  lathe([[.131,2.166],[.117,2.224]],12,"#702719");
+  for(const [r,h] of [[.13,1.61],[.13,2.168],[.12,2.221]]){
+    edge(ring(r,h,12),"#ffad47",1.48);
+  }
+  for(let j=0;j<12;j++){
+    const a=j*tau/12;
+    polyline $(profile.map(([r,h])=>[r*cos(a),h,r*sin(a)]))
+       stroke=#b13e1b stroke-width=.97 opacity=.79;
+  }
+  for(const h of [1.747,1.901,2.057]){
+    edge(ring(h===1.901?.236:.213,h,12),"#ffb837",.8,.82);
+  }
+  line 0 2.216 0 0 2.93 0 stroke=#371825 stroke-width=2.7;
+  line 0 1.59 0 0 1.46 0 stroke=#ee5221 stroke-width=2.4;
+  for(let i=0;i<6;i++){
+    rod([0,1.464,0],arcPoint(.057,1.267,i),"#ce4022",1.52);
+  }
+  line 0 1.436 0 0 1.484 0 stroke=#ffbb47 stroke-width=5;
+}
+macro pavilion(){
+  for(let i=0;i<6;i++){
+    upright(i);
+    lace(i,columnR,2.541,.231,9,false);
+  }
+  band(ring(2.048,2.775),ring(2.051,2.962),"url(#crossbeam)");
+  edge(ring(2.049,2.801),"#d38341",1.45);
+  edge(ring(2.05,2.852),"#501919",2.8);
+  polygon $(ring(2.06,2.908)) fill=#301a21;
+  palaceLamp();
+  clerestory();
+}
+
+// A moored dark wooden sampan, in a local frame tangent to the shore.
+const boatRadius=10.9,boatAngle=Math.PI+startAngle-.92;
+function boatPoint([x,h,z]){
+  return [(boatRadius+z)*sin(boatAngle)+x*cos(boatAngle),h,(boatRadius+z)*cos(boatAngle)-x*sin(boatAngle)];
+}
+const hull=[[-1.47,.365,.073],[-1.21,.259,.263],[-.83,.211,.383],
+            [-.33,.187,.435],[.38,.19,.412],[.84,.221,.325],[1.24,.287,.158],[1.47,.389,.024]];
+const canopyArc=x=>sequence(13).map(i=>[x,.469+.389*sin(i*tau/24),.365*cos(i*tau/24)]);
+function plankSides(v,w){
+  const faces=[];
+  for(let i=0;i<v.length-1;i++){
+    const j=i+v.length;
+    faces.push([i,j,j+1],[i,j+1,i+1]);
+  }
+  return faces;
+}
+macro shell(v,w,ink){
+  mesh $(v.concat(w)) $(plankSides(v,w)) fill=$ink;
+}
+macro skiff(){
+  const [x,h,z]=boatPoint([0,0,0]);
+  g transform=$("translate("+x+" 0 "+z+") rotateY("+(360*boatAngle/tau)+")") {
+    const side=s=>hull.map(([a,b,c])=>[a,b,c*s]);
+    shell(side(-1),side(1),"#7e5338");
+    for(const k of [1,-1]){
+      const base=hull.map(([a,b,c])=>[a*.86,-.021,c*.69*k]);
+      shell(base,side(k),"#211b24");
+      polyline $(side(k)) stroke=#c88a4e stroke-width=1.6;
+      polyline $(side(k).map(([a,b,c])=>[a*.974,b-.066,c*.94])) stroke=#784429 stroke-width=1.85;
+      for(const x of [-.761,.435]){
+        line $x .19 $(k*.314) $x .475 $(k*.337) stroke=#2d1d22 stroke-width=3;
+      }
+      line -.86 .453 $(k*.357) .531 .453 $(k*.357) stroke=#ad7541 stroke-width=1.65;
+    }
+    shell(canopyArc(-.871),canopyArc(.545),"url(#rushes)");
+    for(const side of [-1,1]){
+      const z=side*.347;
+      polygon $([[-.87,.212,z],[.544,.212,z],[.544,.45,z],[-.87,.45,z]]) fill="#332327";
+      for(let j=0;j<7;j++){
+        const x=-.851+j*.197;
+        polygon $([[x,.25,z*1.02],[x+.16,.25,z*1.02],[x+.16,.429,z*1.02],[x,.429,z*1.02]]) fill="url(#paper)";
+        rod([x+.077,.252,z*1.024],[x+.077,.427,z*1.024],"#3c1a1a",1.1);
+        rod([x,.326,z*1.026],[x+.162,.326,z*1.026],"#4b2021",1.14);
+      }
+    }
+    for(let i=0;i<8;i++){
+      const x=-.866+i*.201;
+      polyline $(canopyArc(x)) stroke=$(i%2===0?"#7a5d44":"#ad8050") stroke-width=$(i%2===0?1.12:1.65);
+    }
+    for(let i=1;i<12;i++){
+      const a=canopyArc(-.875)[i],b=canopyArc(.545)[i];
+      rod(a,b,"#51616a",.93,.76);
+    }
+    for(const x of [.66,1.12,-1.06]){
+      rod([x,.253,-.232],[x,.253,.232],"#312229",4.32);
+      rod([x,.269,-.232],[x,.269,.232],"#bb8154",1.35);
+    }
+    line .974 .215 -.088 .974 .794 -.088 stroke=#281a20 stroke-width=2.63;
+    line .8 .777 -.088 1.07 .777 -.088 stroke=#442623 stroke-width=2.5;
+    g transform="translate(.838 0 -.088)"{
+      lathe([[.05,.538],[.076,.594],[.074,.674],[.045,.724]],6,"url(#blush)");
+      line 0 .721 0 0 .786 0 stroke=#2d1b21 stroke-width=1.55;
+    }
+    line -.17 .376 .38 1.333 .017 .884 stroke=#241b27 stroke-width=2.1;
+    line 1.102 .069 .82 1.347 .012 .886 stroke=#643f34 stroke-width=4.1;
+  }
+}
+
+// Project the tiles by lofting curved horizontal courses. Each continuous
+// ridge flares upwards as it approaches a hip, then hooks up in a thin fin.
+function canopy(r,y,rise){
+  const count=8;
+  return sequence(count*6).map(j=>{
+    const bay=Math.floor(j/count),u=j%count/count,k=abs(2*u-1);
+    const h=y+rise*r*(.18*k*k+.82*k**4);
+    return mix(arcPoint(r,h,bay),arcPoint(r,h,bay+1),u);
+  });
+}
+macro tiledRoof(top){
+  const radius=top?2.831:lip,up=top?.156:lift;
+  const sizes=top?[radius,2.49,2.07,1.657,1.22,.83,.506,.273,.162]
+                 :[radius,3.183,2.86,2.442,1.973,1.681,1.433];
+  const levels=top?[4.814,4.835,4.92,5.057,5.291,5.591,5.975,6.329,6.52]
+                  :[3.079,3.082,3.126,3.242,3.457,3.697,3.885];
+  const layer=(r,h)=>canopy(r,h,up),rings=sizes.map((r,k)=>layer(r,levels[k]));
+  const [v,f]=loft(rings);
+  mesh $v $f fill=$(top?"url(#highSlate)":"url(#lowSlate)");
+  const y=levels[0],rim=layer(radius,y-.159);
+  band(rim,rings[0],"url(#eaves)");
+  const inner=layer(top?1.446:1.95,y-.201);
+  band(inner,rim,"#2b1921");
+  // Gilded rafter tails in the shadow of the deep overhang.
+  for(let j=0;j<48;j++){
+    const x=(j+1)%48;
+    for(const t of [0,.5]){
+      const under=(arr)=>mix(arr[j],arr[x],t).map((v,k)=>k===1?v-.018:v);
+      const a=under(inner),b=under(rim),end=mix(a,b,.947);
+      rod(a,end,j%8===0 && t===0?"#8e4a32":"#693423",j%8===0 && t===0?4.4:2.05,.81);
+      rod(mix(a,b,.87),end,"#d69c52",1.46,.79);
+    }
+  }
+  edge(rim,"#18141c",4.23);
+  edge(layer(radius,y-.131),"#ae6237",1.44);
+  edge(layer(radius,y-.059),"#a44726",2.7);
+  edge(rings[0],"#dda66c",1.36);
+  for(let i=1;i<rings.length-1;i++){
+    edge(rings[i],"#0c1622",.74,.75);
+    if(i%2===1){edge(layer(sizes[i],levels[i]+.008),"#87afad",.62,.52);}
+  }
+  for(let j=0;j<48;j++){
+    const next=(j+1)%48;
+    for(let k=0;k<2;k++){
+      if(k===0 && j%8===0){continue;}
+      const t=k*.5,rib=rings.map(w=>mix(w[j],w[next],t));
+      const [x,h,z]=rib[0];
+      polyline $rib stroke=#121622 stroke-width=$(top?4:4.36) opacity=.85;
+      polyline $(rib.map(([a,b,c])=>[a,b+.013,c])) stroke="url(#tileLustre)" stroke-width=1.85 opacity=.84;
+      rod([x,h+.007,z],[x*1.004,h-.023,z*1.004],"#1c2025",4.53);
+      rod([x*1.004,h+.007,z*1.004],[x*1.004,h-.015,z*1.004],"#a47b55",1.8);
+    }
+    if(j%8===0){
+      const i=j/8,alt=top?5.607:tipH,r=top?3.083:tipR;
+      const c=arcPoint(r,alt,i),b=arcPoint(radius+.057,y+up*radius+.089,i);
+      const hip=[b,...rings.map(w=>w[j])];
+      polyline $hip stroke=#131622 stroke-width=7.71 stroke-linejoin=round;
+      polyline $(hip.map(([x,h,z])=>[x,h+.034,z])) stroke=#46606a stroke-width=3.81 stroke-linejoin=round;
+      polyline $(hip.map(([x,h,z])=>[x,h+.059,z])) stroke="url(#hipGold)" stroke-width=1.4 stroke-linejoin=round;
+      const fin=[hip[2],hip[1],arcPoint(radius+.111,alt-.208,i),arcPoint(r-.048,alt-.03,i),c];
+      polyline $fin stroke=#17232c stroke-width=3.13 stroke-linejoin=round stroke-linecap=round;
+      polyline $(fin.map(([x,h,z])=>[x,h+.023,z])) stroke=#ca955a stroke-width=1.15;
+      const p=arcPoint(radius-.177,y+up*radius-.174,i);
+      const [a,d,l]=p;
+      rod(p,[a,d-.118,l],"#442729",1.37);
+      rod([a,d-.119,l],[a,d-.191,l],"#b98443",4.67);
+      rod([a,d-.194,l],[a,d-.257,l],"#ce572f",1.46);
+    }
+  }
+}
+macro jewel(){
+  // Stacked bronze gourd, with a slender neck and a flared opening.
+  lathe([[.233,6.43],[.242,6.501],[.17,6.561],[.17,6.603],[.207,6.651],
+    [.184,6.733],[.118,6.798],[.139,6.861],[.119,6.946],[.07,6.983],
+    [.111,7.09],[.085,7.166],[.049,7.236],[.064,7.387]],12,"url(#bronze)");
+  for(const [r,y] of [[.24,6.509],[.18,6.587],[.201,6.651],[.132,6.852],[.067,7.383]]){
+    edge(ring(r,y,12),"#e1ad53",1.54);
+  }
+}
+
+
+svg "0 0 1200 800" width=1200 height=800 {
+  title { !text "湖心晚照 · Sunset over West Lake"; }
+  desc { !text "At sunset, the camera circles a six-sided pavilion on West Lake. Long waves break the reflections of tiled eaves, lattice windows and the sun."; }
+  defs {
+    linearGradient 0 0 0 1 id=sky {
+      stop 0 #213656; stop .3 #6c7291; stop .64 #d19288; stop .86 #fec185; stop 1 #ffd997;
+    }
+    linearGradient 0 0 0 1 id=lake {
+      stop 0 #feb57d; stop .085 #c08b76; stop .22 #756776; stop .38 #41485e; stop .61 #263648; stop .84 #102537; stop 1 #081b2c;
+    }
+    linearGradient 0 0 0 1 id=wetStone {
+      stop 0 #17303c; stop .18 #485e62; stop .6 #293b46; stop 1 #0d2834;
+    }
+    radialGradient id=boards {
+      stop 0 #ffc96f; stop .15 #976650; stop .44 #664648; stop .78 #48373d; stop 1 #292736;
+    }
+    radialGradient id=silk gradientUnits=userSpaceOnUse cx=600 cy=$(py(0,lampH)) r=17 {
+      stop 0 #fffdd4; stop .43 #ffe888; stop .7 #ffbb42; stop .87 #fa7725; stop 1 #dc421c;
+    }
+    radialGradient id=blush {
+      stop 0 #fff9b2; stop .54 #ffc347; stop .84 #fd8025; stop 1 #d83d16;
+    }
+    radialGradient id=aura {
+      stop 0 #ffb437 stop-opacity=.95; stop .25 #ff9830 stop-opacity=.55; stop .63 #ef6923 stop-opacity=.165; stop 1 #f44816 stop-opacity=0;
+    }
+    radialGradient id=fog {
+      stop 0 #e3ede0 stop-opacity=.48; stop 1 #c2d2cf stop-opacity=0;
+    }
+    radialGradient id=ground {
+      stop 0 #071824 stop-opacity=.95; stop .54 #081926 stop-opacity=.68; stop 1 #0d2537 stop-opacity=0;
+    }
+    radialGradient id=vignette cx=.51 cy=.46 r=.69 {
+      stop 0 #081728 stop-opacity=0; stop .5 #091426 stop-opacity=0; stop .83 #061728 stop-opacity=.23; stop 1 #051223 stop-opacity=.66;
+    }
+  }
+
+  defs {
+    linearGradient 0 0 0 1 id=rushes {
+      stop 0 #936649; stop .08 #52515b; stop .38 #303345; stop .82 #131e2e; stop 1 #1b1922;
+    }
+    linearGradient 0 0 0 1 id=paper {
+      stop 0 #712415; stop .32 #fe9e3b; stop .66 #ffcb6b; stop 1 #972f18;
+    }
+    linearGradient 0 0 1 0 id=foot {
+      stop 0 #95806a; stop .28 #655552; stop .7 #343242; stop 1 #212332;
+    }
+    linearGradient 0 0 1 0 id=bronze {
+      stop 0 #412226; stop .18 #ae6e2e; stop .29 #efbc59; stop .45 #a36a34; stop .72 #543029; stop 1 #342329;
+    }
+    linearGradient 0 0 0 1 id=silkScreen {
+      stop 0 #25131c; stop .2 #762219; stop .38 #e66b1a; stop .57 #ffd674; stop .67 #ffac41; stop .83 #852318; stop 1 #221723;
+    }
+    linearGradient 0 0 0 1 id=crossbeam {
+      stop 0 #281520; stop .68 #692519; stop 1 #2b151e;
+    }
+    linearGradient 0 0 1 0 id=eaves {
+      stop 0 #583029; stop .34 #6e2b21; stop .67 #492021; stop 1 #291721;
+    }
+  }
+
+  // Cylindrical panoramas. At the far bank of a circle of radius r, a
+  // camera rotation dθ translates the skyline by r * lens(-r,h) * dθ.
+  // Preserve that speed at the axis, wrap once, and mirror at the waterline.
+  !seed 812;
+  const turn=(r,h=0)=>ir(tau*r*lens(-r,h));
+  const move=(x,y,k=1)=>"translate("+fix(x)+" "+fix(y)+") scale("+num(k)+")";
+  macro around(id,w){
+    g {
+      drift(w);
+      if(id==="cloud" || id==="west" || id==="roadOfFire" || id==="blaze"){use $("#"+id) x=$(-2*w); use $("#"+id) x=$w;}
+      use $("#"+id) x=$(-w);
+      use $("#"+id);
+    }
+  }
+  defs {
+    linearGradient 0 0 0 1 id=haze {
+      stop 0 #fdd6b6 stop-opacity=0; stop .7 #f3af85 stop-opacity=.61;
+      stop 1 #ffce93 stop-opacity=.83;
+    }
+    linearGradient 0 0 0 1 id=shoreFog {
+      stop 0 #9e8d93 stop-opacity=0; stop 1 #d9a688 stop-opacity=.68;
+    }
+    g id=cedar {
+      path "M-1.7 1Q.5 -13 -1 -22L-8 -27L-1 -24L1 -38L.6 -28L8 -32L.7 -26L.6 -19L12 -24L1 -17L2.5 1Z";
+      path "M0 -45L-3 -39L-6 -39L-5 -38L-10 -35L-6 -36L-8 -34L2 -36L7 -34L4 -36L11 -35L7 -38L5 -38L3 -41Z M6 -34L12 -32L10 -32L15 -30L11 -30L15 -29L0 -29L4 -32Z M-9 -32L-4 -31L-2 -28L1 -27L-7 -26L-6 -25L-17 -26L-14 -28L-19 -27L-13 -30Z M9 -26L14 -25L12 -24L20 -22L15 -22L17 -21L4 -21L1 -22L7 -25Z M-9 -24L-3 -22L-1 -18L3 -17L-10 -18L-18 -17L-13 -19L-20 -19L-15 -22Z";
+    }
+    g id=temple {
+      rect -5 -51 10 52;
+      path "M0 -75L1 -63L5 -58L8 -56L10 -57Q8 -53 0 -53Q-8 -53 -10 -57L-8 -56L-3 -60Z";
+      for (let i=0;i<5;i++){
+        g transform=$(move(0,-10*i-5,1-i*.081)){
+          rect -8 -10 16 11;
+          path "M-16 -13Q-12 -9 -4 -17H4Q12 -9 16 -13L13 -9L8 -8L9 -6H-9L-8 -8L-13 -9Z";
+          rect -4 -6 1.6 3 fill=#ffdc96;
+          rect 1 -6 1.6 3 fill=#fce6a8;
+        }
+      }
+    }
+    g id=hamlet {
+      for(const [x,y,s] of [[0,0,.83],[28,-2,1.3],[53,1,1],[78,1,.7]]){
+        g transform=$(move(x,y,s)){
+          rect -14 -9 28 11;
+          path "M-21 -12Q-17 -9 -11 -15L10 -16Q16 -9 20 -12L15 -8L-15 -7Z";
+          for (let i=0;i<4;i++){
+            if(rnd()>.27){ rect $(-11+i*6) -6 3 4 fill=#ffcc7e; }
+          }
+        }
+      }
+    }
+  }
+
+  // The low lens lifts the horizon into the open colonnade. The sun and its
+  // specular track travel together. The east side stays blue after sundown.
+  const horizon=ir(cy-focus*sn/cs),skyWidth=turn(2300,12),cloudW=turn(330,8);
+  const sunX=227,sunY=322;
+  defs {
+    linearGradient 0 0 0 1 id=indigo {
+      stop 0 #12223f; stop .34 #415278; stop .69 #8290aa;
+      stop .86 #d69a96; stop 1 #f8be8b;
+    }
+    radialGradient id=solar {
+      stop 0 #fffee1; stop .13 #ffdd92 stop-opacity=.98;
+      stop .37 #ffaf59 stop-opacity=.65; stop .68 #ff8740 stop-opacity=.24;
+      stop 1 #f9713d stop-opacity=0;
+    }
+    radialGradient id=sundog {
+      stop 0 #fff7b6 stop-opacity=.92; stop .32 #ffc072 stop-opacity=.56;
+      stop .62 #ff7537 stop-opacity=.23; stop 1 #ff733b stop-opacity=0;
+    }
+    radialGradient id=pearl {
+      stop 0 #fff9d5 stop-opacity=.65; stop .67 #ffddb1 stop-opacity=.33; stop 1 #f6c299 stop-opacity=0;
+    }
+    linearGradient 0 0 0 1 id=nimbus {
+      stop 0 #192843 stop-opacity=0; stop .56 #343349 stop-opacity=.49; stop .905 #444059 stop-opacity=.59;
+      stop 1 #e19b8c stop-opacity=.26;
+    }
+    linearGradient 0 0 0 1 id=blushCloud {
+      stop 0 #dc6475 stop-opacity=0; stop .64 #fc8982 stop-opacity=.66;
+      stop .97 #ffc691 stop-opacity=.71; stop 1 #ffae80 stop-opacity=0;
+    }
+    g id=west {
+      ellipse $sunX $sunY 643 416 fill="url(#solar)";
+      ellipse $sunX $sunY 302 220 fill="url(#solar)";
+      circle $sunX $sunY 37 fill=#fffbd7;
+      circle $sunX $sunY 41 fill="url(#pearl)";
+      ellipse $sunX $(sunY+8) 259 11 fill="url(#pearl)" opacity=.42;
+    }
+    g id=disc {
+      circle $sunX $sunY 35.7 fill=#fff9cd;
+      circle $sunX $sunY 34.4 fill=#ffffeb opacity=.8;
+      ellipse $sunX $(sunY+22) 168 3 fill="url(#pearl)" opacity=.84;
+    }
+    g id=cloud {
+      for (let j=0;j<99;j++){
+        const x=ir(rnd()*cloudW),y=ir(rnd()*321),w=ir(184+612*rnd());
+        const height=(1-y/470)*(14+98*rnd()),path=[];
+        const a=6*rnd();
+        for(let i=0;i<=92;i++){
+          const k=i/92,t=k*tau;
+          const noise=1+.20*sin(4*t+a)+.12*cos(9*t+a)+.049*sin(17*t-a)+.033*cos(35*t)+rnd()*.03;
+          path.push([ir(x+w*k),fix(y+height*Math.pow(sin(k*Math.PI),1.29)*noise*.56)]);
+        }
+        const shape="M"+path.map(p=>p.join(" ")).join("L")+"Q"+(x+w*.5)+" "+ir(y-height*.94)+" "+x+" "+y+"Z";
+        path $shape fill=$(j%3?"url(#nimbus)":"url(#blushCloud)") opacity=$(num(.14+rnd()*.37));
+      }
+      for (let j=0;j<340;j++){
+        const x=ir(rnd()*cloudW),y=ir(215+rnd()*167),w=ir(28+258*rnd()),h=ir(1+rnd()*6);
+        path $("M"+x+" "+y+"l"+ir(w*.48)+" -"+h+"l"+ir(w*.52)+" "+h+"l-"+ir(.47*w)+" 1Z")
+            fill=$(j%3?"#ffd89e":"#674a68") opacity=$(num(.04+.17*rnd()));
+      }
+    }
+    g id=blaze opacity=.38 {
+      ellipse $sunX $sunY 193 126 fill="url(#sundog)" opacity=.63;
+      ellipse $sunX $(sunY+61) 468 94 fill="url(#sundog)" opacity=.51;
+      ellipse $sunX $sunY 83 68 fill="url(#pearl)" opacity=.33;
+    }
+  }
+  rect 0 0 1200 $(horizon+32) fill="url(#sky)";
+  rect 0 0 1200 $(horizon+32) fill="url(#indigo)" opacity=.12 {
+    track("opacity",[.12,.61,.91,1,.98,.94,.85,.66,.12]);
+  }
+  around("west",skyWidth);
+  g filter="url(#cloudBlur)"{around("cloud",cloudW);}
+  around("disc",skyWidth);
+  // Six cranes cross the distant light, following different wing phases.
+  defs {
+    g id=flight {
+      for(let i=0;i<6;i++){
+        g transform=$(move(924+i*33,188-18*cos(.82*i)+rnd()*9,.45+rnd()*.42)){
+          path "M-8 0 Q-1 -3 5 -1 L10 -3 L14 -2 L10 -1 L6 1 Q3 3 -3 1 L-10 1Z" fill=#2b2b40;
+          path "M-2 0Q-5 -9 -16 -11L-9 -10L-1 -5L3 0Z" fill=#252639 {
+            animate d dur=1s begin=$(-num(rnd())+"s") ...loop
+              values="M-2 0Q-5 -9 -16 -11L-9 -10L-1 -5L3 0Z;M-2 0Q-10 -3 -18 0L-9 -5L0 -3L3 0Z;M-2 0Q-6 4 -12 10L-6 8L1 3L3 0Z;M-2 0Q-5 0 -16 -3L-7 -5L0 -3L3 0Z;M-2 0Q-5 -9 -16 -11L-9 -10L-1 -5L3 0Z";
+          }
+        }
+      }
+    }
+  }
+  around("flight",turn(139,8));
+
+  // One world direction for the sun, the cylinder highlights and their shadows.
+  const sunAngle=startAngle+Math.PI+(cx-sunX)*tau/skyWidth;
+  const sunHeight=(horizon-sunY)/focus;
+  const sxLight=sin(sunAngle),szLight=cos(sunAngle);
+  const sat=x=>Math.max(0,Math.min(1,x));
+  function rgb(rgb){
+    return "#"+rgb.map(x=>ir(255*sat(x/255)).toString(16).padStart(2,"0")).join("");
+  }
+  // Integrate a broad sky component, a grazing sunset rim and a narrow
+  // specular response around the half vector of the eye and the sun.
+  function shade(k,u,t){
+    const a=sunAngle-theta(t),lx=sin(a),lz=cos(a);
+    const nx=2*u-1,nz=sqrt(Math.max(0,1-nx*nx));
+    const dot=nx*lx+nz*lz,front=sat(dot),edge=(1-nz)**3;
+    const half=sat((nx*lx+nz*(1+lz))/Math.max(.001,Math.hypot(lx,1+lz)));
+    const rim=edge*(.24+.76*sat(-lz)),shine=half**(k===0?49:14);
+    if(k===0){
+      const b=.42+.44*nz+.21*front;
+      return rgb([70*b+113*front+93*shine+94*rim,21*b+43*front+69*shine+65*rim,30*b+12*front+23*shine+34*rim]);
+    }
+    const sky=.92+.15*cos(12*u+.44)+.084*sin(19*u);
+    const s=front*(k===1?.92:.78),r=shine*.58+rim*.47;
+    if(k===3){return rgb([78+61*s+85*r,108+51*s+50*r,114+26*s+39*r]);}
+    if(k===4){return rgb([148+90*s+82*r,84+81*s+91*r,47+58*s+53*r]);}
+    return rgb([24*sky+60*s+66*r,40*sky+40*s+49*r,55*sky+21*s+19*r]);
+  }
+  macro responseStops(k){
+    const n=k===0?22:16;
+    for (let j=0;j<=n;j++){
+      const u=j/n,values=sequence(41).map(i=>shade(k,u,seconds*i/40));
+      stop $u stop-color=$(values[0]) {track("stop-color",values);}
+    }
+  }
+  defs {
+    linearGradient 0 0 1 0 id=lacquer {responseStops(0);}
+    linearGradient 383 0 817 0 id=highSlate gradientUnits=userSpaceOnUse {responseStops(1);}
+    linearGradient 345 0 855 0 id=lowSlate gradientUnits=userSpaceOnUse {responseStops(2);}
+    linearGradient 337 0 863 0 id=tileLustre gradientUnits=userSpaceOnUse {responseStops(3);}
+    linearGradient 355 0 845 0 id=hipGold gradientUnits=userSpaceOnUse {responseStops(4);}
+    filter id=cloudBlur filterUnits=userSpaceOnUse x=-34 y=-36 width=1268 height=528 color-interpolation-filters=sRGB {
+      feGaussianBlur stdDeviation="8 3.5";
+    }
+    filter id=farWater filterUnits=userSpaceOnUse x=-22 y=262 width=1244 height=273 color-interpolation-filters=sRGB {
+      feTurbulence type=fractalNoise baseFrequency=".008 .28" numOctaves=1 seed=38 result=far;
+      feGaussianBlur in=SourceGraphic stdDeviation="2.1 .78" result=wash;
+      feDisplacementMap in=wash in2=far scale=14 xChannelSelector=R yChannelSelector=G {
+        animate scale values="12;21;15;12" dur=4s ...loop;
+      }
+    }
+    // Two wave trains crossing each other deform the projected reflections.
+    filter id=waveGlass filterUnits=userSpaceOnUse x=-26 y=491 width=1252 height=336 color-interpolation-filters=sRGB {
+      feTurbulence type=fractalNoise baseFrequency=".013 .153" numOctaves=1 seed=8 result=a;
+      feTurbulence type=fractalNoise baseFrequency=".004 .29" numOctaves=1 seed=23 result=b;
+      feOffset in=a dy=0 result=forward {
+        animate dy values="-5;3;5;-4;-5" dur=6s ...loop;
+        animate dx values="0;11;0;-11;0" dur=8s ...loop;
+      }
+      feOffset in=b result=across {
+        animate dy values="3;-2;3" dur=3s ...loop;
+        animate dx values="4;-10;4" dur=4s ...loop;
+      }
+      feComposite in=forward in2=across operator=arithmetic k2=.58 k3=.42 result=normals;
+      feGaussianBlur in=SourceGraphic stdDeviation="1.38 .69" result=soft;
+      feDisplacementMap in=soft in2=normals scale=29 xChannelSelector=R yChannelSelector=G {
+        animate scale values="25;38;29;25" dur=4s ...loop;
+      }
+    }
+    filter id=contact filterUnits=userSpaceOnUse x=-24 y=480 width=1248 height=348 {
+      feGaussianBlur stdDeviation="12 3.6";
+    }
+  }
+
+  // Three ridgelines fade out across the lake in the evening haze.
+  const shore=ir(py(-42,0)),island=ir(py(-20,0));
+  defs {
+    linearGradient 0 0 0 1 id=farthest {
+      stop 0 #675778; stop .55 #b37680; stop 1 #ffaa81;
+    }
+    linearGradient 0 0 0 1 id=middle {
+      stop 0 #2e3d5b; stop .52 #775873; stop 1 #e4967e;
+    }
+    linearGradient 0 0 0 1 id=closeHill {
+      stop 0 #203554; stop .6 #30415b; stop .88 #60536b; stop 1 #917076;
+    }
+    linearGradient 0 0 0 1 id=veil {
+      stop 0 #e0a48c stop-opacity=0; stop .74 #ffd099 stop-opacity=.27; stop 1 #ffd59f stop-opacity=.37;
+    }
+    g id=longBridge {
+      path "M-175 0V-8L-101 -14Q-42 -32 0 -31Q40 -31 105 -14L175 -8V0H150A14 7 0 0 0 122 0H115A17 11 0 0 0 81 0H73A21 15 0 0 0 31 0H25A25 22 0 0 0 -25 0H-31A21 15 0 0 0 -73 0H-81A17 11 0 0 0 -115 0H-122A14 7 0 0 0 -150 0Z";
+      path "M-175 -12L-102 -18Q-41 -36 0 -35Q43 -35 104 -18L175 -12" stroke=#263244 stroke-width=1.12 fill=none;
+      for(let i=-14;i<=14;i++){
+        const y=i=>-35+Math.min(1,abs(i)/11)**1.63*17.5+Math.max(0,abs(i)-11)*1.4;
+        rect $(i*11-1) $(fix(y(i)-1)) 2 7;
+      }
+    }
+  }
+  defs { clipPath id=surface {rect 0 $shore 1200 $(800-shore);} }
+  rect 0 $shore 1200 $(800-shore) fill="url(#lake)";
+  for(let j=0;j<3;j++){
+    const radius=[221,87,42][j],w=turn(radius,3),id="ridge"+j;
+    const base=j===2?shore:ir(py(-radius,0)),span=ir(w/3.3),ridge=[],trees=[];
+    const ink=["url(#farthest)","url(#middle)","url(#closeHill)"][j];
+    for(let i=0;i<=span;i++){
+      const x=fix(i*w/span),u=tau*i/span;
+      const a=u+2.21*j;
+      const h=[109,93,73][j]+34*sin(6*a-1.2)+24*sin(11*a+3)+13*cos(26*a)+6*sin(54*a)+3.2*cos(92*a)+1.8*sin(201*a);
+      const y=fix(base-Math.max(5,h+(i%span===0?0:(rnd()-.5)*3.5)));
+      ridge.push([x,y]);
+      if(j===2 && i%2===1 && rnd()<.78){
+        const k=ir(3+rnd()*6);
+        trees.push("M"+x+" "+(ir(y)-k)+"l-3 "+(k+3)+"h7Z");
+      }
+    }
+    defs {
+      g id=$id {
+        path $("M"+ridge.map(p=>p.join(" ")).join("L")+"l1 0V"+(base+1)+"H-1V"+ridge[0][1]+"Z") fill=$ink;
+        if(j===2){
+          path $(trees.join("")) fill=#354059 opacity=.67;
+          for(const k of [.128,.386,.753]){
+            const [x,y]=ridge[ir(span*k)];
+            use #temple transform=$(move(x,y+4,.73+rnd()*.41)) fill=#24334b;
+          }
+          for(const k of [.05,.256,.274,.331,.56,.65,.83,.948]){
+            use #hamlet transform=$(move(w*k,base-1,.49+rnd()*.43)) fill=#30374a;
+          }
+        }
+      }
+    }
+    if(j===2){
+      g filter="url(#farWater)" transform=$("translate(0 "+fix(base*1.69)+") scale(1 -.69)") opacity=.51 {around(id,w);}
+    }
+    around(id,w);
+    if(j<2){
+      rect 0 $(base-72) 1200 $(shore-base+72) fill="url(#veil)";
+    }
+  }
+  around("blaze",skyWidth);
+  // The path of sunlight is a broken column of changing width on the water.
+  defs {
+    g id=roadOfFire {
+      ellipse $sunX $(shore+34) 299 184 fill="url(#sundog)" opacity=.64;
+      ellipse $sunX $(shore+55) 39 227 fill="url(#pearl)" opacity=.45;
+      ellipse $sunX $(shore+104) 127 314 fill="url(#sundog)" opacity=.47;
+      for(let k=0;k<4;k++){
+        const flecks=[];
+        for(let j=0;j<126;j++){
+          const u=rnd()**1.76,y=fix(shore+u*301);
+          const x=fix(sunX+(rnd()+rnd()+rnd()-1.5)*(31+u*65)),w=ir(3+(9+u*31)*rnd());
+          flecks.push("M"+x+" "+y+"l"+w+" .25l-"+ir(w*.72)+" "+fix(.64+u*1.37)+"Z");
+        }
+        path $(flecks.join("")) fill=$(["#ffe49b","#ffd367","#fff3bf","#ff8542"][k]) opacity=.85 {
+          wavespeed("opacity",.95,.29,.95,[1.2,1.6,2,1.5][k]);
+        }
+      }
+    }
+  }
+  g clip-path="url(#surface)" {g filter="url(#waveGlass)" { around("roadOfFire",skyWidth); }}
+
+  // A low causeway and two willow banks cross the view more slowly than
+  // the skyline. A single wrap lasts exactly one orbit.
+  !seed 327;
+  const isleW=turn(20,0);
+  defs {
+    g id=willow {
+      path "M-4 1Q2 -22 -5 -41L-16 -56L-12 -54L0 -42Q5 -59 16 -64Q8 -55 6 -40L18 -48L25 -48Q5 -41 4 -21L4 1Z";
+      for(let j=0;j<51;j++){
+        const x=ir((rnd()-.5)*69),h=ir(-45-19*rnd()+abs(x)*.38),l=ir(10+rnd()*27);
+        path $("M-1 -45Q"+ir(.56*x)+" "+(h-13)+" "+x+" "+h+"q7 "+ir(.43*l)+" -3 "+l+
+              "q4 -"+ir(.69*l)+" -3 -"+(l-1)+"Z") opacity=$(num(.57+.43*rnd()));
+      }
+    }
+    g id=banks fill=#192c3b {
+      for(const [f,size] of [[.357,.69],[.731,1.06],[.923,.87]]){
+        g transform=$(move(isleW*f,island,size)){
+          path "M-185 0L-136 -3L-107 -7L-48 -8L-24 -12L52 -9L98 -7L132 -3L179 0L126 2L-97 2Z";
+          for(let j=0;j<25;j++){
+            const x=rnd()*211-108;
+            use #cedar transform=$(move(x,-5,.23+rnd()*.56));
+          }
+          use #willow transform="translate(-78 -5) scale(.94)";
+          use #willow transform="translate(-39 -6) scale(1.13)";
+          use #willow transform="translate(81 -4) scale(.76)";
+          use #hamlet transform="translate(-19 -5) scale(1.01)" fill=#27303e;
+          path "M-160 2H141L111 3H-109Z" fill=#eeb082 opacity=.54;
+        }
+      }
+      g transform=$(move(.534*isleW,island,1.25)){
+        use #longBridge;
+        for(const k of [-1,1]){
+          g transform=$("scale("+k+" 1)"){
+            path "M151 0L154 -9L174 -15L211 -18L239 -16L273 -6L324 0Z";
+            use #cedar transform="translate(223 -13) scale(1.28)";
+            use #cedar transform="translate(249 -9) scale(.71)";
+            use #willow transform="translate(181 -11) scale(.68)";
+            use #willow transform="translate(270 -3) scale(.52)";
+          }
+        }
+      }
+    }
+  }
+  g clip-path="url(#surface)" {
+    g filter="url(#waveGlass)" opacity=.62 {
+      g transform=$("translate(0 "+fix(island*1.91)+") scale(1 -.91)") {around("banks",isleW);}
+    }
+  }
+  g opacity=.95 {around("banks",isleW);}
+  ellipse 600 $island 927 19 fill="url(#pearl)" opacity=.22;
+
+  // The same camera projects the entire landing, lower roof and posts
+  // into a virtual, upside-down world below the water. Near water cannot
+  // reflect the top finial within this field of view.
+  !seed 614;
+  const projected=([x,y,z],t)=>{
+    const a=theta(t),s=x*cos(a)-z*sin(a),v=z*cos(a)+x*sin(a);
+    return fix(cx+s*lens(v,y))+" "+fix(py(v,y));
+  };
+  macro onLake(paths,ink,weight,alpha,closed=false,mirrored=true){
+    const frames=[],m=120;
+    const shape=paths.map(poly=>poly.map(([x,y,z])=>[x,mirrored?-y:y,z]));
+    for(let j=0;j<=m;j++){
+      const value=shape.map(p=>"M"+p.map(v=>projected(v,seconds*j/m)).join("L")+(closed?"Z":""));
+      frames.push(value.join(""));
+    }
+    path $(frames[0]) fill=$(closed?ink:"none") stroke=$ink stroke-width=$weight opacity=$alpha
+         stroke-linejoin=round {
+      track("d",frames);
+    }
+  }
+  const posts=sequence(6).map(i=>[arcPoint(columnR,.21,i),arcPoint(columnR,2.84,i)]);
+  const feet=sequence(6).map(i=>[arcPoint(columnR,.28,i),arcPoint(columnR,.441,i)]);
+  const pierShape=[[[-.94,.28,-2.31],[-.94,.28,-8.42],[.94,.28,-8.42],[.94,.28,-2.31]]];
+  const underPier=pierShape[0].map(([x,h,z])=>[x,0,z]);
+  const shadeEdge=ring(2.77,0);
+  const postShadows=sequence(6).map(i=>{
+    const [x,_,z]=arcPoint(columnR,0,i);
+    return [[x,0,z],[x-sxLight*11,0,z-szLight*11]];
+  });
+  g filter="url(#contact)" opacity=.76 {
+    onLake([shadeEdge],"#071326",12,.89,true);
+    onLake([underPier],"#101327",22,.91,true);
+    onLake(postShadows,"#171627",13,.37);
+  }
+  g filter="url(#waveGlass)" opacity=.86 {
+    onLake(pierShape,"#171926",16,.93,true);
+    onLake([[[-.947,.279,-8.42],[-.947,.279,-2.38]],[[.947,.279,-8.42],[.947,.279,-2.38]]],"#a66244",1.9,.68);
+    onLake([ring(2.69,.24)],"#171827",16,.93,true);
+    onLake([ring(2.66,.286)],"#bd804c",2.38,.68,true);
+    onLake([ring(2.64,.284)],"#2d2431",4,.97,true);
+    onLake([ring(3.41,2.968,12,lift)],"#251926",9,.89,true);
+    onLake([ring(3.398,2.988,12,lift)],"#8c472f",3,.69,true);
+    onLake([ring(3.37,3.01,12,lift)],"#101a2b",2,1,true);
+    onLake(posts,"#221927",14,.94);
+    onLake(posts,"url(#hipGold)",3.71,.59);
+    onLake(posts,"#642a24",2.01,.8);
+    onLake(feet,"#161924",19,.93);
+    onLake([ring(1.945,2.577)],"#8f432d",4.1,.8);
+  }
+  ellipse 600 600 253 30 fill="url(#ground)" opacity=.61;
+  // Long slender crests and darker troughs. A near crest travels farther
+  // in the picture than the same ripple on the far shore.
+  macro chop(count,lo,hi,tint,w,alpha,beat,phase){
+    const marks=[];
+    for(let i=0;i<count;i++){
+      const x=ir(rnd()*1340)-70,t=rnd(),y=fix(lo+t*t*(hi-lo));
+      const length=ir((.22+rnd())*(10+59*t)),half=ir(length*.5);
+      const dy=fix((rnd()-.5)*w*.81);
+      marks.push("M"+x+" "+y+"q"+half+" "+dy+" "+length+" 0q-"+half+" "+fix(w*(.24+t))+" -"+length+" 0Z");
+    }
+    path $(marks.join("")) fill=$tint opacity=$alpha {
+      animate opacity values=$(alpha+";"+num(alpha*.24)+";"+alpha) dur=$(beat+"s") begin=$(-phase+"s") ...loop;
+      animateTransform transform translate values=$("0 0;"+fix(-4.6*w)+" "+fix(w*.75)+";0 0")
+           dur=$(beat+"s") begin=$(-phase+"s") ...loop;
+    }
+  }
+  chop(430,shore+1,694,"#ffdeb4",1.69,.23,4,0);
+  chop(300,shore+2,704,"#15263a",2.15,.49,6,3);
+  chop(230,shore+4,614,"#ffad7e",1.19,.47,2.4,1.66);
+  chop(245,553,800,"#926f77",2.4,.39,4,.89);
+  chop(246,564,800,"#091729",2.87,.67,4,2.33);
+  chop(142,601,800,"#d2b3a4",1.8,.31,2.4,1.53);
+  chop(93,642,800,"#68859a",2.36,.42,4,2.88);
+
+  // Surface rings from small disturbances under the water. Their centres
+  // stay fixed in world space as the viewpoint moves. No falling particles.
+  !seed 753;
+  const events=[],wave=.545;
+  const zMirror=D*lampH/(eye+lampH),yMirror=py(zMirror,0);
+  function overStone(a,r){
+    const x=r*sin(a),z=r*cos(a);
+    return abs(x)<1.11 && z< -2.25 && z> -8.69;
+  }
+  for(let i=0;i<57;i++){
+    const impact=num((i+.8*rnd())*seconds/57),near=i%4===0;
+    const x=near?.63+.87*rnd():(rnd()-.33)*10.65;
+    const z=near?zMirror+(rnd()-.5)*1.8:3.4+8.33*rnd();
+    const a=theta(impact)+Math.atan2(x,z),r=Math.hypot(x,z);
+    if(!overStone(a,r) && py(z,0)<793 && abs(x*lens(z,0))<648){
+      events.push({a,r,impact,power:.7+rnd()*.45});
+    }
+  }
+  function active(t){
+    const wakes=[];
+    for(const e of events){
+      const age=wrap(t-e.impact);
+      if(age>=2.7){continue;}
+      const a=e.a-theta(t),x=e.r*sin(a),z=e.r*cos(a);
+      if(abs(x)>2.05||z<4.5){continue;}
+      wakes.push([x,z,wave*age,e.power*.076*Math.exp(-.97*age)]);
+    }
+    return wakes;
+  }
+  function slopes(j,z,a,wakes){
+    let gx=.0134*sin(j*1.274+9*a)+.0098*cos(j*.775-13*a)+.017*sin(j*.29+7*a);
+    let gz=.013*cos(j*1.497+7*a)+.009*sin(j*2.17-14*a)+.0061*cos(j*.48-9*a);
+    for(const [x,p,r,k] of wakes){
+      const dz=z-p,rr=sqrt(x*x+dz*dz+.00037),q=rr-r;
+      if(abs(q)<.454){
+        const tilt=k*Math.exp(-q*q*37)*cos(28*q)/rr;
+        gx-=x*tilt;
+        gz+=dz*tilt;
+      }
+    }
+    return [gx,gz];
+  }
+
+  // Specular reflection of the central lantern. Mirror the eye about the
+  // water tangent at (0,0,z), then trace the fan of rays through this row.
+  // The tangent directions span B+xE. Solve the ray/sphere discriminant
+  // as a quadratic in x and keep only the two visible edges of each span.
+  function flash(t){
+    const a=theta(t),wakes=active(t),lines=[],cores=[];
+    const angle=tau/12-a%(tau/6);
+    const poleX=columnR*sin(angle),poleZ=columnR*cos(angle);
+    for(let j=0;j<117;j++){
+      const row=(617+1.569*j-cy)/focus;
+      const z=(row*(L+sn*target)-cs*target)/(sn+row*cs);
+      const [gx,gz]=slopes(j,z,a,wakes);
+      const f=2*(eye+(D-z)*gz)/(1+gx*gx+gz*gz);
+      const qx=-gx*f,qy=eye-f,qz=D-gz*f;
+      const bx=-qx,by=-qy,bz=z-qz,wy=lampH-qy;
+      const m=bx*bx+wy*wy+qz*qz-lampR*lampR;
+      const u=bx*bx+wy*by-qz*bz,v=bx-wy*gx;
+      const aa=m*(1+gx*gx)-v*v,bb=u*v-m*(bx-gx*by);
+      const cc=u*u-m*(bx*bx+by*by+bz*bz),disc=bb*bb+aa*cc;
+      if(disc<=0 || u<=0){continue;}
+      const root=sqrt(disc),l=(bb-root)/aa,r=(bb+root)/aa;
+      // Intersect the reflected span with the nearest post's silhouette.
+      const k=(qz-z)/(qz-poleZ);
+      const left=qx+(poleX-postRadius-qx)*k,right=left+2*postRadius*k;
+      const y=fix(py(z,0)),scale=lens(z,0);
+      for (const [low,high] of [[l,Math.min(r,left)],[Math.max(l,right),r]]){
+        if(high-low<.008){continue;}
+        const x1=cx+low*scale,x2=cx+high*scale;
+        lines.push("M"+fix(x1)+" "+y+"H"+fix(x2));
+        if(x2-x1>8){
+          cores.push("M"+fix(.74*x1+.26*x2)+" "+y+"H"+fix(.26*x1+.74*x2));
+        }
+      }
+    }
+    return [lines.join("")||"M0 0",cores.join("")||"M0 0"];
+  }
+  const flares=[],coals=[];
+  for(let i=0;i<N;i++){
+    const [glow,core]=flash(i*seconds/N);
+    flares.push(glow);coals.push(core);
+  }
+  ellipse 600 $yMirror 64 128 fill="url(#aura)" opacity=.56;
+  g fill=none stroke-linecap=round {
+    defs {
+      path $(flares[0]) id=reflectedSilk {
+        animate d values=$(flares.join(";")) calcMode=discrete ...cycle;
+      }
+    }
+    use #reflectedSilk stroke=#ff671b stroke-width=7 opacity=.16;
+    use #reflectedSilk stroke=#fb902b stroke-width=2.8 opacity=.82;
+    use #reflectedSilk stroke=#ffcd5c stroke-width=1.65;
+    path $(coals[0]) id=hotCore stroke=#fff8b3 stroke-width=1.22 opacity=.79 {
+      animate d values=$(coals.join(";")) calcMode=discrete ...cycle;
+    }
+  }
+
+  // Interleaved elliptical rings expand under perspective. Alternating warm
+  // and dark arcs describe both sides of each travelling crest.
+  const phase=t=>num(wrap(t)-seconds)+"s";
+  const keys=times=>times.map(t=>ir(t*1000000/seconds)/1000000).concat([1]).join(";");
+  const states=v=>v.concat([v[v.length-1]]).join(";");
+  macro signal(key,t,times,levels){
+    animate $key begin=$(phase(t)) ...cycle keyTimes=$(keys(times)) values=$(states(levels));
+  }
+  macro swell(e,index){
+    const {a,r,impact:t,power}=e;
+    const times=sequence(14).map(j=>j*.214),p=times.map(u=>at(r,a,0,t+u).join(" "));
+    const z=r*cos(a-theta(t)),x=r*sin(a-theta(t)),s=lens(z,0);
+    const aspect=eye*s/focus,roll=fix(x*s/focus*aspect*57.3);
+    g id=$("wave"+index) opacity=0 {
+      animateTransform transform translate begin=$(phase(t)) ...cycle keyTimes=$(keys(times)) values=$(states(p));
+      signal("opacity",t,[0,.135,.47,1.52,2.7],[0,.37,num(.62*power),.34,0]);
+      g transform=$("rotate("+roll+")") fill=none {
+        for(let j=0;j<3;j++){
+          const wait=j*.178;
+          const sizes=times.map(u=>fix(Math.max(0,u-wait)*wave*lens(r*cos(a-theta(t+u)),0)));
+          ellipse 0 0 0 0 stroke=$(["#e4c49e","#1c2036","#ffcc8e"][j]) stroke-width=$(j===1?1.89:1.05)
+              opacity=$([.74,.63,.45][j]){
+            signal("rx",t,times,sizes);
+            signal("ry",t,times,sizes.map((v,i)=>fix(v*eye*lens(r*cos(a-theta(t+times[i])),0)/focus)));
+          }
+        }
+      }
+    }
+  }
+  for (const [index,e] of events.entries()){swell(e,index);}
+
+  // Under the gunwale the darkest water is close to the hull. A narrow
+  // reflection of the bow light rocks in the small waves at the mooring.
+  const outline=hull.concat(hull.slice().reverse().map(([x,y,z])=>[x,y,-z]));
+  const cabin=canopyArc(-.869).concat(canopyArc(.548).reverse());
+  const shadow=outline.map(([x,y,z])=>boatPoint([x,0,z]));
+  g filter="url(#contact)" {
+    onLake([shadow],"#11131c",21,.94,true);
+  }
+  g filter="url(#waveGlass)" {
+    onLake([outline.map(boatPoint)],"#1b1820",11,.81,true);
+    onLake([-.32,.32].map(z=>[[-.81,.35,z],[.49,.35,z]].map(boatPoint)),"#ffa148",6.8,.69);
+    onLake([cabin.map(boatPoint)],"#1a202e",8,.81,true);
+    onLake([[-.86,-.48,.11,.54].map(u=>boatPoint([u,.797,.11]))],"#996344",2.6,.61);
+    onLake([[[.838,.245,-.088],[.838,.774,-.088]].map(boatPoint)],"#ff9943",7.73,.73);
+    onLake([[[.838,.526,-.088],[.838,.734,-.088]].map(boatPoint)],"#ffd877",4.4,.86);
+  }
+  const wakeTime=sequence(169).map(i=>i*seconds/168);
+  for(const [x,z,d] of [[1.3,.895,0],[-1.16,-.12,.67]]){
+    const [u,_,v]=boatPoint([x,0,z]),r=Math.hypot(u,v),a=Math.atan2(u,v);
+    const position=wakeTime.map(t=>at(r,a,0,t).join(" "));
+    const zoom=wakeTime.map(t=>{
+      const b=lens(r*cos(a-theta(t)),0);
+      return num(b/100)+" "+num(eye*b*b/focus/100);
+    });
+    g {
+      animateTransform transform translate values=$(position.join(";")) ...cycle;
+      g {
+        animateTransform transform scale values=$(zoom.join(";")) ...cycle;
+        for(let i=0;i<3;i++){
+          circle 0 0 0 fill=none stroke=$(i%2?"#b18a76":"#f8c782")
+            stroke-width=.93 vector-effect=non-scaling-stroke {
+            animate r from=4 to=81 begin=$(-(i+d)+"s") dur=3s ...loop;
+            animate opacity values="0;.58;.22;0" begin=$(-(i+d)+"s") dur=3s ...loop;
+          }
+        }
+      }
+    }
+  }
+
+  ellipse 600 $(py(0,lampH)) 89 91 fill="url(#aura)" opacity=.82;
+  !space3d {
+    camera();
+    landing(sxLight,szLight);
+    skiff();
+  }
+  !space3d {
+    sector();
+    pavilion();
+    tiledRoof(false);
+    tiledRoof(true);
+    jewel();
+  }
+
+  // Short veiling flare at the rim of an eave. The sun is at a constant
+  // altitude. Its disc disappears through the solid lower roof in projection.
+  defs {
+    radialGradient id=scatter {
+      stop 0 #fff6c6 stop-opacity=.89; stop .09 #ffcd78 stop-opacity=.62;
+      stop .22 #ff9b47 stop-opacity=.38; stop .53 #ff7841 stop-opacity=.125; stop 1 #ff773c stop-opacity=0;
+    }
+    g id=sunGlow {
+      ellipse 0 0 374 317 fill="url(#scatter)" opacity=.82;
+      ellipse 0 0 96 98 fill="url(#pearl)" opacity=.58;
+      ellipse 0 0 338 5.5 fill="url(#pearl)" opacity=.26;
+    }
+  }
+  for(const copy of [-1,0]){
+    const offset=copy*skyWidth+sunX,brightness=[],positions=[];
+    for(let i=0;i<=240;i++){
+      const x=offset+skyWidth*i/240,dx=abs(x-600);
+      const visible=sat((dx-216)/86);
+      brightness.push(num(visible*sat((984-dx)/218)));
+      positions.push(fix(x)+" "+sunY);
+    }
+    g {
+      animateTransform transform translate values=$(positions.join(";")) ...cycle;
+      track("opacity",brightness);
+      use #sunGlow;
+    }
+  }
+
+  rect 0 0 1200 800 fill="url(#vignette)";
+}
