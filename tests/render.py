@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import unittest
@@ -28,7 +29,11 @@ IMPORT_CASES = {
     "07-ball": ([0, 0.75, 1.5, 2.25, 2.999, 3, 3.001], None),
     # Seek to the exact loop before the nearby frames. Chromium may reuse cloud
     # edge pixels between 4.799 and 4.8 even on the original SVG.
-    "08-pelican-import": ([0, 0.4, 0.8, 1.2, 1.439, 1.44, 1.441, 4.8, 4.799, 4.801], None, (960, 720)),
+    "08-pelican-import": (
+        [0, 0.4, 0.8, 1.2, 1.439, 1.44, 1.441, 4.8, 4.799, 4.801],
+        None,
+        (960, 720),
+    ),
 }
 
 
@@ -46,6 +51,8 @@ CASES = {
     "insertion": ([0], None, (100, 100)),
     "pen": ([0], None, (400, 200)),
     "reflection": ([0], None, (720, 440)),
+    "orbit": ([0, 2, 4, 5.5, 7.99, 8], None, (720, 540)),
+    "visibility": ([0], None, (460, 356)),
     "rotate": ([0, 0.5, 1, 2], None, (300, 300)),
     "ticks": ([0], None, (320, 320)),
 }
@@ -125,6 +132,99 @@ class RenderTest(unittest.TestCase):
         finally:
             page.close()
 
+    def test_partial_line_occlusion(self):
+        # One segment pierces the surface and continues beyond its edge.
+        line = "line -4 0 -1 4 0 1 stroke=#00b6ac stroke-width=6;"
+        face = "rect -2 -1 0 4 2 fill=#ffac65;"
+        for body in (line + face, face + line):
+            source = (
+                '!vela 0.3; svg "0 0 100 100" width=100 height=100 {'
+                "!space3d { !camera 0 0 10 0 0 0; !intrinsic ortho 10 10 50 50;" + body + "}}"
+            )
+            image = self.capture(compile_svg(source), [0], None, (100, 100))[0]
+            for x in (20, 60, 80):
+                self.assertEqual(image.getpixel((x, 50)), (0, 182, 172))
+            self.assertEqual(image.getpixel((40, 50)), (255, 172, 101))
+
+    def test_ellipse_and_visible_arcs(self):
+        # Evaluate the original world ellipse point by point. An opaque panel
+        # through its center hides exactly the half with negative world Z.
+        for ortho in (False, True):
+            for panel in (False, True):
+                lens = "ortho 50 44" if ortho else "500 440"
+                screen = "rect -3.9 -3 0 7.8 6 fill=#162434;" if panel else ""
+                program = f"""!vela 0.3;
+                    svg "0 0 440 320" width=440 height=320 {{
+                      !space3d {{
+                        !intrinsic {lens} 220 160;
+                        {screen}
+                        ellipse 0 0 0 2.8 1.8 transform="rotateZ(24) rotateX(46)"
+                          fill=none stroke=#ffba61 stroke-width=5;
+                      }}
+                    }}"""
+                svg = compile_svg(program)
+                self.assertIn(b"A" if panel else b"<ellipse", svg)
+                frame = self.capture(svg, [0], None, (440, 320))[0]
+                a, b = math.radians(24), math.radians(46)
+                for i in range(180):
+                    t = i * math.tau / 180
+                    if abs(math.sin(t)) < 0.12:
+                        continue
+                    x, y = 2.8 * math.cos(t), 1.8 * math.sin(t)
+                    z = math.sin(b) * y
+                    y *= math.cos(b)
+                    k = 1 if ortho else 10 / (10 - z)
+                    u = 220 + 50 * k * (x * math.cos(a) - y * math.sin(a))
+                    v = 160 - 44 * k * (x * math.sin(a) + y * math.cos(a))
+                    color = (22, 36, 52) if panel and z < 0 else (255, 186, 97)
+                    self.assertEqual(
+                        frame.getpixel((int(u), int(v))), color, (ortho, panel, i)
+                    )
+
+    def test_crossing_meshes(self):
+        # A ray through each pixel intersects each plane independently in world
+        # space. No compiler projection, visibility or clipping math is reused.
+        for ortho in (True, False):
+            lens = "ortho 84 84" if ortho else "504 504"
+            for s in (-2.2, -1, -0.5, 0, 0.5, 1, 2.2):
+                program = """!vela 0.3;
+                function band(m,d){
+                  return [[-2.1,-.76],[2.1,-.76],[2.1,.76],[-2.1,.76]]
+                    .map(([x,y])=>[x,y+.28*m*x,-.6*m*x-d]);
+                }
+                const F=[[0,1,2],[0,2,3]];
+                svg "0 0 440 260" width=440 height=260 {
+                  !space3d {
+                    !camera 0 0 6 0 0 0;
+                    !intrinsic LENS 220 130;
+                    mesh $(band(1,0)) $F fill=#52d5c6;
+                    mesh $(band(-1,OFFSET)) $F fill=#ffac65;
+                  }
+                }""".replace("LENS", lens).replace("OFFSET", str(1.2 * s))
+                with self.subTest(ortho=ortho, s=s):
+                    pixels = self.capture(compile_svg(program), [0], None, (440, 260))[0].load()
+                    tested = 0
+                    for i in range(440):
+                        x = (i + 0.5 - 220) / 84
+                        if ortho:
+                            a, b = 6 + 0.6 * x, 6 - 0.6 * x + 1.2 * s
+                            ka = kb = 1
+                        else:
+                            a, b = 6 / (1 - 0.1 * x), (6 + 1.2 * s) / (1 + 0.1 * x)
+                            ka, kb = a / 6, b / 6
+                        if abs(x) * max(ka, kb) > 2.1 - 2 / 84 or abs(a - b) < 1.2 * 2 / 84:
+                            continue
+                        want = (82, 213, 198) if a < b else (255, 172, 101)
+                        for j in range(260):
+                            y = (130 - j - 0.5) / 84
+                            if max(abs(y - 0.28 * x) * ka, abs(y + 0.28 * x) * kb) > 0.76 - 2 / 84:
+                                continue
+                            self.assertEqual(pixels[i, j], want, (i, j))
+                            tested += 1
+                    self.assertGreater(tested, 9000)
+                    if ortho and s == 0:
+                        self.assertEqual(tested, 25592)
+
     def test_pixels(self):
         sources = {p.stem: p for folder in (EXAMPLES, FIXTURES) for p in folder.glob("*.vela")}
         self.assertEqual(set(CASES), set(sources))
@@ -145,7 +245,7 @@ class RenderTest(unittest.TestCase):
                     originals[name] = expected
                 pretty = sources[name].read_bytes().decode()
                 variants = {"pretty": pretty, "compact": format_source(pretty, True)}
-                if name in IMPORT_CASES or name in ("pelican", "astrolabe"):
+                if name in IMPORT_CASES or name in ("pelican", "astrolabe", "orbit", "visibility"):
                     variants["optimized"] = (
                         (ROOT / "benchmarks" / "optimized" / f"{name}.vela").read_bytes().decode()
                     )
@@ -180,6 +280,11 @@ class RenderTest(unittest.TestCase):
                     self.assertEqual(actual["click"].getpixel((322, 85)), (168, 85, 247))
                 elif name in ("06-script", "script"):
                     self.assertEqual(actual["click"].getpixel((120, 65)), (8, 174, 148))
+                elif name == "orbit":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[8]).getbbox())
+                    self.assertNotEqual(
+                        actual[0].getpixel((360, 270)), actual[2].getpixel((360, 270))
+                    )
                 elif name == "astrolabe":
                     self.assertIsNone(ImageChops.difference(actual[0], actual[24]).getbbox())
                     self.assertIsNotNone(ImageChops.difference(actual[7], actual[12]).getbbox())
@@ -205,7 +310,10 @@ class RenderTest(unittest.TestCase):
                     self.assertEqual(actual[0].size, (960, 720))
                     self.assertIsNone(ImageChops.difference(actual[0], actual[4.8]).getbbox())
                     # Track the webbed foot and amber reflector, independent of the scenery.
-                    for point, color in [((462, 568), (255, 192, 68)), ((593, 579), (255, 184, 63))]:
+                    for point, color in [
+                        ((462, 568), (255, 192, 68)),
+                        ((593, 579), (255, 184, 63)),
+                    ]:
                         self.assertNotEqual(actual[0].getpixel(point), actual[0.4].getpixel(point))
                         self.assertIn(color, [actual[t].getpixel(point) for t in (0, 0.4)])
                 print(

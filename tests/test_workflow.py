@@ -112,7 +112,7 @@ class ConversionTests(unittest.TestCase):
                 self.assertEqual((BENCH / row[key]).resolve(), path)
 
     def test_showcase_programs(self):
-        for name in ("pelican", "astrolabe"):
+        for name in ("pelican", "astrolabe", "orbit", "visibility"):
             with self.subTest(name=name):
                 program = (EXAMPLES / f"{name}.vela").read_text()
                 svg = (EXAMPLES / f"{name}.svg").read_bytes()
@@ -186,6 +186,15 @@ class ConversionTests(unittest.TestCase):
 
 @unittest.skipUnless(READY, "run vela bench prepare for real tokenizer tests")
 class BenchmarkTests(unittest.TestCase):
+    def test_optimizer_preserves_version_and_space(self):
+        for src in (
+            "!vela 0.3;svg{" + "circle cx=2 cy=4 r=5 fill=navy;" * 10 + "}",
+            (EXAMPLES / "visibility.vela").read_text(),
+        ):
+            short = optimize(src)
+            self.assertTrue(short.startswith("!vela 0.3;"))
+            self.assertEqual(compile_svg(short), compile_svg(src))
+
     def test_actual_tokenizer(self):
         count, meta = tokenizer("o200k_base")
         self.assertEqual(count((BENCH / "fixtures/08-pelican-import.svg").read_text()), 11274)
@@ -195,6 +204,9 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(count((EXAMPLES / "astrolabe.svg").read_text()), 20356)
         self.assertEqual(count((EXAMPLES / "astrolabe.vela").read_text()), 961)
         self.assertEqual(count((BENCH / "optimized/astrolabe.vela").read_text()), 863)
+        self.assertEqual(count((EXAMPLES / "orbit.svg").read_text()), 121246)
+        self.assertEqual(count((EXAMPLES / "orbit.vela").read_text()), 653)
+        self.assertEqual(count((BENCH / "optimized/orbit.vela").read_text()), 609)
         self.assertLessEqual(count((ROOT / "docs/model-guide.md").read_text().rstrip("\r\n")), 1000)
         self.assertEqual(meta["library"], "tiktoken/0.14.0")
 

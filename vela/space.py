@@ -1,0 +1,446 @@
+"""Evaluate one !space3d block into immutable world-space geometry."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field, replace
+
+from .geometry import (
+    IDENTITY,
+    Camera,
+    Lens,
+    Vec,
+    Y,
+    add,
+    apply,
+    cross,
+    dot,
+    invalid,
+    mul,
+    normal,
+    scalar,
+    transform,
+    unit,
+    vector,
+)
+from .model import VelaError
+
+DEFAULT_DISTANCE = 10.0
+DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9
+DEFAULT_EYE = (0.0, 0.0, DEFAULT_DISTANCE)
+ORIGIN = (0.0, 0.0, 0.0)
+OVAL_RING = tuple(range(64))
+
+SIGNATURES = {
+    "line": "x1 y1 z1 x2 y2 z2",
+    "polyline": "points",
+    "polygon": "points",
+    "mesh": "vertices faces",
+    "rect": "x y z width height",
+    "circle": "cx cy cz r",
+    "ellipse": "cx cy cz rx ry",
+    "point": "x y z",
+    "text": "x y z",
+    "g": "",
+}
+PAINT = {
+    "fill",
+    "stroke",
+    "stroke-width",
+    "stroke-linejoin",
+    "stroke-linecap",
+    "stroke-miterlimit",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-opacity",
+    "opacity",
+    "color",
+    "class",
+    "id",
+    "vector-effect",
+    "font-size",
+    "font-family",
+    "font-weight",
+    "font-style",
+    "text-anchor",
+    "dominant-baseline",
+    "letter-spacing",
+}
+
+
+def bind(name, signature, args, attrs, at, defaults=None):
+    keys = signature.split()
+    if args:
+        if defaults is not None and len(args) not in (len(keys) // 2, len(keys)):
+            raise invalid(
+                at,
+                f"{name} 需要 0、{len(keys) // 2} 或 {len(keys)} 个位置参数 ({signature})",
+            )
+        if defaults is None and len(args) != len(keys):
+            raise invalid(at, f"{name} 需要 {len(keys)} 个位置参数 ({signature})")
+        for k, v in zip(keys, args):
+            if k in attrs:
+                raise VelaError(at, f"属性 {k} 与位置参数冲突", "E_DUP_ATTR")
+            attrs[k] = v
+    if defaults is not None:
+        return tuple(scalar(attrs.pop(k, v), at) for k, v in zip(keys, defaults))
+    if any(k not in attrs for k in keys):
+        raise invalid(at, f"{name} 需要 {signature}")
+    return [attrs.pop(k) for k in keys]
+
+
+def reject(attrs, at):
+    if attrs:
+        raise invalid(at, f"不支持的三维属性 {next(iter(attrs))}")
+
+
+def count(value, minimum, maximum, at):
+    n = scalar(value, at)
+    if not n.is_integer() or not minimum <= n <= maximum:
+        raise invalid(at, f"需要 {minimum} 到 {maximum} 的整数")
+    return int(n)
+
+
+@dataclass(frozen=True)
+class Orbit:
+    angle: float
+    duration: str
+    samples: int
+    repeat: str
+    at: int
+
+
+@dataclass
+class Shape:
+    at: int
+    calls: tuple
+    kind: str
+    style: dict
+    vertices: list[Vec]
+    faces: list = field(default_factory=list)
+    paths: list = field(default_factory=list)
+    label: str = ""
+    oval: tuple[Vec, Vec, Vec] | None = None
+    simple_stroke: bool = True
+
+    def samples(self, vm):
+        """Materialize the fallback perimeter only if some view needs it."""
+        if self.oval and not self.vertices:
+            c, a, b = self.oval
+            n = len(OVAL_RING)
+            vm.charge(self.at, n, n * 128)
+            for i in OVAL_RING:
+                t = math.tau * i / n
+                self.vertices.append(add(c, add(mul(a, math.cos(t)), mul(b, math.sin(t)))))
+        return self.vertices
+
+
+def oval_axes(values, matrix, at):
+    x, y, z, rx, *tail = vector(values, at, len(values))
+    ry = tail[0] if tail else rx
+    if min(rx, ry) <= 0:
+        raise invalid(at, "半径必须为正")
+    c = apply(matrix, (x, y, z), at)
+    a, b = mul(matrix[0], rx), mul(matrix[1], ry)
+    if any(abs(o) + math.hypot(u, v) > 1e24 for o, u, v in zip(c, a, b)):
+        raise invalid(at, "变换结果超出三维坐标范围")
+    return c, a, b
+
+
+def paint(shape, normal, light):
+    color = shape.style.get("fill", "#000")
+    if color == "none":
+        return None
+    if (
+        color.lower() == "transparent"
+        or color.startswith(("rgba(", "hsla("))
+        or color.startswith("#")
+        and len(color) in (5, 9)
+    ):
+        raise invalid(shape.at, "遮挡面需要不透明填色")
+    if light is None:
+        return color
+    if not re.fullmatch(r"#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})", color):
+        raise invalid(shape.at, "方向光需要 #rgb 或 #rrggbb 填色")
+    rgb = color[1:]
+    if len(rgb) == 3:
+        rgb = "".join(c * 2 for c in rgb)
+    direction, ambient = light
+    strength = ambient + (1 - ambient) * max(0.0, min(1.0, dot(normal, direction)))
+    return "#" + "".join(f"{round(int(rgb[i : i + 2], 16) * strength):02x}" for i in range(0, 6, 2))
+
+
+def canvas_size(value, at):
+    if re.fullmatch(r"(?:\d+(?:\.\d*)?|\.\d+)(?:px)?", value):
+        return scalar(value.removesuffix("px"), at)
+    return None
+
+
+class Scene:
+    def __init__(self, camera, lens, canvas, at):
+        self.at = at
+        self.camera = camera or Camera(DEFAULT_EYE, ORIGIN, Y, DEFAULT_NEAR, DEFAULT_FAR, at)
+        attrs = {a.name: a.value for a in canvas.attributes}
+        self.inherited_dash = attrs.get("stroke-dasharray", "none")
+        self.inherited_join = attrs.get("stroke-linejoin", "round")
+        self.styled = "class" in attrs or "style" in attrs
+        if "viewBox" in attrs:
+            x, y, width, height = self.viewport = vector(attrs["viewBox"], at, 4)
+        else:
+            x = y = 0.0
+            width, height = (canvas_size(attrs.get(k, ""), at) for k in ("width", "height"))
+            # Fallback sizes set the lens, never an artificial clipping rectangle.
+            self.viewport = (x, y, width, height) if None not in (width, height) else None
+            width = 300.0 if width is None else width
+            height = 150.0 if height is None else height
+        if min(width, height) <= 0:
+            raise invalid(at, "三维画布宽高必须为正")
+        focal = height / (2 * math.tan(math.radians(30)))
+        self.default_lens = Lens(focal, focal, x + width / 2, y + height / 2, False)
+        self.lens = lens or self.default_lens
+        self.light = None
+        self.orbit = None
+        self.seen = set()
+        self.started = False
+        self.shapes = []
+
+    def configure(self, name, args, attrs, at):
+        if self.started:
+            raise invalid(at, f"{name} 必须先于三维图元")
+        if name in self.seen:
+            raise invalid(at, f"同一 !space3d 重复声明 {name}")
+        self.seen.add(name)
+        if name == "!camera":
+            values = bind(name, "ex ey ez tx ty tz", args, attrs, at, DEFAULT_EYE + ORIGIN)
+            eye, target = values[:3], values[3:]
+            up = unit(vector(attrs.pop("up", Y), at), at)
+            near = scalar(attrs.pop("near", DEFAULT_NEAR), at)
+            far = scalar(attrs.pop("far", DEFAULT_FAR), at)
+            if not 1e-15 <= near < far:
+                raise invalid(at, "需要 1e-15 ≤ near < far")
+            self.camera = Camera(eye, target, up, near, far, at)
+            self.camera.basis()
+        elif name == "!intrinsic":
+            if args and args[0] in ("ortho", "perspective"):
+                if "mode" in attrs:
+                    raise invalid(at, "请只指定一次投影模式")
+                mode = args.pop(0)
+            else:
+                mode = attrs.pop("mode", "perspective")
+            if mode not in ("ortho", "perspective"):
+                raise invalid(at, "!intrinsic 模式需要 ortho 或 perspective")
+            default = self.default_lens
+            f = default.fx / DEFAULT_DISTANCE if mode == "ortho" else default.fx
+            fx, fy, cx, cy = bind(
+                name, "fx fy cx cy", args, attrs, at, (f, f, default.cx, default.cy)
+            )
+            if min(fx, fy) <= 0:
+                raise invalid(at, "焦距或正交比例必须为正")
+            self.lens = Lens(fx, fy, cx, cy, mode == "ortho")
+        elif name == "!light":
+            direction = unit(vector(bind(name, "x y z", args, attrs, at), at), at)
+            ambient = scalar(attrs.pop("ambient", 0.25), at)
+            if not 0 <= ambient <= 1:
+                raise invalid(at, "ambient 需要在 0 到 1 之间")
+            self.light = (direction, ambient)
+        elif name == "!orbit":
+            angle = (
+                scalar(bind(name, "angle", args, attrs, at)[0], at)
+                if args or "angle" in attrs
+                else 360.0
+            )
+            dur = attrs.pop("dur", "8s")
+            if (
+                not isinstance(dur, str)
+                or not (m := re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)(?:ms|s)", dur))
+                or scalar(m[1], at) <= 0
+            ):
+                raise invalid(at, "!orbit dur 需要带 s 或 ms 的正数")
+            samples = count(attrs.pop("samples", 48.0), 2, 2048, at)
+            repeat = attrs.pop("repeatCount", "indefinite")
+            if repeat != "indefinite":
+                repeat = str(count(repeat, 1, 1000000, at))
+            self.orbit = Orbit(angle, dur, samples, repeat, at)
+        reject(attrs, at)
+
+
+def points(value, vm, at):
+    if isinstance(value, str):
+        vm.charge(at, len(value), len(value) * 32)
+        value = re.split(r"[\s,]+", value.strip())
+    if not isinstance(value, list) or not value:
+        raise invalid(at, "需要非空 XYZ 点列")
+    vm.charge(at, len(value), len(value) * 112)
+    if not isinstance(value[0], list):
+        if len(value) % 3:
+            raise invalid(at, "XYZ 点列长度必须为 3 的倍数")
+        value = [value[i : i + 3] for i in range(0, len(value), 3)]
+    return [vector(p, at) for p in value]
+
+
+def geometry(kind, values, attrs, vm, at):
+    """Return vertices, convex face index lists, and original line strips."""
+    if kind in ("text", "point"):
+        return [vector(values, at)], [], []
+    if kind == "line":
+        return [vector(values[:3], at), vector(values[3:], at)], [], [(0, 1)]
+    if kind == "mesh":
+        vertices = points(values[0], vm, at)
+        rows = values[1]
+        if not isinstance(rows, list) or not rows:
+            raise invalid(at, "mesh faces 需要非空索引面数组")
+        faces = []
+        edges = {}
+        for row in rows:
+            if not isinstance(row, list) or len(row) < 3:
+                raise invalid(at, "mesh 每个面至少需要三个顶点索引")
+            vm.charge(at, len(row), len(row) * 224)
+            face = tuple(count(v, 0, len(vertices) - 1, at) for v in row)
+            if len(set(face)) != len(face):
+                raise invalid(at, "mesh 面内不能重复顶点索引")
+            faces.append(face)
+            for i, j in zip(face, face[1:] + face[:1]):
+                edges.setdefault((min(i, j), max(i, j)), (i, j))
+        return vertices, faces, list(edges.values())
+    if kind in ("polygon", "polyline"):
+        vertices = points(values[0], vm, at)
+        if kind == "polyline":
+            if len(vertices) < 2:
+                raise invalid(at, "折线至少需要两个顶点")
+            return vertices, [], [tuple(range(len(vertices)))]
+        vertices = [v for i, v in enumerate(vertices) if not i or v != vertices[i - 1]]
+        if vertices[-1] == vertices[0]:
+            vertices.pop()
+        if len(vertices) < 3:
+            raise invalid(at, "面至少需要三个顶点")
+    elif kind == "rect":
+        x, y, z, w, h = vector(values, at, 5)
+        if min(w, h) <= 0:
+            raise invalid(at, "矩形宽高必须为正")
+        vertices = [(x, y, z), (x + w, y, z), (x + w, y + h, z), (x, y + h, z)]
+    else:
+        x, y, z, rx, *tail = vector(values, at, len(values))
+        ry = tail[0] if tail else rx
+        if min(rx, ry) <= 0:
+            raise invalid(at, "半径必须为正")
+        n = count(attrs.pop("segments"), 3, 4096, at)
+        vm.charge(at, n, n * 128)
+        vertices = [
+            (
+                x + rx * math.cos(math.tau * i / n),
+                y + ry * math.sin(math.tau * i / n),
+                z,
+            )
+            for i in range(n)
+        ]
+    ring = tuple(range(len(vertices)))
+    return vertices, [ring], [ring + (0,)]
+
+
+@dataclass
+class SpaceContext:
+    scene: Scene
+    matrix: tuple = IDENTITY
+    style: dict = field(default_factory=dict)
+    text: list | None = None
+    group: bool = False
+
+    def emit(self, vm, stmt, env, sink):
+        at = stmt.at
+        if self.text is not None:
+            if stmt.kind != "literal" or stmt.args[0] != "text":
+                raise invalid(at, "三维 text 内只允许 !text 与计算语句")
+            self.text.append(vm.svg_value(vm.eval(stmt.args[2], env), at).value)
+            return
+        if stmt.kind not in ("element", "setting"):
+            raise invalid(at, "!space3d 内只允许三维图元，不能嵌套空间或直接输出文本")
+        tag, fields, *rest = stmt.args
+        kind = tag.value
+        args, attrs = [], {}
+        for key, value, pos in vm.fields(fields, env):
+            if key is None:
+                args.append(value)
+            elif key.value in attrs:
+                raise key.error(f"重复属性 {key.value}", "E_DUP_ATTR")
+            else:
+                attrs[key.value] = value
+        if stmt.kind == "setting":
+            if self.group:
+                raise invalid(at, f"{kind} 不能放在三维 g 内")
+            self.scene.configure(kind, args, attrs, at)
+            return
+        if kind not in SIGNATURES:
+            raise invalid(at, f"不支持的三维图元 {kind}")
+        self.scene.started = True
+        vm.charge(at, size=384)
+        values = bind(kind, SIGNATURES[kind], args, attrs, at)
+        matrix = self.matrix
+        if "transform" in attrs:
+            t = vm.svg_value(attrs.pop("transform"), at).value
+            vm.charge(at, len(t))
+            matrix = transform(matrix, t, at)
+        style = self.style.copy()
+        for k in list(attrs):
+            if k in PAINT:
+                style[k] = vm.svg_value(attrs.pop(k), at).value
+        children = rest[0]
+        if kind == "g":
+            reject(attrs, at)
+            if children is None or "id" in style:
+                raise invalid(at, "三维 g 需要子块，id 请放在具体图元上")
+            scope = SpaceContext(self.scene, matrix, style, group=True)
+            vm.execute(children, env, replace(sink, space=scope))
+            return
+        if children is not None and kind != "text":
+            raise invalid(at, f"三维 {kind} 不支持子节点")
+        mode = attrs.pop("mode", "solid") if kind == "mesh" else "solid"
+        if mode not in ("solid", "wireframe", "hidden"):
+            raise invalid(at, "mesh mode 需要 solid、hidden 或 wireframe")
+        shape = Shape(at, tuple(vm.stack), kind, style, [])
+        shape.simple_stroke = (
+            not self.scene.styled
+            and "class" not in style
+            and style.get("stroke-dasharray", self.scene.inherited_dash) == "none"
+        )
+        if (
+            kind == "mesh"
+            and style.get("stroke-linecap") == "round"
+            and style.get("stroke-linejoin", self.scene.inherited_join) != "round"
+        ):
+            shape.simple_stroke = False
+        if kind in ("circle", "ellipse") and "segments" not in attrs:
+            shape.oval = oval_axes(values, matrix, at)
+            faces, paths = [OVAL_RING], [OVAL_RING + (0,)]
+        else:
+            vertices, faces, paths = geometry(kind, values, attrs, vm, at)
+            vm.charge(at, len(vertices), len(vertices) * 112)
+            shape.vertices = [apply(matrix, v, at) for v in vertices]
+        if kind == "point":
+            radius = scalar(attrs.pop("r", 2.0), at)
+            if radius <= 0:
+                raise invalid(at, "point 的 r 必须为正")
+            style["r"] = vm.svg_value(radius, at).value
+        if kind == "text":
+            parts = []
+            if children is not None:
+                vm.execute(children, env, replace(sink, space=replace(self, text=parts)))
+            shape.label = vm.join(parts, "", at)
+        reject(attrs, at)
+        if mode != "solid":
+            style["fill"] = "none"
+        if kind in ("line", "polyline") or kind == "mesh" and style.get("fill") == "none":
+            style.setdefault("stroke", "currentColor")
+        if style.get("stroke", "none") != "none":
+            shape.paths = paths
+        if faces and mode != "wireframe" and (kind == "mesh" or style.get("fill") != "none"):
+            if "opacity" in style and scalar(style["opacity"], at) != 1:
+                raise invalid(at, "三维遮挡面要求不透明")
+            for indices in faces:
+                if shape.oval:
+                    n = unit(cross(*shape.oval[1:]), at)
+                else:
+                    vm.charge(at, len(indices), 128)
+                    n = normal([shape.vertices[i] for i in indices], at)
+                shape.faces.append((indices, paint(shape, n, self.scene.light)))
+        self.scene.shapes.append(shape)

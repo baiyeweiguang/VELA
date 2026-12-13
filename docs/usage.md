@@ -1,4 +1,4 @@
-# VELA 0.2 编译器使用说明
+# VELA 0.3 编译器使用说明
 
 ## 安装与首次编译
 
@@ -7,7 +7,7 @@
 将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec.md)。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const points=[[10,20],[30,20],[50,20]];
 svg "0 0 60 40" {
   for (const [i,[x,y]] of points.entries()) {
@@ -22,6 +22,27 @@ python -m vela compile dots.vela -o dots.svg
 ```
 
 在浏览器中打开 `dots.svg`，可以看到三个从左到右逐渐变大的圆。
+
+## 编译三维图形
+
+0.3 编译器兼容 `!vela 0.2;`。使用[三维空间](spec.md#9-三维空间)时请写 `!vela 0.3;`。投影、网格消隐和相机动画只依赖 Python 标准库。
+
+可以直接在 `!space3d` 中绘制。默认相机从 `(0,0,10)` 看向原点，主点居中，竖直视场角为 60°。修改视角时可单独写 `!camera 4 3 8;`。后续块沿用最近的相机和内参，写 `!camera; !intrinsic;` 可恢复默认配置。
+
+```bash
+python -m vela check examples/visibility.vela --strict-refs
+python -m vela compile examples/visibility.vela -o visibility.svg
+python -m vela compile examples/orbit.vela -o orbit.svg --manifest orbit.json
+python -m vela compile examples/orbit.vela --projection-digits 3 -o orbit-small.svg
+```
+
+[`visibility.vela`](../examples/visibility.vela) 用正交投影绘制甜甜圈形的环面，`mode=hidden` 只保留可见网格线。将它改成 `mode=wireframe` 可以查看全部网格线。[`orbit.svg`](../examples/orbit.svg) 在浏览器中播放预计算的相机环绕动画。复杂模型可以先用较少的面和 `samples` 检查构图，再逐步增加细节。
+
+网格边合并、重复点和共线点清理会在消隐后自动执行。线框需要跨转角连接时，可设置 `stroke-linecap=round`。连接处的抗锯齿可能与逐边绘制略有差异。虚线保留各边的起笔位置。
+
+三维圆和椭圆通常可以省略 `segments`。完整轮廓可直接生成 SVG 圆或椭圆，部分可见的描边和动画可生成椭圆弧。需要固定多边形外观时可写 `segments=12`。填充面相互遮挡等情况下的处理见[圆和椭圆的投影](spec.md#圆和椭圆的投影)。
+
+`compile`、`check` 和 `steps` 接受 `--projection-digits N`，范围为 0 至 6，默认 6。Python 接口可用 `compile_svg(source, projection_digits=3)`。它只对输出的三维投影坐标取舍，不降低裁剪和深度计算精度，也不改写普通二维 SVG、描边宽度或关键帧时间。低精度可能让极短线段重合或消失。可从 3 位开始比较，在小范围 `viewBox`、精细线条或高倍放大时保留 6 位。
 
 ## 命令行与诊断
 
@@ -44,6 +65,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
 | `E_SVG_VALUE`、`E_DUP_ATTR` | 插入值和重复属性 |
 | `E_NAMESPACE`、`E_XML`、`E_REFERENCE` | 前缀、XML 合法性、静态引用 |
+| `E_3D` | 空间块位置、镜头参数、索引、面几何、变换及投影错误 |
 | `E_BUDGET` | 预算耗尽或取消 |
 
 ## 随机生成与复现
@@ -51,7 +73,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 `Math.random()` 在编译时取样。将下面的程序保存为 `stars.vela`。每颗星的位置和闪烁周期会写入 SVG，浏览器直接播放动画。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 svg "0 0 320 180" {
   rect 0 0 320 180 fill=#112640;
   for (let i=0;i<60;i++) {
@@ -79,7 +101,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 运行 `python -m vela steps examples/filter.vela --snapshot-dir snapshots` 后，可将标准输出中的事件与 `snapshots/` 下的 SVG 对照。前向引用在相应定义出现前会保留在 `pending` 中。
 
-`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。
+`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链，`syntax` 记录输入版本。
 
 `compile`、`check` 和 `steps` 可用 `--manifest 文件名` 保存 JSON 清单。
 
@@ -87,6 +109,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和输出的摘要、输出字节数 |
 | `syntax`、`backend`、`platform`、`serialization` | 语言版本、计算后端、平台和序列化方式 |
+| `projection_digits` | 三维投影坐标输出的小数位数上限 |
 | `limits`、`steps`、`step_version` | 本次限制、执行步数和计数规则版本 |
 | `seed`、`random_algorithm`、`random_calls` | 初始种子、算法版本（`splitmix64-v1`）和累计取样次数。未指定种子且没有取样时 `seed` 为 `null` |
 | `active_seed`、`random_position` | 结束时的种子及自上次重置以来的取样次数 |
@@ -110,9 +133,11 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | `--max-output` | 33,554,432 字节 |
 | `--max-allocation` | 268,435,456 字节的累计分配估算 |
 
-清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、数组展开、排序和批量处理都计入预算。迭代器、回调和宏与主程序共用预算。分配预算采用解释器内部估算，实际进程内存还包括解析树、Python 运行时和输出缓存。极深嵌套还受 Python 栈限制。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
+清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、数组展开、排序和批量处理都计入预算。迭代器、回调和宏与主程序共用预算。三维顶点、面、遮挡候选、切分片段、动画采样和输出共用这些预算。分配预算采用解释器内部估算，实际进程内存还包括解析树、Python 运行时和输出缓存。极深嵌套还受 Python 栈限制。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
 
 ## XML 导入与格式化
+
+从编译后的三维 SVG 导入只能恢复二维投影，重新调整相机需要保留原始 `.vela`。导入器继续使用兼容的 0.2 二维语法。
 
 `import-svg` 保留元素及属性 QName、命名空间声明、属性字符串、所有子节点顺序、混合文本、显式空白、注释、CDATA 和 PI。导入器实际编译并重新解析输出，核对结构。比较忽略属性排列、引号选择、实体写法和空元素写法。XML 声明不作为 PI，XML 换行按解析规则标准化。读取源字节或属性顺序的脚本可能观察到序列化差异。
 

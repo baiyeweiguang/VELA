@@ -7,6 +7,7 @@
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。`Math.random()` 在编译时取样，`!seed` 可在源码中[重放随机序列](docs/spec.md#54-随机序列)。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。
+- **3D Projection**　用三维坐标描述几何体，编译器负责透视或正交投影、网格消隐、方向光照和相机动画，输出标准 SVG。
 - **SVG Compatibility**　以完整保留 SVG 的表达能力为目标，支持几何、文本、渐变、滤镜和动画（Motion）等功能，编译为可直接渲染的标准 SVG。
 - **Zero-Shot Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，旨在降低模型首次使用 VELA 时的学习成本和上下文开销。
 - **Process-Verifiable**　支持逐步检查节点、跟踪引用和导出中间快照，为增量验证、视觉反馈和后续强化学习提供基础。
@@ -17,14 +18,14 @@ SVG 用 XML 描述图形。直接生成 SVG 时，模型需要反复输出标签
 
 VELA 将 SVG 作为编译目标。模型沿用 SVG 的元素名、属性名和文档树，用紧凑语法描述图形，用函数表达几何关系，用宏复用结构。编译器负责计算、展开和序列化，生成的 SVG 可以直接在浏览器中渲染和播放。
 
-VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[模型生成指南](docs/model-guide.md)共 930 个 Token，计数时去除文件末尾换行。
+VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[模型生成指南](docs/model-guide.md)共 999 个 Token，计数时去除文件末尾换行。
 
 ### 代码示例 · 递归生成分形树
 
 下面的 `branch` 宏在每个分叉点生成两条子枝。函数 `spread` 根据递归深度计算分叉角度，`...ink` 复用线条样式。递归深度降至零时，`bud` 在枝梢绘制花苞。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {
@@ -70,6 +71,14 @@ svg "-120 -165 240 180" {
 
 三层花盘共用一个 `plate` 宏。每层只需指定颜色、半径、花瓣数和转角。编译器为 28 片花瓣生成 252 条贝塞尔路径，再按角度排布 120 个刻度。浏览器播放三组 `animateTransform` 动画，24 秒后花盘回到初始图案。
 
+### Orbit · 三维相机环绕
+
+<a href="examples/orbit.svg"><img src="examples/orbit.svg" alt="相机环绕青色正二十面体，两条金色轨道随视角变化被遮住或显现" width="580"></a>
+
+[查看 VELA 源码](examples/orbit.vela) · [播放 SVG 动画](examples/orbit.svg) · [查看紧凑版](benchmarks/optimized/orbit.vela)
+
+在 `!space3d` 中，12 个顶点和 20 个三角面构成正二十面体，两条金色轨道各用一个 `circle` 描述。`!orbit 360 dur=8s samples=120;` 让相机在 8 秒内环绕一周。编译器逐帧计算投影和遮挡，用椭圆弧画出轨道的可见部分，生成浏览器可直接播放的 SVG 动画。
+
 ### Token 消耗对比
 
 | 作品 | 完整文件 | Unicode 字符数 | Token 数 | 比 SVG 少用的 Token | 节省比例 |
@@ -80,13 +89,17 @@ svg "-120 -165 240 180" {
 | 星轨花盘 | [编译后的 SVG](examples/astrolabe.svg) | 44,749 | 20,356 | — | — |
 | | [可读版 VELA](examples/astrolabe.vela) | 2,634 | 961 | 19,395 | **95.28%** |
 | | [紧凑版 VELA](benchmarks/optimized/astrolabe.vela) | 2,100 | 863 | 19,493 | **95.76%** |
+| Orbit | [编译后的 SVG](examples/orbit.svg) | 253,178 | 121,246 | — | — |
+| | [可读版 VELA](examples/orbit.vela) | 1,498 | 653 | 120,593 | **99.46%** |
+| | [紧凑版 VELA](benchmarks/optimized/orbit.vela) | 1,271 | 609 | 120,637 | **99.50%** |
 
-使用 `tiktoken 0.14.0` 的 `o200k_base` 对每个完整文件独立计数，包含源码中的注释、缩进、函数和宏定义。每幅作品都以自身编译出的 SVG 为基准。两种排版的 VELA 编译结果逐字节相同。
+使用 `tiktoken 0.14.0` 的 `o200k_base` 对每个完整文件独立计数，包含源码中的注释、缩进、函数和宏定义。每幅作品都以自身编译出的 SVG 为基准。两种排版的 VELA 编译结果逐字节相同。三维动画的 SVG 包含逐次采样的投影坐标，表中数字衡量模型生成源码和完整展开结果的长度差异，不能据此推断文件传输成本。
 
 调整一个参数就能增加画面细节，源码的 Token 数可以保持不变。
 
 - **海风顺行**　把两条腿每圈的采样次数从 48 调到 96，SVG 从 51,912 增至 **58,424** 个 Token，可读版 VELA 仍为 **6,998** 个。
 - **星轨花盘**　把每片花瓣的曲线数从 9 调到 18，SVG 从 20,356 增至 **30,940** 个 Token，可读版 VELA 仍为 **961** 个。
+- **Orbit**　把相机环绕一周的采样次数从 120 调到 240，SVG 从 121,246 增至 **227,555** 个 Token，可读版 VELA 仍为 **653** 个。
 
 节省幅度取决于图形结构和创作方式。在另一组测试中，8 份已有 SVG 经自动导入和精确优化后，Token 总数从 13,375 降到 10,777，节省 **19.42%**。对于[只有五个采样点的曲线](examples/curve.vela)，直接列出坐标比写出完整的细分算法更短。
 
@@ -111,6 +124,8 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 | --- | --- | --- |
 | 海风顺行 | [运动学与关键帧采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
 | 星轨花盘 | [参数解构与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
+| Orbit | [相机环绕与方向光照](examples/orbit.vela) | [动画](examples/orbit.svg) |
+| 甜甜圈 | [环面网格与隐藏线消除](examples/visibility.vela) | [图形](examples/visibility.svg) |
 | 湖光 | [用相同随机种子生成山脊与倒影](examples/reflection.vela) | [图形](examples/reflection.svg) |
 | 圆的半径 | [变量插值](examples/insertion.vela) | [图形](examples/insertion.svg) |
 | 共用画笔 | [属性展开](examples/pen.vela) | [图形](examples/pen.svg) |
@@ -130,5 +145,5 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 | 文档 | 用途 |
 | --- | --- |
 | [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
-| [VELA 0.2 语言规范](docs/spec.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec.md#8-javascript-兼容边界) |
+| [VELA 0.3 语言规范](docs/spec.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec.md#8-javascript-兼容边界) |
 | [编译器使用说明](docs/usage.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与测试 |

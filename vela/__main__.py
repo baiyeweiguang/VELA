@@ -85,6 +85,10 @@ def arguments(argv):
             p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
         if name in ("compile", "check", "steps"):
             p.add_argument("--strict-refs", action="store_true")
+            p.add_argument(
+                "--projection-digits", type=int, choices=range(7), default=6,
+                help="三维投影坐标保留的小数位数，默认 6",
+            )
             p.add_argument("--manifest")
             for field in fields(Limits):
                 p.add_argument(
@@ -156,6 +160,7 @@ def build(args, text, filename):
     vm = Compiler(
         text,
         strict_refs=args.strict_refs,
+        projection_digits=args.projection_digits,
         seed=args.seed,
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
         on_step=step if args.command == "steps" else None,

@@ -6,19 +6,21 @@ import hashlib
 import math
 import platform
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
 from .parser import Parser
+from .projection import render
 from .references import References
 from .runtime import RANDOM_ALGORITHM, Jump, Runtime
 from .serializer import ATTRIBUTE, _markup, serialize
+from .space import Scene, SpaceContext
 from .structure import declaration, element
 from .values import decimal
 
-VERSION = "0.2"
-BACKEND = f"vela-interpreter/2 {platform.python_implementation()}/{platform.python_version()}"
+VERSION = "0.3"
+BACKEND = f"vela-interpreter/3 {platform.python_implementation()}/{platform.python_version()}"
 TOP = {"xml": XML, "": SVG}
 
 
@@ -29,9 +31,11 @@ class Sink:
     actual: dict
     root: bool
     visible: bool
+    canvas: Element | None = None
+    space: SpaceContext | None = None
 
     def batch(self):
-        return Sink([], self.lexical, self.actual, self.root, False)
+        return replace(self, nodes=[], visible=False)
 
 
 def special(kind, target, value, at, root):
@@ -71,8 +75,14 @@ def reconcile(node, parent):
 
 
 class Compiler(Runtime):
-    def __init__(self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None, seed=None):
+    def __init__(
+        self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
+        seed=None, projection_digits=6,
+    ):
         super().__init__(limits, cancel, seed)
+        if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
+            raise ValueError("projection_digits 需要 0 到 6 的整数")
+        self.projection_digits = projection_digits
         self.source = source
         self.strict_refs = strict_refs
         self.on_step = on_step
@@ -82,6 +92,8 @@ class Compiler(Runtime):
         self.locations = {}
         self.root_count = self.node_count = self.byte_count = 0
         self.opaque = False
+        self.version = VERSION
+        self.camera = self.lens = None
 
     def event(self, kind, name, at):
         if self.on_step:
@@ -117,8 +129,8 @@ class Compiler(Runtime):
         token.check_xml()
         return token
 
-    def head(self, tag, fields, env, sink):
-        args, named = [], []
+    def fields(self, fields, env):
+        """Evaluate once, in source order, before choosing XML or spatial semantics."""
         for source, key, expr in fields:
             v = self.eval(expr, env)
             if source == "spread":
@@ -128,11 +140,18 @@ class Compiler(Runtime):
                 for key, value in v.items():
                     name = Token("word", key, expr.at)
                     check_name(name)
-                    named.append((name, self.svg_value(value, expr.at)))
-            elif source == "named":
-                named.append((key, self.svg_value(v, expr.at)))
+                    yield name, value, expr.at
             else:
-                args.append(self.svg_value(v, expr.at))
+                yield key, v, expr.at
+
+    def head(self, tag, fields, env, sink):
+        args, named = [], []
+        for key, value, at in self.fields(fields, env):
+            token = self.svg_value(value, at)
+            if key is None:
+                args.append(token)
+            else:
+                named.append((key, token))
         node, scope = element(tag, args, named, sink.lexical)
         actual = reconcile(node, sink.actual)
         if sink.root and (node.namespace, node.local) != (SVG, "svg"):
@@ -187,14 +206,49 @@ class Compiler(Runtime):
                 raise VelaError(at, "无效的跨宏跳转", "E_CONTROL_FLOW")
         self.commit(sink, batch, fn.name, at)
 
-    def emit(self, stmt, env, sink):
-        at, args = stmt.at, stmt.args
-        name = args[0].value if stmt.kind == "element" else "!" + args[0]
+    def count_node(self, at):
         self.charge(at, size=320 + len(self.stack) * 8)
         self.node_count += 1
         if self.node_count > self.limits.nodes:
             raise VelaError(at, "超出节点预算", "E_BUDGET")
+
+    def project(self, stmt, env, sink):
+        if sink.canvas is None:
+            raise VelaError(stmt.at, "!space3d 必须直接位于根 svg 内", "E_3D")
+        scene = Scene(self.camera, self.lens, sink.canvas, stmt.at)
+        batch = sink.batch()
+        batch.space = SpaceContext(scene)
+        control = None
         try:
+            self.execute(stmt.args[0], env, batch)
+        except Jump as jump:
+            control = jump
+        for node in render(self, scene):
+            reconcile(node, sink.actual)
+            batch.nodes.append(node)
+        self.camera, self.lens = scene.camera, scene.lens
+        self.commit(sink, batch, "!space3d", stmt.at)
+        if control:
+            raise control
+
+    def emit(self, stmt, env, sink):
+        at, args = stmt.at, stmt.args
+        if stmt.kind == "literal":
+            name = "!" + args[0]
+        elif stmt.kind == "space":
+            name = "!space3d"
+        else:
+            name = args[0].value
+        try:
+            if sink.space is not None:
+                sink.space.emit(self, stmt, env, sink)
+                return
+            if stmt.kind == "space":
+                self.project(stmt, env, sink)
+                return
+            if stmt.kind == "setting":
+                raise VelaError(at, f"{name} 必须在 !space3d 内声明", "E_3D")
+            self.count_node(at)
             if stmt.kind == "literal":
                 kind, target, value = args
                 v = self.svg_value(self.eval(value, env), value.at)
@@ -218,7 +272,12 @@ class Compiler(Runtime):
                 self.register(node, complete=False)
             if children is not None:
                 try:
-                    self.execute(children, env, Sink(node.children, scope, actual, False, sink.visible))
+                    canvas = node if sink.root else None
+                    self.execute(
+                        children,
+                        env,
+                        Sink(node.children, scope, actual, False, sink.visible, canvas),
+                    )
                 finally:
                     if node.children:
                         self.reserve(at, len(name.encode()) + 2)
@@ -265,7 +324,9 @@ class Compiler(Runtime):
 
     def _compile(self):
         self.charge(0, 0, len(self.source) * 4)
-        program = Parser(self.source).parse()
+        parser = Parser(self.source)
+        program = parser.parse()
+        self.version = parser.version
         self.opaque = bool(program.code and program.code[0].kind == "raw")
         self.event("syntax", "", 0)
         try:
@@ -300,7 +361,8 @@ class Compiler(Runtime):
             if isinstance(node, Element):
                 stack.extend(reversed(node.children))
         return {
-            "syntax": VERSION,
+            "syntax": self.version,
+            "projection_digits": self.projection_digits,
             "backend": BACKEND,
             "platform": platform.platform(),
             "serialization": "opaque" if self.opaque else "XML 1.0 / UTF-8 / compact",

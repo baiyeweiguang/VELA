@@ -119,12 +119,12 @@ class Parser(Lexer):
     def parse(self):
         try:
             if self.peek() != "!" or not self.source.startswith("!vela", self.pos):
-                raise VelaError(self.pos, "需要 !vela 0.2;", "E_VERSION")
+                raise VelaError(self.pos, "需要 !vela 0.3; 或 !vela 0.2;", "E_VERSION")
             self.emit(self.pos + 5, "tag")
             end = self.pos
-            if self.skip() == end or self.peek() != "0.2":
-                raise VelaError(self.pos, "仅支持 !vela 0.2;", "E_VERSION")
-            self.take("0.2", "field")
+            if self.skip() == end or self.peek() not in ("0.2", "0.3"):
+                raise VelaError(self.pos, "仅支持 !vela 0.3; 和 !vela 0.2;", "E_VERSION")
+            self.version = self.take(role="field")
             self.take(";", "end")
             if self.source.startswith("!raw-svg", self.skip()):
                 p = self.pos
@@ -223,6 +223,14 @@ class Parser(Lexer):
         elif self.context != "function" and word == "!" and DIRECTIVE.match(self.source, at):
             directive = self.xml_token("tag", DIRECTIVE)
             kind = directive.value[1:]
+            if kind in ("space3d", "camera", "intrinsic", "light", "orbit"):
+                if self.version != "0.3":
+                    raise directive.error(f"{directive.value} 需要 !vela 0.3;", "E_VERSION")
+                if kind == "space3d":
+                    return Expr("space", at, (self.block(),))
+                fields = self.fields()
+                self.take(";", "end")
+                return Expr("setting", at, (directive, fields))
             if kind not in ("text", "comment", "cdata", "pi"):
                 raise directive.error(f"未知或位置错误的指令 {directive.value}")
             target = ""
@@ -370,6 +378,11 @@ class Parser(Lexer):
         check_name(tag)
         if tag.kind == "word" and tag.value in RESERVED:
             raise tag.error(f"不支持语句 {tag.value}，同名 XML 元素请用引号", "E_UNSUPPORTED")
+        fields = self.fields()
+        children = None if self.accept(";", "end") else self.block()
+        return Expr("element", at, (tag, fields, children))
+
+    def fields(self):
         fields = []
         named = False
         while self.peek() not in (";", "{"):
@@ -394,8 +407,7 @@ class Parser(Lexer):
             if named:
                 raise VelaError(value.at, "位置参数必须在具名属性前")
             fields.append(("arg", None, value))
-        children = None if self.accept(";", "end") else self.block()
-        return Expr("element", at, (tag, fields, children))
+        return fields
 
     def parenthesized(self):
         self.take("(")

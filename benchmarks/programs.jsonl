@@ -7,6 +7,7 @@
 {"case_id": "curve", "program": "../examples/curve.vela", "svg": "../examples/curve.svg"}
 {"case_id": "filter", "program": "../examples/filter.vela", "svg": "../examples/filter.svg"}
 {"case_id": "insertion", "program": "../examples/insertion.vela", "svg": "../examples/insertion.svg"}
+{"case_id": "orbit", "program": "../examples/orbit.vela", "svg": "../examples/orbit.svg"}
 {"case_id": "pelican", "program": "../examples/pelican.vela", "svg": "../examples/pelican.svg"}
 {"case_id": "pen", "program": "../examples/pen.vela", "svg": "../examples/pen.svg"}
 {"case_id": "reflection", "program": "../examples/reflection.vela", "svg": "../examples/reflection.svg"}
@@ -15,3 +16,4 @@
 {"case_id": "smil", "program": "../examples/smil.vela", "svg": "../examples/smil.svg"}
 {"case_id": "text-foreign", "program": "../examples/text-foreign.vela", "svg": "../examples/text-foreign.svg"}
 {"case_id": "ticks", "program": "../examples/ticks.vela", "svg": "../examples/ticks.svg"}
+{"case_id": "visibility", "program": "../examples/visibility.vela", "svg": "../examples/visibility.svg"}

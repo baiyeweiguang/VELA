@@ -87,8 +87,9 @@ def common_groups(groups):
 
 
 class Search:
-    def __init__(self, doc, baseline, count):
+    def __init__(self, doc, baseline, count, version):
         self.doc = doc
+        self.version = version
         self.expected = signature(doc)
         self.text = baseline
         self.plan = Plan()
@@ -97,7 +98,7 @@ class Search:
         self.report = []
 
     def try_plan(self, stage, candidate):
-        text = candidate.source(self.doc)
+        text = candidate.source(self.doc, self.version)
         cost = self.count(text)
         if cost >= self.cost:
             return
@@ -179,7 +180,7 @@ def optimize(source, encoding="o200k_base", *, report=None, seed=None):
     if vm.opaque or not static(Parser(source).parse()):
         return baseline
     doc = read_xml(output)
-    search = Search(doc, baseline, count)
+    search = Search(doc, baseline, count, vm.version)
     search.try_plan("canonical", Plan())
     text, changes = search.run()
     if report is not None:

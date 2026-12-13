@@ -166,9 +166,11 @@ class Plan:
             return tag + ";"
         return tag + "{" + "".join(self.render(n) for n in node.children) + "}"
 
-    def source(self, doc):
+    def source(self, doc, version="0.2"):
         return (
-            "!vela 0.2;" + "".join(self.definitions) + "".join(self.render(n, True) for n in doc.nodes)
+            f"!vela {version};"
+            + "".join(self.definitions)
+            + "".join(self.render(n, True) for n in doc.nodes)
         )
 
 

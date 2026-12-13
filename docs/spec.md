@@ -1,15 +1,15 @@
-# VELA 0.2 语言规范
+# VELA 0.3 语言规范
 
-[执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [文法摘要](#附录-文法摘要)
+[执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [三维空间](#9-三维空间) · [文法摘要](#附录-文法摘要)
 
 ## 1 执行模型
 
 VELA 是生成 SVG/XML 的编译期语言。解析器先检查整个文件的语法，包括未执行的分支，再构造语法树。解释器依次执行语句、求值并生成节点。序列化器按生成顺序写出 XML，不添加排版空白。生成的 SVG 动画、CSS 和字面脚本留给浏览器执行。
 
-文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.2;`。标识符和 XML 名称区分大小写。
+文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.3;`。编译器也接受 `!vela 0.2;`，该版本不支持第 9 节的三维指令。标识符和 XML 名称区分大小写。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const r=8;
 svg "0 0 100 40" {
   circle 20 20 $r fill=#197b92;
@@ -67,7 +67,7 @@ svg "0 0 100 40" {
 文本和属性内容按实际字符书写，序列化器负责 XML 转义。源码缩进不产生文本节点。用 `!text " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 svg {
   style { !text """.label { fill: navy; }"""; }
   text 5 20 "class"=label {
@@ -92,7 +92,7 @@ svg {
 `animate`、`animateTransform`、`animateMotion`、`mpath` 和 `set` 直接生成同名 SVG 元素。关键帧数据可由计算表达式生成。下例将 `values` 固定为 `0 10 20;90 10 20;0 10 20`。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const center=[10,20];
 const frames=[0,90,0].map(a=>[a,...center].join(" "));
 svg {
@@ -213,7 +213,7 @@ svg {
 下面两行圆点的横坐标和半径逐项相同。每次调用宏都从同一位置开始取样。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 macro row(y) {
   !seed 42;
   for (let i=0;i<8;i++) {
@@ -229,7 +229,7 @@ svg "0 0 166 60" { row(15); row(45); }
 函数计算并返回数据，可以接收和返回函数。回调遵守同一规则，`forEach` 回调也不能直接输出节点。宏在视觉上下文中作为语句调用，原位展开零个或多个节点。宏可接收计算函数、相互组合和递归，须在声明执行后调用，不能作为值传递。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const ink={stroke:"#145764","stroke-width":2};
 function angle(i,n) { return i*360/n; }
 macro ticks(n) {
@@ -247,7 +247,7 @@ svg "-100 -100 200 200" { ticks(60); }
 形参和解构模式从左到右初始化。只有缺失或值为 `undefined` 时才计算默认值，可读取已经初始化的参数。`null`、`false` 和 `0` 均原样保留。`...rest` 将剩余实参或迭代项收集到数组中，在对象模式中收集剩余字段。剩余项必须位于末尾，不能带默认值或尾逗号。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 macro dots({r=3,...attrs}={},...points) {
   for (const [x,y] of points) {
     circle $x $y $r ...attrs;
@@ -311,7 +311,7 @@ svg "0 0 60 60" {
 替换串中的 `$$` 输出美元符，`$&` 插入匹配内容，<code>$&#96;</code> 和 `$'` 分别插入匹配前后的文本。回调的返回值直接作为替换文本。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const xs=[4,255,128];
 const hex=x=>x.toString(16).padStart(2,"0");
 const fill="#"+xs.map(hex).join("");
@@ -348,7 +348,7 @@ svg "0 0 100 100" {
 连接两条边界时，在副本上反转下边界就能保留原始点序。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const upper=[[4,18],[32,4],[60,12]];
 const lower=[[4,28],[32,14],[60,22]];
 const boundary=upper.concat(lower.toReversed());
@@ -388,7 +388,7 @@ svg "0 0 64 32" {
 下例过滤未设置的属性，按点阵顺序生成圆。`entries()` 提供的索引用于计算半径。
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const key="stroke-width";
 const options={fill:"navy",stroke:undefined,[key]:2};
 const attrs=Object.fromEntries(
@@ -420,7 +420,7 @@ svg "0 0 60 40" {
 | `iterator.next()` | 消费一项并返回 `{value,done:false}`，耗尽后返回 `{value:undefined,done:true}` |
 
 ```vela
-!vela 0.2;
+!vela 0.3;
 const colors=new Map(Object.entries({sea:"#197b92",sun:"#ffb247"}));
 const bands=new Set(["sea","sun","sea"]);
 svg "0 0 120 40" {
@@ -459,13 +459,153 @@ svg "0 0 120 40" {
 | `try/catch`、`throw`、模块、`async/await` | 无对应语法。编译诊断由调用方处理 |
 | `Date`、`eval`、DOM、文件和网络接口 | 无对应编译期内置对象或方法 |
 
+## 9 三维空间
+
+### 9.1 作用域和继承
+
+`!space3d { … }` 在根 `svg` 的子节点位置生成一批标准 SVG 节点。块内执行编译期语句、循环和宏，先收集世界坐标、面和样式，块结束时统一计算可见部分。同一块的图元彼此遮挡。不同块及其间的二维节点按源码展开顺序叠放，各块互不消隐。空间不能嵌套。普通 SVG 元素保留第 2 节的签名。
+
+```vela
+!vela 0.3;
+svg "0 0 400 180" {
+  !space3d {
+    !camera 0 0 8 0 0 0 up="0 1 0" near=0.1 far=100;
+    !intrinsic 160 160 100 90;
+    line -2 0 0 2 0 0 stroke=teal stroke-width=3;
+    line -2 1 2 2 1 2 stroke=coral stroke-width=3;
+  }
+  line 200 10 200 170 stroke=silver;
+  !space3d {
+    !intrinsic ortho 20 20 300 90;
+    line -2 0 0 2 0 0 stroke=teal stroke-width=3;
+    line -2 1 2 2 1 2 stroke=coral stroke-width=3;
+  }
+  !space3d {
+    text 0 -2 0 text-anchor=middle { !text "Orthographic"; }
+  }
+}
+```
+
+- `!camera` 和 `!intrinsic` 均可省略。每项优先取当前块的声明，其次继承上一块的值，首次使用时采用默认值。两条指令的先后不限。
+- 省略整条指令表示继承。显式声明时，未写的字段取系统默认值。空指令 `!camera;`、`!intrinsic;` 分别恢复默认相机和默认透视内参。
+- 继承依据同一文档的执行顺序，包括宏调用和循环迭代。未执行的分支不影响配置。单独一次编译不读取其他文档的设置。
+- `!light` 和 `!orbit` 只作用于当前块。每种配置指令在一个块中最多执行一次，须在第一个图元或三维 `g` 之前。配置指令本身不输出 XML。
+- 块内的计算语句遵守第 4 至 7 节。空间几何专用字段还接受数组。每个图元在收集时固定坐标、索引和样式。后续修改数组不影响已收集的几何。
+
+### 9.2 坐标系、外参与内参
+
+世界坐标系为右手系，Y 向上。空间数值为绝对值不超过 `1e24` 的有限数，长度不带单位。指令的数值和向量可由 `$name`、`$(expr)` 提供。向量接受数组或以空白、逗号分隔的字符串。
+
+默认相机在 `(0,0,10)`，看向原点，竖直视场角为 60°。设根 `viewBox` 为 `x y W H`，默认主点为 `(x + W/2, y + H/2)`，默认透视焦距为 `fx = fy = H / (2 tan 30°)`。没有 `viewBox` 时以 `(0,0)` 为原点，分别读取无单位或带 px 的宽高。无法确定的宽、高分别按 300、150 计算内参。推定的宽高不写入 SVG，也不作为额外裁剪边界。
+
+```vela
+!vela 0.3;
+svg "0 0 400 300" {
+  !space3d {
+    mesh $([[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]]) $([[0,1,3],[1,2,3],[2,0,3],[0,2,1]])
+      fill=#197b92 stroke=white;
+  }
+}
+```
+
+两条相机指令均可只写第一组位置参数。`!camera 4 3 8;` 省略观察目标，`!intrinsic 400 400;` 省略主点。也可以用具名字段覆盖默认项，如 `!camera ez=6 near=0.1;`、`!intrinsic cx=100;`。位置参数和具名字段不能重复。
+
+| 指令 | 含义 |
+| --- | --- |
+| `!camera ex ey ez tx ty tz;` | 相机位置 E 和目标 T。`up="0 1 0"`、`near=0.01`、`far=1e9` 为默认值。要求 E 与 T 不重合，up 非零且不与视线平行，`1e-15 ≤ near < far` |
+| `!intrinsic fx fy cx cy;` | 针孔透视投影。`fx fy` 为正焦距，`cx cy` 为主点，均用根画布用户坐标。可在参数前显式写 `perspective` |
+| `!intrinsic ortho fx fy cx cy;` | 正交投影。`fx fy` 表示每个世界单位对应的横纵画布单位，均为正。`!intrinsic ortho;` 使用默认透视焦距除以 10 的比例，与默认相机下 Z=0 平面的比例一致。也可用具名属性 `mode=ortho` |
+| `!light x y z ambient=0.25;` | 从表面指向光源的非零世界方向。环境光比例取 0 到 1 |
+| `!orbit 360 dur=8s samples=48 repeatCount=indefinite;` | 当前相机绕穿过 T 的 up 轴旋转，角度按右手定则。表中为默认值 |
+
+设 `F = normalize(T − E)`，`R = normalize(F × up)`，`U = R × F`。对世界坐标 P，取 `P − E` 在 R、U、F 上的点积为 X、Y、D。D 为朝前的正深度。令透视模式 `k = 1/D`、正交模式 `k = 1`。成像位置为 `u = cx + fx·X·k`、`v = cy − fy·Y·k`，纵向翻转与 SVG 坐标一致。
+
+线与面先在相机坐标中裁剪，再做透视除法。裁剪范围包含近远面和根 `viewBox` 的四个侧面。没有 `viewBox` 时使用明确给出的数值或 px 宽高，两者都无法确定时仅裁剪近远面。结果坐标输出至小数点后最多六位。投影后零长度线段和零面积面不绘制。
+
+### 9.3 几何、变换与样式
+
+位置组也可全部改成同名具名字段。三维几何按下表解释。
+
+| 图元 | 位置组 | 含义 |
+| --- | --- | --- |
+| `line` | `x1 y1 z1 x2 y2 z2` | 两个端点 |
+| `polyline`、`polygon` | `points` | XYZ 三元组数组、扁平数列或坐标字符串。折线可不共面。多边形自动闭合 |
+| `mesh` | `vertices faces` | XYZ 点列和从 0 开始的索引面数组，详见 9.4 |
+| `rect` | `x y z width height` | 局部 XY 平面上沿正 X、正 Y 延伸的矩形，宽高为正 |
+| `circle`、`ellipse` | `cx cy cz r`、`cx cy cz rx ry` | 局部 XY 平面中的圆或椭圆，半径为正。默认优先解析投影。显式指定 `segments` 时按等角度取点构成多边形，取值为 3 到 4096 的整数 |
+| `point` | `x y z` | 以投影点为圆心的标记。`r` 为正的画布半径，默认 2 |
+| `text` | `x y z` | 朝向屏幕的标签，字号使用画布单位。子块支持计算语句和 `!text` |
+| `g` | 无 | 组合变换与继承样式。需要子块，不能设置 `id` |
+
+变换可写在组或图元上，例如 `transform="translate(1 2 0) rotateY(35) scale(2)"`。支持 `translate(x y z)`、`rotateX(deg)`、`rotateY(deg)`、`rotateZ(deg)` 和非零 `scale(s)`、`scale(sx sy sz)`。角度为度。先应用最右变换，再向左，子变换先于父变换。投影后不保留三维变换字符串。
+
+三维 `g` 的样式在收集时按字段传递，子项可覆盖。可用 `fill`、`stroke`、`stroke-width`、`stroke-linejoin`、`stroke-linecap`、`stroke-miterlimit`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`opacity`、`color`、`class`、`vector-effect`、`font-size`、`font-family`、`font-weight`、`font-style`、`text-anchor`、`dominant-baseline`、`letter-spacing`。线和折线默认描边为 `currentColor`。宽度和虚线均在成像平面计量。`id` 只生成一次，标识图元的主输出组。图元同时产生面和描边时，主组包含填充路径，描边独立输出。普通 SVG 的 `defs`、滤镜、脚本、`path d` 和任意命名空间放在空间块外。
+
+#### 圆和椭圆的投影
+
+正交和透视投影均支持解析椭圆。投影使用变换后的中心和两条半轴，包含倾斜平面造成的透视偏移。静态、完整的轮廓可直接输出为 SVG `circle` 或 `ellipse`。引用渐变等绘制资源时，使用路径中的椭圆弧命令 `A`，以保留绘制资源的坐标系。
+
+仅描边的圆和椭圆可与视锥、遮挡面及深度交线求交。编译器按可见角度区间输出椭圆弧。每段可见轮廓单独起笔，裁剪线和遮挡边界不描线。
+
+以下情况使用 64 段多边形作为备用几何。
+
+- 投影退化、穿过相机平面、数值不稳定或短半轴在输出精度下为零。
+- 填充面需要裁剪，或其投影包围盒与同一空间内的其他图元相交。绘制和消隐使用同一组顶点。
+- 使用虚线、图元 `class` 或根 `svg` 上的 `class`、`style`，需要保留折线的起点和样式。
+
+### 9.4 网格消隐和光照
+
+```vela
+!vela 0.3;
+const V=[[-1,-1,0],[1,-1,0],[0,1,0],[0,0,2]];
+const F=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]];
+svg "0 0 300 240" {
+  !space3d {
+    !camera 4 3 6 0 0 0;
+    !intrinsic 360 360 150 120;
+    !light 1 3 2 ambient=.35;
+    !orbit 360 dur=8s samples=96;
+    mesh vertices=$V faces=$F fill=#44bbae stroke=#164052;
+  }
+}
+```
+
+每个面至少含三个互异的有效整数索引，末尾不重复首点。参与遮挡的面需为共面凸多边形。网格整体可以凹陷、开口、带孔或与其他网格相交。单个凹面或非平面四边形须先拆成三角形。共享索引的无向边只描一次，三角网格中的对角线也属于原始边。
+
+| `mesh` 模式 | 可见结果 |
+| --- | --- |
+| `mode=solid`，默认 | 绘制可见填充和显式描边。面默认黑色。`fill=none` 时保留遮挡，按消隐线框绘制 |
+| `mode=hidden` | 隐去填色，保留遮挡。只绘制可见边，默认 `stroke=currentColor` |
+| `mode=wireframe` | 忽略该网格的面，仅绘制边。边仍可被同一块的其他遮挡面遮住 |
+
+普通平面图元设 `fill=none` 时只绘制轮廓，不遮挡其他图元。遮挡面按双面不透明处理，不支持半透明混合。样式表、渐变透明度和后续脚本不参与编译期深度计算。方向光仅作用于 `#rgb` 或 `#rrggbb` 填色的面。按变换后的顶点绕序求单位法线 N，光源方向归一化为 L，每个 RGB 分量乘以 `ambient + (1 − ambient)·max(0, N·L)` 后舍入。反向绕序改变亮度，不会剔除该面。
+
+消隐按投影重叠区逐段、逐面计算。透视使用 `1/D`，正交使用 `−D`，数值越大越靠前。两者均可在投影面内线性插值。相交处切分并移除隐藏片段，共面重合区域中后写的面优先。切分产生的辅助边不描线。同一图元的同色填充合并公共边。先输出可见填充，再输出可见线条，最后输出锚点未被遮挡的标记和文字。线条按中心线消隐，文字和标记按锚点整体判断。不同空间块之间仅按二维绘制顺序合成。
+
+#### 可见路径的整理
+
+三维多边形允许连续重复的坐标和重复的闭合点。去重后必须至少剩下三个顶点。索引网格仍遵守面索引的互异要求。
+
+裁剪和消隐完成后，编译器删除同一条可见路径中的连续重复点，以及位于前后两点之间的共线点。折返点和可见区间的端点保留。闭合填充轮廓也检查首尾处的共线点。普通二维 SVG 的路径数据不参与这一步。
+
+同一网格内，只有在原始顶点索引处相接的可见边才可合并。裁剪和遮挡产生的端点不用于连接。实线默认只合并直线上的连续边。指定 `stroke-linecap=round` 且 `stroke-linejoin` 省略或为 `round` 时，允许连接转角并使用圆角接合。虚线、有类名的图元和根 `svg` 带 `class` 或 `style` 的场景保留独立网格边。
+
+### 9.5 相机动画
+
+`!orbit` 的 `angle` 默认 360，可为负。`dur` 是带 s 或 ms 的正数，`samples` 是 2 到 2048 的整数，`repeatCount` 为 `indefinite` 或 1 到 1000000 的整数。场景只执行一次。编译器固定几何和随机取样，在每个采样时刻更新相机，重新裁剪、消隐和投影。下一块继承最初的相机配置。
+
+一圈分为 N 段时使用 N+1 个关键值，整圈复用首样本闭合。无遮挡面且所有采样点均在视锥内时，命令序列稳定的路径使用线性插值。此时保留顶点次序，不逐帧重排网格边或删除临时共线点。动画中的解析曲线使用 `A` 命令表示。存在遮挡面、裁剪、路径结构变化、弧线扫向反转或长轴角度跳变时使用离散关键值。动画写入标准 SVG `animate`。采样间的运动精度取决于分段数。
+
 ## 附录 文法摘要
 
-方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。
+方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。`space`、`setting` 和空间图元遵守第 9 节的位置与版本限制。
 
 ```ebnf
-file       = "!vela" "0.2" ";" ( { visual } | "!raw-svg" string ";" ) ;
-visual     = statement | element | special | macro ;
+file       = "!vela" ( "0.3" | "0.2" ) ";" ( { visual } | "!raw-svg" string ";" ) ;
+visual     = statement | element | special | macro | space | setting ;
+space      = "!space3d" block ;
+setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
+             { value } { attribute | spread } ";" ;
 element    = name { value } { attribute | spread } ( ";" | block ) ;
 attribute  = name "=" value ;
 spread     = "..." ( identifier | "(" expr ")" ) ;

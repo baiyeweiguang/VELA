@@ -1,4 +1,4 @@
-"""VELA 0.2 → SVG."""
+"""VELA 0.3 → SVG. Also accepts 0.2 documents."""
 
 from .compiler import Compiler, compile_svg, parse
 from .formatting import format_source
