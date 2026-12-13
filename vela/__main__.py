@@ -23,6 +23,7 @@ from . import (
     serialize,
 )
 from .compiler import VERSION
+from .native3d import BACKENDS
 from .runtime import validate_seed
 
 
@@ -85,6 +86,7 @@ def arguments(argv):
             p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
         if name in ("compile", "check", "steps"):
             p.add_argument("--strict-refs", action="store_true")
+            p.add_argument("--3d-backend", dest="backend3d", choices=BACKENDS)
             p.add_argument(
                 "--projection-digits", type=int, choices=range(7), default=6,
                 help="三维投影坐标保留的小数位数，默认 6",
@@ -161,6 +163,7 @@ def build(args, text, filename):
         text,
         strict_refs=args.strict_refs,
         projection_digits=args.projection_digits,
+        backend3d=args.backend3d,
         seed=args.seed,
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
         on_step=step if args.command == "steps" else None,

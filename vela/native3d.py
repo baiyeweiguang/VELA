@@ -1,0 +1,165 @@
+"""Optional whole-scene acceleration. No extension import until the first scene."""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import os
+from dataclasses import asdict
+from time import perf_counter
+
+from .model import VelaError
+
+MODULE = "_vela_native3d"
+API_VERSION = 1
+BACKENDS = ("auto", "python", "cpp")
+
+
+def select_backend(value):
+    requested = os.environ.get("VELA_3D_BACKEND", "auto") if value is None else value
+    if requested not in BACKENDS:
+        raise ValueError("backend3d 需要 auto、python 或 cpp")
+    return requested
+
+
+def load_backend(requested, at):
+    if requested == "python":
+        return None, None
+    try:
+        try:
+            module = importlib.import_module(MODULE)
+        except ModuleNotFoundError as exc:
+            if exc.name != MODULE or importlib.util.find_spec(MODULE) is not None:
+                raise
+            if requested == "auto":
+                return None, None
+            raise ImportError(
+                "未安装 vela-svg-native，请安装对应的 wheel 或运行 python -m pip install ./native"
+            ) from exc
+        if getattr(module, "API_VERSION", None) != API_VERSION:
+            raise ImportError(f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}")
+        info = module.build_info()
+        if not callable(module.render_scene) or info["backend"] != "cpp":
+            raise ImportError(f"{MODULE} 缺少三维内核")
+        return module, info
+    except Exception as exc:
+        raise VelaError(at, f"无法加载 C++ 三维后端：{exc}", "E_BACKEND") from exc
+
+
+def pack(scene):
+    """Source IDs are 0 for scene, 1 for camera, then 2 + original shape index."""
+    paints = {}
+    shapes = []
+    for shape in scene.shapes:
+        faces = [
+            (indices, None if color is None else paints.setdefault(color, len(paints)))
+            for indices, color in shape.faces
+        ]
+        shapes.append((
+            shape.kind, shape.vertices, faces, shape.paths, shape.oval, shape.simple_stroke,
+            shape.style.get("stroke-linecap") == "round",
+            any("url(" in shape.style.get(k, "") for k in ("fill", "stroke")),
+        ))
+    camera, lens, orbit = scene.camera, scene.lens, scene.orbit
+    return {
+        "camera": (camera.eye, camera.target, camera.up, camera.near, camera.far),
+        "lens": (lens.fx, lens.fy, lens.cx, lens.cy, lens.ortho),
+        "orbit": (orbit.angle, orbit.samples) if orbit else None,
+        "viewport": scene.viewport,
+        "paints": len(paints),
+        "shapes": shapes,
+    }, tuple(paints)
+
+
+def native_error(scene, error):
+    code, source, frame, message = error
+    if source >= 2:
+        shape = scene.shapes[source - 2]
+        name, at, calls = shape.kind, shape.at, shape.calls
+    elif source == 1:
+        at, calls = scene.camera.at, scene.camera.calls
+        name = "!space3d" if scene.at == at else "!camera"
+    else:
+        name, at, calls = "!space3d", scene.at, ()
+    exc = VelaError(at, message, code)
+    exc.origin = name, at
+    exc.stack = calls
+    exc.frame = frame
+    return exc
+
+
+def sample_native(module, vm, scene, timings):
+    start = perf_counter() if timings else 0
+    payload, paints = pack(scene)
+    limits = asdict(vm.limits)
+    for name in ("steps", "allocation", "string"):
+        limits[name] = min(limits[name], (1 << 64) - 1)
+    state = {"steps": vm.steps, "allocated": vm.allocated, "limits": limits}
+    packed = perf_counter() if timings else 0
+    try:
+        result = module.render_scene(
+            payload, {"projection_digits": vm.projection_digits}, state, vm.cancel
+        )
+    except MemoryError as exc:
+        raise VelaError(scene.at, "三维内核内存不足", "E_BUDGET") from exc
+    except Exception as exc:
+        raise VelaError(scene.at, f"C++ 三维后端失败：{exc}", "E_BACKEND") from exc
+    # Even an interrupted frame consumed part of the caller's budget.
+    vm.steps += result["counters"]["steps"]
+    vm.allocated += result["counters"]["allocated"]
+    if "exception" in result:
+        raise result["exception"]
+    if "error" in result:
+        raise native_error(scene, result["error"])
+
+    frames = []
+    continuous = True
+    for stable, entries in result["frames"]:
+        continuous &= stable
+        frames.append({
+            (i, kind, "" if color is None else paints[color]): value
+            for i, kind, color, value in entries
+        })
+    if timings:
+        timings["pack"] += result["pack"] + (packed - start)
+        timings["kernel"] += result["kernel"]
+        timings["unpack"] += perf_counter() - packed - result["pack"] - result["kernel"]
+    return [frames[i] for i in result["frame_refs"]], continuous, len(frames)
+
+
+class Backend3D:
+    def __init__(self, backend, profile):
+        self.requested = select_backend(backend)
+        self.used = self.module = self.build_info = None
+        self.counters = dict(scenes=0, frames=0, steps=0, allocated=0)
+        self.timings = (
+            dict.fromkeys(("collect", "pack", "kernel", "unpack", "assemble"), 0.0)
+            if profile else None
+        )
+
+    def manifest(self):
+        return {
+            "requested": self.requested, "used": self.used, "build_info": self.build_info,
+            "counters": self.counters.copy(),
+            **({"timings": self.timings.copy()} if self.timings else {}),
+        }
+
+    def sample(self, vm, scene, reference):
+        if self.used is None:
+            self.module, self.build_info = load_backend(self.requested, scene.at)
+            self.used = "cpp" if self.module else "python"
+        steps, allocated = vm.steps, vm.allocated
+        self.counters["scenes"] += 1
+        try:
+            if self.module:
+                frames, continuous, count = sample_native(self.module, vm, scene, self.timings)
+            else:
+                start = perf_counter() if self.timings else 0
+                frames, continuous, count = reference(vm, scene)
+                if self.timings:
+                    self.timings["kernel"] += perf_counter() - start
+        finally:
+            self.counters["steps"] += vm.steps - steps
+            self.counters["allocated"] += vm.allocated - allocated
+        self.counters["frames"] += count
+        return frames, continuous

@@ -1,0 +1,279 @@
+// Python ownership ends at decode(). The render loop holds no borrowed buffers.
+#include "vela3d/render.hpp"
+#include "vela3d/geometry.hpp"
+#include "vela3d/paths.hpp"
+
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <string_view>
+#include <unordered_map>
+
+namespace py = pybind11;
+using namespace py::literals;
+using namespace vela3d;
+namespace {
+using Clock = std::chrono::steady_clock;
+
+py::dict build_info() {
+    return py::dict("backend"_a="cpp", "version"_a=VELA3D_VERSION,
+                    "build_type"_a=VELA3D_CONFIG, "compiler"_a=VELA3D_COMPILER,
+                    "flags"_a=VELA3D_FLAGS);
+}
+
+void require(bool ok, const char* what) {
+    if (!ok) throw py::value_error(what);
+}
+
+py::sequence sequence(py::handle obj, Py_ssize_t length = -1) {
+    require(PyTuple_CheckExact(obj.ptr()) || PyList_CheckExact(obj.ptr()),
+            "expected list or tuple");
+    auto seq = py::reinterpret_borrow<py::sequence>(obj);
+    require(length < 0 || py::len(seq) == static_cast<std::size_t>(length),
+            "invalid tuple dimensions");
+    return seq;
+}
+
+Count integer(py::handle obj, Count maximum = std::numeric_limits<Count>::max()) {
+    require(PyLong_CheckExact(obj.ptr()), "expected unsigned integer");
+    auto x = PyLong_AsUnsignedLongLong(obj.ptr());
+    if (PyErr_Occurred()) throw py::error_already_set();
+    require(x <= maximum, "integer out of bounds");
+    return x;
+}
+
+bool boolean(py::handle obj) {
+    require(PyBool_Check(obj.ptr()), "expected bool");
+    return obj.ptr() == Py_True;
+}
+
+double scalar(py::handle obj, double maximum = 1e24) {
+    require(PyFloat_CheckExact(obj.ptr()) || PyLong_CheckExact(obj.ptr()), "expected number");
+    const double x = PyFloat_AsDouble(obj.ptr());
+    if (PyErr_Occurred()) throw py::error_already_set();
+    require(std::isfinite(x) && std::abs(x) <= maximum, "non-finite or out-of-range value");
+    return x;
+}
+
+Vec vec(py::handle obj) {
+    auto v = sequence(obj, 3);
+    return {scalar(v[0]), scalar(v[1]), scalar(v[2])};
+}
+
+// Cap the aggregate copy, not only individual lists: repeated aliases at the
+// binding boundary must not be able to expand into unbounded native storage.
+struct Input {
+    Count remaining;
+    void reserve(Count n, Count width) {
+        require(n <= remaining / width, "scene payload exceeds allocation limit");
+        remaining -= n * width;
+    }
+
+    Strip indices(py::handle obj, std::size_t count, bool face, bool oval) {
+        const auto seq = sequence(obj);
+        const auto size = py::len(seq);
+        require(size >= (face ? 3u : 2u) && count > 0, "empty topology");
+        if (oval) require(size == (face ? 64u : 65u), "invalid oval topology");
+        reserve(size, sizeof(std::size_t));
+        Strip strip;
+        strip.reserve(size);
+        for (auto entry : seq) {
+            auto i = integer(entry, count - 1);
+            if (oval) require(i == strip.size() % 64, "invalid oval index");
+            strip.push_back(static_cast<std::size_t>(i));
+        }
+        return strip;
+    }
+
+    Shape shape(py::handle data, SourceId at, Count paints) {
+        auto t = sequence(data, 8);
+        static const std::unordered_map<std::string, Kind> kinds = {
+            {"point",Kind::point}, {"text",Kind::text}, {"mesh",Kind::mesh},
+            {"rect",Kind::rect}, {"line",Kind::line}, {"polyline",Kind::polyline},
+            {"polygon",Kind::polygon}, {"ellipse",Kind::ellipse}, {"circle",Kind::circle}
+        };
+        require(PyUnicode_CheckExact(t[0].ptr()), "invalid shape kind");
+        const auto kind = kinds.find(t[0].cast<std::string>());
+        require(kind != kinds.end(), "unknown shape kind");
+        Shape s{};
+        s.kind = kind->second;
+        s.at = at;
+        auto vertices = sequence(t[1]);
+        auto faces = sequence(t[2]);
+        auto paths = sequence(t[3]);
+        if (!t[4].is_none()) {
+            require(s.kind == Kind::circle || s.kind == Kind::ellipse, "invalid oval kind");
+            require(!py::len(vertices) && py::len(faces) <= 1 && py::len(paths) <= 1,
+                    "invalid lazy oval topology");
+            auto o = sequence(t[4], 3);
+            s.oval = Oval{vec(o[0]), vec(o[1]), vec(o[2])};
+        } else {
+            const auto n = py::len(vertices);
+            require(n > 0, "empty vertex buffer");
+            if (s.kind == Kind::point || s.kind == Kind::text)
+                require(n == 1 && !py::len(faces) && !py::len(paths), "invalid anchor");
+            if (s.kind == Kind::line) require(n == 2, "invalid line");
+            reserve(n, sizeof(Vec));
+            s.vertices.reserve(n);
+            for (auto vertex : vertices) s.vertices.push_back(vec(vertex));
+        }
+        const auto n = s.oval ? 64 : s.vertices.size();
+        reserve(py::len(faces), sizeof(std::pair<Strip, Paint>));
+        s.faces.reserve(py::len(faces));
+        for (auto face : faces) {
+            auto pair = sequence(face, 2);
+            Paint color;
+            if (!pair[1].is_none()) {
+                require(paints > 0, "empty palette");
+                color = integer(pair[1], paints - 1);
+            }
+            s.faces.emplace_back(indices(pair[0], n, true, s.oval.has_value()), color);
+        }
+        reserve(py::len(paths), sizeof(Strip));
+        s.paths.reserve(py::len(paths));
+        for (auto path : paths)
+            s.paths.push_back(indices(path, n, false, s.oval.has_value()));
+        s.simple_stroke = boolean(t[5]);
+        s.round_cap = boolean(t[6]);
+        s.paint_server = boolean(t[7]);
+        return s;
+    }
+};
+
+Scene decode(const py::dict& data, int digits, Count storage) {
+    Scene scene{};
+    scene.at = 0;
+    scene.digits = digits;
+    auto c = sequence(data["camera"], 5);
+    double z0 = scalar(c[3]), z1 = scalar(c[4]);
+    require(z0 >= 1e-15 && z0 < z1, "invalid clipping range");
+    scene.camera = {vec(c[0]), vec(c[1]), vec(c[2]), z0, z1, 1};
+    auto l = sequence(data["lens"], 5);
+    scene.lens = {scalar(l[0]), scalar(l[1]), scalar(l[2], 1.5e24),
+                  scalar(l[3], 1.5e24), boolean(l[4])};
+    require(scene.lens.fx > 0 && scene.lens.fy > 0, "invalid lens");
+    if (!data["viewport"].is_none()) {
+        auto v = sequence(data["viewport"], 4);
+        Bounds b{scalar(v[0]), scalar(v[1]), scalar(v[2]), scalar(v[3])};
+        require(b[2] > 0 && b[3] > 0, "invalid viewport");
+        scene.viewport = b;
+    }
+    if (!data["orbit"].is_none()) {
+        auto o = sequence(data["orbit"], 2);
+        auto samples = integer(o[1], 2048);
+        require(samples >= 2, "invalid orbit samples");
+        scene.orbit = Orbit{scalar(o[0]), static_cast<std::size_t>(samples)};
+    }
+    auto paints = integer(data["paints"], std::numeric_limits<std::size_t>::max());
+    auto shapes = sequence(data["shapes"]);
+    Input input{storage};
+    input.reserve(py::len(shapes), sizeof(Shape));
+    scene.shapes.reserve(py::len(shapes));
+    for (auto entry : shapes)
+        scene.shapes.push_back(input.shape(entry, scene.shapes.size() + 2, paints));
+    return scene;
+}
+
+py::object encode(const Payload& value) {
+    if (auto p = std::get_if<std::string>(&value)) return py::str(*p);
+    if (auto p = std::get_if<Anchor>(&value)) return py::make_tuple(p->x, p->y);
+    if (auto p = std::get_if<Line>(&value)) return py::make_tuple(p->a, p->b);
+    py::dict attrs;
+    for (auto& [key, v] : std::get<Attributes>(value)) attrs[py::str(key)] = v;
+    return attrs;
+}
+
+py::list encode(const Result& result) {
+    py::list frames;
+    for (auto& frame : result.frames) {
+        py::list entries;
+        for (auto& e : frame.entries) {
+            const char* channel = e.kind == Channel::surface ? "surface" :
+                                  e.kind == Channel::stroke ? "stroke" : "anchor";
+            entries.append(py::make_tuple(e.shape, channel, e.paint, encode(e.payload)));
+        }
+        frames.append(py::make_tuple(frame.continuous, entries));
+    }
+    return frames;
+}
+
+py::dict run(const py::dict& data, const py::dict& options,
+             const py::dict& state, py::object cancel) {
+    const auto start = Clock::now();
+    const auto steps = integer(state["steps"]), allocated = integer(state["allocated"]);
+    auto limits = state["limits"].cast<py::dict>();
+    Budget budget{{integer(limits["steps"]), integer(limits["allocation"]),
+                   integer(limits["string"])}, steps, allocated, {}};
+    require(cancel.is_none() || PyCallable_Check(cancel.ptr()), "invalid cancellation callback");
+    const bool callback = !cancel.is_none();
+    budget.cancelled = [&] {
+        py::gil_scoped_acquire lock;
+        if (PyErr_CheckSignals() != 0) throw py::error_already_set();
+        if (!callback) return false;
+        const int flag = PyObject_IsTrue(cancel().ptr());
+        if (flag < 0) throw py::error_already_set();
+        return flag != 0;
+    };
+    py::dict out;
+    auto error = [&](const char* code, SourceId at, const char* reason) {
+        out["error"] = py::make_tuple(code, at, budget.frame, reason);
+    };
+    bool running = false;
+    try {
+        auto digits = static_cast<int>(integer(options["projection_digits"], 6));
+        // One transient copy of the input. Small limits must still allow
+        // valid scenes to reach the precise logical charge that fails.
+        // Lazy oval strips are implicit in Python but explicit in this buffer.
+        const auto limit = std::min<Count>(budget.limits.allocation,
+                                            std::numeric_limits<Count>::max() / 4);
+        auto scene = decode(data, digits, std::max<Count>(4 * limit, 1u << 20));
+        const auto packed = Clock::now();
+        Result result;
+        running = true;
+        {
+            py::gil_scoped_release release;
+            result = render_scene(scene, budget);
+        }
+        running = false;
+        const auto computed = Clock::now();
+        out["frames"] = encode(result);
+        out["frame_refs"] = result.frame_refs;
+        out["build_info"] = build_info();
+        out["pack"] = std::chrono::duration<double>(packed - start).count();
+        out["kernel"] = std::chrono::duration<double>(computed - packed).count();
+    } catch (const Failure& exc) {
+        const char* code = exc.code == ErrorCode::geometry ? "E_3D" :
+                           exc.code == ErrorCode::budget ? "E_BUDGET" : "E_BACKEND";
+        error(code, exc.at, exc.what());
+    } catch (py::error_already_set& exc) {
+        if (!running) throw;
+        // Restore Python signals and user exceptions after the adapter has
+        // applied the work counters, without treating them as kernel failures.
+        out["exception"] = exc.value();
+    } catch (const std::bad_alloc&) {
+        error("E_BUDGET", budget.current, "三维内核内存不足");
+    } catch (const py::builtin_exception&) {
+        throw; // malformed low-level binding input
+    } catch (const std::exception& exc) {
+        error("E_BACKEND", budget.current, exc.what());
+    }
+    out["counters"] = py::dict("steps"_a=budget.steps - steps,
+                               "allocated"_a=budget.allocated - allocated);
+    return out;
+}
+} // namespace
+
+PYBIND11_MODULE(_vela_native3d, m) {
+    m.attr("API_VERSION") = 1;
+    m.def("build_info", &build_info);
+    m.def("render_scene", &run, py::arg("scene"), py::arg("options"),
+          py::arg("state"), py::arg("cancel") = py::none());
+    m.def("_format", [](double x, int digits) {
+        require(std::isfinite(x) && digits >= 0 && digits <= 10, "invalid format arguments");
+        return py::make_tuple(fmt(x, digits), round_decimal(x, digits));
+    });
+}

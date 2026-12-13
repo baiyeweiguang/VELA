@@ -1,0 +1,81 @@
+name: Native 3D
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python backend without extension
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - name: Check the installed pure Python package and auto fallback
+        run: |
+          python -I - <<'PY'
+          from importlib.util import find_spec
+          from pathlib import Path
+          from vela import Compiler
+
+          assert find_spec("_vela_native3d") is None
+          vm = Compiler(Path("examples/orbit.vela").read_text(), backend3d="auto")
+          svg = vm.compile()
+          assert vm.manifest(svg)["backend3d"]["used"] == "python"
+          PY
+      - run: python -m unittest discover -v
+        env:
+          VELA_3D_BACKEND: python
+
+  wheels:
+    name: CPython 3.10 and 3.12 on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Preserve LF in byte-exact fixtures
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, install and test each native wheel
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
+        with:
+          package: native
+        env:
+          CIBW_BUILD: "cp310-* cp312-*"
+          CIBW_SKIP: "*-musllinux*"
+          CIBW_ARCHS: native
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          CIBW_ENVIRONMENT: "PYTHONUTF8=1 VELA_3D_BACKEND=cpp"
+          # cibuildwheel installs the repaired extension into a fresh venv.
+          # Only test data is copied to the temporary test directory.
+          CIBW_BEFORE_TEST: 'python -m pip install "{project}"'
+          CIBW_TEST_SOURCES: "tests examples benchmarks docs README.md"
+          CIBW_TEST_COMMAND: >-
+            python -I -c "import _vela_native3d as native;
+            from pathlib import Path; from vela import Compiler;
+            info = native.build_info(); print(native.__file__, info);
+            assert info['build_type'] == 'Release';
+            vm = Compiler(Path('examples/orbit.vela').read_text(encoding='utf-8'), backend3d='cpp');
+            svg = vm.compile();
+            assert vm.manifest(svg)['backend3d']['used'] == 'cpp'"
+            && python -m unittest discover -v
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error

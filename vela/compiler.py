@@ -7,9 +7,11 @@ import math
 import platform
 import sys
 from dataclasses import asdict, dataclass, replace
+from time import perf_counter
 
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
+from .native3d import Backend3D
 from .parser import Parser
 from .projection import render
 from .references import References
@@ -77,12 +79,13 @@ def reconcile(node, parent):
 class Compiler(Runtime):
     def __init__(
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
-        seed=None, projection_digits=6,
+        seed=None, projection_digits=6, backend3d=None, profile3d=False,
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
             raise ValueError("projection_digits 需要 0 到 6 的整数")
         self.projection_digits = projection_digits
+        self.backend3d = Backend3D(backend3d, profile3d)
         self.source = source
         self.strict_refs = strict_refs
         self.on_step = on_step
@@ -215,6 +218,8 @@ class Compiler(Runtime):
     def project(self, stmt, env, sink):
         if sink.canvas is None:
             raise VelaError(stmt.at, "!space3d 必须直接位于根 svg 内", "E_3D")
+        timings = self.backend3d.timings
+        start = perf_counter() if timings else 0
         scene = Scene(self.camera, self.lens, sink.canvas, stmt.at)
         batch = sink.batch()
         batch.space = SpaceContext(scene)
@@ -223,11 +228,17 @@ class Compiler(Runtime):
             self.execute(stmt.args[0], env, batch)
         except Jump as jump:
             control = jump
-        for node in render(self, scene):
+        if timings:
+            timings["collect"] += perf_counter() - start
+        nodes = render(self, scene)
+        start = perf_counter() if timings else 0
+        for node in nodes:
             reconcile(node, sink.actual)
             batch.nodes.append(node)
         self.camera, self.lens = scene.camera, scene.lens
         self.commit(sink, batch, "!space3d", stmt.at)
+        if timings:
+            timings["assemble"] += perf_counter() - start
         if control:
             raise control
 
@@ -364,6 +375,7 @@ class Compiler(Runtime):
             "syntax": self.version,
             "projection_digits": self.projection_digits,
             "backend": BACKEND,
+            "backend3d": self.backend3d.manifest(),
             "platform": platform.platform(),
             "serialization": "opaque" if self.opaque else "XML 1.0 / UTF-8 / compact",
             "step_version": 2,

@@ -16,6 +16,7 @@ class VelaError(ValueError):
         self.offset = offset
         self.code = code
         self.seed: int | None = None
+        self.frame: int | None = None
         self.stack: tuple[tuple[str, int], ...] = ()
         self.origin: tuple[str, int] | None = None
 
@@ -37,6 +38,7 @@ class VelaError(ValueError):
             "file": str(filename),
             "code": self.code,
             **({"seed": self.seed} if self.seed is not None else {}),
+            **({"frame": self.frame} if self.frame is not None else {}),
             "message": str(self),
             "snippet": source[start:end].rstrip("\r\n"),
             "runtime_checked": False,

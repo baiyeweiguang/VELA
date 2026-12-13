@@ -299,20 +299,31 @@ def interpolable(paths):
     return True
 
 
-def render(vm, scene):
-    """Sample one frozen scene. A stable path per paint avoids duplicated XML IDs."""
+def sample_python(vm, scene):
     orbit = scene.orbit
     frames = []
-    keys = defaultdict(dict)
     continuous = True
     for i in range(orbit.samples + 1 if orbit else 1):
         if i and i == orbit.samples and orbit.angle % 360 == 0:
             frames.append(frames[0])
-            break
+            return frames, continuous, i
         camera = scene.camera.orbit(orbit.angle * i / orbit.samples) if i else scene.camera
         data, stable = frame(vm, scene, camera)
         continuous &= stable
         frames.append(data)
+    return frames, continuous, len(frames)
+
+
+def render(vm, scene):
+    """Share style, ID and animation assembly across the two numerical kernels."""
+    frames, continuous = vm.backend3d.sample(vm, scene, sample_python)
+    return assemble(vm, scene, frames, continuous)
+
+
+def assemble(vm, scene, frames, continuous):
+    orbit = scene.orbit
+    keys = defaultdict(dict)
+    for data in frames:
         for key in data:
             keys[key[0]][key] = None
     # A visible line in front of a later surface must stay in front, even

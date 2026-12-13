@@ -1,0 +1,76 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace vela3d {
+using SourceId = std::size_t;
+using Vec = std::array<double, 3>;
+using Polygon = std::vector<Vec>;
+using Bounds = std::array<double, 4>;
+using Plane = std::pair<Vec, double>;
+using Interval = std::pair<double, double>;
+using Strip = std::vector<std::size_t>;
+using Paint = std::optional<std::size_t>;
+
+struct Camera {
+    Vec eye, target, up;
+    double near, far;
+    SourceId at;
+};
+struct Lens {
+    double fx, fy, cx, cy;
+    bool ortho;
+};
+struct Orbit {
+    double angle;
+    std::size_t samples;
+};
+struct Oval { Vec center, a, b; };
+enum class Kind { line, polyline, polygon, mesh, rect, circle, ellipse, point, text };
+struct Shape {
+    SourceId at;
+    Kind kind;
+    Polygon vertices;
+    std::vector<std::pair<Strip, Paint>> faces;
+    std::vector<Strip> paths;
+    std::optional<Oval> oval;
+    bool simple_stroke, round_cap, paint_server;
+};
+struct Scene {
+    SourceId at;
+    Camera camera;
+    Lens lens;
+    std::optional<Bounds> viewport;
+    std::optional<Orbit> orbit;
+    std::vector<Shape> shapes;
+    int digits;
+};
+
+struct Line { std::string a, b; };
+using Attributes = std::vector<std::pair<std::string, std::string>>;
+struct Anchor { std::string x, y; };
+using Payload = std::variant<std::string, Line, Attributes, Anchor>;
+enum class Channel { surface, stroke, anchor };
+struct Entry {
+    std::size_t shape;
+    Channel kind;
+    Paint paint;
+    Payload payload;
+};
+struct Frame {
+    bool continuous = true;
+    std::vector<Entry> entries;
+};
+struct Result {
+    std::vector<Frame> frames;
+    std::vector<std::size_t> frame_refs;
+};
+} // namespace vela3d

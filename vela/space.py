@@ -368,6 +368,8 @@ class SpaceContext:
             if self.group:
                 raise invalid(at, f"{kind} 不能放在三维 g 内")
             self.scene.configure(kind, args, attrs, at)
+            if kind == "!camera":
+                self.scene.camera = replace(self.scene.camera, calls=tuple(vm.stack))
             return
         if kind not in SIGNATURES:
             raise invalid(at, f"不支持的三维图元 {kind}")

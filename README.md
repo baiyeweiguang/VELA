@@ -122,6 +122,8 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 
 在浏览器中打开 `pelican.svg` 即可播放动画。[命令行指南](docs/usage.md)还介绍了分步检查、SVG 导入、格式化和 Token 优化。
 
+对于高密度网格和多帧相机动画，可用 `python -m pip install ./native` 安装可选的 [C++20 三维加速后端](docs/native-3d.md)。安装后自动启用，已有的 VELA 源码和编译命令都可以继续使用。
+
 ## 示例与文档
 
 [examples/](examples/) 中的每份 `.vela` 源码都配有同名的 `.svg` 编译结果。

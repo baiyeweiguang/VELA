@@ -153,6 +153,7 @@ class Camera:
     near: float
     far: float
     at: int
+    calls: tuple = ()
 
     def basis(self):
         f = unit(sub(self.target, self.eye), self.at)
