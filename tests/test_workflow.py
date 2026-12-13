@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 
 from vela import Compiler, VelaError, compile_svg, format_source, import_svg, optimize
 from vela.__main__ import main
-from vela.bench import lines, summarize
+from vela.bench import lines, projection_options, summarize
 from vela.importer import equivalent
 from vela.model import SVG
 from vela.token_count import asset, sha, tokenizer
@@ -112,6 +112,27 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue(sources)
         self.assertEqual(sources, {p.stem for p in EXAMPLES.glob("*.svg")})
         self.assertLessEqual(set(EXAMPLE_OPTIONS), sources)
+        for name, options in EXAMPLE_OPTIONS.items():
+            self.assertEqual(projection_options({"case_id": name, **options}), options)
+
+    def test_example_index_and_gallery(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        files = {p.name for p in EXAMPLES.glob("*") if p.suffix in (".vela", ".svg")}
+        index = readme.split("## 示例与文档", 1)[1]
+        self.assertCountEqual(re.findall(r"\(examples/([\w-]+\.(?:vela|svg))\)", index), files)
+        gallery = readme.split("## 实际效果", 1)[1].split("</table>", 1)[0]
+        rows = re.findall("<tr>(.*?)</tr>", gallery, re.DOTALL)
+        self.assertTrue(rows)
+        for row in rows:
+            cells = re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.DOTALL)
+            self.assertEqual(len(cells), 2)
+            for cell in cells:
+                (name,) = re.findall(r'<img src="examples/([\w-]+)\.svg"', cell)
+                self.assertIn(f'href="examples/{name}.vela"', cell)
+                self.assertIn(f'href="examples/{name}.svg"', cell)
+                tree = ElementTree.parse(EXAMPLES / f"{name}.svg")
+                animations = {"animate", "animateMotion", "animateTransform"}
+                self.assertTrue(any(node.tag.rsplit("}", 1)[-1] in animations for node in tree.iter()), name)
 
     def test_showcase_programs(self):
         for name in ("pelican", "astrolabe", "orbit", "visibility"):
@@ -202,9 +223,9 @@ class BenchmarkTests(unittest.TestCase):
         original = (FIXTURES / "08-pelican-import.svg").read_text(encoding="utf-8")
         self.assertEqual(count(original), 11274)
         for name, svg_tokens, source_tokens, compact_tokens in (
-            ("pelican", 51912, 6998, 6195),
-            ("astrolabe", 20356, 961, 863),
-            ("orbit", 121246, 653, 609),
+            ("pelican", 51722, 6860, 6042),
+            ("astrolabe", 20356, 903, 802),
+            ("orbit", 121246, 637, 593),
         ):
             with self.subTest(name=name):
                 source = (EXAMPLES / f"{name}.vela").read_text(encoding="utf-8")
@@ -250,7 +271,7 @@ class BenchmarkTests(unittest.TestCase):
                 "max_repairs": 1,
                 "conditions": ["SVG", "G0", "G1", "G2", "G3"],
                 "rules": str(ROOT / "docs/model-guide.md"),
-                "example": str(EXAMPLES / "ball.vela"),
+                "example": str(EXAMPLES / "dial.vela"),
                 "spec": str(ROOT / "docs/spec.md"),
                 "encoding": "o200k_base",
             }

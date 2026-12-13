@@ -1,5 +1,0 @@
-!vela 0.3;
-const radius=30;
-svg "0 0 100 100" width=100 height=100 {
-  circle 50 50 $radius fill=#197b92;
-}

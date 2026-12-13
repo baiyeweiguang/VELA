@@ -5,9 +5,9 @@ const blink=[open,open,closed,closed];
 
 svg "-30 -20 60 40" {
   defs {
-    path id=eye d=$open {
-      animate d values=$([...blink,...blink,open,open].join(";"))
-        keyTimes="0;.284;.30;.311;.328;.776;.792;.804;.821;1"
+    path $open id=eye {
+      animate d values=$([...blink,...blink,open,open])
+        keyTimes=$([0,.284,.30,.311,.328,.776,.792,.804,.821,1])
         dur=4.8s repeatCount=indefinite;
     }
     clipPath id=lid { use #eye; }

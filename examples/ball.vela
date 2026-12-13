@@ -1,8 +1,0 @@
-!vela 0.3;
-const start=30;
-svg "0 0 300 150" {
-  circle $start 60 20 fill=red {
-    animate cx from=$start to=$(300-start) dur=3s repeatCount=indefinite;
-  }
-  text 150 130 text-anchor=middle { !text "Moving ball"; }
-}

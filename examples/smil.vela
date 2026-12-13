@@ -1,22 +1,23 @@
 !vela 0.3;
-const twice={repeatCount:2,fill:"freeze"};
 
 svg "0 0 360 220" width=360 height=220 {
   title { !text "SMIL timing and click events"; }
   rect 0 0 360 220 fill=#f8fafc;
   path "M30 170 C110 70 250 70 330 170" id=route fill=none stroke=#cbd5e1 stroke-width=2;
 
-  rect 24 24 56 32 rx=6 fill=#2563eb {
-    animate opacity id=pulse from=0.2 to=1 dur=1s ...twice;
-  }
-  g transform="translate(170 45)" {
-    rect -16 -16 32 32 fill=#f97316 {
-      animateTransform transform rotate from=0 to=360 begin=pulse.end+0.25s dur=2s ...twice;
+  !timeline repeatCount=2 fill=freeze {
+    rect 24 24 56 32 rx=6 fill=#2563eb {
+      animate opacity id=pulse from=0.2 to=1 dur=1s;
     }
-  }
-  g {
-    path "M-10 -6 L10 0 L-10 6 Z" fill=#e11d48;
-    animateMotion dur=4s rotate=auto ...twice { mpath #route; }
+    g transform="translate(170 45)" {
+      rect -16 -16 32 32 fill=#f97316 {
+        animateTransform transform rotate from=0 to=360 begin=pulse.end+0.25s dur=2s;
+      }
+    }
+    g {
+      path "M-10 -6 L10 0 L-10 6 Z" fill=#e11d48;
+      animateMotion dur=4s rotate=auto { mpath #route; }
+    }
   }
 
   circle 322 40 13 id=trigger fill=#16a34a;

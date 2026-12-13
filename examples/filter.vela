@@ -1,14 +1,16 @@
 !vela 0.3;
 const glow="url(#glow)";
+const peak=[[138,14],[175,78],[101,78]];
+const signal=[[42,99],[82,99],[92,90],[104,109],[114,99],[240,99]];
 
 svg "-10 -10 300 150" xmlns:xlink=http://www.w3.org/1999/xlink width=300 height=150 {
   rect -10 -10 100% 100% fill=#101827;
   g opacity=.85 filter="url(#shadow)" {
     use xlink:href=#orb x=68 y=58;
-    polygon "138,14 175,78 101,78" fill=$glow;
+    polygon $peak fill=$glow;
     ellipse 212 58 32 24 fill=$glow;
   }
-  polyline "42,99 82,99 92,90 104,109 114,99 240,99" fill=none stroke=#60e7cc stroke-width=2px;
+  polyline $signal fill=none stroke=#60e7cc stroke-width=2px;
   line 42 116 240 116 stroke=#65758f;
   defs {
     circle 0 0 28 id=orb fill=$glow;

@@ -259,13 +259,13 @@ class ExpansionTests(unittest.TestCase):
                     self.assertEqual(format_source(formatted, compact), formatted)
 
     def test_ticks(self):
-        lines = program("ticks").documentElement.childNodes
+        lines = program("dial").getElementsByTagName("line")
         self.assertEqual(len(lines), 60)
         for i, line in enumerate(lines):
             self.assertEqual(line.tagName, "line")
-            self.assertEqual(line.getAttribute("y2"), "85" if i % 5 else "78")
+            self.assertEqual(line.getAttribute("y2"), "-85" if i % 5 else "-78")
             self.assertEqual(line.getAttribute("transform"), f"rotate({6 * i})")
-        self.assertEqual(len(program("ticks", ("60,90", "12,60")).documentElement.childNodes), 12)
+        self.assertEqual(len(program("dial", ("ticks(60,", "ticks(12,")).getElementsByTagName("line")), 12)
 
     def test_recursive_branches_and_callback(self):
         for depth in (2, 5):
@@ -277,8 +277,16 @@ class ExpansionTests(unittest.TestCase):
             )
 
     def test_geometry(self):
-        line = program("curve").getElementsByTagName("polyline")[0]
-        self.assertEqual(line.getAttribute("points"), "0,0 1.25,4.5 4,6 6.75,4.5 8,0")
+        coarse = program("curve", ("controls,.14,points", "controls,1,points"))
+        line = coarse.getElementsByTagName("polyline")[-1]
+        self.assertEqual(line.getAttribute("points"), "0 0 1.25 4.5 4 6 6.75 4.5 8 0")
+        curve = program("curve")
+        fine = curve.getElementsByTagName("polyline")[-1].getAttribute("points")
+        self.assertEqual(len(fine.split()), 18)
+        marker = curve.getElementsByTagName("animateTransform")[0]
+        positions = marker.getAttribute("values").split(";")
+        self.assertEqual(len(positions), 65)
+        self.assertEqual(positions[::16], ["0 0", "4 6", "8 0", "4 6", "0 0"])
 
     def test_lexical_namespace(self):
         root = xml("""const x=7; macro dot(){circle $x 0 1;let y=10;}
@@ -306,15 +314,22 @@ class ExpansionTests(unittest.TestCase):
         )
 
     def test_native_animation(self):
-        el = program("rotate").getElementsByTagName("animateTransform")[0]
-        self.assertEqual(el.getAttribute("values"), "0 10 20;90 10 20;0 10 20")
-        self.assertFalse(el.hasAttribute("calcMode"))
+        dial = program("dial")
+        needle = dial.getElementsByTagName("animateTransform")[0]
+        ring = dial.getElementsByTagName("animate")[0]
+        self.assertEqual(needle.getAttribute("values"), "-120 0 0;120 0 0;-120 0 0")
+        self.assertEqual(ring.getAttribute("values"), "240;0;240")
+        for node in (needle, ring):
+            self.assertEqual(node.getAttribute("calcMode"), "spline")
+            self.assertEqual(node.getAttribute("keySplines"), "0.42 0 0.58 1;0.42 0 0.58 1")
+            self.assertEqual(node.getAttribute("dur"), "4s")
+            self.assertEqual(node.getAttribute("repeatCount"), "indefinite")
         path = program("blink").getElementsByTagName("path")[0]
         anim = path.firstChild
         a = path.getAttribute("d")
         b = "M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z"
         self.assertEqual(anim.getAttribute("values").split(";"), [a, a, b, b, a, a, b, b, a, a])
-        self.assertEqual(anim.getAttribute("keyTimes"), "0;.284;.30;.311;.328;.776;.792;.804;.821;1")
+        self.assertEqual(anim.getAttribute("keyTimes"), "0;0.284;0.3;0.311;0.328;0.776;0.792;0.804;0.821;1")
 
     def test_transaction(self):
         snapshots = []

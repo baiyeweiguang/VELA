@@ -24,8 +24,38 @@ function sample(a,b,c,d,eps,out) {
   sample(m,r,cd,d,eps,out);
 }
 
-const points=[[0,0]];
-sample(points[0],[0,8],[8,8],[8,0],1,points);
-svg "-1 -1 10 9" {
-  polyline $(points.join(" ")) fill=none stroke=#1e6091 stroke-width=.2;
+const controls=[[0,0],[0,8],[8,8],[8,0]];
+const points=[controls[0]];
+sample(...controls,.14,points);
+
+// Repeated linear interpolation gives the exact point at parameter t.
+function bezier(row,t) {
+  if (row.length===1) { return row[0].map(v=>Number(v.toFixed(4))); }
+  return bezier(row.slice(1).map(([x,y],i)=>[
+    (1-t)*row[i][0]+t*x, (1-t)*row[i][1]+t*y
+  ]),t);
+}
+
+svg "-1 -1 10 10" width=360 height=360 {
+  title { !text "Cubic Bézier · adaptive subdivision"; }
+  rect -1 -1 10 10 rx=.55 fill=#0e2239;
+  g transform="translate(0 8) scale(1 -1)" stroke-linejoin=round {
+    polyline $controls fill=none stroke=#7394ae stroke-width=.04 stroke-dasharray=".14 .12";
+    for (const [x,y] of controls) {
+      rect $(x-.1) $(y-.1) .2 .2 fill=#a9cddc;
+    }
+    polyline $points fill=none stroke=#59decc stroke-width=.07;
+    for (const [x,y] of points) {
+      circle $x $y .1 fill=#0e2239 stroke=#59decc stroke-width=.06;
+    }
+    !timeline dur=4s samples=64 repeatCount=indefinite {
+      g {
+        animateTransform transform translate
+          values=$(t=>bezier(controls,(1-Math.cos(2*Math.PI*t))/2));
+        circle 0 0 .48 fill=#ffb659 opacity=.24;
+        circle 0 0 .24 fill=#ffb659;
+        circle -.06 .07 .065 fill=white;
+      }
+    }
+  }
 }

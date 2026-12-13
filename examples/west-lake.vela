@@ -14,8 +14,8 @@ const theta=t=>startAngle+tau*t/seconds, wrap=t=>((t%seconds)+seconds)%seconds;
 const lens=(z,h)=>focus/(L+sn*(target-h)-cs*z);
 const py=(z,h)=>cy+lens(z,h)*(sn*z+cs*(target-h));
 function at(r,a,h,t){
-  const z=r*cos(a-theta(t));
-  return [num(cx+r*sin(a-theta(t))*lens(z,h)),num(py(z,h))];
+  const [x,y]=camera.project([r*sin(a),h,r*cos(a)],360*t/seconds);
+  return [num(x),num(y)];
 }
 function mix(a,b,k){return a.map((x,i)=>x+(b[i]-x)*k);}
 function arcPoint(r,y,i){return [r*cos(i*tau/6),y,r*sin(i*tau/6)];}
@@ -23,23 +23,14 @@ const corner=i=>tau*(.25-i/6);
 const lampH=1.915, lampR=.229, columnR=1.94, postRadius=.088;
 const lip=3.415, lift=.127, tipR=3.716, tipH=3.898;
 const floorY=.278;
-macro camera(){
-  !camera $(D*sin(startAngle)) $eye $(D*cos(startAngle)) 0 $target 0;
-  !intrinsic $focus $focus $cx $cy;
-  !orbit 360 dur=$duration samples=$N;
-}
-// All six bays have the same construction. Reuse the sector every 4s.
-macro sector(){
-  !orbit 60 dur=4s samples=$(N/6);
-}
 macro track(name,v){
-  animate $name values=$(v.join(";")) ...cycle;
+  animate $name values=$v ...cycle;
 }
 macro drift(x){
   animateTransform transform translate from="0 0" to=$(x+" 0") ...cycle;
 }
 macro wavespeed(op,a,b,c,s){
-  animate $op values=$(a+";"+b+";"+c) dur=$(s+"s") ...loop;
+  animate $op values=$([a,b,c]) dur=$(s+"s") ...loop;
 }
 
 // Hexagonal bays and turned fittings. Winding runs in the same direction
@@ -381,6 +372,11 @@ macro jewel(){
 svg "0 0 1200 800" width=1200 height=800 {
   title { !text "湖心晚照 · Sunset over West Lake"; }
   desc { !text "At sunset, the camera circles a six-sided pavilion on West Lake. Long waves break the reflections of tiled eaves, lattice windows and the sun."; }
+  // Reflections and geometry share the same lens and starting viewpoint.
+  !space3d {
+    !camera $(D*sin(startAngle)) $eye $(D*cos(startAngle)) 0 $target 0;
+    !intrinsic $focus $focus $cx $cy;
+  }
   defs {
     linearGradient 0 0 0 1 id=sky {
       stop 0 #213656; stop .3 #6c7291; stop .64 #d19288; stop .86 #fec185; stop 1 #ffd997;
@@ -790,20 +786,20 @@ svg "0 0 1200 800" width=1200 height=800 {
   // into a virtual, upside-down world below the water. Near water cannot
   // reflect the top finial within this field of view.
   !seed 614;
-  const projected=([x,y,z],t)=>{
-    const a=theta(t),s=x*cos(a)-z*sin(a),v=z*cos(a)+x*sin(a);
-    return fix(cx+s*lens(v,y))+" "+fix(py(v,y));
+  const projected=(point,t)=>{
+    const [x,y]=camera.project(point,360*t);
+    return fix(x)+" "+fix(y);
   };
   macro onLake(paths,ink,weight,alpha,closed=false,mirrored=true){
-    const frames=[],m=120;
     const shape=paths.map(poly=>poly.map(([x,y,z])=>[x,mirrored?-y:y,z]));
-    for(let j=0;j<=m;j++){
-      const value=shape.map(p=>"M"+p.map(v=>projected(v,seconds*j/m)).join("L")+(closed?"Z":""));
-      frames.push(value.join(""));
-    }
-    path $(frames[0]) fill=$(closed?ink:"none") stroke=$ink stroke-width=$weight opacity=$alpha
-         stroke-linejoin=round {
-      track("d",frames);
+    const silhouette=t=>shape.map(p=>
+      "M"+p.map(v=>projected(v,t)).join("L")+(closed?"Z":"")
+    ).join("");
+    !timeline dur=$duration repeatCount=indefinite samples=120 {
+      path $(silhouette(0)) fill=$(closed?ink:"none") stroke=$ink stroke-width=$weight
+          opacity=$alpha stroke-linejoin=round {
+        animate d values=$silhouette;
+      }
     }
   }
   const posts=sequence(6).map(i=>[arcPoint(columnR,.21,i),arcPoint(columnR,2.84,i)]);
@@ -846,10 +842,11 @@ svg "0 0 1200 800" width=1200 height=800 {
       const dy=fix((rnd()-.5)*w*.81);
       marks.push("M"+x+" "+y+"q"+half+" "+dy+" "+length+" 0q-"+half+" "+fix(w*(.24+t))+" -"+length+" 0Z");
     }
-    path $(marks.join("")) fill=$tint opacity=$alpha {
-      animate opacity values=$(alpha+";"+num(alpha*.24)+";"+alpha) dur=$(beat+"s") begin=$(-phase+"s") ...loop;
-      animateTransform transform translate values=$("0 0;"+fix(-4.6*w)+" "+fix(w*.75)+";0 0")
-           dur=$(beat+"s") begin=$(-phase+"s") ...loop;
+    !timeline dur=$(beat+"s") begin=$(-phase+"s") repeatCount=indefinite {
+      path $(marks.join("")) fill=$tint opacity=$alpha {
+        animate opacity values=$([alpha,num(alpha*.24),alpha]);
+        animateTransform transform translate values=$([[0,0],[fix(-4.6*w),fix(w*.75)],[0,0]]);
+      }
     }
   }
   chop(430,shore+1,694,"#ffdeb4",1.69,.23,4,0);
@@ -948,28 +945,28 @@ svg "0 0 1200 800" width=1200 height=800 {
   g fill=none stroke-linecap=round {
     defs {
       path $(flares[0]) id=reflectedSilk {
-        animate d values=$(flares.join(";")) calcMode=discrete ...cycle;
+        animate d values=$flares calcMode=discrete ...cycle;
       }
     }
     use #reflectedSilk stroke=#ff671b stroke-width=7 opacity=.16;
     use #reflectedSilk stroke=#fb902b stroke-width=2.8 opacity=.82;
     use #reflectedSilk stroke=#ffcd5c stroke-width=1.65;
     path $(coals[0]) id=hotCore stroke=#fff8b3 stroke-width=1.22 opacity=.79 {
-      animate d values=$(coals.join(";")) calcMode=discrete ...cycle;
+      animate d values=$coals calcMode=discrete ...cycle;
     }
   }
 
   // Interleaved elliptical rings expand under perspective. Alternating warm
   // and dark arcs describe both sides of each travelling crest.
   const phase=t=>num(wrap(t)-seconds)+"s";
-  const keys=times=>times.map(t=>ir(t*1000000/seconds)/1000000).concat([1]).join(";");
-  const states=v=>v.concat([v[v.length-1]]).join(";");
+  const keys=times=>times.map(t=>ir(t*1000000/seconds)/1000000).concat([1]);
+  const states=v=>[...v,v.at(-1)];
   macro signal(key,t,times,levels){
     animate $key begin=$(phase(t)) ...cycle keyTimes=$(keys(times)) values=$(states(levels));
   }
   macro swell(e,index){
     const {a,r,impact:t,power}=e;
-    const times=sequence(14).map(j=>j*.214),p=times.map(u=>at(r,a,0,t+u).join(" "));
+    const times=sequence(14).map(j=>j*.214),p=times.map(u=>at(r,a,0,t+u));
     const z=r*cos(a-theta(t)),x=r*sin(a-theta(t)),s=lens(z,0);
     const aspect=eye*s/focus,roll=fix(x*s/focus*aspect*57.3);
     g id=$("wave"+index) opacity=0 {
@@ -992,7 +989,7 @@ svg "0 0 1200 800" width=1200 height=800 {
 
   // Under the gunwale the darkest water is close to the hull. A narrow
   // reflection of the bow light rocks in the small waves at the mooring.
-  const outline=hull.concat(hull.slice().reverse().map(([x,y,z])=>[x,y,-z]));
+  const outline=hull.concat(hull.toReversed().map(([x,y,z])=>[x,y,-z]));
   const cabin=canopyArc(-.869).concat(canopyArc(.548).reverse());
   const shadow=outline.map(([x,y,z])=>boatPoint([x,0,z]));
   g filter="url(#contact)" {
@@ -1006,23 +1003,23 @@ svg "0 0 1200 800" width=1200 height=800 {
     onLake([[[.838,.245,-.088],[.838,.774,-.088]].map(boatPoint)],"#ff9943",7.73,.73);
     onLake([[[.838,.526,-.088],[.838,.734,-.088]].map(boatPoint)],"#ffd877",4.4,.86);
   }
-  const wakeTime=sequence(169).map(i=>i*seconds/168);
   for(const [x,z,d] of [[1.3,.895,0],[-1.16,-.12,.67]]){
     const [u,_,v]=boatPoint([x,0,z]),r=Math.hypot(u,v),a=Math.atan2(u,v);
-    const position=wakeTime.map(t=>at(r,a,0,t).join(" "));
-    const zoom=wakeTime.map(t=>{
-      const b=lens(r*cos(a-theta(t)),0);
-      return num(b/100)+" "+num(eye*b*b/focus/100);
-    });
-    g {
-      animateTransform transform translate values=$(position.join(";")) ...cycle;
+    const zoom=t=>{
+      const b=lens(r*cos(a-theta(t*seconds)),0);
+      return [num(b/100),num(eye*b*b/focus/100)];
+    };
+    !timeline dur=$duration repeatCount=indefinite samples=168 {
       g {
-        animateTransform transform scale values=$(zoom.join(";")) ...cycle;
-        for(let i=0;i<3;i++){
-          circle 0 0 0 fill=none stroke=$(i%2?"#b18a76":"#f8c782")
-            stroke-width=.93 vector-effect=non-scaling-stroke {
-            animate r from=4 to=81 begin=$(-(i+d)+"s") dur=3s ...loop;
-            animate opacity values="0;.58;.22;0" begin=$(-(i+d)+"s") dur=3s ...loop;
+        animateTransform transform translate values=$(t=>at(r,a,0,t*seconds));
+        g {
+          animateTransform transform scale values=$zoom;
+          for(let i=0;i<3;i++){
+            circle 0 0 0 fill=none stroke=$(i%2?"#b18a76":"#f8c782")
+                stroke-width=.93 vector-effect=non-scaling-stroke {
+              animate r from=4 to=81 begin=$(-(i+d)+"s") dur=3s;
+              animate opacity values="0;.58;.22;0" begin=$(-(i+d)+"s") dur=3s;
+            }
           }
         }
       }
@@ -1031,12 +1028,13 @@ svg "0 0 1200 800" width=1200 height=800 {
 
   ellipse 600 $(py(0,lampH)) 89 91 fill="url(#aura)" opacity=.82;
   !space3d {
-    camera();
+    !orbit 360 dur=$duration samples=$N;
     landing(sxLight,szLight);
     skiff();
   }
   !space3d {
-    sector();
+    // The six bays repeat after a 60° turn.
+    !orbit 60 dur=4s samples=$(N/6);
     pavilion();
     tiledRoof(false);
     tiledRoof(true);
@@ -1056,18 +1054,19 @@ svg "0 0 1200 800" width=1200 height=800 {
       ellipse 0 0 338 5.5 fill="url(#pearl)" opacity=.26;
     }
   }
-  for(const copy of [-1,0]){
-    const offset=copy*skyWidth+sunX,brightness=[],positions=[];
-    for(let i=0;i<=240;i++){
-      const x=offset+skyWidth*i/240,dx=abs(x-600);
-      const visible=sat((dx-216)/86);
-      brightness.push(num(visible*sat((984-dx)/218)));
-      positions.push(fix(x)+" "+sunY);
-    }
-    g {
-      animateTransform transform translate values=$(positions.join(";")) ...cycle;
-      track("opacity",brightness);
-      use #sunGlow;
+  !timeline dur=$duration repeatCount=indefinite samples=240 {
+    for(const copy of [-1,0]){
+      const offset=copy*skyWidth+sunX;
+      const x=t=>offset+skyWidth*t;
+      const brightness=t=>{
+        const dx=abs(x(t)-600);
+        return num(sat((dx-216)/86)*sat((984-dx)/218));
+      };
+      g {
+        animateTransform transform translate values=$(t=>[fix(x(t)),sunY]);
+        animate opacity values=$brightness;
+        use #sunGlow;
+      }
     }
   }
 

@@ -306,7 +306,7 @@ class VMParityTests(unittest.TestCase):
         self.assertEqual(result["random"], (47, 47, 1, 3))
 
     def test_visual_boundaries(self):
-        for name in ("branches", "rotate", "ticks"):
+        for name in ("branches", "dial", "curve", "blink"):
             with self.subTest(name=name):
                 source = (EXAMPLES / f"{name}.vela").read_text(encoding="utf-8")
                 self.compare(source, strict_refs=True)

@@ -93,10 +93,8 @@ def summarize(rows):
 
 
 def projection_options(pair):
-    """Use the projection precision of the reference SVG if specified."""
-    if "projection_digits" in pair:
-        return {"projection_digits": pair["projection_digits"]}
-    return {}
+    """Match the reference SVG's projection precision and output encoding."""
+    return {key: pair[key] for key in ("projection_digits", "optimization") if key in pair}
 
 
 def verify(texts, doc, evidence, **options):

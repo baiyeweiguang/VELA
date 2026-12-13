@@ -37,9 +37,8 @@ IMPORT_CASES = {
 }
 
 
-# The first seven examples share the original visual references, independent
-# of the authored programs and their freshly compiled SVG files.
-ORIGINALS = {name[3:]: name for name in IMPORT_CASES if name != "08-pelican-import"}
+# Retain the independent reference frames for scenes shared with the import suite.
+ORIGINALS = {"smil": "02-smil", "text-foreign": "04-text-foreign", "filter": "05-filter"}
 CASES = {
     **IMPORT_CASES,
     **{name: IMPORT_CASES[original] for name, original in ORIGINALS.items()},
@@ -47,15 +46,14 @@ CASES = {
     "astrolabe": ([0, 7, 12, 24], None, (640, 640)),
     "blink": ([0, 1.45, 1.7, 3.82, 4.8], None, (360, 240)),
     "branches": ([0], None, (400, 300)),
-    "curve": ([0], None, (400, 360)),
-    "insertion": ([0], None, (100, 100)),
-    "pen": ([0], None, (400, 200)),
+    "curve": ([0, 1, 2, 4], None, (360, 360)),
+    "dial": ([0, 1, 2, 4], None, (360, 360)),
+    "css": ([0, 1, 2.5, 5], "button", (360, 220)),
     "reflection": ([0], None, (720, 440)),
     "orbit": ([0, 2, 4, 5.5, 7.99, 8], None, (720, 540)),
     "visibility": ([0], None, (460, 356)),
     "west-lake": ([0, 1.5, 8.5, 12, 21.5, 24], None, (1200, 800)),
-    "rotate": ([0, 0.5, 1, 2], None, (300, 300)),
-    "ticks": ([0], None, (320, 320)),
+    "summit": ([0, 0.6, 1.6, 3, 4.96, 6.99, 7], None, (960, 540)),
 }
 
 
@@ -304,8 +302,11 @@ class RenderTest(unittest.TestCase):
                     self.assertNotEqual(actual[0].getpixel((170, 25)), actual[2.5].getpixel((170, 25)))
                     self.assertNotEqual(actual[0].getpixel((30, 170)), actual[0.5].getpixel((30, 170)))
                     self.assertEqual(actual["click"].getpixel((322, 85)), (168, 85, 247))
-                elif name in ("06-script", "script"):
+                elif name == "06-script":
                     self.assertEqual(actual["click"].getpixel((120, 65)), (8, 174, 148))
+                elif name == "css":
+                    self.assertEqual(actual["click"].getpixel((162, 191)), (8, 174, 148))
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[5]).getbbox())
                 elif name == "orbit":
                     self.assertIsNone(ImageChops.difference(actual[0], actual[8]).getbbox())
                     self.assertNotEqual(
@@ -326,8 +327,19 @@ class RenderTest(unittest.TestCase):
                     self.assertEqual(actual[0].getpixel((180, 120)), (16, 44, 66))
                     self.assertNotEqual(actual[1.45].getpixel((180, 120)), (16, 44, 66))
                     self.assertIsNone(ImageChops.difference(actual[1.45], actual[3.82]).getbbox())
-                elif name == "rotate":
-                    self.assertIsNone(ImageChops.difference(actual[0], actual[2]).getbbox())
+                elif name == "dial":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[4]).getbbox())
+                    self.assertEqual(actual[1].getpixel((180, 130)), (255, 195, 99))
+                elif name == "curve":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[4]).getbbox())
+                    for i, p in enumerate([(36, 324), (180, 108), (324, 324)]):
+                        self.assertEqual(actual[i].getpixel(p), (255, 182, 89))
+                elif name == "summit":
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[7]).getbbox())
+                    # The red cabin crosses the rear car, then passes in front of the tower.
+                    self.assertEqual(actual[0].getpixel((230, 329)), (236, 71, 49))
+                    self.assertEqual(actual[0.6].getpixel((466, 284)), (236, 71, 49))
+                    self.assertNotEqual(actual[3].getpixel((713, 240)), actual[4.96].getpixel((713, 240)))
                 elif name == "pelican":
                     self.assertEqual(actual[0].size, (1200, 900))
                     self.assertIsNone(ImageChops.difference(actual[0], actual[8]).getbbox())

@@ -17,8 +17,9 @@ macro valley(colors) {
   ];
   for (const [i,heights] of levels.entries()) {
     const ys=heights.slice(1).flatMap((end,j)=>ridge(heights[j],end,51-i*12,4));
-    const outline=ys.map((y,j)=>`${j*5},${y}`).join(" ");
-    polygon $(`${outline} 720,${heights.at(-1)} 720,220 0,220`) fill=$(colors[i]);
+    const outline=ys.map((y,j)=>[j*5,y]);
+    outline.push([720,heights.at(-1)],[720,220],[0,220]);
+    polygon $outline fill=$(colors[i]);
   }
 }
 

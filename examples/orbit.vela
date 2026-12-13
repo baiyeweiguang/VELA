@@ -32,10 +32,10 @@ svg "0 0 720 540" width=720 height=540 {
   }
 
   !space3d {
-    !camera 4 4.5 10 0 0 0;
-    !intrinsic 875 875 360 270;
+    !camera 4 4.5 10;
+    !intrinsic 875 875;
     !light -4 8 5 ambient=.29;
-    !orbit 360 dur=8s samples=120;
+    !orbit samples=120;
 
     mesh $V $F fill=#67e5db stroke=#c1fff1 stroke-width=1.3 stroke-linejoin=round;
     g transform="rotateZ(-15) rotateX(90)" fill=none stroke-linecap=round {

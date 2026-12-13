@@ -62,39 +62,42 @@ svg "-120 -165 240 180" {
 
 ## 实际效果
 
-### 海风顺行 · 鹈鹕骑自行车
-
-<a href="examples/pelican.svg"><img src="examples/pelican.svg" alt="戴红围巾的白鹈鹕骑着红色自行车沿海岸前进，远处有灯塔和海鸟" width="600"></a>
-
-[查看 VELA 源码](examples/pelican.vela) · [播放 SVG 动画](examples/pelican.svg)
-
-这段动画每 8 秒循环一次。鹈鹕的两条腿共用一个 `pose` 函数，两个脚踏相差半圈。编译器每圈采样 48 次，根据脚踏位置和固定的腿长计算膝盖与脚踝的坐标，生成腿部运动的关键帧。围巾的形变由 `ribbon` 函数按波形生成。
-
-### 星轨花盘 · 三层旋转的曲线
-
-<a href="examples/astrolabe.svg"><img src="examples/astrolabe.svg" alt="深蓝星空中，青绿、蓝紫和金色曲线交织成三层花瓣，在金色刻度环内旋转" width="520"></a>
-
-[查看 VELA 源码](examples/astrolabe.vela) · [播放 SVG 动画](examples/astrolabe.svg)
-
-三层花盘共用一个 `plate` 宏。每层只需指定颜色、半径、花瓣数和转角。编译器为 28 片花瓣生成 252 条贝塞尔路径，再按角度排布 120 个刻度。浏览器播放三组 `animateTransform` 动画，24 秒后花盘回到初始图案。
-
-### Orbit · 三维相机环绕
-
-<a href="examples/orbit.svg"><img src="examples/orbit.svg" alt="相机环绕青色正二十面体，两条金色轨道随视角变化被遮住或显现" width="580"></a>
-
-[查看 VELA 源码](examples/orbit.vela) · [播放 SVG 动画](examples/orbit.svg)
-
-在 `!space3d` 中，12 个顶点和 20 个三角面构成正二十面体，两条金色轨道各用一个 `circle` 描述。`!orbit 360 dur=8s samples=120;` 让相机在 8 秒内环绕一周。编译器逐帧计算投影和遮挡，用椭圆弧画出轨道的可见部分，生成浏览器可直接播放的 SVG 动画。
+<table>
+  <tr>
+    <td width="43%" align="center" valign="top">
+      <a href="examples/pelican.svg"><img src="examples/pelican.svg" width="100%" alt="白鹈鹕骑着红色自行车驶过海岸，围巾在风中起伏"></a><br>
+      <strong>海风顺行</strong>　<a href="examples/pelican.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/pelican.svg">SVG</a><br>
+      由脚踏轨迹反推双腿的姿态。
+    </td>
+    <td width="57%" align="center" valign="top">
+      <a href="examples/summit.svg"><img src="examples/summit.svg" width="100%" alt="红色与青色缆车在雪山前交会，先后经过索道支架"></a><br>
+      <strong>双峰索道</strong>　<a href="examples/summit.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/summit.svg">SVG</a><br>
+      车窗与标志贴在三维车厢上，随车穿过支架。
+    </td>
+  </tr>
+  <tr>
+    <td width="43%" align="center" valign="top">
+      <a href="examples/astrolabe.svg"><img src="examples/astrolabe.svg" width="100%" alt="青绿、蓝紫和金色曲线交织成三层花瓣，在刻度环内旋转"></a><br>
+      <strong>星轨花盘</strong>　<a href="examples/astrolabe.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/astrolabe.svg">SVG</a><br>
+      三层花瓣共用一个宏，各自旋转。
+    </td>
+    <td width="57%" align="center" valign="top">
+      <a href="examples/orbit.svg"><img src="examples/orbit.svg" width="100%" alt="相机环绕青色正二十面体，两条金色轨道随视角变化而显隐"></a><br>
+      <strong>Orbit</strong>　<a href="examples/orbit.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/orbit.svg">SVG</a><br>
+      相机环绕正二十面体，轨道随视角显隐。
+    </td>
+  </tr>
+</table>
 
 ### 直接编写 SVG 与 VELA 的 Token 对比
 
-我们从三段动画中分别截取 19、16 和 16 张 PNG，让三个独立的模型会话各复现一段。模型根据画面、采样时间和循环时长直接编写 SVG，可以使用 `<use>`、CSS 和 SMIL。每个会话都没有看过原作的 VELA 源码或编译后的 SVG。
+我们从海风顺行、星轨花盘和 Orbit 中分别截取 19、16 和 16 张 PNG，让三个独立的模型会话各复现一段。模型根据画面、采样时间和循环时长直接编写 SVG，可以使用 `<use>`、CSS 和 SMIL。每个会话都没有看过原作的 VELA 源码或编译后的 SVG。
 
 | 作品 | 直写 SVG | 可读版 VELA | Token 差值 | 相对变化 | 紧凑版 VELA |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 海风顺行 | 8,353 | [6,998](examples/pelican.vela) | -1,355 | **-16.22%** | 6,195 |
-| 星轨花盘 | 3,821 | [961](examples/astrolabe.vela) | -2,860 | **-74.85%** | 863 |
-| Orbit | 6,124 | [653](examples/orbit.vela) | -5,471 | **-89.34%** | 609 |
+| 海风顺行 | 8,353 | [6,860](examples/pelican.vela) | -1,493 | **-17.87%** | 6,042 |
+| 星轨花盘 | 3,821 | [903](examples/astrolabe.vela) | -2,918 | **-76.37%** | 802 |
+| Orbit | 6,124 | [637](examples/orbit.vela) | -5,487 | **-89.60%** | 593 |
 
 用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释和空白。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
 
@@ -115,30 +118,27 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 
 ## 示例与文档
 
-[examples/](examples/) 中的每份 `.vela` 源码都配有同名的 `.svg` 编译结果。
+[examples/](examples/) 收录 15 组示例，每份 `.vela` 源码都配有同名的 `.svg` 编译结果。
 
 | 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |
-| 湖心晚照 | [三维环绕与水面反射](examples/west-lake.vela) | [动画](examples/west-lake.svg) |
-| 海风顺行 | [运动学与关键帧采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
-| 星轨花盘 | [参数解构与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
-| Orbit | [相机环绕与方向光照](examples/orbit.vela) | [动画](examples/orbit.svg) |
+| 湖心晚照 | [相机投影、倒影与涟漪](examples/west-lake.vela) | [动画](examples/west-lake.svg) |
+| 双峰索道 | [独立运动、动态光照与三维平面贴图](examples/summit.vela) | [动画](examples/summit.svg) |
+| 海风顺行 | [关节运动与函数采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
+| 星轨花盘 | [参数化宏与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
+| Orbit | [相机环绕与轨道遮挡](examples/orbit.vela) | [动画](examples/orbit.svg) |
+| 仪表盘 | [刻度循环、画笔复用与缓动曲线](examples/dial.vela) | [动画](examples/dial.svg) |
+| 贝塞尔曲线 | [自适应细分与小球轨迹](examples/curve.vela) | [动画](examples/curve.svg) |
+| 眨眼 | [路径关键帧与裁剪](examples/blink.vela) | [动画](examples/blink.svg) |
+| 星球与卫星 | [CSS 运动路径与点击暂停](examples/css.vela) | [交互动画](examples/css.svg) |
+| SMIL 事件 | [时间轴、事件衔接与点击触发](examples/smil.vela) | [交互动画](examples/smil.svg) |
 | 甜甜圈 | [环面网格与隐藏线消除](examples/visibility.vela) | [图形](examples/visibility.svg) |
 | 湖光 | [用相同随机种子生成山脊与倒影](examples/reflection.vela) | [图形](examples/reflection.svg) |
-| 圆的半径 | [变量插值](examples/insertion.vela) | [图形](examples/insertion.svg) |
-| 共用画笔 | [属性展开](examples/pen.vela) | [图形](examples/pen.svg) |
-| 渐变与裁剪 | [宏与图形复用](examples/basics.vela) | [图形](examples/basics.svg) |
-| 时钟刻度 | [循环与条件表达式](examples/ticks.vela) | [图形](examples/ticks.svg) |
 | 分形树 | [递归与回调](examples/branches.vela) | [图形](examples/branches.svg) |
-| 曲线细分 | [几何计算与递归](examples/curve.vela) | [图形](examples/curve.svg) |
-| 移动小球 | [起点与终点计算](examples/ball.vela) | [动画](examples/ball.svg) |
-| 摆动指针 | [旋转关键帧](examples/rotate.vela) | [动画](examples/rotate.svg) |
-| 眨眼 | [路径动画与裁剪](examples/blink.vela) | [动画](examples/blink.svg) |
-| SMIL 事件 | [时间依赖与点击触发](examples/smil.vela) | [动画](examples/smil.svg) |
-| CSS 动画 | [共用路径与模板字符串](examples/css.vela) | [动画](examples/css.svg) |
-| 路径运动与脚本 | [运动路径与点击事件](examples/script.vela) | [动画](examples/script.svg) |
-| 滤镜与渐变 | [前向引用与滤镜合成](examples/filter.vela) | [图形](examples/filter.svg) |
+| 滤镜与渐变 | [点列数组、前向引用与滤镜合成](examples/filter.vela) | [图形](examples/filter.svg) |
 | SVG 与 XHTML | [混合文本与命名空间](examples/text-foreign.vela) | [图形](examples/text-foreign.svg) |
+
+复现湖心晚照时加 `--projection-digits 2`，双峰索道用 `--projection-digits 2 -O1`。其余示例使用默认参数。要操作交互动画，请在浏览器中直接打开 SVG 文件。
 
 | 文档 | 用途 |
 | --- | --- |
