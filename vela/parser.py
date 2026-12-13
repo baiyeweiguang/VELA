@@ -1,4 +1,4 @@
-"""Recursive descent for visual statements, Pratt parser for computation."""
+"""Iterative descent for visual statements, Pratt parser for computation."""
 
 from __future__ import annotations
 
@@ -111,6 +111,33 @@ class Block:
         self.code.append(stmt)
 
 
+def run_blocks(root):
+    """Drive suspended parser or interpreter blocks without nesting Python calls.
+
+    Use `yield` to push a nested block, and `yield from` only for helpers within
+    one level. Returning a value resumes the parent. Throwing errors and jumps
+    back into the parent preserves its exception handlers and cleanup.
+    """
+    stack = [root]
+    result = error = None
+    while stack:
+        current = stack[-1]
+        try:
+            child = current.throw(error) if error is not None else current.send(result)
+        except StopIteration as done:
+            stack.pop()
+            result, error = done.value, None
+        except BaseException as exc:
+            stack.pop()
+            if not stack:
+                raise
+            error = exc
+        else:
+            stack.append(child)
+            result = error = None
+    return result
+
+
 class Parser(Lexer):
     context = "top"
     loops = 0
@@ -136,7 +163,7 @@ class Parser(Lexer):
                 if self.peek():
                     raise VelaError(self.pos, "!raw-svg 只能独立使用")
                 return Block([Expr("raw", p, (data.value,))])
-            return self.block(top=True)
+            return run_blocks(self.block(top=True))
         except RecursionError:
             raise VelaError(self.pos, "语法嵌套超出限制", "E_BUDGET") from None
 
@@ -151,7 +178,8 @@ class Parser(Lexer):
             self.take("{", "open")
         block = Block()
         while (word := self.peek()) and (top or word != "}"):
-            block.append(self.statement(), params)
+            stmt = yield from self.statement()
+            block.append(stmt, params)
         if not top:
             self.take("}", "close")
         return block
@@ -161,14 +189,14 @@ class Parser(Lexer):
         at = self.pos
         xml_name = QNAME.match(self.source, at)
         if self.context != "function" and word in RESERVED and xml_name and word != xml_name[0]:
-            return self.element(at)
+            return (yield from self.element(at))
         if word in ("function", "macro"):
             if word == "macro" and self.context == "function":
                 raise VelaError(at, "计算函数内不能声明宏", "E_MACRO_CONTEXT")
             self.take()
             name = self.identifier()
             params = self.parameters()
-            body = self.callable_body(params, word)
+            body = yield from self.callable_body(params, word)
             self.accept(";", "end")
             return Expr(word, at, (name, params, body))
         if word in ("let", "const"):
@@ -187,19 +215,24 @@ class Parser(Lexer):
             else:
                 raise VelaError(self.pos, "!seed 后需要非负整数、$name、$(expr) 或分号")
         elif word == "{":
-            return Expr("block", at, (self.block(),))
+            body = yield self.block()
+            return Expr("block", at, (body,))
         elif word == "if":
             self.take()
             cond = self.parenthesized()
-            yes = self.block()
+            yes = yield self.block()
             no = None
             if self.accept("else"):
-                no = Block([self.statement()]) if self.peek() == "if" else self.block()
+                if self.peek() == "if":
+                    branch = yield self.statement()
+                    no = Block([branch])
+                else:
+                    no = yield self.block()
             return Expr("if", at, (cond, yes, no))
         elif word in ("for", "while", "do"):
-            return self.loop(at)
+            return (yield from self.loop(at))
         elif word == "switch":
-            return self.switch(at)
+            return (yield self.switch(at))
         elif word in ("break", "continue", "return"):
             if (
                 word == "return"
@@ -227,7 +260,8 @@ class Parser(Lexer):
                 if self.version != "0.3":
                     raise directive.error(f"{directive.value} 需要 !vela 0.3;", "E_VERSION")
                 if kind == "space3d":
-                    return Expr("space", at, (self.block(),))
+                    body = yield self.block()
+                    return Expr("space", at, (body,))
                 fields = self.fields()
                 self.take(";", "end")
                 return Expr("setting", at, (directive, fields))
@@ -241,7 +275,7 @@ class Parser(Lexer):
                     raise t.error("无效的 PI 目标", "E_XML")
             node = Expr("literal", at, (kind, target, self.value("field")))
         elif self.context != "function" and not self.computation(word):
-            return self.element(at)
+            return (yield from self.element(at))
         else:
             node = Expr("expr", at, (self.expr(),))
         self.take(";", "end")
@@ -306,7 +340,8 @@ class Parser(Lexer):
             self.take(":", "label_end")
             cases.append((test, len(body.code)))
             while self.peek() not in ("case", "default", "}", ""):
-                body.append(self.statement())
+                stmt = yield from self.statement()
+                body.append(stmt)
         self.take("}", "close")
         self.switches -= 1
         return Expr("switch", at, (value, cases, body))
@@ -315,7 +350,7 @@ class Parser(Lexer):
         word = self.take()
         if word == "do":
             self.loops += 1
-            body = self.block()
+            body = yield self.block()
             self.loops -= 1
             self.take("while", "do_while")
             cond = self.parenthesized()
@@ -346,7 +381,7 @@ class Parser(Lexer):
                         update.append(self.expr())
         self.take(")")
         self.loops += 1
-        body = self.block()
+        body = yield self.block()
         self.loops -= 1
         return Expr("loop", at, (word, init, cond, update, body))
 
@@ -379,7 +414,9 @@ class Parser(Lexer):
         if tag.kind == "word" and tag.value in RESERVED:
             raise tag.error(f"不支持语句 {tag.value}，同名 XML 元素请用引号", "E_UNSUPPORTED")
         fields = self.fields()
-        children = None if self.accept(";", "end") else self.block()
+        children = None
+        if not self.accept(";", "end"):
+            children = yield self.block()
         return Expr("element", at, (tag, fields, children))
 
     def fields(self):
@@ -488,13 +525,13 @@ class Parser(Lexer):
     def callable_body(self, params, kind="function"):
         saved = self.context, self.loops, self.switches
         self.context, self.loops, self.switches = kind, 0, 0
-        body = self.block(params={name for p in params for name in binding_names(p)})
+        body = yield self.block(params={name for p in params for name in binding_names(p)})
         self.context, self.loops, self.switches = saved
         return body
 
     def arrow(self, at, params):
         self.take("=>")
-        body = self.callable_body(params) if self.peek() == "{" else self.expr()
+        body = run_blocks(self.callable_body(params)) if self.peek() == "{" else self.expr()
         return Expr("lambda", at, ("", params, body))
 
     def arguments(self):
@@ -605,7 +642,8 @@ class Parser(Lexer):
             self.take()
             name = "" if self.peek() == "(" else self.identifier()
             params = self.parameters()
-            return Expr("lambda", at, (name, params, self.callable_body(params)))
+            body = run_blocks(self.callable_body(params))
+            return Expr("lambda", at, (name, params, body))
         if word in ('"', "'", "`"):
             parts = []
             while True:

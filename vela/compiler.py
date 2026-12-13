@@ -284,7 +284,7 @@ class Compiler(Runtime):
             if children is not None:
                 try:
                     canvas = node if sink.root else None
-                    self.execute(
+                    yield self.execute_block(
                         children,
                         env,
                         Sink(node.children, scope, actual, False, sink.visible, canvas),
@@ -316,8 +316,8 @@ class Compiler(Runtime):
         return results
 
     def compile(self):
-        # CPython 3.11+ can use heap frames for deep mixed control/XML blocks.
-        # Leave native-stack implementations at their interpreter safety limit.
+        # Computation (expressions and function calls) still uses recursion.
+        # Only CPython 3.11+ has heap frames for these nested calls.
         previous = sys.getrecursionlimit()
         if sys.implementation.name == "cpython" and sys.version_info >= (3, 11):
             sys.setrecursionlimit(max(previous, 8192))

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from io import StringIO
 
 from .model import VelaError
-from .parser import Block, Expr, binding_names
+from .parser import Block, Expr, binding_names, run_blocks
 from .stdlib import GLOBALS, Collection, Cursor, Library, Native, index_of, nullish
 from .values import (
     UNDEFINED,
@@ -583,9 +583,12 @@ class Runtime(Library):
         return env
 
     def execute(self, block, parent, sink):
+        run_blocks(self.execute_block(block, parent, sink))
+
+    def execute_block(self, block, parent, sink):
         env = self.scope(block, parent)
         for stmt in block.code:
-            self.statement(stmt, env, sink)
+            yield from self.statement(stmt, env, sink)
 
     def statement(self, stmt, env, sink):
         kind, at, args = stmt.kind, stmt.at, stmt.args
@@ -615,11 +618,11 @@ class Runtime(Library):
         elif kind in ("break", "continue", "return"):
             raise Jump(kind, self.eval(args[0], env) if args else UNDEFINED)
         elif kind == "block":
-            self.execute(args[0], env, sink)
+            yield self.execute_block(args[0], env, sink)
         elif kind == "if":
             branch = args[1] if truth(self.eval(args[0], env)) else args[2]
             if branch:
-                self.execute(branch, env, sink)
+                yield self.execute_block(branch, env, sink)
         elif kind == "switch":
             value = self.eval(args[0], env)
             cases, body = args[1:]
@@ -633,14 +636,14 @@ class Runtime(Library):
                     break
             try:
                 for i in range(start, len(body.code)):
-                    self.statement(body.code[i], local, sink)
+                    yield self.statement(body.code[i], local, sink)
             except Jump as jump:
                 if jump.kind != "break":
                     raise
         elif kind == "loop":
-            self.loop(stmt, env, sink)
+            yield from self.loop(stmt, env, sink)
         else:
-            self.emit(stmt, env, sink)
+            yield from self.emit(stmt, env, sink)
             return
         if sink is not None and sink.visible:
             self.event("computed", kind, at)
@@ -656,7 +659,7 @@ class Runtime(Library):
                 for name in names:
                     env[name] = Cell(UNSET, init.kind == "let")
             if kind != "of":
-                self.statement(init, env, sink)
+                yield from self.statement(init, env, sink)
         per_iteration = bool(names) and kind == "for" and init.kind == "let"
         if per_iteration:
             # Closures in the initializer keep the initial environment.
@@ -679,7 +682,7 @@ class Runtime(Library):
             batch = sink.batch() if sink is not None else None
             control = None
             try:
-                self.execute(body, env, batch)
+                yield self.execute_block(body, env, batch)
             except Jump as jump:
                 control = jump
             if control and control.kind == "return":
