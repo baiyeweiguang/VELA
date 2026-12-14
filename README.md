@@ -127,7 +127,7 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 ```
 
-多文件示例[夜风铃](examples/modules/main.vela)让风铃摆动和敲击声共用一份乐谱。运行 `python -m vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage.md#编译多文件项目)。
+[夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。运行 `python -m vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage.md#编译多文件项目)。
 
 编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage.md#压缩-svg-动画)。
 

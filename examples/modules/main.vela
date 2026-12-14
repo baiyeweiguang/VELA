@@ -1,6 +1,6 @@
 !vela 0.5;
-import { chime } from "./chimes.vela";
-import { play as melody } from "./music.vela";
+import { chime } from chimes;
+import { play as melody } from music;
 
 !seed 17;
 svg "0 0 800 460" width=800 height=460 {

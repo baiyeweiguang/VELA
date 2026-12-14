@@ -1,6 +1,6 @@
 # VELA 0.5 · Modules
 
-Use only when the task provides modules or asks for several files. Start each with the same version header. Put static named imports first. Use relative `.vela` paths with `/` from the importing file. Supply every dependency.
+Use matching version headers, then imports. `from lights` means `from "./lights.vela"` beside the importing file. For other directories or hyphens use quoted paths like `from "../lib/night-sky.vela"`. Supply all dependencies.
 
 `lights.vela`
 
@@ -21,7 +21,7 @@ export macro lantern(x,y,r=radius){
 
 ```vela main.vela
 !vela 0.5;
-import { lantern as lamp, slot } from "./lights.vela";
+import { lantern as lamp, slot } from lights;
 svg "0 0 100 40" {
   !timeline dur=2s repeatCount=indefinite {
     for(let i=0;i<3;i++){ lamp(slot(i),20); }
@@ -29,6 +29,6 @@ svg "0 0 100 40" {
 }
 ```
 
-- Library top level allows imports, `const`, `function` and `macro`. Prefix public declarations with `export`. Imports are read-only. Defaults, wildcard imports, cycles and dynamic loading are unsupported.
-- Initialize once. Move randomness, camera queries, drawing and `!sound` into calls. Share waveforms or `mdct(data)` through constants, schedule notes with macros.
-- A macro sees its module's variables and the caller's timeline and drawing context. Keep SVG IDs unique across calls. Draw mutually occluding parts in one `!space3d`. Compile the entry file.
+- Libraries allow only imports, `const`, `function` and `macro` at top level. Mark public declarations `export`. Imports are static, named and read-only. No cycles.
+- Libraries initialize once. Put randomness, camera queries, drawing and `!sound` inside calls. Share waveforms or `mdct(data)` via constants. Schedule notes with macros.
+- Macros capture module variables and use the caller's timeline and drawing context. Keep SVG IDs unique. Draw mutually occluding parts in one `!space3d`. Compile the entry file.

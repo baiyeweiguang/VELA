@@ -77,6 +77,10 @@ DIRECTIVE = re.compile(r"![\w-]+")
 SEED_DIRECTIVE = re.compile(r"!seed(?=\s|;|//|/\*|$)")
 
 
+def is_identifier(word):
+    return word not in RESERVED and IDENT.fullmatch(word) is not None
+
+
 @dataclass(frozen=True)
 class Expr:
     kind: str
@@ -187,14 +191,14 @@ class Parser(Lexer):
 
     def identifier(self):
         name = self.peek()
-        if not IDENT.fullmatch(name) or name in RESERVED:
+        if not is_identifier(name):
             raise VelaError(self.pos, f"需要标识符，读到 {name!r}", "E_UNSUPPORTED")
         return self.take()
 
     def import_statement(self, locals_):
         self.take("import")
         if not self.accept("{"):
-            raise VelaError(self.pos, '需要 import { name } from "./file.vela";', "E_IMPORT")
+            raise VelaError(self.pos, "需要 import { name } from file;", "E_IMPORT")
         names = []
         while True:
             at = self.skip()
@@ -208,14 +212,22 @@ class Parser(Lexer):
                 break
         self.take("}")
         self.take("from")
-        quote = self.peek()
+        spec = self.peek()
         at = self.pos
-        if quote not in ('"', "'"):
-            raise VelaError(at, "模块路径需要静态字符串", "E_IMPORT")
-        path, end, _ = js_chunk(self.source, at, quote)
-        if "\\" in self.source[at:end]:
-            raise VelaError(at, "模块路径请使用 / 分隔，不能使用转义", "E_IMPORT")
-        self.emit(end, "field")
+        if spec in ('"', "'"):
+            path, end, _ = js_chunk(self.source, at, spec)
+            if "\\" in self.source[at:end]:
+                raise VelaError(at, "模块路径请使用 / 分隔，不能使用转义", "E_IMPORT")
+            self.emit(end, "field")
+        elif is_identifier(spec):
+            # Keep the original token for fmt and resolve both forms identically.
+            path = f"./{self.take(role='field')}.vela"
+            if self.peek() != ";":
+                raise VelaError(
+                    self.pos, '模块名后需要分号，路径请写成 "./audio/music.vela"', "E_IMPORT"
+                )
+        else:
+            raise VelaError(at, '需要模块名或相对路径，如 music 或 "./music.vela"', "E_IMPORT")
         self.take(";", "end")
         self.imports.append(Import(path, at, tuple(names)))
 

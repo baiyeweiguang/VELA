@@ -1,5 +1,5 @@
 !vela 0.5;
-import { notes } from "./music.vela";
+import { notes } from music;
 
 export macro chime(i,x,y){
   g transform=$(`translate(${x} ${y})`){

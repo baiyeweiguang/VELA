@@ -946,7 +946,7 @@ export macro lantern(x,y,r=radius){
 
 ```vela main.vela
 !vela 0.5;
-import { lantern as lamp, slot } from "./lights.vela";
+import { lantern as lamp, slot } from lights;
 svg "0 0 100 40" {
   !timeline dur=2s repeatCount=indefinite {
     for(let i=0;i<3;i++){ lamp(slot(i),20); }
@@ -955,7 +955,8 @@ svg "0 0 100 40" {
 ```
 
 - `import` 紧接版本头，先于其他顶层语句。花括号内至少一个名称，允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
-- `modulePath` 是单引号或双引号包围、无转义的静态相对路径，以 `./` 或 `../` 开头，以 `.vela` 结尾。路径相对发起导入的文件解析，目录分隔符为 `/`。宿主限定可访问的项目范围。
+- `from` 后的裸标识符指定同目录的模块。`from lights` 等价于 `from "./lights.vela"`。编译器按发起导入的文件所在目录解析，不读取同名变量，也不搜索其他目录。两种写法指向同一文件时只初始化一次。
+- 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
 - `export` 可修饰顶层 `const`、`function` 和 `macro`。多绑定或解构声明导出其中的全部名称。其余声明只在本文件内可见。导入名与顶层声明共享名称空间，不得重名。内层可以遮蔽导入名。
 - 导入名为只读绑定，所指的数组或对象仍遵循第 4 节的引用语义。默认导入、命名空间导入、转导出与动态导入均不在本版语法内。
 
@@ -974,7 +975,7 @@ svg "0 0 100 40" {
 ```ebnf
 file       = "!vela" ( "0.5" | "0.4" | "0.3" | "0.2" ) ";"
              ( { import } { visual | export } | "!raw-svg" string ";" ) ;
-import     = "import" "{" named { "," named } [ "," ] "}" "from" modulePath ";" ;
+import     = "import" "{" named { "," named } [ "," ] "}" "from" ( identifier | modulePath ) ";" ;
 named      = identifier [ "as" identifier ] ;
 export     = "export" ( "const" initialized { "," initialized } ";" | function | macro ) ;
 visual     = statement | element | special | macro | space | setting | timeline | sound ;

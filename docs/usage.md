@@ -25,7 +25,9 @@ python -m vela compile dots.vela -o dots.svg
 
 ## 编译多文件项目
 
-用入口文件编译完整作品。示例[夜风铃](../examples/modules/main.vela)从 [chimes.vela](../examples/modules/chimes.vela) 加载绘图宏，从 [music.vela](../examples/modules/music.vela) 加载配乐。两者共享同一张音符表。语言规则见[模块](spec.md#11-模块)。
+用入口文件编译完整作品。示例[夜风铃](../examples/modules/main.vela)用 `import { chime } from chimes;` 导入[绘图宏](../examples/modules/chimes.vela)，用 `import { play as melody } from music;` 导入[配乐](../examples/modules/music.vela)。两者共享同一张音符表。
+
+`from music` 等价于 `from "./music.vela"`，只查找当前源文件同目录下的 `music.vela`。跨目录或文件名含连字符时写完整相对路径，如 `from "../audio/wind-bell.vela"`。详见[模块](spec.md#11-模块)。
 
 ```bash
 python -m vela check examples/modules/music.vela

@@ -40,6 +40,63 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(error.code, code, str(error))
         return error
 
+    def test_bare_name_is_static_and_relative_to_importer(self):
+        entry = HEADER + 'import {color} from "./lib/palette.vela";svg fill=$color;'
+        palette = (
+            HEADER
+            + 'import {ink as color1} from colors;const colors="../colors.vela";'
+            + "export const color=color1;"
+        )
+        files = {
+            "colors.vela": HEADER + 'export const ink="red";',
+            "lib/palette.vela": palette,
+            "lib/colors.vela": HEADER + 'export const ink="blue";',
+        }
+        expected = compile_svg(HEADER + "svg fill=blue;")
+        self.assertEqual(compile_svg(entry, modules=files), expected)
+        del files["lib/colors.vela"]
+        err = self.failure("E_IMPORT_NOT_FOUND", entry, files)
+        self.assertEqual(err.file, "lib/palette.vela")
+        self.assertEqual(err.offset, palette.index("colors;"))
+        self.assertIn("lib/colors.vela", str(err))
+
+    def test_bare_name_preserved_by_formatting(self):
+        for name in ("music", "音色", "notes_2", "from", "as"):
+            src = HEADER + f"import {{draw}} from /* local */ {name};svg{{draw();}}"
+            files = {f"{name}.vela": LIB}
+            for compact in (False, True):
+                with self.subTest(name=name, compact=compact):
+                    formatted = format_source(src, compact=compact)
+                    self.assertIn(f"from {name};", formatted)
+                    self.assertEqual(
+                        format_source(formatted, compact=compact), formatted
+                    )
+                    self.assertEqual(
+                        compile_svg(formatted, modules=files),
+                        compile_svg(MAIN, modules={"lib.vela": LIB}),
+                    )
+
+    def test_bare_name_rejects_paths_and_expressions(self):
+        for spec in (
+            "./lib",
+            "lib.vela",
+            "lib/tone",
+            "my-lib",
+            "if",
+            "42",
+            "lib()",
+            "(lib)",
+        ):
+            with self.subTest(spec=spec):
+                self.failure("E_IMPORT", MAIN.replace('"./lib.vela"', spec))
+        self.failure("E_IMPORT_PATH", MAIN.replace("./lib.vela", "lib"), {})
+        self.assertIn(
+            b"circle",
+            compile_svg(
+                MAIN.replace("lib.vela", "my-lib.vela"), modules={"my-lib.vela": LIB}
+            ),
+        )
+
     def test_names_aliases_closures_and_format(self):
         source = (
             HEADER
@@ -145,7 +202,7 @@ class ModuleTests(unittest.TestCase):
         for snippet in (
             'import "./a.vela";',
             'import * as a from "./a.vela";',
-            "import {a} from file;",
+            "import {a} from ;",
             "import {a} from `./file.vela`;",
             'const a=1;import {b} from "./b.vela";',
             'svg{import {a} from "./a.vela";}',
@@ -181,7 +238,7 @@ class ModuleTests(unittest.TestCase):
             MAIN,
             {
                 "lib.vela": HEADER + 'import {z} from "./z.vela";export macro draw(){}',
-                "z.vela": HEADER + 'import {draw} from "./lib.vela";export const z=1;',
+                "z.vela": HEADER + "import {draw} from lib;export const z=1;",
             },
         )
         self.assertEqual(err.file, "z.vela")
@@ -316,10 +373,7 @@ class ModuleTests(unittest.TestCase):
         from vela import mdct
 
         lib = HEADER + "export const voice=mdct([[16000,512,9],[1,-16,[[0,[27,9]]]]]);"
-        src = (
-            HEADER
-            + 'import {voice} from "./lib.vela";import {voice as v} from "./lib.vela";'
-        )
+        src = HEADER + 'import {voice} from lib;import {voice as v} from "./lib.vela";'
         for backend in BACKENDS:
             with patch.object(mdct, "decode", wraps=mdct.decode) as decoder:
                 vm = Compiler(
@@ -468,6 +522,19 @@ class ModuleCLITests(unittest.TestCase):
         self.assertEqual(d["calls"][0]["file"], str(self.file))
         self.assertEqual(d["imports"][0]["file"], str(self.file))
         self.assertIn(b"circle", self.out.read_bytes())
+
+    def test_bare_name_and_explicit_path_share_one_file(self):
+        src = (
+            HEADER + 'import {draw} from lib;import {draw as other} from "./lib.vela";'
+        )
+        self.file.write_text(src + "svg{draw();other();}", encoding="utf-8")
+        self.cli("compile", "--max-modules", 1, "-o", self.out)
+        self.assertEqual(self.out.read_bytes().count(b"<circle"), 2)
+        _, err = self.cli("check", "--no-imports", exit_code=1)
+        self.assertEqual(json.loads(err)["code"], "E_IMPORT_DISABLED")
+        _, err = self.cli("compile", "-o", self.lib, exit_code=1)
+        self.assertEqual(json.loads(err)["code"], "E_IMPORT_PATH")
+        self.assertEqual(self.lib.read_text(encoding="utf-8"), LIB)
 
     def test_paths_and_stdin(self):
         import io
