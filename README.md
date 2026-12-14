@@ -15,7 +15,7 @@
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。
 - **3D Graphics**　原生支持三维建模、网格（Mesh）、动态光照和相机轨迹。物体可[独立运动并相互遮挡](docs/spec.md#95-时间轴与三维运动)，二维 SVG 图案可贴合[平面](docs/spec.md#97-平面上的二维-svg)或[曲面](docs/spec.md#98-网格贴图)。
 - **Animation**　用[时间轴](docs/spec.md#25-时间轴与函数采样)同步二维与三维动画，直接传入关键帧数组，或用函数描述随时间变化的位置、形状与样式。
-- **Audio**　从 0.4 起，可用[波形函数](docs/spec.md#10-声音事件)给动画配声。画面与声音共享事件时间，编译器采样、混音，支持[导出 WAV 或离线 HTML](docs/usage.md#音画导出)。
+- **Audio**　从 0.4 起，可用[波形函数](docs/spec.md#10-声音事件)给[动画配声](examples/audio/)，支持[导出 WAV 或离线 HTML](docs/usage.md#音画导出)。
 - **SVG Compatibility**　以完整保留 SVG 的表达能力为目标，支持几何、文本、渐变、滤镜和动画（Motion）等功能，编译为可直接渲染的标准 SVG。
 - **Zero-Shot Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，旨在降低模型首次使用 VELA 时的学习成本和上下文开销。
 - **Process-Verifiable**　逐步检查 SVG 几何、引用和动画数据，支持[比较动画帧并反查对应源码](docs/usage.md#渲染差异检测与源码反查)。
@@ -118,17 +118,15 @@ svg "-120 -165 240 180" {
 
 ## 快速开始
 
-使用 Python 3.10 或更高版本，在仓库根目录运行以下命令。编译和导出只依赖 Python 标准库。
+需要 Python 3.10 或更高版本，仅依赖标准库。
 
 ```bash
 python -m vela check examples/pelican.vela --strict-refs --strict-svg
 python -m vela compile examples/pelican.vela -o pelican.svg
-python -m vela export examples/beats.vela -O1 -o beats.html
+python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 ```
 
-在浏览器中打开 `beats.html` 并点击播放。小球经过三个标记时各响一声。[三次节拍](examples/beats.vela)用同一个循环绘制标记并安排声音。以 `tiktoken 0.14.0` 的 `o200k_base` 计完整源码，含空白与换行，去掉 `const tone` 和 `!sound` 两行是 166 个 Token，加上声音是 214 个 Token。
-
-在浏览器中打开 `pelican.svg` 即可播放动画。编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage.md#压缩-svg-动画)。
+编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage.md#压缩-svg-动画)。
 
 绘制静态二维图案时，使用 `-O1 --optimize-2d` 可让编译器自动[复用重复的图形、路径和样式](docs/usage.md#复用静态二维图形)。
 
@@ -159,15 +157,7 @@ python -m vela export examples/beats.vela -O1 -o beats.html
 | 滤镜与渐变 | [点列数组、前向引用与滤镜合成](examples/filter.vela) | [图形](examples/filter.svg) |
 | SVG 与 XHTML | [混合文本与命名空间](examples/text-foreign.vela) | [图形](examples/text-foreign.svg) |
 
-复现湖心晚照时加 `--projection-digits 2`，双峰索道和月下鹤灯用 `--projection-digits 2 -O1`。其余示例使用默认参数。要操作交互动画，请在浏览器中直接打开 SVG 文件。
-
-[音画示例](examples/audio/) 收录《三次节拍》《暮色山行》和《湖心晚照》的配声源码。可在仓库根目录按需导出离线 HTML，或将输出后缀改为 `.wav` 单独导出音轨。
-
-```bash
-python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
-python -m vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html
-python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000000000 --max-allocation 30000000000 -o build/west-lake.html
-```
+复现湖心晚照时加 `--projection-digits 2`，双峰索道和月下鹤灯用 `--projection-digits 2 -O1`。其余示例使用默认参数。
 
 | 文档 | 用途 |
 | --- | --- |
