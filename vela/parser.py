@@ -626,8 +626,10 @@ class Parser(Lexer):
         at = self.pos
         if word == "new":
             self.take()
-            if self.peek() not in ("Map", "Set"):
-                raise VelaError(at, "new 仅支持 Map 和 Set", "E_UNSUPPORTED")
+            if self.peek() not in ("Map", "Set") and not (
+                self.version == "0.3" and self.peek() == "Path2D"
+            ):
+                raise VelaError(at, f"不支持构造 {self.peek()}", "E_UNSUPPORTED")
             name = self.take()
             return Expr("new", at, (name, self.arguments() if self.peek() == "(" else []))
         if word in ("+", "-", "!", "~", "++", "--", "typeof"):

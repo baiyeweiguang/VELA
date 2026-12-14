@@ -113,7 +113,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 
 省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize`、`render`、`diff` 省略 `-o` 时写标准输出。文件输出在完整处理成功后原子替换。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec.md#32-id-与本地引用)。
 
-`--strict-svg` 在节点提交前检查路径命令及参数、坐标有限性、点对、常用长度、viewBox、变换、SMIL 时长、关键值、时间点、样条和连续插值的路径结构。三维投影结果也接受检查。整文 `!raw-svg` 不支持该选项。静态检查不解析完整 CSS、脚本或全部 SVG 属性语义。`--strict-refs` 独立控制本地引用。普通字符串默认保持透传，使用数组或函数作为动画数据时会自动检查相应节点。
+`--strict-svg` 在节点提交前检查路径命令及参数、坐标有限性、点对、常用长度、文本逐字坐标、viewBox、图形与渐变和图案变换、滤镜矩阵尺寸、SMIL 时长、关键值、时间点、样条和连续插值的路径结构。三维投影结果也接受检查。整文 `!raw-svg` 不支持该选项。静态检查不解析完整 CSS、脚本或全部 SVG 属性语义。`--strict-refs` 独立控制本地引用。普通字符串默认保持透传，使用属性数组、变换矩阵对象或采样函数时自动检查相应节点。严格模式还会提示普通 `animate` 的变换动画存在播放兼容性问题，可使用 `animateTransform` 或时间轴内的 `transform=$(fn)`。
 
 诊断含错误码、文件、行列、片段和可用的调用链及输出节点。`--json-errors` 以 JSON Lines 写入标准错误。位置按 Unicode 码点计算，行列从 1 开始，源码偏移从 0 开始。
 
@@ -231,7 +231,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | --- | ---: |
 | `--max-steps` | 100,000,000 |
 | `--max-depth` | 256 次调用，JSON 容器嵌套也以此为上限 |
-| `--max-array` | 单个数组、对象、Map、Set 或展开后的调用实参列表 1,000,000 项 |
+| `--max-array` | 单个数组、对象、Map、Set、路径弧长索引或展开后的调用实参列表 1,000,000 项 |
 | `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |
 | `--max-nodes` | 100,000 个节点 |
 | `--max-output` | 33,554,432 字节 |

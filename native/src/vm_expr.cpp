@@ -265,7 +265,7 @@ py::object Machine::eval(py::handle node, py::handle env, py::handle sink) {
         case Op::kCHECK_NEW: {
             py::object ctor = resolve(env, arg, at).attr("value");
             if (!ctor.is(globals[arg]))
-                fail(at, "new 仅支持内置 Map 和 Set", "E_UNSUPPORTED");
+                fail(at, "new 仅支持内置构造器", "E_UNSUPPORTED");
             break;
         }
         case Op::kCONSTRUCT:

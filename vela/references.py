@@ -27,7 +27,7 @@ URL_ATTRS = {
 CSS_TOKEN = re.compile(
     r"""(?<![\w-])url\(\s*(['"]?)#([^\s'"()\\]+)\1\s*\)"""
     r"""|/\*.*?\*/|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'""",
-    re.I | re.S,
+    re.IGNORECASE | re.DOTALL,
 )
 TIMING = re.compile(r"\s*([^\s.;]+)\.([a-zA-Z_][\w-]*)(?:\(\d+\))?\s*(?:[+-]|$)")
 
@@ -57,7 +57,15 @@ class References:
                 self.ids.add(value)
                 self.pending.pop(value, None)
             elif name == "href" and attr.namespace in ("", XLINK) and value.strip().startswith("#"):
-                self.reference(unquote(value.strip()[1:]), attr.offset)
+                fragment = unquote(value.strip()[1:])
+                # SVG view specifications select a viewport directly.
+                if (
+                    node.namespace == SVG
+                    and fragment.startswith("svgView(")
+                    and fragment.endswith(")")
+                ):
+                    continue
+                self.reference(fragment, attr.offset)
             elif attr.name in URL_ATTRS:
                 self.css(value, attr.offset)
             elif node.namespace == SVG and attr.name in ("begin", "end"):
@@ -69,6 +77,8 @@ class References:
     def close(self, node: Element) -> None:
         if node.local == "style" and node.namespace == SVG:
             css = "".join(
-                n.value for n in node.children if isinstance(n, Literal) and n.kind in ("text", "cdata")
+                n.value
+                for n in node.children
+                if isinstance(n, Literal) and n.kind in ("text", "cdata")
             )
             self.css(css, node.offset)

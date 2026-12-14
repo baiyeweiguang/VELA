@@ -73,8 +73,14 @@ def collect(vm, sink, env, body, values, style, attrs, at, vertex_count=None):
     uv = uv_points(vm, attrs.pop("uv"), vertex_count, box, at) if kind == "mesh" else None
     actual = {**sink.actual, "": SVG}
     lexical = {"": SVG, **sink.lexical}
-    children = replace(sink.batch(), space=None, canvas=None, actual=actual, lexical=lexical)
-    vm.execute(body, env, children)
+    children = replace(sink.batch(), space=None, canvas=None, parent=None, actual=actual, lexical=lexical)
+    # The texture is its own 2D drawing, before projection onto the surface.
+    spatial, transform = vm.spatial_context, vm.transform_context
+    vm.spatial_context = vm.transform_context = None
+    try:
+        vm.execute(body, env, children)
+    finally:
+        vm.spatial_context, vm.transform_context = spatial, transform
     return Panel(children.nodes, box, tol, uv)
 
 

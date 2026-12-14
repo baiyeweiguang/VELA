@@ -49,6 +49,30 @@ class PreviewParameters(unittest.TestCase):
 
 @unittest.skipUnless(AVAILABLE, "optional render dependencies and system Chromium")
 class PreviewTests(unittest.TestCase):
+    def test_sampled_matrix_rotates_while_travelling_along_a_path(self):
+        from PIL import Image
+
+        src = """!vela 0.3;
+        const p=new Path2D("M10 20 H50");
+        svg $([0,0,60,40]) {
+          !timeline dur=2s samples=4 fill=freeze {
+            rect 0 -2 10 4 fill=red transform=$(t=>{
+              const {x,y}=p.getPointAtLength(t*p.getTotalLength());
+              const c=Math.cos(Math.PI*t), h=Math.sin(Math.PI*t);
+              return matrix([1,0,0,1,x,y])*matrix([c,h,-h,c,0,0]);
+            });
+          }
+        }"""
+        vm = Compiler(src, strict_svg=True)
+        svg = vm.compile()
+        png, report = inspect_frames(vm, svg, [1])
+        self.assertFalse(report["browser_messages"])
+        frame = Image.open(io.BytesIO(png)).convert("RGBA")
+        # At half time the rectangle points down from (30,20).
+        self.assertEqual(frame.getpixel((30, 27)), (255, 0, 0, 255))
+        self.assertNotEqual(frame.getpixel((37, 20))[:3], (255, 0, 0))
+        self.assertNotEqual(frame.getpixel((14, 20))[:3], (255, 0, 0))
+
     def test_smil_and_occlusion(self):
         from PIL import Image
 

@@ -5,7 +5,19 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from .geometry import add, cross, invalid, mul, scalar, transform, unit
+from .geometry import (
+    IDENTITY,
+    add,
+    affine,
+    compose,
+    cross,
+    invalid,
+    mul,
+    scalar,
+    transform,
+    unit,
+)
+from .matrix import Matrix
 from .model import VelaError
 from .paths import fmt
 from .values import decimal
@@ -128,21 +140,38 @@ def sample_track(vm, scene, at, field, compute):
     return tuple(values)
 
 
-def transforms(vm, scene, parent, track, value, at):
-    """Compose one transform per group, sharing a track between its children."""
+def transform_value(vm, value, at):
+    """Snapshot a static field or callback result before the next expression."""
+    if isinstance(value, Matrix):
+        value = value.values
+    if isinstance(value, (list, tuple)):
+        vm.charge(at, 16, 320)
+        return affine(value, at)
+    text = vm.svg_value(value, at).value
+    vm.charge(at, len(text))
+    return transform(IDENTITY, text, at)
+
+
+def transforms(vm, scene, parent, value, at):
+    """Capture local and absolute poses once. Constant tracks have one entry."""
     dynamic = vm.is_callable(value)
-    if not dynamic and track is None:
-        text = vm.svg_value(value, at).value
-        vm.charge(at, len(text))
-        return transform(parent, text, at), None
+    local = [] if dynamic else [value]
 
     def pose(i, args):
-        text = vm.svg_value(vm.call(value, args, at) if dynamic else value, at).value
-        vm.charge(at, len(text))
-        return transform(track[i] if track else parent, text, at)
+        base = parent[0] if len(parent) == 1 else parent[i]
+        if dynamic:
+            local.append(transform_value(vm, vm.call(value, args, at), at))
+        if base is not IDENTITY:
+            # sample_track accounts for the world matrices. Each distinct
+            # local pose has separate storage only when composition is needed.
+            vm.charge(at, 12, 576 if dynamic or i == 0 else 0)
+        return compose(base, local[-1], at)
 
-    matrices = sample_track(vm, scene, at, "transform", pose)
-    return matrices[0], matrices
+    if dynamic or len(parent) > 1:
+        world = sample_track(vm, scene, at, "transform", pose)
+    else:
+        world = (pose(0, None),)
+    return world, tuple(local)
 
 
 def cofactor(matrix, n, at):

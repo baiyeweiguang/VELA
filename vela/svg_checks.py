@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 
-from .model import SVG, Element, VelaError
+from .model import SVG, XLINK, Element, VelaError
 
 ANIMATIONS = {"animate", "animateMotion", "animateTransform"}
 NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
@@ -29,6 +29,8 @@ TRANSFORMS = {
     "skewY": (1,),
     "matrix": (6,),
 }
+TRANSFORM_FIELDS = {"transform", "gradientTransform", "patternTransform"}
+TEXT_LENGTHS = {"x", "y", "dx", "dy"}
 LENGTHS = {
     "cx",
     "cy",
@@ -48,8 +50,12 @@ LENGTHS = {
     "stroke-opacity",
 }
 LENGTH = re.compile(
-    NUMBER.pattern + r"(?:%|px|pt|em|ex|rem|ch|cm|mm|in|pc|Q|vw|vh|vmin|vmax)?", re.IGNORECASE
+    rf"({NUMBER.pattern})(?:%|px|pt|cm|mm|in|pc|Q|r?(?:em|ex|ch|cap|ic|lh)"
+    r"|(?:[sld]?v|cq)(?:w|h|i|b|min|max))?",
+    re.IGNORECASE,
 )
+CSS_KEYWORDS = {"inherit", "initial", "unset", "revert", "revert-layer"}
+CSS_LENGTH_FUNCTION = re.compile(r"\b(?:var|calc|min|max|clamp|env|attr)\(", re.IGNORECASE)
 
 
 def problem(attr, reason, code="E_SVG_VALUE", **details):
@@ -58,12 +64,12 @@ def problem(attr, reason, code="E_SVG_VALUE", **details):
     return error
 
 
-def path_signature(data, attr):
+def path_commands(data, attr):
     """Stream all path commands, including implicit repeats and packed arc flags."""
     i = SPACE.match(data).end()
     subpath = segment = 0
     cmd = ""
-    result = bytearray()
+    relative = False
 
     def fail(reason, coordinate=None):
         part = data[max(0, i - 10) : i + 15]
@@ -79,11 +85,12 @@ def path_signature(data, attr):
         )
 
     if data[i : i + 4] == "none" and not data[i + 4 :].strip():
-        return result
+        return
     while i < len(data):
         fresh = data[i] in "MmLlHhVvCcSsQqTtAaZz"
         if fresh:
             cmd = data[i].upper()
+            relative = data[i].islower()
             i = SPACE.match(data, i + 1).end()
         if not cmd or not subpath and cmd != "M":
             fail("需要移动命令 M 或 m")
@@ -91,8 +98,9 @@ def path_signature(data, attr):
             subpath += 1
             segment = 0
         segment += 1
-        result.append(ord(cmd))
+        args = []
         if cmd == "Z":
+            yield cmd, relative, args
             cmd = ""
             continue
         for name in ARGS[cmd].split():
@@ -102,45 +110,66 @@ def path_signature(data, attr):
             if name.endswith("flag"):
                 if i >= len(data) or data[i] not in "01":
                     fail("应为 0 或 1", name)
+                args.append(int(data[i]))
                 i += 1
             else:
                 match = NUMBER.match(data, i)
-                if not match or not math.isfinite(float(match[0])):
+                if not match or not math.isfinite(value := float(match[0])):
                     fail("需要有限数值", name)
+                args.append(value)
                 i = match.end()
             i = SPACE.match(data, i).end()
+        yield cmd, relative, args
         if cmd == "M":
             cmd = "L"
-    return result
 
 
-def numbers(text, attr, sizes=()):
+def path_signature(data, attr):
+    return bytearray(ord(cmd) for cmd, _, _ in path_commands(data, attr))
+
+
+def numbers(text, attr, sizes=(), *, lengths=False, points=False):
     out = []
     i = SPACE.match(text).end()
+    pattern = LENGTH if lengths else NUMBER
+    limit = max(sizes) if sizes else None
     while i < len(text):
-        match = NUMBER.match(text, i)
-        if not match or not math.isfinite(value := float(match[0])):
+        if limit is not None and len(out) == limit:
+            raise problem(attr, f"最多允许 {limit} 个数", value_offset=i)
+        match = pattern.match(text, i)
+        if not match or not math.isfinite(value := float(match[1 if lengths else 0])):
             raise problem(attr, f"字符 {i + 1} 需要有限数值", value_offset=i)
+        end = match.end()
         out.append(value)
-        i = SPACE.match(text, match.end()).end()
+        i = SPACE.match(text, end).end()
         if text.startswith(",", i):
             i = SPACE.match(text, i + 1).end()
             if i == len(text):
                 raise problem(attr, "末尾多余逗号")
-        elif i < len(text) and i == match.end():
+        elif i < len(text) and i == end and not (points and text[i] in "+-"):
             raise problem(attr, "数字之间需要空白或逗号")
     if sizes and len(out) not in sizes:
         raise problem(attr, f"需要 {' 或 '.join(map(str, sizes))} 个数，实际 {len(out)} 个")
     return out
 
 
-def transform(text, attr):
+_FUNCTION = re.compile(r"([A-Za-z][A-Za-z0-9]*)\s*\(([^()]*)\)\s*")
+
+
+def transform_commands(text, attr):
+    text = text.strip()
+    if text == "none":
+        return
     pos = 0
     while pos < len(text):
         match = _FUNCTION.match(text, pos)
-        if not match or match[1] not in TRANSFORMS:
+        if not match:
             raise problem(attr, f"字符 {pos + 1} 需要合法的 SVG 变换")
-        numbers(match[2], attr, TRANSFORMS[match[1]])
+        name, args = match.groups()
+        sizes = TRANSFORMS.get(name)
+        if not sizes:
+            raise problem(attr, f"字符 {pos + 1} 不支持的变换 {name[:32]}")
+        yield name, tuple(numbers(args, attr, sizes))
         pos = match.end()
         if text.startswith(",", pos):
             pos = SPACE.match(text, pos + 1).end()
@@ -148,11 +177,18 @@ def transform(text, attr):
                 raise problem(attr, "末尾多余逗号")
 
 
-_FUNCTION = re.compile(r"([A-Za-z]+)\s*\(([^()]*)\)\s*")
+def transform(text, attr):
+    for _ in transform_commands(text, attr):
+        pass
 
 
-def geometry(key, text, attr, tag):
+def geometry(key, text, attr, tag, target=None):
     text = text.strip()
+    # A referenced animation may point forward to a text element. In that case
+    # check each length, but avoid assuming the target takes a single value.
+    positions = tag in ("text", "tspan") or (
+        tag in ("animate", "set") and target in ("text", "tspan", None)
+    )
     if (
         key == "d"
         and tag in ("path", "animate", "set", "glyph", "missing-glyph")
@@ -162,15 +198,26 @@ def geometry(key, text, attr, tag):
             raise problem(attr, "动画路径不能为空", "E_SVG_PATH")
         return path_signature(text, attr)
     if key == "points" and tag in ("polygon", "polyline", "animate", "set"):
-        count = len(numbers(text, attr))
+        count = len(numbers(text, attr, points=True))
         if count % 2:
             raise problem(attr, "points 需要成对的 x y 坐标")
         return count
     elif key == "viewBox":
         if min(numbers(text, attr, (4,))[2:]) < 0:
             raise problem(attr, "viewBox 宽高不能为负")
-    elif key == "transform" and text != "none" and not text.startswith("var("):
-        transform(text, attr)
+    elif key in TRANSFORM_FIELDS:
+        if text != "none" and text not in CSS_KEYWORDS and not text.startswith("var("):
+            transform(text, attr)
+    elif key == "stroke-dasharray" or positions and key in TEXT_LENGTHS:
+        if key == "stroke-dasharray" and text == "none":
+            return
+        if text in CSS_KEYWORDS or CSS_LENGTH_FUNCTION.search(text):
+            return
+        values = numbers(text, attr, lengths=True)
+        if key == "stroke-dasharray" and (not values or min(values) < 0):
+            raise problem(attr, "虚线长度必须是非空的非负长度列表")
+    elif key == "rotate" and (tag in ("text", "tspan") or target in ("text", "tspan")):
+        numbers(text, attr)
     elif (
         key in LENGTHS
         or key in ("x", "y")
@@ -188,14 +235,33 @@ def geometry(key, text, attr, tag):
             "set",
         )
     ):
-        if text in ("inherit", "initial", "unset", "revert", "auto") or text.startswith(
-            ("var(", "calc(", "min(", "max(", "clamp(")
-        ):
+        if text in CSS_KEYWORDS or text == "auto" or CSS_LENGTH_FUNCTION.match(text):
             return
-        if not LENGTH.fullmatch(text) or not math.isfinite(value := float(NUMBER.match(text)[0])):
+        if not (match := LENGTH.fullmatch(text)) or not math.isfinite(value := float(match[1])):
             raise problem(attr, f"{key} 需要有限数值或长度")
         if key in ("width", "height", "r", "rx", "ry", "stroke-width") and value < 0:
             raise problem(attr, f"{key} 不能为负")
+
+
+def kernel_order(attr):
+    if attr is None:
+        return 3, 3
+    values = numbers(attr.value, attr, (1, 2))
+    if any(n <= 0 for n in values) or re.search("[.Ee]", attr.value):
+        raise problem(attr, "卷积核的列数和行数必须是正整数")
+    return int(values[0]), int(values[-1])
+
+
+def color_size(attr):
+    mode = attr.value.strip() if attr else "matrix"
+    if mode == "matrix":
+        return 20
+    if mode in ("saturate", "hueRotate"):
+        return 1
+    if mode != "luminanceToAlpha":
+        raise problem(attr, "未知的 feColorMatrix 类型")
+    # SVG ignores values for luminanceToAlpha.
+    return None
 
 
 def parts(attr):
@@ -251,7 +317,7 @@ def timing_attribute(attr, code="E_SVG_ANIMATION"):
         raise problem(attr, "需要正的 SVG 时长或 indefinite", code)
 
 
-def animation(node, attrs):
+def animation(node, attrs, parent, strict):
     def value(k, default=""):
         return attrs[k].value.strip() if k in attrs else default
 
@@ -263,9 +329,17 @@ def animation(node, attrs):
     mode = value("calcMode", "paced" if motion else "linear")
     if not motion and not key:
         raise VelaError(node.offset, "动画需要 attributeName", "E_SVG_ANIMATION")
+    if strict and tag == "animate" and key in TRANSFORM_FIELDS:
+        raise problem(
+            attrs["attributeName"],
+            f"普通 animate 无法可靠播放 {key} 动画，请改用 animateTransform",
+            "E_SVG_ANIMATION",
+        )
     if mode not in ("discrete", "linear", "paced", "spline"):
         raise problem(attrs["calcMode"], "无效的插值模式", "E_SVG_ANIMATION")
     kind = value("type", "translate")
+    if tag == "animateTransform" and key not in TRANSFORM_FIELDS:
+        raise problem(attrs["attributeName"], "animateTransform 需要变换属性", "E_SVG_ANIMATION")
     if tag == "animateTransform" and (kind not in TRANSFORMS or kind == "matrix"):
         raise problem(attrs["type"], "未知的 animateTransform 类型", "E_SVG_ANIMATION")
     times = times_of(attrs["keyTimes"], mode) if "keyTimes" in attrs else None
@@ -297,6 +371,21 @@ def animation(node, attrs):
             if any(not 0 <= v <= 1 for v in numbers(s, attrs["keySplines"], (4,))):
                 raise problem(attrs["keySplines"], "控制点应在 [0,1] 内", "E_SVG_ANIMATION")
 
+    target = None
+    matrix_size = None
+    if (
+        parent is not None
+        and parent.namespace == SVG
+        and not any(
+            a.name.split(":")[-1] == "href" and a.namespace in ("", XLINK) for a in node.attributes
+        )
+    ):
+        target = parent.local
+        if target == "feColorMatrix" and key == "values":
+            matrix_size = color_size(next((a for a in parent.attributes if a.name == "type"), None))
+        if target == "feConvolveMatrix" and key == "kernelMatrix":
+            order = next((a for a in parent.attributes if a.name == "order"), None)
+            matrix_size = math.prod(kernel_order(order))
     items = (
         ((attrs["values"], s) for s in frames)
         if frames
@@ -309,8 +398,10 @@ def animation(node, attrs):
                 numbers(text, attr, TRANSFORMS[kind])
             elif motion:
                 numbers(text, attr, (2,))
+            elif matrix_size is not None:
+                numbers(text, attr, (matrix_size,))
             else:
-                signature = geometry(key, text, attr, tag)
+                signature = geometry(key, text, attr, tag, target)
                 if (
                     key in ("d", "points")
                     and previous is not None
@@ -335,7 +426,7 @@ def animation(node, attrs):
             raise
 
 
-def validate(vm, node):
+def validate(vm, node, *, kernel_shape=None, parent=None):
     if node.namespace != SVG:
         return
     attrs = {a.name: a for a in node.attributes if not a.namespace}
@@ -344,18 +435,30 @@ def validate(vm, node):
     for key, attr in attrs.items():
         geometry(key, attr.value, attr, node.local)
     if node.local in ANIMATIONS or node.local == "set":
-        animation(node, attrs)
+        animation(node, attrs, parent, vm.strict_svg)
+    elif node.local == "feColorMatrix":
+        size = color_size(attrs.get("type"))
+        if size is not None and "values" in attrs:
+            attr = attrs["values"]
+            numbers(attr.value, attr, (size,))
+    elif node.local == "feConvolveMatrix":
+        width, height = kernel_order(attrs.get("order"))
+        if "kernelMatrix" in attrs:
+            attr = attrs["kernelMatrix"]
+            if kernel_shape is not None and kernel_shape != (width, height):
+                raise problem(attr, f"order 要求 {height} 行 {width} 列")
+            numbers(attr.value, attr, (width * height,))
 
 
 def validate_tree(vm, nodes):
-    stack = list(nodes)
+    stack = [(node, None) for node in nodes]
     while stack:
-        node = stack.pop()
+        node, parent = stack.pop()
         if isinstance(node, Element):
             try:
-                validate(vm, node)
+                validate(vm, node, parent=parent)
             except VelaError as exc:
                 exc.stack = vm.origins.get(id(node), ())
                 exc.origin = node.name, node.offset
                 raise
-            stack.extend(reversed(node.children))
+            stack.extend((child, node) for child in reversed(node.children))

@@ -7,6 +7,8 @@ import secrets
 from dataclasses import dataclass
 from io import StringIO
 
+from .geometry_api import matrix_product
+from .matrix import Matrix
 from .model import VelaError
 from .parser import Block, Expr, binding_names, run_blocks
 from .stdlib import GLOBALS, Collection, Cursor, Library, Native, index_of, nullish
@@ -97,7 +99,9 @@ class Runtime(Library):
             isinstance(value, Closure)
             and value.macro
             or isinstance(value, Native)
-            and value.name in ("Object", "Map", "Set", "Array", "Math", "JSON", "camera")
+            and value.name in (
+                "Object", "Map", "Set", "Array", "Math", "JSON", "camera", "Path2D"
+            )
         )
 
     def require_callback(self, value, at):
@@ -261,6 +265,10 @@ class Runtime(Library):
     def binary(self, op, x, y, at):
         if op in ("===", "!=="):
             return equal(x, y) == (op == "===")
+        if isinstance(x, Matrix) or isinstance(y, Matrix):
+            if op == "*":
+                return matrix_product(self, x, y, at)
+            raise VelaError(at, f"矩阵不支持运算符 {op}", "E_TYPE")
         a, b = self.primitive(x, at), self.primitive(y, at)
         if op == "+" and (isinstance(a, str) or isinstance(b, str)):
             return self.string(self.text(a, at) + self.text(b, at), at)
@@ -435,7 +443,7 @@ class Runtime(Library):
         if kind == "new":
             name, params = args
             if env.resolve(name, at).value is not GLOBALS[name]:
-                raise VelaError(at, "new 仅支持内置 Map 和 Set", "E_UNSUPPORTED")
+                raise VelaError(at, "new 仅支持内置构造器", "E_UNSUPPORTED")
             return self.construct(name, self.arguments(params, env), at)
         if kind in ("id", "get", "optional_get"):
             return self.get(self.address(node, env), at)

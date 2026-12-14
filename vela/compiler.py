@@ -6,10 +6,12 @@ import hashlib
 import math
 import platform
 import sys
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from time import perf_counter
 from types import SimpleNamespace
 
+from .geometry_api import TransformContext
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
 from .motion import Timeline, make_element, timeline
@@ -21,6 +23,7 @@ from .references import References
 from .runtime import RANDOM_ALGORITHM, Cell, Jump, Native, Runtime
 from .serializer import ATTRIBUTE, _markup, serialize
 from .space import Scene, SpaceContext
+from .stdlib import GEOMETRY_GLOBALS
 from .structure import declaration
 from .svg_checks import validate_tree
 from .svg_output import finish_svg
@@ -41,6 +44,7 @@ class Sink:
     canvas: Element | None = None
     space: SpaceContext | None = None
     timeline: Timeline | None = None
+    parent: Element | None = None
 
     def batch(self):
         return replace(self, nodes=[], visible=False)
@@ -126,6 +130,16 @@ class Compiler(Runtime):
         self.opaque = False
         self.version = VERSION
         self.camera = self.lens = None
+        self.spatial_context = self.transform_context = self.sample = None
+
+    @contextmanager
+    def sampling_at(self, t, i, clock):
+        previous = self.sample
+        self.sample = t, i, clock
+        try:
+            yield
+        finally:
+            self.sample = previous
 
     def event(self, kind, name, at):
         if self.on_step:
@@ -177,17 +191,25 @@ class Compiler(Runtime):
             else:
                 yield key, v, expr.at
 
-    def head(self, tag, fields, env, sink):
-        node, scope = make_element(self, tag, fields, env, sink)
-        actual = reconcile(node, sink.actual)
-        if sink.root and (node.namespace, node.local) != (SVG, "svg"):
-            raise tag.error("需要 SVG 命名空间的 svg 根元素", "E_XML")
-        self.reserve(tag.offset, len(tag.value.encode()) + 3)
+    def reserve_head(self, node):
+        self.reserve(node.offset, len(node.name.encode()) + 3)
         for a in node.attributes:
             self.reserve(
                 a.offset, len(a.name.encode()) + len(a.value.translate(ATTRIBUTE).encode()) + 4
             )
-        return node, scope, actual
+
+    def head(self, tag, fields, env, sink):
+        node, scope, motion = make_element(self, tag, fields, env, sink)
+        actual = reconcile(node, sink.actual)
+        if sink.root and (node.namespace, node.local) != (SVG, "svg"):
+            raise tag.error("需要 SVG 命名空间的 svg 根元素", "E_XML")
+        self.reserve_head(node)
+        # Generated transform tracks are present even for a source leaf.
+        for child in node.children:
+            self.count_node(child.offset)
+            self.reserve_head(child)
+            self.origins[id(child)] = tuple(self.stack)
+        return node, scope, actual, motion
 
     def register(self, node, complete=True):
         if not isinstance(node, Element):
@@ -248,12 +270,14 @@ class Compiler(Runtime):
         batch.space = SpaceContext(scene)
         control = None
         self.active_scene = scene
+        self.spatial_context = batch.space
         try:
             self.execute(stmt.args[0], env, batch)
         except Jump as jump:
             control = jump
         finally:
             self.active_scene = None
+            self.spatial_context = None
         if timings:
             timings["collect"] += perf_counter() - start
             # Refinement can schedule several kernel batches. Include the
@@ -313,7 +337,7 @@ class Compiler(Runtime):
                 children = None
             else:
                 tag, fields, children = args
-                node, scope, actual = self.head(tag, fields, env, sink)
+                node, scope, actual, motion = self.head(tag, fields, env, sink)
             self.validate_roots(sink, [node], at)
             calls = tuple(self.stack)
             self.origins[id(node)] = calls
@@ -324,12 +348,17 @@ class Compiler(Runtime):
             sink.nodes.append(node)
             if sink.visible:
                 self.register(node, complete=False)
+                if isinstance(node, Element):
+                    for child in node.children:
+                        self.register(child)
             if children is not None:
                 failed = False
+                previous = self.transform_context
                 try:
                     canvas = node if sink.root else None
                     if sink.root:
                         self.canvas = node
+                    self.transform_context = TransformContext(previous, node, motion)
                     yield self.execute_block(
                         children,
                         env,
@@ -341,12 +370,14 @@ class Compiler(Runtime):
                             sink.visible,
                             canvas,
                             timeline=sink.timeline,
+                            parent=node,
                         ),
                     )
                 except VelaError:
                     failed = True
                     raise
                 finally:
+                    self.transform_context = previous
                     if sink.root:
                         self.canvas = None
                     # Never mask a more precise diagnostic raised by a child.
@@ -354,6 +385,8 @@ class Compiler(Runtime):
                         self.reserve(at, len(name.encode()) + 2)
                 if sink.visible:
                     self.references.close(node)
+            elif isinstance(node, Element) and node.children:
+                self.reserve(at, len(name.encode()) + 2)
             if sink.visible:
                 self.event("node", name, at)
         except VelaError as exc:
@@ -402,6 +435,9 @@ class Compiler(Runtime):
         self.version = parser.version
         if self.version == "0.3":
             self.globals["camera"] = Cell(Native("camera"))
+        else:
+            for name in GEOMETRY_GLOBALS:
+                self.globals.pop(name, None)
         self.opaque = bool(program.code and program.code[0].kind == "raw")
         self.event("syntax", "", 0)
         try:

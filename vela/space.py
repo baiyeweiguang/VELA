@@ -23,9 +23,17 @@ from .geometry import (
     unit,
     vector,
 )
+from .matrix import Matrix
 from .model import VelaError
 from .rotation import sincos
-from .spatial_motion import ColorTrack, clock, face_key, sample_track, transforms
+from .spatial_motion import (
+    ColorTrack,
+    clock,
+    face_key,
+    sample_track,
+    transform_value,
+    transforms,
+)
 
 DEFAULT_DISTANCE = 10.0
 DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9
@@ -385,12 +393,26 @@ def geometry(kind, values, attrs, vm, at):
 @dataclass
 class SpaceContext:
     scene: Scene
-    matrix: tuple = IDENTITY
+    world: tuple = (IDENTITY,)
+    local: tuple = (IDENTITY,)
     style: dict = field(default_factory=dict)
     text: list | None = None
     group: bool = False
-    motion: tuple | None = None
     motion_group: object | None = None
+
+    def current_matrix(self, local: bool) -> Matrix:
+        poses = self.local if local else self.world
+        i = self.scene.sample_index
+        x, y, z, p = poses[i if i is not None and len(poses) > 1 else 0]
+        return Matrix((*x, 0.0, *y, 0.0, *z, 0.0, *p, 1.0))
+
+    def execute(self, vm, children, env, sink):
+        previous = vm.spatial_context
+        vm.spatial_context = self
+        try:
+            vm.execute(children, env, replace(sink, space=self))
+        finally:
+            vm.spatial_context = previous
 
     def emit(self, vm, stmt, env, sink):
         at = stmt.at
@@ -414,6 +436,12 @@ class SpaceContext:
                     from .motion import key_times
 
                     value = key_times(vm, value, pos)
+                elif key.value == "transform" and kind in SIGNATURES and not vm.is_callable(value):
+                    value = transform_value(vm, value, pos)
+                elif key.value == "stroke-dasharray" and isinstance(value, list):
+                    from .svg_arrays import array_value
+
+                    value = array_value(vm, kind, key.value, value, pos)
                 attrs[key.value] = value
         if stmt.kind == "setting":
             if self.group:
@@ -425,9 +453,10 @@ class SpaceContext:
         self.scene.started = True
         vm.charge(at, size=384)
         values = bind(kind, SIGNATURES[kind], args, attrs, at)
-        matrix, motion = self.matrix, self.motion
+        world, local = self.world, (IDENTITY,)
         if "transform" in attrs:
-            matrix, motion = transforms(vm, self.scene, matrix, motion, attrs.pop("transform"), at)
+            world, local = transforms(vm, self.scene, world, attrs.pop("transform"), at)
+        motion = world if len(world) > 1 else None
         style = self.style.copy()
         for k in list(attrs):
             if k in PAINT:
@@ -439,10 +468,8 @@ class SpaceContext:
                 raise invalid(at, "三维 g 需要子块，id 请放在具体图元上")
             # Use one identity for all parts of the outermost moving group.
             group = self.motion_group or (object() if motion else None)
-            scope = SpaceContext(
-                self.scene, matrix, style, group=True, motion=motion, motion_group=group
-            )
-            vm.execute(children, env, replace(sink, space=scope))
+            scope = SpaceContext(self.scene, world, local, style, group=True, motion_group=group)
+            scope.execute(vm, children, env, sink)
             return
         textured = kind == "mesh" and ("uv" in attrs or children is not None)
         if children is not None and kind not in ("text", "plane", "mesh"):
@@ -457,8 +484,7 @@ class SpaceContext:
         )
         # Animated geometry stays in local coordinates. Apply absolute poses,
         # never compound the previous sample's transform.
-        if motion:
-            matrix = IDENTITY
+        matrix = IDENTITY if motion else world[0]
         if kind == "plane":
             from .panels import collect
 
@@ -494,7 +520,8 @@ class SpaceContext:
         if kind == "text":
             parts = []
             if children is not None:
-                vm.execute(children, env, replace(sink, space=replace(self, text=parts)))
+                scope = SpaceContext(self.scene, world, local, style, text=parts)
+                scope.execute(vm, children, env, sink)
             shape.label = vm.join(parts, "", at)
         if "clipId" in attrs:
             if not faces or mode != "solid" or style.get("fill") == "none":

@@ -87,7 +87,39 @@ def apply(m, p, at):
     return q
 
 
-TRANSFORM = re.compile(r"\s*(translate|scale|rotate[XYZ])\s*\(([^()]*)\)\s*")
+TRANSFORM = re.compile(r"\s*(translate|scale|rotate[XYZ]|matrix3d)\s*\(([^()]*)\)\s*")
+
+
+def _integer_column(column):
+    # Binary64 denominators are powers of two. Clearing them per column
+    # makes the singularity test exact, even with tiny scales or cancellation.
+    ratios = [x.as_integer_ratio() for x in column]
+    scale = max(d for _, d in ratios)
+    return tuple(n * (scale // d) for n, d in ratios)
+
+
+def affine(values, at):
+    """Freeze a column-major 4x4 matrix into the kernels' four XYZ columns."""
+    if isinstance(values, str):
+        values = re.split(r"\s*,\s*|\s+", values.strip(), maxsplit=16)
+    elif len(values) != 16 or not all(isinstance(x, float) for x in values):
+        raise invalid(at, "三维变换矩阵需要按列排列的 16 个数值")
+    data = vector(values, at, 16)
+    if data[3::4] != (0, 0, 0, 1):
+        raise invalid(at, "三维仿射矩阵的最后一行必须是 0 0 0 1，不支持透视变换")
+    x, y, z, p = (data[i : i + 3] for i in range(0, 16, 4))
+    if not dot(cross(_integer_column(x), _integer_column(y)), _integer_column(z)):
+        raise invalid(at, "三维仿射矩阵不可逆")
+    return x, y, z, p
+
+
+def compose(parent, local, at):
+    if parent is IDENTITY:
+        return local
+    cols = tuple(linear(parent, v) for v in local[:3])
+    if not all(abs(x) <= 1e24 for c in cols for x in c):
+        raise invalid(at, "变换矩阵超出范围")
+    return (*cols, apply(parent, local[3], at))
 
 
 def transform(parent, text, at):
@@ -97,9 +129,14 @@ def transform(parent, text, at):
     while i < len(text):
         match = TRANSFORM.match(text, i)
         if not match:
-            raise invalid(at, "transform 支持 translate、scale、rotateX、rotateY、rotateZ")
+            raise invalid(
+                at, "transform 支持 translate、scale、rotateX、rotateY、rotateZ、matrix3d"
+            )
         i = match.end()
         op, body = match.groups()
+        if op == "matrix3d":
+            m = compose(m, affine(body, at), at)
+            continue
         if op == "translate":
             m = (*m[:3], apply(m, vector(body, at), at))
         elif op == "scale":

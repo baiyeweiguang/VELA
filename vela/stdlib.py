@@ -8,8 +8,10 @@ import struct
 from dataclasses import dataclass
 from functools import cmp_to_key
 
-from . import json_api
+from . import geometry_api, json_api
+from .matrix import Matrix
 from .model import VelaError
+from .path_metrics import Path2D
 from .values import (
     INF,
     MATH,
@@ -34,6 +36,7 @@ class Native:
     name: str
 
 
+GEOMETRY_GLOBALS = {"matrix", "Path2D", *geometry_api.QUERIES}
 GLOBALS = {
     name: Native(name)
     for name in (
@@ -47,6 +50,7 @@ GLOBALS = {
         "JSON",
         "parseFloat",
         "parseInt",
+        *GEOMETRY_GLOBALS,
     )
 }
 GLOBALS.update({"undefined": UNDEFINED, "Infinity": INF, "NaN": NAN})
@@ -115,6 +119,8 @@ METHODS = {
     | MAP
     | SET
     | STATIC
+    | geometry_api.MATRIX_METHODS
+    | geometry_api.PATH_METHODS
     | {"random", "isFinite", "isInteger", "toFixed", "toString", "next"}
 }
 INDEX = re.compile(r"(?:0|[1-9][0-9]*)")
@@ -178,11 +184,32 @@ class Library:
                 return METHODS[key]
         if isinstance(value, Cursor) and key == "next":
             return METHODS[key]
+        if isinstance(value, Matrix) and key in geometry_api.MATRIX_METHODS:
+            return METHODS[key]
+        if isinstance(value, Path2D) and key in geometry_api.PATH_METHODS:
+            return METHODS[key]
         return UNSET
 
     def native(self, name, args, receiver, at):
         v = args[0] if args else UNDEFINED
         second = args[1] if len(args) > 1 else UNDEFINED
+        if name == "matrix":
+            return geometry_api.matrix_value(self, args, at)
+        if name in geometry_api.QUERIES:
+            return geometry_api.current_matrix(self, name == "getLocalMatrix", args, at)
+        if isinstance(receiver, Matrix) and name in geometry_api.MATRIX_METHODS:
+            return geometry_api.matrix_method(self, receiver, name, args, at)
+        if isinstance(receiver, Path2D):
+            if name == "getTotalLength":
+                if args:
+                    raise VelaError(at, "getTotalLength 不接受参数", "E_TYPE")
+                return receiver.getTotalLength()
+            if name == "getPointAtLength":
+                if len(args) != 1:
+                    raise VelaError(at, "getPointAtLength 需要一个距离", "E_TYPE")
+                self.charge(at, 32, 256)
+                self.capacity(2, at, 2)
+                return receiver.getPointAtLength(v, at)
         if name == "camera.project":
             from .camera import project
 
@@ -665,6 +692,10 @@ class Library:
 
     def construct(self, name, args, at):
         self.charge(at, size=128)
+        if name == "Path2D":
+            if len(args) > 1:
+                raise VelaError(at, "Path2D 最多接受一个参数", "E_TYPE")
+            return Path2D(self, args[0] if args and args[0] is not UNDEFINED else "", at)
         result = Collection(name)
         if not args or nullish(args[0]):
             return result
