@@ -101,49 +101,14 @@ Python 接口可写 `compile_svg(source, optimization=2, visual_error=0.15, opti
 
 ## 复用静态二维图形
 
-将下面的程序保存为 `tiles.vela`。直接在循环里画 80 个花饰即可，无需给图案命名或手写 `defs`。
+| 编译选项 | 效果与兼容性 |
+| --- | --- |
+| `-O1 --optimize-2d` 或 `-O2 --optimize-2d` | 默认目标 `portable`。用 `<defs>` 和 `<use>` 复用图形组和路径，用 `<style>` 合并重复样式。 |
+| `-O2 --optimize-2d --svg-target chromium` | 额外复用多层路径。渲染器需支持 CSS `d: path(...)` 和自定义属性，否则部分路径可能不可见。 |
 
-```vela
-!vela 0.3;
-svg "0 0 320 200" {
-  for(let i=0;i<80;i++){
-    g transform=$(`translate(${16+i%10*32} ${12+Math.floor(i/10)*25})`){
-      circle 0 0 11 fill=#183e45;
-      path "M-9 0L-3 -3 0 -9 3 -3 9 0 3 3 0 9 -3 3Z" fill=#d39138 stroke=#ffde89;
-      circle 0 0 3 fill=#b93924;
-    }
-  }
-}
-```
+编译器仅在 SVG 字节数减少且 gzip（级别 9）体积不增加时采用复用方案。可在 `--manifest` 的 `svg_optimization` 中查看复用次数和节省的字节数。
 
-```bash
-python -m vela compile tiles.vela -O1 --optimize-2d -o tiles.svg --manifest tiles.json
-```
-
-这个例子只需生成一个 `<defs>` 中的图案和 80 个保留原变换的 `<use>`。默认输出为 16,804 字节，开启优化后为 4,039 字节。用 `tiktoken 0.14.0` 的 `o200k_base` 计算含空白的完整源码，上例为 139 Token。将同一图案手写成以下形式为 151 Token。两份源码用上面的选项编译后，输出逐字节相同。
-
-```vela
-!vela 0.3;
-svg "0 0 320 200" {
-  for(let i=0;i<80;i++){
-    use #ra transform=$(`translate(${16+i%10*32} ${12+Math.floor(i/10)*25})`);
-  }
-  defs {
-    g id=ra {
-      circle 0 0 11 fill=#183e45;
-      path "M-9 0L-3 -3 0 -9 3 -3 9 0 3 3 0 9 -3 3Z" fill=#d39138 stroke=#ffde89;
-      circle 0 0 3 fill=#b93924;
-    }
-  }
-}
-```
-
-- **通用输出**使用 `-O1 --optimize-2d` 或 `-O2 --optimize-2d`。编译器从子节点向上比较元素、属性和子节点顺序，先提取仅外层 `transform` 不同的重复组，再复用具有相同 `d` 的路径。路径的颜色、线宽和变换留在实例上。共用的绘制属性可合并到文档内的 `<style>` 中。
-- **Chromium 输出**使用 `-O2 --optimize-2d --svg-target chromium`，对应 Python 参数 `optimization=2, optimize_2d=True, svg_target="chromium"`。编译器还会识别同一条曲线叠绘 2 至 32 层的图案。不同实例可通过 CSS 自定义属性传入路径、线宽、虚线偏移和不透明度。仅在目标支持 CSS `d: path(...)` 和自定义属性时选用，否则这些路径可能不可见。默认目标 `portable` 不生成这种模板。
-
-每轮静态复用都计入新增定义、引用和样式，只有 UTF-8 字节数减少且 gzip（级别 9）体积不增加时才采用。`svg_optimization` 中的 `group_defs`、`path_defs`、`layer_defs` 及对应的 `*_uses` 记录实际新增的定义和实例数。`reuse_bytes_saved` 和 `reuse_gzip_bytes_saved` 从折线编码后开始计算，已包含静态样式复用的收益。
-
-结构复用只处理独立的静态二维 SVG。动画、脚本、事件处理器、已有样式表或类名、外部引用、未解析引用、重复 ID 和陌生命名空间等会阻止结构复用。内联样式仅允许单独设置 `mix-blend-mode` 为 `screen`、`multiply`、`overlay` 或 `soft-light`，且保留带该样式的节点。文档将嵌入带外部 CSS 的网页或程序依赖原有 DOM 时，请用 `-O0`。
+含动画、脚本或已有样式表的文档会跳过结构复用。页面依赖外部 CSS 或原有 DOM 结构时，请使用 `-O0`。
 
 ## 命令行与诊断
 
