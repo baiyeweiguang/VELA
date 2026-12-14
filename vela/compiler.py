@@ -8,8 +8,10 @@ import platform
 import sys
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
+from itertools import count
 from time import perf_counter
 from types import SimpleNamespace
+from weakref import WeakValueDictionary
 
 from .audio import AudioOptions, emit_sound, mix_audio
 from .geometry_api import TransformContext
@@ -113,6 +115,8 @@ class Compiler(Runtime):
             raise ValueError("--svg-target chromium 需要 -O2 --optimize-2d")
         if audio is not None and not isinstance(audio, AudioOptions):
             raise ValueError("audio 需要 AudioOptions")
+        self.waveforms = WeakValueDictionary()
+        self.waveform_ids = count()
         self.audio_options = audio or AudioOptions()
         self.audio = None
         self.audio_events = []
@@ -468,6 +472,7 @@ class Compiler(Runtime):
         self.version = parser.version
         self.features = parser.features
         if "audio" in self.features:
+            self.globals["mdct"] = Cell(Native("mdct"))
             self.globals["noise"] = Cell(Native("noise"))
             self.globals["sampleRate"] = Cell(float(self.audio_options.sample_rate))
         if "geometry" in self.features:

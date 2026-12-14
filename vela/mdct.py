@@ -1,0 +1,291 @@
+"""Decode VELA's grouped, quantized MDCT spectra into a mono waveform."""
+
+import math
+from array import array
+from collections.abc import Callable
+from dataclasses import dataclass
+from heapq import merge
+from operator import itemgetter
+
+from .audio import noise
+from .model import VelaError
+from .rotation import sincos
+from .stdlib import Native
+
+
+@dataclass(frozen=True)
+class Waveform(Native):
+    sample: Callable
+
+
+def _require(ok, at, message):
+    if not ok:
+        raise VelaError(at, "mdct " + message, "E_TYPE")
+
+
+def _integer(x, low=0):
+    return isinstance(x, float) and x.is_integer() and low <= x < 2**53
+
+
+def _finite(x):
+    return isinstance(x, float) and math.isfinite(x)
+
+
+def _gain(db, at):
+    try:
+        value = 10.0 ** (db / 20)
+    except OverflowError:
+        value = math.inf
+    _require(math.isfinite(value), at, "增益超出有限数范围")
+    return value
+
+
+def _frame(vm, frame, base, hop, quant, at):
+    _require(isinstance(frame, list) and frame and _finite(frame[0]), at,
+             "帧需要 [gainOffsetDb,...runs]")
+    vm.charge(at, len(frame), 96 + 8 * len(frame))
+    gain = _gain(base + frame[0], at)
+    weights = {}
+    for run in frame[1:]:
+        _require(isinstance(run, list) and len(run) >= 2 and _integer(run[0]), at,
+                 "连续频点需要 [k,...q]")
+        k = int(run[0])
+        _require(k + len(run) - 1 <= hop, at, "连续频点超出帧范围")
+        vm.charge(at, len(run), len(run) * 112)
+        for q in run[1:]:
+            _require(_integer(q, -quant) and q <= quant, at, "量化系数需要在 [-quant,quant] 内的整数")
+            _require(k not in weights, at, "同帧的连续频点段不能重叠")
+            x = q / quant
+            weights[k] = gain * x * abs(x)
+            k += 1
+    return weights
+
+
+def _bands(vm, bands, hop, at):
+    vm.charge(at, len(bands), len(bands) * 96)
+    intervals = []
+    for band in bands:
+        _require(isinstance(band, list) and len(band) >= 3, at, "频带需要 [lo,hi,...points]")
+        lo, hi = band[:2]
+        _require(_integer(lo) and _integer(hi) and lo < hi <= hop, at,
+                 "频带范围需要 0 ≤ lo < hi ≤ hop")
+        vm.charge(at, len(band), len(band) * 8)
+        points = band[2:]
+        last = -1
+        for point in points:
+            _require(isinstance(point, list) and len(point) == 2
+                     and _integer(point[0]) and _finite(point[1]), at,
+                     "频带控制点需要 [frame,db]")
+            _require(point[0] > last, at, "频带控制点的帧号须严格递增")
+            last = point[0]
+        intervals.append((int(lo), int(hi), points))
+    intervals.sort(key=lambda item: item[0])
+    end = 0
+    for lo, hi, _ in intervals:
+        _require(lo >= end, at, "同组的噪声频带不能重叠")
+        end = hi
+    return intervals
+
+
+def _levels(lo, hi, points):
+    """Interpolate in dB. Visit shared knots exactly once, including a lone knot."""
+    first, a = points[0]
+    yield int(first), lo, hi, a
+    for last, b in points[1:]:
+        for i in range(int(first) + 1, int(last)):
+            t = (i - first) / (last - first)
+            yield i, lo, hi, (1 - t) * a + t * b
+        yield int(last), lo, hi, b
+        first, a = last, b
+
+
+def _group(vm, group, hop, quant, at):
+    _require(isinstance(group, list) and len(group) in (3, 4), at,
+             "组需要 [start,gainDb,frames] 和可选的频带数组")
+    start, base, frames = group[:3]
+    bands = group[3] if len(group) == 4 else []
+    _require(_integer(start) and _finite(base), at, "组起点需要非负整数，增益需要有限数")
+    _require(isinstance(frames, list) and isinstance(bands, list), at, "frames 和 bands 需要数组")
+    start = int(start)
+    envelopes = []
+    for lo, hi, points in _bands(vm, bands, hop, at):
+        first, last = int(points[0][0]), int(points[-1][0])
+        _require((start + last) * hop + hi <= 2**53, at, "频带的噪声序号超出安全整数范围")
+        # Charge the expanded envelope before traversing a possibly huge interval.
+        count = (last - first + 1) * (hi - lo)
+        vm.charge(at, count, 192 * count)
+        envelopes.append(_levels(lo, hi, points))
+
+    # Merge the envelopes by frame. Keep only one spectrum live and skip
+    # gaps between bands, even when their control points are very far apart.
+    levels = merge(*envelopes, key=itemgetter(0))
+    point = next(levels, None)
+    i = 0
+    while i < len(frames) or point is not None:
+        if i >= len(frames):
+            vm.charge(at)
+            i = point[0]
+        m = start + i
+        try:
+            weights = _frame(vm, frames[i], base, hop, quant, at) if i < len(frames) else {}
+            while point is not None and point[0] == i:
+                _, lo, hi, db = point
+                level = _gain(base + db, at)
+                values = {k: noise(m * hop + k, 42) for k in range(lo, hi) if not weights.get(k)}
+                norm = math.sqrt(sum(x * x for x in values.values()))
+                if norm:
+                    for k, x in values.items():
+                        weights[k] = level * (x / norm)
+                point = next(levels, None)
+        except VelaError as exc:
+            exc.details["mdct_frame"] = i
+            raise
+        # Explicit zeroes reserve bins for overlap checks but must not
+        # affect the choice of transform or the reconstructed samples.
+        if 0.0 in weights.values():
+            weights = {k: value for k, value in weights.items() if value}
+        if weights:
+            yield m, weights
+        i += 1
+
+
+def _indices(vm, at, n):
+    # Table creation can take longer than a frame. Poll for cancellation
+    # in bounded chunks even when the entire allocation is precharged.
+    for start in range(0, n, 4096):
+        vm.charge(at, 0)
+        yield from range(start, min(start + 4096, n))
+
+
+def _phasor(angle):
+    sine, cosine = sincos(angle)
+    return complex(cosine, sine)
+
+
+class _Transform:
+    """Windowed IMDCT via an unnormalized, positive-sign DFT of length 2H."""
+
+    def __init__(self, vm, hop, at):
+        self.n = n = 2 * hop
+        self.radices = []
+        factor, remaining = 2, n
+        while factor * factor <= remaining:
+            if remaining % factor:
+                factor += 1
+            else:
+                self.radices.append(factor)
+                remaining //= factor
+        if remaining > 1:
+            self.radices.append(remaining)
+        self.cost = sum(1 if r == 2 else r for r in self.radices)
+        vm.charge(at, 4 * n, 128 * n)
+        # Factor cos(pi/H * (r+.5+H/2) * (k+.5)) into input rotation,
+        # exp(2*pi*i*r*k/n), and output rotation. Fold in the sine window.
+        unit = math.pi / n
+        self.roots = [_phasor(2 * unit * j) for j in _indices(vm, at, n)]
+        self.pre = [
+            _phasor(unit * (((hop + 1) * k) % (2 * n))) for k in _indices(vm, at, hop)
+        ]
+        self.post = [
+            _phasor(unit * (r + .5 + hop / 2)) * sincos(unit * (r + .5))[0]
+            for r in _indices(vm, at, n)
+        ]
+
+    def apply(self, vm, weights, at):
+        n = self.n
+        # A few isolated tones can be cheaper than even one full FFT,
+        # especially when the user chooses a hop with a large prime factor.
+        if len(weights) < self.cost:
+            vm.charge(at, n * (1 + len(weights)), n * (48 + 32 * len(weights)))
+            values = [0j] * n
+            for k in sorted(weights):
+                vm.charge(at, 0)
+                z = weights[k] * self.pre[k]
+                for r in range(n):
+                    values[r] += z * self.roots[k * r % n]
+            return values
+
+        vm.charge(at, n * (1 + self.cost), n * (80 + 32 * len(self.radices)))
+        values, scratch = [0j] * n, [0j] * n
+        for k, value in weights.items():
+            values[k] = value * self.pre[k]
+        # Stockham FFT. Use butterflies for the common radix-2 case and
+        # small DFTs for the remaining factors (e.g. hop=160 or 441).
+        size = 1
+        for radix in self.radices:
+            vm.charge(at, 0)
+            stride = n // (radix * size)
+            for start in range(0, n // radix, size):
+                if radix == 2:
+                    for j in range(size):
+                        a = values[start + j]
+                        b = values[start + j + n // 2] * self.roots[j * stride]
+                        scratch[2 * start + j] = a + b
+                        scratch[2 * start + j + size] = a - b
+                else:
+                    for j in range(radix * size):
+                        if radix >= 128 and not j % 128:
+                            vm.charge(at, 0)
+                        offset = start + j % size
+                        scratch[radix * start + j] = sum(
+                            values[offset + k * (n // radix)] * self.roots[k * j * stride % n]
+                            for k in range(radix)
+                        )
+            values, scratch = scratch, values
+            size *= radix
+        return values
+
+    def add(self, vm, m, weights, blocks, at):
+        hop = self.n // 2
+        values = self.apply(vm, weights, at)
+        # Frame 0 is centered on the event origin. Discard its negative half.
+        for block in range(max(0, m - 1), m + 1):
+            if block not in blocks:
+                vm.charge(at, hop, 192 + 8 * hop)
+                blocks[block] = array("d", [0]) * hop
+            dest = blocks[block]
+            start = hop if block == m else 0
+            for j in range(hop):
+                r = start + j
+                dest[j] += (values[r] * self.post[r]).real
+
+
+def decode(vm, data, at):
+    """Snapshot the data. Only allocate PCM blocks touched by nonzero spectra."""
+    _require(isinstance(data, list) and data, at, "需要 [[rate,hop,quant],...groups]")
+    header = data[0]
+    _require(isinstance(header, list) and len(header) == 3 and all(_integer(x, 1) for x in header),
+             at, "rate、hop、quant 需要正整数")
+    rate, hop, quant = map(int, header)
+    vm.capacity(2 * hop, at, 0)
+    vm.charge(at, len(data), 256 + len(data) * 8)
+    blocks = {}
+    transform = None
+    for index, group in enumerate(data[1:]):
+        try:
+            for m, weights in _group(vm, group, hop, quant, at):
+                if transform is None:
+                    transform = _Transform(vm, hop, at)
+                transform.add(vm, m, weights, blocks, at)
+        except VelaError as exc:
+            exc.details["mdct_group"] = index
+            raise
+
+    end = (max(blocks, default=-1) + 1) * hop
+
+    def sample(seconds, call_at):
+        _require(_finite(seconds), call_at, "波形需要有限的局部秒数")
+        x = seconds * rate
+        if x < 0 or x >= end:
+            return 0.0
+        i = int(x)
+        block, offset = divmod(i, hop)
+        row = blocks.get(block)
+        left = row[offset] if row is not None else 0.0
+        if offset + 1 == hop:
+            row, offset = blocks.get(block + 1), -1
+        right = row[offset + 1] if row is not None else 0.0
+        t = x - i
+        return left * (1 - t) + right * t
+
+    return sample
