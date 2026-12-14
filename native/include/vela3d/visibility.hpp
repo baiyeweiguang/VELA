@@ -25,6 +25,7 @@ struct Face {
     std::size_t index;
     Paint color;
     double max_depth;
+    std::int64_t source{};
 
     [[nodiscard]] static std::optional<Face> create(Polygon points, std::size_t index,
                                                     Paint color, Budget& budget, SourceId at);
@@ -65,8 +66,9 @@ public:
     Visibility(std::span<const Face> faces, Budget& budget, SourceId at);
 
     [[nodiscard]] std::vector<const Face*> candidates(const Bounds& box) const;
-    [[nodiscard]] std::vector<Polygon> surface(const Face& face, SourceId at) const;
-    [[nodiscard]] std::vector<std::pair<Vec, Vec>> edge(const Vec& a, const Vec& b, SourceId at) const;
+    [[nodiscard]] std::vector<Polygon> surface(const Face& face, SourceId at, Trace* trace) const;
+    struct Segment { Vec a, b; std::int64_t left, right; };
+    [[nodiscard]] std::vector<Segment> edge(const Vec& a, const Vec& b, SourceId at, bool trace) const;
     [[nodiscard]] bool visible(const Vec& p, SourceId at) const;
 
 private:

@@ -245,7 +245,7 @@ py::list encode(const Result& result) {
         for (auto& e : frame.entries) {
             const char* channel = e.kind == Channel::surface ? "surface" :
                                   e.kind == Channel::stroke ? "stroke" : "anchor";
-            entries.append(py::make_tuple(e.shape, channel, e.paint, encode(e.payload)));
+            entries.append(py::make_tuple(e.shape, channel, e.paint, encode(e.payload), e.trace));
         }
         frames.append(py::make_tuple(frame.continuous, entries));
     }
@@ -320,7 +320,7 @@ py::dict run(const py::dict& data, const py::dict& options,
 } // namespace
 
 PYBIND11_MODULE(_vela_native3d, m) {
-    m.attr("API_VERSION") = 4;
+    m.attr("API_VERSION") = 5;
     m.def("build_info", &build_info);
     m.def("render_scene", &run, py::arg("scene"), py::arg("options"),
           py::arg("state"), py::arg("cancel") = py::none());

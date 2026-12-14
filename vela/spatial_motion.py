@@ -53,6 +53,28 @@ class Orbit:
             times = [round(t, 6) for t in times]
         return replace(self, times=tuple(times), samples=len(times) - 1)
 
+    def aligned(self, times):
+        """Keep repeated, uniform camera cuts on the same physical tick.
+
+        A browser can first truncate elapsed time to microseconds, then compare
+        fractional progress at float precision. On a non-integral tick two
+        periods can therefore choose opposite sides of the very same cut.
+        Allow one timer tick and a float ulp, bounded by the sampling cadence.
+        Explicit keyTimes and timeline clocks are never moved.
+        """
+        if self.times is not None or self.timing is not None or self.repeat != "indefinite":
+            return self.expanded(times) if len(times) != self.samples + 1 else self
+        ms = self.duration.endswith("ms")
+        seconds = float(self.duration[:-2] if ms else self.duration[:-1]) / (1000 if ms else 1)
+        guard = min(1e-6 / seconds + 2**-24, 0.0001 / self.samples) if seconds else 0
+        stamps = []
+        for t in times:
+            tick = t * seconds * 1e6
+            if not tick.is_integer() and 0 < t < 1:
+                t -= guard
+            stamps.append(round(t, 9))
+        return replace(self, samples=len(times) - 1, times=tuple(stamps))
+
     def attributes(self, optimized=False):
         if self.timing is not None:
             return dict(self.timing)

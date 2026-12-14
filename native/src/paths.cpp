@@ -375,7 +375,7 @@ bool coincident(const Vec& a, const Vec& b) {
 } // namespace
 
 Payload outlines(const Shape& shape, std::span<const Vec> vertices, const View& view,
-                 const Visibility& vis, int digits, bool interpolate, Budget& budget) {
+                 const Visibility& vis, int digits, bool interpolate, Budget& budget, Trace* trace) {
     const bool join = shape.kind == Kind::mesh && shape.simple_stroke && !interpolate;
     StrokeWriter writer{shape, digits, interpolate, budget, {}, {}};
     MeshGraph graph{{}, {}, {}, shape.round_cap};
@@ -389,7 +389,7 @@ Payload outlines(const Shape& shape, std::span<const Vec> vertices, const View& 
             const auto edge = view.segment(vertices[i], vertices[j]);
             if (!edge) continue;
             const auto& [first, second] = *edge;
-            for (auto [a, b] : vis.edge(first, second, shape.at)) {
+            for (auto [a, b, left, right] : vis.edge(first, second, shape.at, trace != nullptr)) {
                 budget.poll(shape.at);
                 Endpoint start, end;
                 if (coincident(a, first) && view.contains(vertices[i])) {
@@ -399,6 +399,11 @@ Payload outlines(const Shape& shape, std::span<const Vec> vertices, const View& 
                 if (coincident(b, second) && view.contains(vertices[j])) {
                     end = j;
                     b = second;
+                }
+                if (trace && std::max(std::abs(a[0] - b[0]), std::abs(a[1] - b[1])) > 1e-7) {
+                    budget.charge(shape.at, 1, 128);
+                    trace->push_back({static_cast<std::int64_t>(i), static_cast<std::int64_t>(j),
+                                      start ? -1 : left, end ? -1 : right});
                 }
                 a[2] = b[2] = 0;
                 if (join) {

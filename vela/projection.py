@@ -9,12 +9,13 @@ from copy import copy
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
+from .assemblies import Island, assemblies, separate_islands
 from .conics import FULL, Ellipse, project
 from .geometry import View, apply, invalid, linear
 from .model import SVG, Attribute, Element, Literal, VelaError
 from .occlusion import Face, Tree, Visibility, bounds
 from .paths import compact, fmt, outlines, xy
-from .refinement import expand, pinned_shapes, refine, signature, synchronized
+from .refinement import Frame, Schedule, expand, pinned_shapes, refine, signature
 from .serializer import ATTRIBUTE, TEXT
 from .space import Shape
 from .spatial_motion import ColorTrack
@@ -142,22 +143,26 @@ def frame(vm, scene, camera):
     faces = []
     items = project_items(vm, scene, view)
     continuous = True
+    source = 0
     for item in items:
         shape = item.shape
         at = shape.at
         if shape.faces or item.clipped or not all(view.contains(p) for p in item.vertices):
             continuous = False
         if item.oval:
+            source += len(shape.faces)
             continue
         for indices, color in shape.faces:
             vm.charge(at, len(indices), 256 + len(indices) * 192)
             points = view.polygon([item.vertices[i] for i in indices])
             face = Face.create(points, len(faces), color)
             if face:
+                face.source = source
                 faces.append(face)
                 item.faces.append(face)
+            source += 1
     vis = Visibility(faces, vm.charge, scene.at)
-    output = {}
+    output = Frame()
     for index, item in enumerate(items):
         shape, vertices, projected = item.shape, item.vertices, item.faces
         at = shape.at
@@ -180,14 +185,19 @@ def frame(vm, scene, camera):
                     )
             continue
         fills = defaultdict(list)
+        traces = defaultdict(list)
         for f in projected:
             if f.color is not None:
-                fills[f.color].extend(vis.surface(f, at))
+                trace = traces[f.color] if scene.orbit else None
+                fills[f.color].extend(vis.surface(f, at, trace))
         for color, pieces in fills.items():
             path = vm.build_string(boundary(vm, pieces, at), at)
             if path:
                 output[index, "surface", color] = path
+                if scene.orbit and traces[color]:
+                    output.sources[index, "surface", color] = traces[color]
         if shape.paths:
+            trace = [] if scene.orbit else None
             path = outlines(
                 shape,
                 vertices,
@@ -195,11 +205,14 @@ def frame(vm, scene, camera):
                 vis,
                 vm.projection_digits,
                 scene.orbit and continuous,
+                trace,
             )
             if isinstance(path, tuple) and scene.orbit:
                 path = "M" + path[0] + "L" + path[1]
             if path:
                 output[index, "stroke", ""] = vm.string(path, at) if isinstance(path, str) else path
+                if trace:
+                    output.sources[index, "stroke", ""] = trace
     return output, continuous
 
 
@@ -256,8 +269,7 @@ def channel(vm, shape, key, values, orbit, continuous, events, shared):
     children = []
 
     if shared:
-        clock, poses = shared
-        values = [p.get(key) for p in poses]
+        clock, values, continuous = shared
     else:
         clock, values = expand(vm, shape.at, orbit, values, events)
 
@@ -267,7 +279,7 @@ def channel(vm, shape, key, values, orbit, continuous, events, shared):
             return
         timing = orbit if attr == "fill" else clock
         linear = continuous and attr != "display"
-        if attr == "d" and linear:
+        if attr == "d" and linear and not shared:
             timing, series, linear = path_motion(vm, shape, timing, series)
         children.append(animation(vm, shape, timing, attr, series, linear))
 
@@ -299,6 +311,8 @@ def channel(vm, shape, key, values, orbit, continuous, events, shared):
     else:
         name = "path"
         if kind == "surface":
+            if isinstance(color, Island):
+                color = color.paint
             if isinstance(color, ColorTrack):
                 track("fill", color.values)
                 attrs["stroke"] = "none"
@@ -341,9 +355,8 @@ def compatible(a, b):
     for p, q in zip(_VERTEX.finditer(a), _VERTEX.finditer(b)):
         a1, a2 = float(p[2]), float(p[3])
         b1, b2 = float(q[2]), float(q[3])
-        if p[1] == "L":
-            if (a1 - old[0]) * (b1 - new[0]) + (a2 - old[1]) * (b2 - new[1]) <= 0:
-                return False
+        if p[1] == "L" and (a1 - old[0]) * (b1 - new[0]) + (a2 - old[1]) * (b2 - new[1]) <= 0:
+            return False
         old, new = (a1, a2), (b1, b2)
     return True
 
@@ -425,13 +438,15 @@ def sample_python(vm, scene):
 
 def render(vm, scene):
     """Share style, ID and animation assembly across the two numerical kernels."""
+    pinned = pinned_shapes(scene) if scene.orbit else set()
+    linked = assemblies(vm, scene, pinned)
+    scene = separate_islands(vm, scene, linked)
+    plan = Schedule(linked, compatible)
     steps, allocated = vm.steps, vm.allocated
     frames, continuous = vm.backend3d.sample(vm, scene, sample_python)
-    pinned = pinned_shapes(scene) if scene.orbit else set()
-    snapshots = {}
     extra = (
         {}
-        if continuous
+        if continuous and not linked
         else refine(
             vm,
             scene,
@@ -440,13 +455,13 @@ def render(vm, scene):
             vm.steps - steps,
             vm.allocated - allocated,
             pinned,
-            snapshots,
+            plan,
         )
     )
-    return assemble(vm, scene, frames, extra, pinned, snapshots)
+    return assemble(vm, scene, frames, extra, pinned, plan)
 
 
-def assemble(vm, scene, frames, extra, pinned, snapshots):
+def assemble(vm, scene, frames, extra, pinned, plan):
     orbit = scene.orbit
     if orbit:
         orbit = replace(orbit, preserve_cuts=True)
@@ -456,7 +471,9 @@ def assemble(vm, scene, frames, extra, pinned, snapshots):
             keys[key[0]][key] = None
     for key in extra:
         keys[key[0]][key] = None
-    shared = synchronized(vm, scene, frames, keys, extra, snapshots, pinned, compatible)
+    for key in plan.seen:
+        keys[key[0]][key] = None
+    shared = plan.tracks(vm, scene, frames, keys)
     # A visible line in front of a later surface must stay in front, even
     # when authored first. Only the surviving part of each stroke is emitted.
     definitions = []
@@ -466,6 +483,8 @@ def assemble(vm, scene, frames, extra, pinned, snapshots):
             channels = defaultdict(list)
             surfaces = []
             for key in keys[index]:
+                if plan.owner(key) is not None and key not in shared:
+                    continue
                 vm.charge(shape.at, len(frames), len(frames) * 24)
                 values = [data.get(key) for data in frames]
                 stable = bool(orbit) and index not in pinned

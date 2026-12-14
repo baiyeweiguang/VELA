@@ -254,6 +254,9 @@ class Compiler(Runtime):
     def expand(self, fn, env, sink, at):
         batch = sink.batch()
         batch.lexical = fn.scope if fn.scope is not None else TOP
+        if batch.space is not None:
+            # Repeated calls at the same source location are distinct assemblies.
+            batch.space = replace(batch.space, scopes=batch.space.scopes + (object(),))
         try:
             self.execute(fn.body, env, batch)
         except Jump as jump:

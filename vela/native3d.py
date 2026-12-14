@@ -12,7 +12,7 @@ from .model import VelaError
 from .rotation import rotation
 
 MODULE = "_vela_native3d"
-API_VERSION = 4
+API_VERSION = 5
 BACKENDS = ("auto", "python", "cpp")
 
 
@@ -160,16 +160,19 @@ def sample_native(module, vm, scene, timings):
             raise exc
         raise error
 
+    from .refinement import Frame
+
     frames = []
     continuous = True
     for stable, entries in result["frames"]:
         continuous &= stable
-        frames.append(
-            {
-                (i, kind, "" if color is None else paints[color]): value
-                for i, kind, color, value in entries
-            }
-        )
+        frame = Frame()
+        for i, kind, color, value, trace in entries:
+            key = i, kind, "" if color is None else paints[color]
+            frame[key] = value
+            if trace:
+                frame.sources[key] = list(map(tuple, trace))
+        frames.append(frame)
     if timings:
         timings["pack"] += result["pack"] + (packed - start)
         timings["kernel"] += result["kernel"]

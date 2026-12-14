@@ -7,12 +7,15 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace vela3d {
 namespace {
 
 constexpr double area_floor = 1e-12;
 constexpr double depth_epsilon = 1e-10;
+// Suppress numerical slivers in provenance only, never in clipping itself.
+constexpr double trace_area = 1e-7;
 
 bool overlaps(const Bounds& a, const Bounds& b) {
     return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
@@ -96,7 +99,7 @@ Signs depth_test(const Face& face, std::span<const Vec> points, std::vector<doub
 // Subtract the mask's footprint intersected with the half-space behind its
 // depth plane. Defer committing cuts until the overlap has positive area.
 // The original polygon is moved intact on rejection, preserving vertex order.
-void subtract(const Face& mask, Polygon&& subject, std::size_t index,
+bool subtract(const Face& mask, Polygon&& subject, std::size_t index,
               std::vector<Polygon>& output, std::vector<double>& ds,
               Budget& budget, SourceId at) {
     budget.charge(at, subject.size() + mask.edges.size());
@@ -104,6 +107,7 @@ void subtract(const Face& mask, Polygon&& subject, std::size_t index,
     const auto keep = [&] {
         output.resize(first);
         output.push_back(std::move(subject));
+        return false;
     };
     const auto in_front = [&](Signs signs) {
         // In a coplanar tie the later face wins.
@@ -134,7 +138,8 @@ void subtract(const Face& mask, Polygon&& subject, std::size_t index,
     const Signs signs = depth_test(mask, inside, ds, budget, at);
     if (in_front(signs)) return keep();
     if (signs.negative) cut();
-    if (area(inside, budget, at) <= area_floor) return keep();
+    const auto removed = area(inside, budget, at);
+    if (removed <= area_floor) return keep();
 
     // Charge even the tiny fragments that the reference discards.
     Count allocated = 0;
@@ -154,6 +159,7 @@ void subtract(const Face& mask, Polygon&& subject, std::size_t index,
         }
     }
     output.erase(dest, output.end());
+    return removed > trace_area;
 }
 
 }  // namespace
@@ -312,7 +318,8 @@ std::vector<const Face*> Visibility::candidates(const Bounds& box) const {
     return result;
 }
 
-std::vector<Polygon> Visibility::surface(const Face& face, SourceId at) const {
+std::vector<Polygon> Visibility::surface(const Face& face, SourceId at, Trace* trace) const {
+    const auto first = trace ? trace->size() : 0;
     std::vector<Polygon> pieces, next;
     std::vector<double> distances;
     pieces.push_back(face.points);
@@ -320,31 +327,54 @@ std::vector<Polygon> Visibility::surface(const Face& face, SourceId at) const {
         const auto& other = faces_[i];
         if (face.index == other.index) return true;
         next.clear();
-        for (auto& p : pieces) {
-            subtract(other, std::move(p), face.index, next, distances, budget, at);
+        bool cut = false;
+        for (auto& p : pieces)
+            cut |= subtract(other, std::move(p), face.index, next, distances, budget, at);
+        if (trace && cut) {
+            budget.charge(at, 1, 128);
+            trace->push_back({face.source, -2, other.source, static_cast<std::int64_t>(next.size())});
         }
         pieces.swap(next);
         return !pieces.empty();
     });
+    if (trace) {
+        const auto visible = std::count_if(pieces.begin(), pieces.end(), [&](const auto& p) {
+            return area(p, budget, at) > trace_area;
+        });
+        if (!visible) trace->resize(first);
+        else {
+            budget.charge(at, 1, 128);
+            trace->push_back({face.source, -1, static_cast<std::int64_t>(face.points.size()),
+                              trace->size() == first ? 1 : static_cast<std::int64_t>(visible)});
+        }
+    }
     return pieces;
 }
 
-std::vector<std::pair<Vec, Vec>> Visibility::edge(const Vec& a, const Vec& b, SourceId at) const {
+std::vector<Visibility::Segment> Visibility::edge(const Vec& a, const Vec& b, SourceId at,
+                                                   bool trace) const {
+    std::unordered_map<double, std::int64_t> owners;
     std::vector<Interval> hidden;
     const bool complete = tree_.visit(bounds(std::array{a, b}), at, [&](std::size_t i) {
         const auto& face = faces_[i];
         budget.charge(at, face.edges.size() + 1, 64);
         if (auto span = covered(face, a, b, budget, at)) {
             if (*span == Interval{0, 1}) return false;
+            if (trace) {
+                budget.charge(at, 1, 128);
+                owners[span->first] = owners[span->second] = face.source;
+            }
             hidden.push_back(*span);
         }
         return true;
     });
     if (!complete) return {};
-    std::vector<std::pair<Vec, Vec>> result;
+    std::vector<Segment> result;
     for (auto [lo, hi] : uncovered(std::move(hidden), 1, &budget, at)) {
         budget.poll(at);
-        result.emplace_back(lerp(a, b, lo), lerp(a, b, hi));
+        result.push_back({lerp(a, b, lo), lerp(a, b, hi),
+                          trace && lo != 0 ? owners.at(lo) : -2,
+                          trace && hi != 1 ? owners.at(hi) : -2});
     }
     return result;
 }
