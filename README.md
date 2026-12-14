@@ -126,6 +126,8 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 
 在浏览器中打开 `pelican.svg` 即可播放动画。编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage.md#压缩-svg-动画)。
 
+绘制静态二维图案时，使用 `-O1 --optimize-2d` 可让编译器自动[复用重复的图形、路径和样式](docs/usage.md#复用静态二维图形)。
+
 对于计算密集的绘图程序和多帧相机动画，可用 `python -m pip install ./native` 安装[可选的 C++20 扩展](docs/native-3d.md)。默认保留 Python 解释器，并自动启用已安装的三维内核。添加 `--backend cpp` 即可用 C++ 执行编译期计算。
 
 ## 示例与文档
