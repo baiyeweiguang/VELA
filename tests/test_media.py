@@ -4,7 +4,7 @@ import json
 import unittest
 import wave
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -183,11 +183,12 @@ class MediaCliTests(unittest.TestCase):
         self.manifest = self.root / "manifest.json"
 
     def run_command(self, name, *options, status=0):
-        output, errors = StringIO(), StringIO()
-        with redirect_stdout(output), redirect_stderr(errors):
+        output, errors = TextIOWrapper(BytesIO(), encoding="utf-8"), StringIO()
+        with output, redirect_stdout(output), redirect_stderr(errors):
             code = main([name, str(self.src), "--json-errors", *map(str, options)])
-        self.assertEqual(code, status, errors.getvalue())
-        return output.getvalue(), errors.getvalue()
+            self.assertEqual(code, status, errors.getvalue())
+            output.flush()
+            return output.buffer.getvalue(), errors.getvalue()
 
     def test_svg_warning_check_and_event_log(self):
         dst = self.root / "output.svg"
@@ -197,7 +198,7 @@ class MediaCliTests(unittest.TestCase):
         report = json.loads(self.manifest.read_text(encoding="utf-8"))
         self.assertEqual(report["output_bytes"], dst.stat().st_size)
         self.assertEqual(report["audio"]["pcm_bytes"], 48 * 8)
-        self.assertEqual(self.run_command("check"), ("", ""))
+        self.assertEqual(self.run_command("check"), (b"", ""))
         out, _ = self.run_command("steps")
         events = [json.loads(row) for row in out.splitlines()]
         self.assertEqual([r["frames"] for r in events if r["kind"] == "sound"], [48])
@@ -216,6 +217,29 @@ class MediaCliTests(unittest.TestCase):
             self.assertEqual(manifest["timing"]["kind"], "static")
             self.assertEqual(manifest["export"]["audio_frames"], 48)
             self.assertEqual(manifest["export"]["files"][fmt]["bytes"], path.stat().st_size)
+
+    def test_stdout_manifest_counts_utf8_bytes_before_publish(self):
+        wav = self.root / "声音.wav"
+
+        def export(destination, limit, status=0):
+            return self.run_command("export", "-o", wav, "--duration", ".1", "--manifest", destination,
+                                    "--max-export-bytes", limit, status=status)
+
+        # The limit itself appears in the manifest. Keep all three limits five digits long.
+        export(self.manifest, 99999)
+        total = wav.stat().st_size + self.manifest.stat().st_size
+        wav.write_bytes(b"keep")
+        out, err = export("-", total - 1, status=1)
+        self.assertEqual(out, b"")
+        self.assertEqual(wav.read_bytes(), b"keep")
+        error = json.loads(err)
+        self.assertEqual(error["code"], "E_BUDGET")
+        self.assertEqual(error["budget"]["metric"], "export_bytes")
+        self.assertEqual(error["budget"]["used"], total)
+
+        out, _ = export("-", total)
+        self.assertEqual(wav.stat().st_size + len(out), total)
+        self.assertEqual(json.loads(out)["export"], json.loads(self.manifest.read_bytes())["export"])
 
     def test_errors_preserve_output(self):
         dst = self.root / "output.wav"

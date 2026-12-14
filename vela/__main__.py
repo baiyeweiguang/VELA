@@ -9,7 +9,7 @@ import re
 import sys
 import unicodedata
 from bisect import bisect_right
-from dataclasses import asdict, fields
+from dataclasses import fields
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -269,13 +269,11 @@ def build(args, text, filename):
             from .bench import provenance
 
             media.manifest.update({**provenance(), **media.manifest, "source": filename})
-        result = export_files(
+        export_files(
             media, args.format, args.output, start=args.start, duration=args.duration,
             manifest_path=None if args.manifest == "-" else args.manifest,
+            manifest_stream=sys.stdout.buffer if args.manifest == "-" else None,
         )
-        if args.manifest == "-":
-            data = {**media.manifest, "export": asdict(result)}
-            atomic("-", json.dumps(data, indent=2, ensure_ascii=False).encode())
         return
     elif args.command == "compile" and vm.audio is not None:
         warning = VelaError(vm.audio_events[0].at, "SVG 只包含画面，音画作品请使用 vela export",

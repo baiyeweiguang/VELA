@@ -154,7 +154,7 @@ def _details(path, data):
     return {"path": str(path), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None):
+def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None, manifest_stream=None):
     """Encode and stage a complete export, including the optional CLI manifest."""
     if fmt == "html":
         size = validate_svg(media.svg, media.manifest.get("opaque"))
@@ -173,12 +173,19 @@ def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None
     details = {kind: _details(*entry) for kind, entry in files.items()}
     result = ExportReport(fmt, details, clip.start, clip.duration, duration,
                           clip.frames, clip.rate, clip.diagnostics)
-    if manifest_path:
+    if manifest_path or manifest_stream is not None:
         payload = {**media.manifest, "export": asdict(result)}
-        files["manifest"] = Path(manifest_path), json.dumps(payload, indent=2, ensure_ascii=False).encode()
-        details = {**details, "manifest": _details(*files["manifest"])}
-    _check(media, "export_bytes", sum(len(data) for _, data in files.values()))
+        manifest = json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")
+        if manifest_path:
+            files["manifest"] = Path(manifest_path), manifest
+            details = {**details, "manifest": _details(*files["manifest"])}
+    total = sum(len(data) for _, data in files.values())
+    if manifest_stream is not None:
+        total += len(manifest)
+    _check(media, "export_bytes", total)
     _publish(files, details)
+    if manifest_stream is not None:
+        manifest_stream.write(manifest)
     return result
 
 
