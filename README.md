@@ -15,7 +15,7 @@
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。
 - **3D Graphics**　原生支持三维建模、网格（Mesh）、光照、相机和[矢量纹理](docs/spec.md#98-网格贴图)。
 - **Animation**　用[时间轴](docs/spec.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
-- **Audio**　原生支持[音频合成](examples/audio/)，可[单独导出 WAV](docs/usage.md#音画导出)。
+- **Audio**　原生支持[多轨音频合成](examples/audio/)，可[按轨导出 WAV](docs/usage.md#音画导出)。
 - **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
 - **LLM Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，降低模型首次使用 VELA 的学习成本。支持[步骤级验证](docs/usage.md#分步调试与来源追踪)，可将现有 SVG 工具链的[渲染反馈](docs/usage.md#渲染差异检测与源码反查)用于模型后训练。
 

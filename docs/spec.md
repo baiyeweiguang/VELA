@@ -6,7 +6,7 @@
 
 VELA 是生成 SVG/XML 和可选音轨的编译期语言。解析器先检查整个文件的语法，包括未执行的分支，再构造语法树。解释器依次执行语句、求值并生成节点和声音事件。序列化器按生成顺序写出 XML，不添加排版空白。生成的 SVG 动画、CSS 和字面脚本留给浏览器执行。音轨与 SVG 分开生成，详见[音画导出](usage.md#音画导出)。
 
-文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.4;`。编译器也接受 `!vela 0.3;` 和 `!vela 0.2;`。0.3 起支持 SVG 属性数组、时间轴、编译期几何 API、投影查询和三维指令。0.4 新增 `!sound` 和内置函数 `noise`。标识符和 XML 名称区分大小写。
+文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.4;`。编译器也接受 `!vela 0.3;` 和 `!vela 0.2;`。0.3 起支持 SVG 属性数组、时间轴、编译期几何 API、投影查询和三维指令。0.4 新增 `!sound`、内置函数 `noise` 和常量 `sampleRate`。标识符和 XML 名称区分大小写。
 
 ```vela
 !vela 0.4;
@@ -306,6 +306,7 @@ svg "0 0 60 60" {
 | 调用 | 结果 |
 | --- | --- |
 | `Math.random()` | 编译时取下一个伪随机数，范围为 [0, 1)。实参会求值，但不设种子。重置序列见[第 5.4 节](#54-随机序列) |
+| `sampleRate` | 0.4 起只读的全局 Number，值为本次编译的音频采样率（Hz），默认 48000，可选 44100 |
 | `noise(n[,seed])` | 0.4 起按序号取确定性噪声，范围为 [−1, 1)。`n` 和 `seed` 均为 0 至 9007199254740991 的整数，默认种子为 0。取该种子对应的 SplitMix64 序列第 `n+1` 个值，乘 2 再减 1。独立于 `Math.random()` 和 `!seed` |
 | `Math.abs(x)` | 绝对值 |
 | `Math.sign(x)` | 正数返回 1，负数返回 −1，保留正负零和 `NaN` |
@@ -838,14 +839,14 @@ svg "0 0 240 140" {
 
 ## 10 声音事件
 
-`!sound duration wave [begin=time];` 在根 `svg` 内的二维内容中生成一段声音。两个位置参数必填，唯一的具名参数为 `begin`，也可用属性包传入。普通函数计算波形，循环和宏可以安排多段声音。
+`!sound [track_id] duration wave [begin=time];` 在根 `svg` 内的二维内容中生成一段声音。两个位置参数时使用声轨 0，三个时首项为声轨编号（0 至 255 的整数）。可用 `const` 为编号命名。唯一的具名参数为 `begin`，也可用属性包传入。
 
 ```vela
 !vela 0.4;
 svg "0 0 40 40" {
-  const at=.5;
+  const at=.5, drum=1;
   circle 20 20 6 { animate r values="12;6" dur=160ms begin=$at; }
-  !sound 160ms $((s,n)=>.2*noise(n,42)*Math.exp(-40*s)) begin=$at;
+  !sound $drum 160ms $((s,n)=>.2*noise(n,42)*Math.exp(-40*s)) begin=$at;
 }
 ```
 
@@ -858,13 +859,15 @@ svg "0 0 40 40" {
 
 ### 10.2 波形采样
 
-采样率 `Fs` 默认 48,000 Hz，也可选 44,100 Hz。令 `Q(x)=floor(x×Fs+0.5)`，以秒为单位分别计算开始帧 `K=Q(begin)` 和长度 `N=Q(duration)`。`N` 至少为 1。事件占用全局帧区间 `[K,K+N)`。开始时间和长度独立取整，相邻事件可能重叠或相隔一帧。
+令 `Fs=sampleRate`，`Q(x)=floor(x×Fs+0.5)`，以秒为单位分别计算开始帧 `K=Q(begin)` 和长度 `N=Q(duration)`。`N` 至少为 1。事件占用全局帧区间 `[K,K+N)`。开始时间和长度独立取整，相邻事件可能重叠或相隔一帧。
 
 字段从左到右求值。声明处按 `n=0…N−1` 的顺序调用 `wave(s,n)`，`s=n/Fs` 是片段内的局部秒数。返回有限数或 `[左,右]` 两个有限数，整个事件须保持同一形式。每帧立即复制为有限 float32 值。视觉回调的 `t` 是归一化时间，声音与画面可[共用一张节拍表](../examples/beats.vela)，把 `t` 乘以动画秒数即可得到相应偏移量。
 
 波形函数遵循现有闭包与副作用规则。只输出 SVG 也执行声音采样。更改采样率会改变调用次数，写入外层变量或使用 `Math.random()` 可能影响后面的画面。需要可重复的噪声时可用 `noise(n,seed)`。
 
 ### 10.3 混音
+
+所有声轨共享时间轴，默认混合全部事件。选轨只影响参与混音的事件，保留所有事件的求值、采样和原始顺序。各轨长度统一到全部声音事件中的最晚结束帧，未使用的声轨为静音。峰值检查只针对选中的混音。
 
 音轨第 0 帧对应 SVG 的 0 秒，空白区间填静音。单个数值等量送入左右声道。按事件提交顺序用 binary64 逐声道累加，单个声源可以超出 `[-1,1]`。转为最终 float32 前检查混音峰值，默认超出 `[-1,1]` 报 `E_AUDIO_CLIP`，选择 `clip=hard` 时截到边界并统计受影响的帧。WAV 导出将每个样本 `x` 量化为 `floor(x×32768+0.5)`，限制在 `[-32768,32767]`。
 
@@ -875,7 +878,7 @@ svg "0 0 40 40" {
 ```ebnf
 file       = "!vela" ( "0.4" | "0.3" | "0.2" ) ";" ( { visual } | "!raw-svg" string ";" ) ;
 visual     = statement | element | special | macro | space | setting | timeline | sound ;
-sound      = "!sound" value value { attribute | spread } ";" ;
+sound      = "!sound" [ value ] value value { attribute | spread } ";" ;
 timeline   = "!timeline" { attribute | spread } block ;
 space      = "!space3d" block ;
 setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )

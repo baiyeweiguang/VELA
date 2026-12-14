@@ -47,7 +47,8 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 | `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000000000 --max-allocation 30000000000 -o build/west-lake.html` | 湖心晚照，24 秒 |
 
 - `--start` 与 `--duration` 仅用于 WAV 和 HTML，单位为秒。起点默认为 0。音频按原时间轴上的两个端点取整，超出区间的部分裁去，不足时补静音。完整资产始终从 0 开始，保留开头的静音。
-- `--sample-rate` 取 `48000`（默认）或 `44100`。`--clip error`（默认）在最终峰值超过 1 时报错，`--clip hard` 将波形截到 `[-1,1]`。`-O1` 和 `-O2` 可加速纯数值波形并复用重复采样结果。
+- `--track ID` 只混合指定声轨（0–255），可重复指定，默认混合全部。各轨保留相同的起点和总时长。`viaduct.vela` 的 0 轨是轮轨声，1 轨是汽笛声。
+- `--sample-rate` 取 `48000`（默认）或 `44100`，源码用 `sampleRate` 读取。`--clip error`（默认）在最终峰值超过 1 时报错，`--clip hard` 将波形截到 `[-1,1]`。`-O1` 和 `-O2` 可加速纯数值波形并复用重复采样结果。
 - 播放器支持暂停、跳转、重播、静音、音量和循环。有声音时，播放器根据浏览器提供的音频输出时间戳定位 SMIL 和 CSS 动画。浏览器不支持输出时间戳时，使用音频上下文时钟。HTML 不支持脚本、超链接、交互事件、外部资源、`foreignObject` 和 `!raw-svg`，这些作品可用 `--format assets` 导出。
 
 ## 编译三维图形
@@ -162,7 +163,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 
 运行错误的 `bindings` 最多列出 12 个可见数值绑定，便于查看循环索引、几何参数等。非有限数用字符串表示。动画错误可含 `attribute`、从 0 开始的 `keyframe`、总数 `keyframe_count` 及回调失败时的归一化时间 `keyframe_time`。路径错误的 `subpath` 和 `segment` 从 1 开始，移动命令也占一段。`coordinate` 是出错分量，`value_offset` 是当前路径字符串内的字符偏移。三维采样的 `frame` 从 0 开始。
 
-声音诊断中的 `event_index`、`sample_index`、`global_frame` 和 `channel` 分别表示事件序号、片段内采样序号、全局音频帧和声道，从 0 开始。`sample_time` 是片段内的秒数。
+声音诊断中的 `track`、`event_index`、`sample_index`、`global_frame` 和 `channel` 分别表示声轨、事件序号、片段内采样序号、全局音频帧和声道，从 0 开始。`sample_time` 是片段内的秒数。
 
 ## 渲染、差异检测与源码反查
 
@@ -239,7 +240,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | 字段 | 含义 |
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和 SVG 的摘要、SVG 字节数 |
-| `audio` | 采样率、声道数、事件来源、起始帧和帧数、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数 |
+| `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数 |
 | `strict_svg` | 是否启用全局 SVG 语义检查 |
 | `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
 | `budget_used` | 累计步数、估算分配字节数、节点计数、最终 SVG 字节数和声音事件、采样、混音帧数 |
@@ -303,7 +304,7 @@ python -m vela compile small.vela -o small.svg
 
 | 调用 | 含义 |
 | --- | --- |
-| `media = compile_media(source, audio=AudioOptions())` | 编译选项与 `Compiler` 相同。音频默认值为 `sample_rate=48000, channels=2, clip="error"` |
+| `media = compile_media(source, audio=AudioOptions())` | 音频默认值为 `sample_rate=48000, channels=2, clip="error", tracks=()`。`AudioOptions(tracks=(1, 2))` 只混合 1、2 轨 |
 | `export_assets(media, path)` | 使用 `path` 作为文件名前缀 |
 | `export_wav(media, path, start=0, duration=None)` | 写入 WAV，可选取片段 |
 | `export_html(media, path, start=0, duration=None)` | 写入离线 HTML，可选取片段 |

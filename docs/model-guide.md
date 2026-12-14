@@ -12,13 +12,13 @@ Unquoted $name or $(expr). Avoid duplicate attributes via ...({...pen,stroke:"bl
 ```vela
 !vela 0.4;
 macro hit(x,b){
-  circle $x 10 5 { animate r values="9;5" begin=$b dur=.2s; }
-  !sound .2s $(s=>.2*Math.exp(-30*s)*Math.sin(2765*s)) begin=$b;
+  circle $x 10 5{animate r values="9;5" begin=$b dur=.2s;}
+  !sound .2s $(s=>(.2-s)*Math.sin(2765*s)) begin=$b;
 }
-svg "0 0 80 20"{for(const i of [0,1,2]){hit(10+25*i,i*.3);}}
+svg "0 0 60 20"{hit(10,0);hit(50,.3);}
 ```
 
-In svg outside repeating timelines, `!sound duration $fn [begin=time];` samples fn(localSeconds,index) immediately. Seconds or s/ms. Absolute begin inherits !timeline begin or 0. Return number or [L,R]. Deterministic noise(index,seed=0).
+In svg outside repeating timelines, `!sound [track_id] duration $fn [begin=time];` immediately samples fn(localSeconds,index) → number or [L,R]. Track 0–255 defaults to 0. Times in s/ms. Absolute begin inherits !timeline begin or 0. sampleRate (Hz), deterministic noise(index,seed=0).
 
 JS const/let, arrays, objects, destructuring, spread, functions, arrows, recursion, if, switch, loops, for...of, typeof, ?., ??, bitwise. Functions compute. Macros emit. No imports, prototypes, regex or host APIs.
 

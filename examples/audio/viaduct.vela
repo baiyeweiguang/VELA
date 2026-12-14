@@ -202,18 +202,19 @@ svg $([0,0,1200,760]) width=1200 height=760 {
 
   const {sin,exp,PI,min}=Math;
   const tau=2*PI;
+  const rolling=0, horn=1;
   for(let i=0;i<turns*2;i++){
     const at=i*turn/2, a=.67+.27*sin(tau*(at+3)/period);
-    !sound 175ms $((s,n)=>{
+    !sound $rolling 175ms $((s,n)=>{
       const r=sin(tau*(103*s-64*s*s))+.55*sin(1440*s);
       const x=.26*r*exp(-34*s)+.14*noise(n,i)*exp(-49*s);
       return a*min(1,s*800)*x;
     }) begin=$at;
-    !sound 95ms $((s,n)=>a*min(1,s*900)*exp(-53*s)
+    !sound $rolling 95ms $((s,n)=>a*min(1,s*900)*exp(-53*s)
       *(.13*sin(1230*s)+.088*sin(2880*s)+.09*noise(n,i+99))) begin=$(at+.103);
   }
   for(const [at,d] of [[10*turn,.42],[10.7*turn,1.24]]){
-    !sound $d $((s,n)=>{
+    !sound $horn $d $((s,n)=>{
       const t=s-.0018*(1-exp(-27*s))+.00016*sin(31*s);
       const x=sin(tau*392*t)+.73*sin(tau*493*t)+.37*sin(tau*588*t)+.2*sin(tau*789*t);
       return .14*min(1,s/.08,(d-s)/.2)*(x+.04*noise(n,9));

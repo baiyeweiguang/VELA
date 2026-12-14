@@ -464,6 +464,7 @@ class Compiler(Runtime):
         self.features = parser.features
         if "audio" in self.features:
             self.globals["noise"] = Cell(Native("noise"))
+            self.globals["sampleRate"] = Cell(float(self.audio_options.sample_rate))
         if "geometry" in self.features:
             self.globals["camera"] = Cell(Native("camera"))
         else:
@@ -522,7 +523,7 @@ class Compiler(Runtime):
                 **self.audio_stats,
                 "events": [
                     {
-                        "index": event.index, "offset": event.at, "calls": event.calls,
+                        "index": event.index, "track": event.track, "offset": event.at, "calls": event.calls,
                         "start_frame": event.start, "frames": event.frames, "channels": event.channels,
                     }
                     for event in self.audio_events

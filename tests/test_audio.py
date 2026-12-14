@@ -61,6 +61,101 @@ class AudioTests(unittest.TestCase):
         media = compile_media(document("!sound 5ms $(s=>.5) begin=5ms;"), audio=AudioOptions(44100))
         self.assertEqual(samples(media.audio), [(0, 0)] * 221 + [(.5, .5)] * 221)
 
+    def test_sample_rate_matches_clock_and_optimized_waveform(self):
+        source = """!vela 0.4;
+            const duration=3/sampleRate;
+            svg data-hz=$sampleRate {
+                !sound 1 $duration $((s,i)=>[s,i/sampleRate]);
+            }"""
+        for backend in BACKENDS:
+            for rate in (48000, 44100):
+                for level in (0, 1, 2):
+                    with self.subTest(backend=backend, rate=rate, level=level):
+                        media = compile_media(source, backend=backend, optimization=level,
+                                              audio=AudioOptions(rate, tracks=(1,)))
+                        self.assertIn(f'data-hz="{rate}"'.encode(), media.svg)
+                        expected = b"".join(struct.pack("<ff", i / rate, i / rate) for i in range(3))
+                        self.assertEqual(media.audio.pcm, expected)
+                        self.assertEqual(media.manifest["audio"]["optimized_events"], int(level > 0))
+
+    def test_sample_rate_is_read_only_and_versioned(self):
+        for backend in BACKENDS:
+            self.error("sampleRate=44100;", "E_TYPE", backend=backend)
+            self.assertIn(b'x="48000"', compile_svg("!vela 0.4;svg x=$sampleRate;", backend=backend))
+            for version in ("0.2", "0.3", "0.4"):
+                source = f"!vela {version}; const sampleRate=12; svg x=$sampleRate;"
+                self.assertIn(b'x="12"', compile_svg(source, backend=backend))
+                if version != "0.4":
+                    with self.assertRaises(VelaError) as exc:
+                        compile_svg(f"!vela {version}; svg x=$sampleRate;", backend=backend)
+                    self.assertEqual(exc.exception.code, "E_NAME")
+
+    def test_track_selection_preserves_timeline_and_stereo(self):
+        source = document("""
+            const voice=2;
+            !sound .125ms $(s=>.25);
+            !timeline begin=.125ms {
+                !sound $voice .125ms $(s=>[.5,-.5]);
+                !sound 2 .125ms $(s=>.125);
+                !sound 0 .125ms $(s=>.25) ...({begin:.00025});
+            }
+        """)
+        steps = []
+        mix = compile_media(source, on_step=lambda e, _: steps.append(e))
+        self.assertEqual([e["track"] for e in steps if e["kind"] == "sound"], [0, 2, 2, 0])
+        quiet, tone, speech = [(0, 0)] * 6, [(.25, .25)] * 6, [(.625, -.375)] * 6
+        self.assertEqual(samples(mix.audio), tone + speech + tone)
+        for tracks, expected in (
+            ((0,), tone + quiet + tone), ((2, 2), quiet + speech + quiet),
+            ((2, 0), tone + speech + tone), ((255,), quiet * 3),
+        ):
+            with self.subTest(tracks=tracks):
+                media = compile_media(source, audio=AudioOptions(tracks=tracks), optimization=1)
+                self.assertEqual(media.svg, mix.svg)
+                self.assertEqual(samples(media.audio), expected)
+                info = media.manifest["audio"]
+                self.assertEqual(info["tracks"], [0, 2])
+                self.assertEqual(info["selected_tracks"], sorted(set(tracks)))
+                self.assertEqual([e["track"] for e in info["events"]], [0, 2, 2, 0])
+
+    def test_track_argument_order_and_unselected_callback_side_effects(self):
+        source = document("""
+            let i=0;
+            !sound $(i++) $(i++===1?.000125:0) $((s,n)=>++i);
+            !sound $(i===8?255:0) .125ms $(s=>i/16);
+            text { !text $i; }
+        """)
+        for backend in BACKENDS:
+            result = compile_media(source, backend=backend, audio=AudioOptions(tracks=(255,)))
+            self.assertIn(b">8</text>", result.svg)
+            self.assertEqual(samples(result.audio), [(.5, .5)] * 6)
+            self.assertEqual(result.manifest["audio"]["sample_calls"], 12)
+        err = self.error("!sound 7 1ms $(s=>1/0);", "E_AUDIO_SAMPLE", audio=AudioOptions(tracks=(0,)))
+        self.assertEqual(err.details["track"], 7)
+
+    def test_track_errors(self):
+        for track in ("-1", "256", ".5", "1ms", "voice", "$(false)", "$(1/0)", "$([2])"):
+            with self.subTest(track=track):
+                err = self.error(f"!sound {track} 1ms $(s=>0);", "E_SOUND_SYNTAX")
+                self.assertEqual(err.details["parameter"], "track")
+        self.error("!sound 1 2 3 $(s=>0);", "E_SOUND_SYNTAX")
+        self.error("!sound 1ms $(s=>0) track=1;", "E_SOUND_SYNTAX")
+        for tracks in ((-1,), (256,), (False,), (2.0,), ("1",), 1):
+            with self.subTest(tracks=tracks), self.assertRaises(ValueError):
+                AudioOptions(tracks=tracks)
+
+    def test_clip_uses_only_selected_tracks(self):
+        body = """
+            !sound 4 .125ms $(s=>.75) begin=100ms;
+            !sound 1 .125ms $(s=>.5) begin=100ms;
+            !sound 5 .125ms $(s=>-.5) begin=100ms;
+        """
+        self.assertEqual(compile_media(document(body)).manifest["audio"]["peak"], .75)
+        err = self.error(body, "E_AUDIO_CLIP", audio=AudioOptions(tracks=(1, 4)))
+        self.assertEqual(err.details["track"], 1)
+        self.assertEqual(err.details["related_events"], [0, 1])
+        self.assertEqual(err.details["global_frame"], 4800)
+
     def test_field_order_and_snapshot_at_declaration(self):
         source = document("""
             let i=0;
@@ -179,11 +274,11 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(err.details["global_frame"], 4099)
 
     def test_sparse_blocks_mix_in_commit_order_not_start_time_order(self):
-        # Sorting by start time would add .25 to -2**60 before cancellation
-        # and lose the small signal to binary64 rounding.
+        # Sorting by start time or grouping by track would add .25 to a large
+        # value before cancellation and lose the signal to binary64 rounding.
         media = compile_media(document("""
             !sound .125ms $((s,n)=>n===0?2**60:0) begin=$(8194/48000);
-            !sound .125ms $((s,n)=>n===2?-(2**60):0) begin=$(8192/48000);
+            !sound 1 .125ms $((s,n)=>n===2?-(2**60):0) begin=$(8192/48000);
             !sound .125ms $((s,n)=>n===1?.25:0) begin=$(8193/48000);
         """))
         self.assertEqual(media.audio.pcm, bytes(8194 * 8) + struct.pack("<ff", .25, .25) + bytes(5 * 8))

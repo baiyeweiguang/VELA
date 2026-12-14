@@ -23,6 +23,7 @@ from . import (
     optimize,
     serialize,
 )
+from .audio import TRACK_COUNT
 from .compiler import VERSION
 from .media import compiled_media
 from .native3d import BACKENDS
@@ -73,7 +74,8 @@ def report(exc, text, filename, level="error", as_json=False):
     if "frame" in d and "keyframe" not in d:
         print(f"  三维采样帧 {d['frame']}", file=sys.stderr)
     if "global_frame" in d:
-        print(f"  声音事件 {d['event_index']}，局部样本 {d['sample_index']}，全局帧 {d['global_frame']}",
+        print(f"  声轨 {d['track']}，声音事件 {d['event_index']}，"
+              f"局部样本 {d['sample_index']}，全局帧 {d['global_frame']}",
               file=sys.stderr)
     if d.get("bindings"):
         print("  " + "  ".join(f"{k}={v}" for k, v in d["bindings"].items()), file=sys.stderr)
@@ -101,6 +103,8 @@ def arguments(argv):
             p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
         if name in builds:
             p.add_argument("--sample-rate", type=int, choices=(44100, 48000), default=48000)
+            p.add_argument("--track", type=int, action="append", default=[], metavar="ID",
+                           help=f"只混合指定声轨（0–{TRACK_COUNT - 1}），可重复指定，默认混合全部")
             p.add_argument("--clip", choices=("error", "hard"), default="error",
                            help="混音超幅时出错或硬削波")
             p.add_argument("--strict-refs", action="store_true")
@@ -173,6 +177,8 @@ def arguments(argv):
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--live", action="store_true", help="实际发送 API 请求，默认 dry-run")
     args = cli.parse_args(argv)
+    if args.command in builds and any(not 0 <= t < TRACK_COUNT for t in args.track):
+        cli.error(f"--track 需要 0 到 {TRACK_COUNT - 1} 的整数")
     if args.command in ("render", "diff") and args.report == "-" and args.output in (None, "-"):
         cli.error("PNG 和 JSON 不能同时写入标准输出")
     if args.command == "diff" and len(args.time) != (1 if args.against else 2):
@@ -254,7 +260,7 @@ def build(args, text, filename):
         backend=args.backend,
         backend3d=args.backend3d,
         seed=args.seed,
-        audio=AudioOptions(sample_rate=args.sample_rate, clip=args.clip),
+        audio=AudioOptions(sample_rate=args.sample_rate, clip=args.clip, tracks=tuple(args.track)),
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
         on_step=step if args.command == "steps" else None,
     )

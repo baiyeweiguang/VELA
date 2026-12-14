@@ -169,13 +169,23 @@ class Search:
         return self.text, self.report
 
 
+def _same_audio(a, b):
+    # The full mix can be identical even if the individual tracks changed.
+    if a.audio != b.audio or len(a.audio_events) != len(b.audio_events):
+        return False
+    return all(
+        (x.track, x.start, x.channels, x.pcm) == (y.track, y.start, y.channels, y.pcm)
+        for x, y in zip(a.audio_events, b.audio_events)
+    )
+
+
 def optimize(source, encoding="o200k_base", *, report=None, seed=None):
     count, _ = tokenizer(encoding)
     vm = Compiler(source, seed=seed)
     output = vm.compile()
     compact = format_source(source, compact=True)
     check = Compiler(compact, seed=vm.seed)
-    if check.compile() != output or check.audio != vm.audio:
+    if check.compile() != output or not _same_audio(check, vm):
         raise VelaError(0, "格式化改变了输出", "E_XML")
     baseline = min([source, compact], key=count)
     if vm.opaque or not static(Parser(source).parse()):

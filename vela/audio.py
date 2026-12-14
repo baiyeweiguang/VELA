@@ -12,12 +12,15 @@ from fractions import Fraction
 from .model import VelaError
 from .values import DECIMAL, splitmix64
 
+TRACK_COUNT = 256
+
 
 @dataclass(frozen=True)
 class AudioOptions:
     sample_rate: int = 48_000
     channels: int = 2
     clip: str = "error"
+    tracks: tuple[int, ...] = ()  # Empty selects the full mix.
 
     def __post_init__(self):
         if type(self.sample_rate) is not int or self.sample_rate not in (44_100, 48_000):
@@ -26,6 +29,11 @@ class AudioOptions:
             raise ValueError("channels 需要 2")
         if self.clip not in ("error", "hard"):
             raise ValueError("clip 需要 error 或 hard")
+        if not isinstance(self.tracks, (tuple, list)) or any(
+            type(t) is not int or not 0 <= t < TRACK_COUNT for t in self.tracks
+        ):
+            raise ValueError(f"tracks 需要 0 到 {TRACK_COUNT - 1} 的整数序列")
+        object.__setattr__(self, "tracks", tuple(sorted(set(self.tracks))))
 
 
 @dataclass(frozen=True)
@@ -49,6 +57,7 @@ class AudioBuffer:
 class AudioEvent:
     index: int
     at: int
+    track: int
     start: int
     frames: int
     channels: int
@@ -110,6 +119,18 @@ def _frame(vm, value, at, name, inherited=False):
     raise exc
 
 
+def _track_id(vm, value, at):
+    if isinstance(value, str):
+        vm.charge(at, 1 + len(value) // 64)
+        if DECIMAL.fullmatch(value):
+            value = float(value)
+    if isinstance(value, float) and value.is_integer() and 0 <= value < TRACK_COUNT:
+        return int(value)
+    exc = VelaError(at, f"声轨编号需要 0 到 {TRACK_COUNT - 1} 的整数", "E_SOUND_SYNTAX")
+    exc.details["parameter"] = "track"
+    raise exc
+
+
 def _parameters(vm, stmt, env, timeline):
     positional = []
     begin = None
@@ -122,8 +143,9 @@ def _parameters(vm, stmt, env, timeline):
             exc = key.error("!sound 只接受一个具名参数 begin", "E_SOUND_SYNTAX")
             exc.details["parameter"] = key.value
             raise exc
-    if len(positional) != 2:
-        raise VelaError(stmt.at, "!sound 需要时长和波形函数两个位置参数", "E_SOUND_SYNTAX")
+    if len(positional) not in (2, 3):
+        raise VelaError(stmt.at, "!sound 需要 [声轨编号] 时长 波形函数", "E_SOUND_SYNTAX")
+    track = _track_id(vm, *positional[0]) if len(positional) == 3 else 0
     start = _frame(vm, *begin, "begin") if begin else 0
     if timeline:
         for attr in timeline.defaults:
@@ -135,10 +157,10 @@ def _parameters(vm, stmt, env, timeline):
                 exc = VelaError(attr.offset, "声音不继承重复或结束条件，请用循环排列声音", "E_AUDIO_TIMING")
                 exc.details["parameter"] = attr.name
                 raise exc
-    (duration, at), (fn, wave_at) = positional
+    (duration, at), (fn, wave_at) = positional[-2:]
     if not vm.is_callable(fn):
-        raise VelaError(wave_at, "!sound 的第二个参数需要波形函数", "E_AUDIO_SAMPLE")
-    return start, _frame(vm, duration, at, "duration"), fn
+        raise VelaError(wave_at, "!sound 的最后一个位置参数需要波形函数", "E_AUDIO_SAMPLE")
+    return track, start, _frame(vm, duration, at, "duration"), fn
 
 
 def _append(pcm, value, at, channel):
@@ -182,9 +204,10 @@ def _sample(vm, fn, frames, rate, at):
 def emit_sound(vm, stmt, env, sink):
     """The event is local to this batch, even for macros with no XML nodes."""
     at, index = stmt.at, vm.audio_event_count
+    track = None
     start = 0
     try:
-        start, frames, fn = _parameters(vm, stmt, env, sink.timeline)
+        track, start, frames, fn = _parameters(vm, stmt, env, sink.timeline)
         if index + 1 > vm.limits.audio_events:
             raise vm.exceeded(at, "audio_events", index + 1)
         if start + frames > vm.limits.audio_frames:
@@ -199,13 +222,15 @@ def emit_sound(vm, stmt, env, sink):
         channels, pcm = _sample(vm, fn, frames, vm.audio_options.sample_rate, at)
     except VelaError as exc:
         exc.details["event_index"] = index
+        if track is not None:
+            exc.details["track"] = track
         if "sample_index" in exc.details:
             exc.details["global_frame"] = start + exc.details["sample_index"]
         raise
-    event = AudioEvent(index, at, start, frames, channels, pcm, tuple(vm.stack))
+    event = AudioEvent(index, at, track, start, frames, channels, pcm, tuple(vm.stack))
     sink.events.append(event)
     vm.event(
-        "sound", "!sound", at, event_index=index, start_frame=start,
+        "sound", "!sound", at, event_index=index, track=track, start_frame=start,
         frames=frames, channels=channels, calls=event.calls, status="sampled",
     )
 
@@ -222,7 +247,7 @@ def _clip_error(events, position, peak, rate):
     exc.origin = ("!sound", event.at)
     sample = frame - event.start
     exc.details.update(
-        event_index=event.index, sample_index=sample, sample_time=sample / rate,
+        event_index=event.index, track=event.track, sample_index=sample, sample_time=sample / rate,
         global_frame=frame, channel=channel, peak=peak,
         related_events=[e.index for e in active[-12:]],
     )
@@ -237,7 +262,7 @@ def _mix_charge(vm, event, steps, size=0):
         vm.charge(event.at, steps, size)
     except VelaError as exc:
         exc.stack, exc.origin = event.calls, ("!sound", event.at)
-        exc.details["event_index"] = event.index
+        exc.details.update(event_index=event.index, track=event.track)
         raise
 
 
@@ -247,18 +272,24 @@ def mix_audio(vm, events):
     stats = vm.audio_stats
     stats.update(
         sample_rate=options.sample_rate, channels=options.channels, clip=options.clip,
+        tracks=sorted({e.track for e in events}), selected_tracks=list(options.tracks) or None,
         event_count=len(events), sample_calls=vm.audio_sample_count, frames=0,
         pcm_bytes=0, pcm_sha256=None, peak=0.0, clipped_frames=0,
     )
     if not events:
         return None
+    # All tracks share the full timeline. Selection affects mixing only, never
+    # callback side effects, sample clocks or the order of floating-point sums.
     last = max(events, key=lambda e: e.start + e.frames)
     frames = last.start + last.frames
+    selected = set(options.tracks)
     # One float32 output plus its frozen byte copy. Bin events in commit order
     # so sparse timelines never need a full-length binary64 accumulator.
     _mix_charge(vm, last, frames, frames * 16)
     blocks = {}
     for event in events:
+        if selected and event.track not in selected:
+            continue
         first = event.start // _BLOCK
         end = (event.start + event.frames - 1) // _BLOCK + 1
         _mix_charge(vm, event, 0, (end - first) * 8)
@@ -298,7 +329,7 @@ def mix_audio(vm, events):
                     block[i + 1] = max(-1, min(1, block[i + 1]))
         samples[2 * first : 2 * stop] = array("f", block)
     if peak > 1 and options.clip == "error":
-        raise _clip_error(events, position, peak, options.sample_rate)
+        raise _clip_error(blocks[position // (2 * _BLOCK)], position, peak, options.sample_rate)
     if sys.byteorder == "big":
         samples.byteswap()
     pcm = samples.tobytes()

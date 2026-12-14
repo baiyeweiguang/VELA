@@ -101,11 +101,12 @@ class IntegrationTests(unittest.TestCase):
             compact = optimize(PROGRAM)
             self.assertEqual(compact, format_source(PROGRAM, compact=True))
             self.assertEqual(compile_media(compact).audio, compile_media(PROGRAM).audio)
-            with (
-                patch("vela.optimizer.format_source", return_value=PROGRAM.replace(".125", ".25")),
-                self.assertRaisesRegex(VelaError, "格式化改变了输出"),
-            ):
-                optimize(PROGRAM)
+            for changed in (PROGRAM.replace(".125", ".25"), PROGRAM.replace("!sound ", "!sound 2 ")):
+                with (
+                    patch("vela.optimizer.format_source", return_value=changed),
+                    self.assertRaisesRegex(VelaError, "格式化改变了输出"),
+                ):
+                    optimize(PROGRAM)
 
     def test_panel_control_flow_keeps_emitted_sound_within_the_scene(self):
         for jump in ("return", "break", "continue"):
@@ -217,6 +218,24 @@ class MediaCliTests(unittest.TestCase):
             self.assertEqual(manifest["timing"]["kind"], "static")
             self.assertEqual(manifest["export"]["audio_frames"], 48)
             self.assertEqual(manifest["export"]["files"][fmt]["bytes"], path.stat().st_size)
+
+    def test_export_selected_tracks(self):
+        self.src.write_text("""!vela 0.4; svg {
+            !sound $(44/sampleRate) $(s=>.25);
+            !sound 1 1ms $(s=>[.5,-.5]);
+            !sound 2 1ms $(s=>.25) begin=1ms;
+        }""", encoding="utf-8")
+        path = self.root / "tracks.wav"
+        self.run_command("export", "-o", path, "--sample-rate", 44100, "--track", 1,
+                         "--track", 0, "--track", 1, "--manifest", self.manifest)
+        with wave.open(str(path)) as wav:
+            self.assertEqual(wav.getnframes(), 88)
+            self.assertEqual(wav.readframes(88), b"\x00\x60\x00\xe0" * 44 + bytes(44 * 4))
+        info = json.loads(self.manifest.read_bytes())["audio"]
+        self.assertEqual(info["selected_tracks"], [0, 1])
+        for value in ("-1", "256", "2.5", "voice"):
+            with self.subTest(value=value), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                main(["export", str(self.src), "-o", str(path), "--track", value])
 
     def test_stdout_manifest_counts_utf8_bytes_before_publish(self):
         wav = self.root / "声音.wav"
