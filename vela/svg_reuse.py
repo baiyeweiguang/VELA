@@ -62,7 +62,12 @@ def static_scene(vm, root):
             lower = v.lower()
             if "var(" in lower or "\\" in v:
                 return False
-            if "url(" in lower and not _URL.fullmatch(v):
+            if "url(" in lower:
+                if not _URL.fullmatch(v):
+                    return False
+            # A generated <use> becomes the nearest paint context, even for
+            # descendants of an authored <use>. Ignore IDs inside local URLs.
+            elif k in ("fill", "stroke") and ("context-fill" in lower or "context-stroke" in lower):
                 return False
     return True
 

@@ -17,8 +17,8 @@ from vela.preview import SourceMap, inspect_frames
 from .test_preview import AVAILABLE
 from .test_space import document
 
-PORTABLE = dict(optimization=1, optimize_2d=True)
-CHROMIUM = dict(optimization=2, optimize_2d=True, svg_target="chromium")
+PORTABLE = {"optimization": 1, "optimize_2d": True}
+CHROMIUM = {"optimization": 2, "optimize_2d": True, "svg_target": "chromium"}
 
 CURVE = "M1 2C9.3 15.1 24.9 12.33 42.3 4.7S78.1 17.4 95.1 3.8"
 PAINT = "stroke=#db8041 stroke-linecap=round stroke-width=1.5 fill=none"
@@ -46,6 +46,24 @@ LAYERS = """for(let i=0;i<60;i++){
   }
 }"""
 STYLES = "for(let i=0;i<140;i++){circle $(i) 5 6 " + PAINT + " opacity=$(i/140);}"
+CONTEXT = """!vela 0.3;
+svg "0 0 100 100" {
+  g display=none {
+    g id=field fill=blue {
+      for(let i=0;i<80;i++){
+        g transform=$(`translate(${5+i%10*10} ${5+Math.floor(i/10)*10})`) {
+          circle 0 0 4 fill=context-fill;
+          circle 0 0 1 fill=white;
+        }
+      }
+    }
+  }
+  use #field fill=red;
+}"""
+CONTEXT_STROKE = TILES.replace("#183e45", "context-stroke").replace(
+    'svg "0 0 100 100"', 'svg "0 0 100 100" stroke=blue'
+)
+CONTEXT_LAYERS = document(LAYERS.replace("stroke=#9a2031", "stroke=context-fill"))
 
 
 def packed(svg):
@@ -192,6 +210,28 @@ class ReuseTests(unittest.TestCase):
         opaque = '!vela 0.3;!raw-svg "<svg/>";'
         self.assertEqual(compile_svg(opaque, **CHROMIUM), b"<svg/>")
 
+    def test_context_paint_preserves_authored_uses(self):
+        for src in (
+            CONTEXT,
+            CONTEXT_STROKE,
+            CONTEXT.replace("context-fill", '" Context-Stroke "'),
+            CONTEXT.replace("fill=context-fill", "stroke=context-stroke"),
+            CONTEXT.replace("context-fill", '"/*paint*/context-fill"'),
+            CONTEXT_LAYERS,
+            document(PATHS + "rect 0 0 1 1 stroke=context-stroke;"),
+        ):
+            original = compile_svg(src)
+            for opts in (PORTABLE, {**PORTABLE, "optimization": 2}, CHROMIUM):
+                with self.subTest(src=src[:80], opts=opts):
+                    vm = Compiler(src, strict_refs=True, strict_svg=True, **opts)
+                    self.assertEqual(vm.compile(), original)
+                    self.assertEqual(vm.svg_stats["reuse_bytes_saved"], 0)
+
+        # A local paint server's name does not make its colour contextual.
+        src = TILES.replace("circle 0 0 1 id=ra;", "linearGradient id=context-fill;")
+        _, _, stats = self.optimized(src.replace("#183e45", '"url(#context-fill)"'))
+        self.assertEqual(stats["group_uses"], 80)
+
     def test_gzip_rejection_is_atomic(self):
         # Repeated identical markup compresses well. This gzip regression
         # must leave the live nodes, counters and ID table untouched.
@@ -242,6 +282,28 @@ class ReuseTests(unittest.TestCase):
             self.assertEqual(info["svg_optimization"]["group_uses"], 80)
             last = max(Path(folder).glob("[0-9]*.svg"))
             self.assertEqual(last.read_bytes(), compile_svg(TILES, **PORTABLE))
+
+    @unittest.skipUnless(AVAILABLE, "optional render dependencies and system Chromium")
+    def test_context_paint_pixels(self):
+        from PIL import Image
+
+        # The outer use supplies red. Introducing a use inside #field would supply blue.
+        for source, opts in (
+            (CONTEXT, PORTABLE),
+            (CONTEXT_STROKE, PORTABLE),
+            (CONTEXT_LAYERS, CHROMIUM),
+        ):
+            with self.subTest(source=source[:80], opts=opts):
+                base = Compiler(source)
+                reference, _ = inspect_frames(base, base.compile(), [0], width=300, probe=0)
+                if source == CONTEXT:
+                    with Image.open(io.BytesIO(reference)) as image:
+                        self.assertEqual(image.convert("RGBA").getpixel((20, 15)), (255, 0, 0, 255))
+                vm = Compiler(source, **opts)
+                _, report = inspect_frames(
+                    vm, vm.compile(), [0], width=300, reference=reference, probe=0
+                )
+                self.assertEqual(report["changed_pixels"], 0)
 
     @unittest.skipUnless(AVAILABLE, "optional render dependencies and system Chromium")
     def test_pixels(self):

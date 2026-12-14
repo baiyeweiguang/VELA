@@ -108,7 +108,7 @@ Python 接口可写 `compile_svg(source, optimization=2, visual_error=0.15, opti
 
 编译器仅在 SVG 字节数减少且 gzip（级别 9）体积不增加时采用复用方案。可在 `--manifest` 的 `svg_optimization` 中查看复用次数和节省的字节数。
 
-含动画、脚本或已有样式表的文档会跳过结构复用。页面依赖外部 CSS 或原有 DOM 结构时，请使用 `-O0`。
+含动画、脚本或已有样式表的文档会跳过结构复用。若 `fill` 或 `stroke` 使用 `context-fill` 或 `context-stroke`，整个文档也会跳过结构复用，避免新增的 `<use>` 改变取色来源。页面依赖外部 CSS 或原有 DOM 结构时，请使用 `-O0`。
 
 ## 命令行与诊断
 
