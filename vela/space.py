@@ -221,28 +221,34 @@ class Scene:
             camera = camera.orbit(self.orbit.degrees(i))
         return camera, lens
 
+    def bind_track(self, vm, fn, at):
+        clock = self.orbit or self.timeline
+        return vm.bind_callback(fn, at, clock.samples + 1 if clock else 0)
+
     def configure(self, vm, name, args, attrs, at):
         if self.started:
             raise invalid(at, f"{name} 必须先于三维图元")
         if name in self.seen:
             raise invalid(at, f"同一 !space3d 重复声明 {name}")
         self.seen.add(name)
-        dynamic = any(vm.is_callable(v) for v in (*args, *attrs.values()))
-        if dynamic and name == "!orbit":
+        callbacks = [v for v in (*args, *attrs.values()) if vm.is_callable(v)]
+        if callbacks and name == "!orbit":
             raise invalid(at, "!orbit 接受固定角度，任意轨迹请使用 !camera 函数")
-        if not dynamic:
+        if not callbacks:
             self.set_values(name, args, attrs, at)
             if name == "!camera":
                 self.camera = replace(self.camera, calls=tuple(vm.stack))
             return
         field = {"!camera": "camera", "!intrinsic": "lens", "!light": "light"}[name]
+        # A second callback could mutate the first one's captures between frames.
+        call = self.bind_track(vm, callbacks[0], at) if len(callbacks) == 1 else None
 
         # A callback may reuse one array for all samples. Snapshot its return
         # before evaluating the next field or advancing the clock.
         def pose(i, params):
             def get(v):
                 if vm.is_callable(v):
-                    v = vm.call(v, params, at)
+                    v = call(params) if call else vm.call(v, params, at)
                 if isinstance(v, list):
                     if len(v) not in (3, 6):
                         raise invalid(at, "三维采样只接受三分量向量或六分量相机")

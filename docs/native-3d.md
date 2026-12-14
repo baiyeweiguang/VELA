@@ -12,7 +12,7 @@ python -m pip install ./native
 python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
-第二条命令从源代码构建扩展。当前源码对应 `vela-svg-native` 0.3.0，三维接口版本为 5，计算虚拟机接口版本为 2。升级时请在同一环境重新安装 `./native`。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
+第二条命令从源代码构建扩展。当前源码对应 `vela-svg-native` 0.3.1，三维接口版本为 5，计算虚拟机接口版本为 2。升级时请在同一环境重新安装 `./native`。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
 
 源码构建需要 Python 开发头文件、CMake 3.18 以上版本和支持 C++20 的编译器与标准库。pip 的隔离构建会安装 scikit-build-core 和 pybind11，并按需安装 CMake 与 Ninja。
 
@@ -23,6 +23,8 @@ python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orb
 | macOS Apple Silicon / Intel | 安装近期的 Xcode Command Line Tools。确保 Python 与编译目标架构一致。 |
 
 查看 `orbit.json` 中的 `vm.used` 和 `backend3d.used`。两者都为 `cpp` 时，这次编译使用了两个原生模块。纯二维程序的 `backend3d.used` 为 `null`。
+
+使用 C++ 计算后端时，`vm.version` 给出已加载的扩展版本。`vm.capabilities.numeric_call` 表示普通函数调用能否进入数值引擎，`vm.capabilities.sincos` 表示是否提供原生正弦和余弦计算。旧扩展仍可运行，升级到 0.3.1 可获得这两项加速。能力标记在 `-O0` 下也会显示，实际命中情况见[数值计算优化](usage.md#数值计算优化)。
 
 ## 选择后端
 

@@ -18,6 +18,7 @@ from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaE
 from .motion import Timeline, make_element, timeline
 from .native3d import Backend3D
 from .nativevm import execution, select_backend
+from .numeric import try_call
 from .parser import FEATURES, VERSION, Parser
 from .projection import render
 from .references import References
@@ -116,6 +117,10 @@ class Compiler(Runtime):
         self.audio = None
         self.audio_events = []
         self.audio_event_count = self.audio_sample_count = 0
+        self.numeric_cache = {}
+        self.numeric_stats = {"batches": 0, "calls": 0}
+        if optimization and cancel is None and on_step is None:
+            self.numeric_call = try_call
         self.audio_cache = {}
         self.audio_stats = {"cache_hits": 0, "optimized_events": 0}
         self.svg_target = svg_target
@@ -501,6 +506,7 @@ class Compiler(Runtime):
                 raise self.exceeded(len(self.source), "output", len(output))
             self.audio = mix_audio(self, self.audio_events)
             self.audio_cache.clear()
+            self.numeric_cache.clear()
             self.event("document", "", len(self.source))
             return output
         except RecursionError:
@@ -519,6 +525,7 @@ class Compiler(Runtime):
                 stack.extend(reversed(node.children))
         return {
             "syntax": self.version,
+            "numeric": self.numeric_stats.copy(),
             "audio": {
                 **self.audio_stats,
                 "events": [

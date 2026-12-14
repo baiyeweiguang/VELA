@@ -174,12 +174,12 @@ def _append(pcm, value, at, channel):
 
 
 def _sample(vm, fn, frames, rate, at):
+    plan = None
     if vm.optimization:
         from . import audio_kernel
 
-        result = audio_kernel.try_sample(vm, fn, frames, rate, at)
-        if result is not None:
-            return result
+        plan = audio_kernel.prepare(vm, fn)
+        before = vm.steps, vm.allocated
     pcm = array("f")
     channels = 0
     for n in range(frames):
@@ -198,6 +198,12 @@ def _sample(vm, fn, frames, rate, at):
         except VelaError as exc:
             exc.details.update(sample_index=n, sample_time=n / rate)
             raise
+        if not n and plan is not None:
+            # Frame zero is committed once, including any nested VM calls.
+            # If the numeric tail declines, continue here at frame one.
+            rendered = audio_kernel.try_sample(vm, plan, frames, rate, at, pcm, before)
+            if rendered is not None:
+                return channels, rendered
     return channels, pcm
 
 

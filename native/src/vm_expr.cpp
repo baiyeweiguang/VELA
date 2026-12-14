@@ -275,6 +275,17 @@ py::object Machine::eval(py::handle node, py::handle env, py::handle sink) {
             auto params = stack.pop();
             auto fn = stack.pop();
             auto receiver = stack.pop();
+            // None retires only this closure. Another closure at the same call
+            // site (even with the same body) may still be eligible.
+            if (!numeric_call.is_none() &&
+                Py_TYPE(fn.ptr()) == reinterpret_cast<PyTypeObject*>(closure_type.ptr()) &&
+                !py::getattr(fn, numeric_key, unset).is_none()) {
+                auto result = numeric_call(vm, fn, params, at);
+                if (!result.is_none()) {
+                    stack.push(std::move(result));
+                    break;
+                }
+            }
             stack.push(call(fn, params, at, receiver, arg.ptr() == Py_True ? sink : py::none()));
             break;
         }

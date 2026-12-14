@@ -2,6 +2,7 @@
 
 import importlib.util
 import unittest
+from unittest.mock import patch
 
 from vela import Compiler, Limits, VelaError
 
@@ -62,6 +63,34 @@ class AudioKernelTests(unittest.TestCase):
         """, 2)
         self.assertNotEqual(events[0].pcm.tobytes(), events[1].pcm.tobytes())
 
+    def test_fallback_counts_nested_calls_once(self):
+        # The conditional keeps the warm-up event on the VM. In the second
+        # event the string forces fallback only after the first sample.
+        source = """!vela 0.4; svg {
+            const half=x=>x*.5, a=[.1,".2"];
+            !sound $(WARM/sampleRate) $((s,i)=>half(i%2 ? .1 : 0));
+            let hits=0;
+            !sound $(2/sampleRate) $((s,i)=>{ hits+=1; return half(a[i]); });
+            circle $hits 0 1;
+        }"""
+
+        def render(src, backend, level):
+            vm = Compiler(src, backend=backend, optimization=level, seed=42)
+            svg = vm.compile()
+            report = vm.manifest(svg)
+            self.assertEqual(report["audio"]["optimized_events"], 0)
+            return report["numeric"], report["budget_used"], svg, vm.audio.pcm
+
+        for backend in BACKENDS:
+            for level in (1, 2):
+                # Exercise a helper entering, starting and reusing its plan.
+                for warm in (4, 5, 6):
+                    with self.subTest(backend=backend, level=level, warm=warm):
+                        src = source.replace("WARM", str(warm))
+                        with patch("vela.audio_kernel.try_sample", return_value=None):
+                            direct = render(src, backend, level)
+                        self.assertEqual(render(src, backend, level), direct)
+
     def test_dynamic_dispatch_and_side_effects_use_reference_path(self):
         self.compare("""
             let i=0;
@@ -71,7 +100,7 @@ class AudioKernelTests(unittest.TestCase):
             const f=x=>tick()*.0001;
             !sound 1ms $f;
             !sound 1ms $(s=>.1*random());
-            !sound 1ms $(s=>data[0]);
+            !sound 1ms $(s=>{data[0]=s;return data[0];});
             !sound 1ms $(s=>s?1e-4:0);
             g {const Math={sin:tick}; !sound 1ms $(s=>Math.sin(s)*.0001);}
             circle $i 4 2;

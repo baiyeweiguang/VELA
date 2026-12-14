@@ -177,12 +177,13 @@ def transform_value(vm, value, at):
 def transforms(vm, scene, parent, value, at):
     """Capture local and absolute poses once. Constant tracks have one entry."""
     dynamic = vm.is_callable(value)
+    call = scene.bind_track(vm, value, at) if dynamic else None
     local = [] if dynamic else [value]
 
     def pose(i, args):
         base = parent[0] if len(parent) == 1 else parent[i]
-        if dynamic:
-            local.append(transform_value(vm, vm.call(value, args, at), at))
+        if call:
+            local.append(transform_value(vm, call(args), at))
         if base is not IDENTITY:
             # sample_track accounts for the world matrices. Each distinct
             # local pose has separate storage only when composition is needed.

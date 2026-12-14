@@ -26,6 +26,7 @@ endif()
 
 pybind11_add_module(_vela_nativevm MODULE NO_EXTRAS
     src/vm.cpp
+    src/vm_sincos.cpp
     src/vm_expr.cpp
     src/vm_values.cpp
     src/vm_flow.cpp

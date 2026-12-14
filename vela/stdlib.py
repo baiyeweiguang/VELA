@@ -1,4 +1,4 @@
-"""Compile-time JavaScript built-ins. All callbacks re-enter the bounded interpreter."""
+"""Compile-time JavaScript built-ins and bounded callback execution."""
 
 from __future__ import annotations
 
@@ -159,6 +159,18 @@ class Cursor:
 
 
 class Library:
+    def bind_callback(self, fn, at, count=None, *, array=False):
+        """Bind once per batch with no intervening calls to other user functions."""
+        if self.numeric_call:
+            # Short maps are cheaper directly on the native VM. Keep the
+            # existing threshold for the Python VM and animation sampling.
+            minimum = 16 if array and self.vm["used"] == "cpp" else 4
+            if count is None or count >= minimum:
+                from .numeric import bind_numeric
+
+                return bind_numeric(self, fn, at)
+        return lambda args: self.call(fn, args, at)
+
     def method(self, value, key):
         if isinstance(value, Native):
             if value is GLOBALS["Math"]:
@@ -246,6 +258,11 @@ class Library:
                 else parse_int(text, self.numeric(second, at))
             )
         if name in MATH:
+            if name in ("sin", "cos") and self.native_sincos and args:
+                angle = self.numeric(v, at)
+                if angle:  # Keep +0 and -0 distinct outside the cache.
+                    return self.native_sincos(angle)[name == "cos"]
+                return angle if name == "sin" else 1.0
             if name not in ("hypot", "min", "max"):
                 args = args[:2] if name in ("atan2", "pow", "imul") else args[:1]
             return math_call(name, [self.numeric(x, at) for x in args])
@@ -482,6 +499,7 @@ class Library:
             self.require_callback(mapper, at)
         if isinstance(source, (list, str, Collection, Cursor)):
             values = self.iterable(source, at)
+            size = len(source) if isinstance(source, (list, str)) else None
         elif nullish(source):
             raise VelaError(at, "Array.from 不能读取空值", "E_TYPE")
         else:
@@ -490,10 +508,11 @@ class Library:
             )
             self.capacity(size, at, 0)
             values = (source.get(str(i), UNDEFINED) for i in range(size))
+        call = self.bind_callback(mapper, at, size, array=True) if mapper is not UNDEFINED else None
         out = []
         for i, item in enumerate(values):
             self.capacity(i + 1, at)
-            out.append(item if mapper is UNDEFINED else self.call(mapper, [item, float(i)], at))
+            out.append(item if call is None else call([item, float(i)]))
         return out
 
     def array_items(self, receiver, mode, at):
@@ -635,6 +654,8 @@ class Library:
         self.require_callback(callback, at)
         if name == "map":
             self.capacity(n, at, n)
+        count = n - 1 if name == "reduce" and acc is UNSET else n
+        call = self.bind_callback(callback, at, count, array=True)
         result = []
         for i in range(n):
             if i < len(receiver):
@@ -647,9 +668,9 @@ class Library:
                 break
             params = [item, float(i), receiver]
             if name == "reduce":
-                acc = item if acc is UNSET else self.call(callback, [acc, *params], at)
+                acc = item if acc is UNSET else call([acc, *params])
                 continue
-            value = self.call(callback, params, at)
+            value = call(params)
             if name == "map":
                 result.append(value)
             elif name == "flatMap":
