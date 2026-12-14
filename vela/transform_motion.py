@@ -152,10 +152,11 @@ def sample_transform(vm, fn, at, clock, node):
         timing.append(Attribute("keyTimes", vm.join(times, ";", at), at))
 
     frames, commands = [], []
+    call = vm.bind_callback(fn, at, count)
     for i, t in enumerate(times):
         try:
             with vm.sampling_at(t, i, clock):
-                value = vm.call(fn, [t, float(i)], at)
+                value = call([t, float(i)])
             if isinstance(value, str):
                 vm.charge(at, len(value), 4 * len(value))
             try:

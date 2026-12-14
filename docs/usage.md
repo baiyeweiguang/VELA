@@ -95,6 +95,10 @@ python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 
 需要在画布上限定高光范围时，可将图元的[可见区域](spec.md#可见区域与-clipid)导出为裁剪路径。需要图案随表面改变透视时，平面用 `plane`，曲面用[带 UV 的网格](spec.md#98-网格贴图)。减小 `tolerance` 可提高透视贴图精度，同时会增加三角形和输出节点。先检查静态映射，再增加姿态采样密度。
 
+## 数值计算优化
+
+`-O1` 和 `-O2` 自动加速重复调用的数值函数、数组回调、动画和音频采样，支持定长循环、数值查表和标量递推。`-O0` 使用原始执行路径。`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数。
+
 ## 压缩 SVG 动画
 
 `compile`、`export`、`check`、`steps`、`render` 和 `diff` 可用 `-O` 选择 SVG 输出优化级别。Python 和 C++ 后端共用这一步。要压缩 VELA 源码的 Token 数，见[精确优化](#精确优化)。

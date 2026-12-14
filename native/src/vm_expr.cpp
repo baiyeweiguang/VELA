@@ -275,6 +275,14 @@ py::object Machine::eval(py::handle node, py::handle env, py::handle sink) {
             auto params = stack.pop();
             auto fn = stack.pop();
             auto receiver = stack.pop();
+            if (!numeric_call.is_none() &&
+                Py_TYPE(fn.ptr()) == reinterpret_cast<PyTypeObject*>(closure_type.ptr())) {
+                auto result = numeric_call(vm, fn, params, at);
+                if (!result.is_none()) {
+                    stack.push(std::move(result));
+                    break;
+                }
+            }
             stack.push(call(fn, params, at, receiver, arg.ptr() == Py_True ? sink : py::none()));
             break;
         }

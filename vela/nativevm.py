@@ -2,6 +2,7 @@
 
 import os
 from contextlib import contextmanager
+from functools import lru_cache
 from importlib import import_module
 from importlib.util import find_spec
 
@@ -66,6 +67,8 @@ def execution(compiler):
         "execute": machine.execute,
         "execute_block": _child,
     }
+    if compiler.optimization and hasattr(module, "sincos"):
+        routes["native_sincos"] = lru_cache(maxsize=32768)(module.sincos)
     saved = {key: vars(compiler)[key] for key in routes if key in vars(compiler)}
     vars(compiler).update(routes)
     try:

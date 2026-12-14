@@ -102,9 +102,10 @@ def sampled(vm, node, fn, at, clock):
             node.attributes.append(Attribute("keyTimes", vm.join(times, ";", at), at))
 
     def generate():
+        call = vm.bind_callback(fn, at, size)
         for i, t in enumerate(times):
             with vm.sampling_at(t, i, shared_clock):
-                value = vm.call(fn, [t, float(i)], at)
+                value = call([t, float(i)])
             yield value
 
     try:

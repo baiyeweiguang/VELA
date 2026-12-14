@@ -71,7 +71,7 @@ class AudioKernelTests(unittest.TestCase):
             const f=x=>tick()*.0001;
             !sound 1ms $f;
             !sound 1ms $(s=>.1*random());
-            !sound 1ms $(s=>data[0]);
+            !sound 1ms $(s=>{data[0]=s;return data[0];});
             !sound 1ms $(s=>s?1e-4:0);
             g {const Math={sin:tick}; !sound 1ms $(s=>Math.sin(s)*.0001);}
             circle $i 4 2;

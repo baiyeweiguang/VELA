@@ -5,6 +5,7 @@
 #include <limits>
 
 namespace velavm {
+py::tuple sincos(double angle);
 namespace {
 constexpr auto max_count = std::numeric_limits<std::uint64_t>::max();
 
@@ -38,6 +39,7 @@ Machine::Machine(py::object compiler) : vm(std::move(compiler)) {
     globals = runtime.attr("GLOBALS");
     expr_type = runtime.attr("Expr");
     lower = py::module_::import("vela.bytecode").attr("lower");
+    numeric_call = py::getattr(vm, "numeric_call", py::none());
     state = vm.attr("__dict__");
     steps_key = py::str("steps");
     allocation_key = py::str("allocated");
@@ -124,6 +126,7 @@ py::object Machine::write(py::handle obj, py::handle key, py::handle value, Py_s
 PYBIND11_MODULE(_vela_nativevm, m) {
     namespace py = pybind11;
     using velavm::Machine;
+    m.def("sincos", &velavm::sincos);
     m.attr("API_VERSION") = 2;
     m.attr("__version__") = VELA3D_VERSION;
     py::class_<Machine>(m, "Machine")

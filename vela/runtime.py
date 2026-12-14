@@ -105,6 +105,9 @@ def budget_error(at, metric, used, limit):
 
 
 class Runtime(Library):
+    numeric_call = None
+    native_sincos = None
+
     @staticmethod
     def is_callable(value):
         return isinstance(value, (Closure, Native)) and not (
@@ -514,7 +517,12 @@ class Runtime(Library):
             fn, receiver = self.callee(callee, env, sink is not None)
             if kind == "optional_call" and nullish(fn):
                 raise ShortCircuit
-            return self.call(fn, self.arguments(params, env), at, receiver, sink)
+            args = self.arguments(params, env)
+            if self.numeric_call and isinstance(fn, Closure):
+                result = self.numeric_call(self, fn, args, at)
+                if result is not None:
+                    return result
+            return self.call(fn, args, at, receiver, sink)
         raise VelaError(at, f"无法执行表达式 {kind}", "E_UNSUPPORTED")
 
     def binding_target(self, pattern, env, assign):
