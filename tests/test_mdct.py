@@ -3,9 +3,11 @@
 import json
 import math
 import unittest
+from unittest.mock import patch
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg
 from vela.audio import noise
+from vela.mdct import decode
 
 from .test_audio import BACKENDS, samples
 
@@ -236,9 +238,37 @@ class MDCTTests(unittest.TestCase):
         for data, limits, metric in (
             ("[[1,1000000000,1],[0,0,[[0,[0,1]]]]]", Limits(), "array"),
             ("[[1,8,1],[0,0,[],[[0,8,[0,0],[100000000,0]]]]]", Limits(), "steps"),
-            ("[[1,512,1],[0,0,[[0,[0,1]]]]]", Limits(allocation=50000), "allocation"),
         ):
             with self.subTest(metric=metric), self.assertRaises(VelaError) as exc:
                 compile_svg(f"!vela 0.4; const wave=mdct({data}); svg;", limits=limits)
             self.assertEqual(exc.exception.code, "E_BUDGET")
             self.assertEqual(exc.exception.details["budget"]["metric"], metric)
+
+    def test_lazy_transform_is_charged_only_when_used(self):
+        src = "!vela 0.4; const wave=mdct([[1,512,1],[0,0,[[0,[0,1]]]]]);"
+        limits = Limits(allocation=50000)
+        compile_svg(src + "svg { !sound 1s $wave; }", limits=limits)
+        for body in ("svg x=$(wave(0));", "svg { !sound 1ms $wave; }"):
+            with self.subTest(body=body), self.assertRaises(VelaError) as exc:
+                compile_media(src + body, limits=limits)
+            self.assertEqual(exc.exception.details["budget"]["metric"], "allocation")
+            self.assertEqual(exc.exception.details["mdct_absolute_frame"], 0)
+
+    def test_lazy_transform_is_cached_and_visual_reads_get_real_data(self):
+        prefix = """!vela 0.4;
+            const a=[0,4], bands=[[1,4,[0,-15]]];
+            const f=mdct([[48000,4,4],[1,-18,[[0,a]],bands]]);
+        """
+        change = "a[1]=-4; bands[0][2][1]=10;"
+        visual = "svg x=$(f(0)) y=$(f(1/48000)) { !sound 1ms $f; }"
+        for backend in BACKENDS:
+            expected = compile_media(prefix + visual, backend=backend)
+            with patch("vela.mdct.decode", wraps=decode) as decoder:
+                compile_svg(prefix + "svg { !sound 1ms $f; circle $sampleRate 2 3; }", backend=backend)
+                decoder.assert_not_called()
+                result = compile_svg(prefix + change + visual, backend=backend)
+                self.assertEqual(result, expected.svg)
+                self.assertEqual(decoder.call_count, 1)
+                media = compile_media(prefix + change + visual, backend=backend)
+                self.assertEqual(media.audio, expected.audio)
+                self.assertEqual(decoder.call_count, 2)

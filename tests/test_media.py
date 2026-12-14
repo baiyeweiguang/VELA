@@ -198,11 +198,30 @@ class MediaCliTests(unittest.TestCase):
         self.assertEqual(dst.read_bytes(), compile_svg(PROGRAM))
         report = json.loads(self.manifest.read_text(encoding="utf-8"))
         self.assertEqual(report["output_bytes"], dst.stat().st_size)
-        self.assertEqual(report["audio"]["pcm_bytes"], 48 * 8)
+        audio = report["audio"]
+        self.assertEqual(audio["pcm_bytes"], 0)
+        self.assertEqual(audio["sample_calls"], 0)
+        self.assertEqual(audio["skipped_events"], 1)
+        self.assertIsNone(audio["peak"])
+        self.assertIsNone(audio["events"][0]["channels"])
         self.assertEqual(self.run_command("check"), (b"", ""))
         out, _ = self.run_command("steps")
         events = [json.loads(row) for row in out.splitlines()]
         self.assertEqual([r["frames"] for r in events if r["kind"] == "sound"], [48])
+
+    def test_visual_build_does_not_validate_samples_but_check_and_export_do(self):
+        self.src.write_text("!vela 0.4; svg { !sound 1ms $(s=>NaN); }", encoding="utf-8")
+        _, warning = self.run_command("compile", "-o", self.root / "ok.svg", "--max-audio-samples", 0)
+        self.assertEqual(json.loads(warning)["code"], "W_AUDIO_OMITTED")
+        for name, times in (("render", ["0"]), ("diff", ["0", ".1"])):
+            with patch("vela.preview.inspect_frames", return_value=(b"frame", {"browser_messages": []})):
+                self.run_command(name, "-o", self.root / "frame.png", "--time", *times,
+                                 "--max-audio-samples", 0, "--manifest", self.manifest)
+                info = json.loads(self.manifest.read_text(encoding="utf-8"))["audio"]
+                self.assertEqual(info["sample_calls"], 0)
+        for argv in (("check",), ("steps",), ("export", "-o", self.root / "bad.wav")):
+            _, errors = self.run_command(*argv, status=1)
+            self.assertEqual(json.loads(errors)["code"], "E_AUDIO_SAMPLE")
 
     def test_export_modes_and_manifest(self):
         prefix = self.root / "build/test.name"
@@ -266,12 +285,18 @@ class MediaCliTests(unittest.TestCase):
         _, err = self.run_command("export", "-o", dst, "--max-audio-frames", "47", status=1)
         self.assertEqual(json.loads(err)["budget"]["option"], "--max-audio-frames")
         self.src.write_text(PROGRAM.replace(".125", "2"), encoding="utf-8")
-        for name, args in (("check", []), ("compile", ["-o", dst]), ("export", ["-o", dst])):
+        for name, args in (("check", []), ("export", ["-o", dst])):
             _, err = self.run_command(name, *args, status=1)
             self.assertEqual(json.loads(err)["code"], "E_AUDIO_CLIP")
             self.assertEqual(dst.read_bytes(), b"keep")
         self.run_command("export", "-o", dst, "--clip", "hard")
         self.assertTrue(dst.read_bytes().startswith(b"RIFF"))
+        self.src.write_text(PROGRAM.replace("1ms", "-1ms"), encoding="utf-8")
+        svg = self.root / "output.svg"
+        svg.write_bytes(b"keep")
+        _, err = self.run_command("compile", "-o", svg, status=1)
+        self.assertEqual(json.loads(err)["code"], "E_AUDIO_TIME")
+        self.assertEqual(svg.read_bytes(), b"keep")
 
     def test_asset_path_collision(self):
         prefix = self.root / "output"
