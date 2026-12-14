@@ -1,4 +1,4 @@
-"""Render a fixed-cost numeric plan, committing sampled state only on success."""
+"""Render the tail of a fixed-cost waveform after its first VM sample."""
 
 from array import array
 from math import isfinite
@@ -9,9 +9,7 @@ from .runtime import Closure
 
 def _render(plan, frames, rate, first):
     r = plan.values
-    pcm = array("f", first if plan.vector else [first])
-    if not all(map(isfinite, pcm)):
-        raise Fallback
+    pcm = first[:]  # Keep the VM's validated prefix intact on a late fallback.
     for n in range(1, frames):
         r[0], r[1] = n / rate, float(n)
         for dst, evaluate in plan.ops:
@@ -28,25 +26,23 @@ def _render(plan, frames, rate, first):
     return pcm
 
 
-def try_sample(vm, fn, frames, sample_rate, at):
-    """Return (channels, PCM) or decline without committing any VM charges."""
+def prepare(vm, fn):
+    """Capture the initial state before the first sample changes any cells."""
     if not isinstance(fn, Closure) or vm.cancel is not None:
         return None
-    steps, allocated = vm.steps, vm.allocated
     try:
         plan = Plan(vm, fn, [0.0, 0.0], batch=True)
-        if plan.vector and len(plan.outputs) != 2:
-            raise Fallback
-        # Run the first sample in the real VM for exact metering. Until the
-        # entire render succeeds the caller must see the original cell values.
-        saved = [(cell, cell.value) for cell, _ in plan.writes.values()]
-        try:
-            first = vm.call(fn, [0.0, 0.0], at)
-            for slot, (cell, _) in plan.writes.items():
-                plan.values[slot] = cell.value
-        finally:
-            for cell, value in saved:
-                cell.value = value
+    except DECLINE:
+        return None
+    return plan if not plan.vector or len(plan.outputs) == 2 else None
+
+
+def try_sample(vm, plan, frames, sample_rate, at, first, before):
+    """Return full PCM or leave the VM at the end of the first sample."""
+    steps, allocated = before
+    try:
+        for slot, (cell, _) in plan.writes.items():
+            plan.values[slot] = cell.value
         cost = (vm.steps - steps) * (frames - 1)
         size = (vm.allocated - allocated) * (frames - 1)
         if vm.steps + cost > vm.limits.steps or vm.allocated + size > vm.limits.allocation:
@@ -65,7 +61,6 @@ def try_sample(vm, fn, frames, sample_rate, at):
         else:
             vm.audio_stats["cache_hits"] += 1
     except DECLINE:
-        vm.steps, vm.allocated = steps, allocated
         return None
     vm.charge(at, cost, size)
     for slot, (cell, _) in plan.writes.items():
@@ -73,4 +68,4 @@ def try_sample(vm, fn, frames, sample_rate, at):
     vm.audio_stats["optimized_events"] += 1
     vm.numeric_stats["batches"] += 1
     vm.numeric_stats["calls"] += frames - 1
-    return len(plan.outputs), pcm
+    return pcm
