@@ -73,8 +73,10 @@ def collect(vm, sink, env, body, values, style, attrs, at, vertex_count=None):
     uv = uv_points(vm, attrs.pop("uv"), vertex_count, box, at) if kind == "mesh" else None
     actual = {**sink.actual, "": SVG}
     lexical = {"": SVG, **sink.lexical}
-    children = replace(sink.batch(), space=None, canvas=None, parent=None, actual=actual, lexical=lexical)
-    # The texture is its own 2D drawing, before projection onto the surface.
+    # Texture nodes are private to the panel. Sounds belong to the enclosing
+    # scene batch, including when a return or break exits the drawing early.
+    children = replace(sink, nodes=[], visible=False, space=None, canvas=None,
+                       parent=None, actual=actual, lexical=lexical)
     spatial, transform = vm.spatial_context, vm.transform_context
     vm.spatial_context = vm.transform_context = None
     try:

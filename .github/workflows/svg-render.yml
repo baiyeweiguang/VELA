@@ -47,6 +47,7 @@ jobs:
               "tests.test_svg_reuse.ReuseTests.test_pixels",
               "tests.test_svg_reuse.ReuseTests.test_context_paint_pixels",
               "tests.test_preview.PreviewTests",
+              "tests.test_media_export.PlaybackTests",
               "tests.test_uvmesh.UVRender",
               "tests.test_refinement.Refinement.test_midframes_in_browser",
               "tests.test_visible_clip.VisibleClip.test_render_tracks_moving_occluder",

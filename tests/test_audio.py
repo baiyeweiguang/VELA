@@ -1,0 +1,292 @@
+"""Sound declaration, sampling clocks, VM diagnostics and mixed PCM."""
+
+import hashlib
+import importlib.util
+import math
+import struct
+import unittest
+
+from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg
+from vela.audio import noise
+
+BACKENDS = ["python", "cpp"] if importlib.util.find_spec("_vela_nativevm") else ["python"]
+
+
+def document(body):
+    return "!vela 0.4; svg {" + body + "}"
+
+
+def samples(audio):
+    return list(struct.iter_unpack("<ff", audio.pcm))
+
+
+class AudioTests(unittest.TestCase):
+    def error(self, body, code, **options):
+        with self.assertRaises(VelaError) as raised:
+            compile_media(document(body), **options)
+        self.assertEqual(raised.exception.code, code)
+        return raised.exception
+
+    def test_configuration_and_silent_input(self):
+        for config in ({"channels": 1}, {"sample_rate": 8000}, {"sample_rate": 48000.0}, {"clip": "auto"}):
+            with self.subTest(**config), self.assertRaises(ValueError):
+                AudioOptions(**config)
+        result = compile_media(document("circle 1 2 3;"), audio=AudioOptions(44100))
+        self.assertIsNone(result.audio)
+        self.assertEqual(result.manifest["audio"]["event_count"], 0)
+        self.assertEqual(result.manifest["audio"]["sample_rate"], 44100)
+
+    def test_delayed_sine_and_manifest(self):
+        source = document("""
+            const tone=s=>.5*Math.sin(2*Math.PI*660*s);
+            !sound 2ms $tone ...({begin:.001});
+        """)
+        for backend in BACKENDS:
+            result = compile_media(source, backend=backend)
+            audio = result.audio
+            self.assertEqual((audio.sample_rate, audio.channels, audio.frames), (48000, 2, 144))
+            self.assertIsInstance(audio.pcm, bytes)
+            self.assertEqual(audio.pcm[:48 * 8], bytes(48 * 8))
+            for i, (left, right) in enumerate(samples(audio)[48:]):
+                self.assertEqual(left, right)
+                self.assertAlmostEqual(left, .5 * math.sin(math.tau * 660 * i / 48000), places=6)
+            info = result.manifest["audio"]
+            self.assertEqual(info["events"][0]["channels"], 1)
+            self.assertEqual(info["sample_calls"], 96)
+            self.assertEqual(info["pcm_bytes"], 144 * 8)
+            self.assertEqual(info["pcm_sha256"], hashlib.sha256(audio.pcm).hexdigest())
+            self.assertEqual(result.manifest["output_bytes"], len(result.svg))
+
+    def test_independent_half_frame_rounding(self):
+        media = compile_media(document("!sound 5ms $(s=>.5) begin=5ms;"), audio=AudioOptions(44100))
+        self.assertEqual(samples(media.audio), [(0, 0)] * 221 + [(.5, .5)] * 221)
+
+    def test_field_order_and_snapshot_at_declaration(self):
+        source = document("""
+            let i=0;
+            const f=s=>i/8;
+            !sound $((i++)*0+.000125) $(i++===1?f:null) begin=$((++i)/1000);
+            i=4;
+            !sound .125ms $f;
+            text { !text $i; }
+        """)
+        result = compile_media(source)
+        self.assertIn(b">4</text>", result.svg)
+        self.assertEqual(samples(result.audio), [(.5, .5)] * 6 + [(0, 0)] * 138 + [(.375, .375)] * 6)
+
+    def test_mutable_stereo_and_callback_order_even_for_svg(self):
+        source = document("""
+            const a=[0,0];
+            let calls=0;
+            !sound .125ms $((s,n)=>{
+                a[0]=n/8;
+                a[1]=++calls/8;
+                return a;
+            });
+            text { !text $calls; }
+        """)
+        for backend in BACKENDS:
+            result = compile_media(source, backend=backend)
+            self.assertEqual(samples(result.audio), [(n / 8, (n + 1) / 8) for n in range(6)])
+            self.assertIn(b">6</text>", result.svg)
+            self.assertEqual(compile_svg(source, backend=backend), result.svg)
+
+    def test_absolute_timing_and_independent_clocks(self):
+        source = document("""
+            const tick=s=>.125;
+            !timeline begin=2ms dur=.01ms keyTimes=$([0,.5,.5,1]) repeatCount=1 {
+                g transform=$(t=>[1,0,0,1,t+.125,0]) {
+                    !sound .125ms $((s,n)=>(getCTM()*[0,0])[0]);
+                }
+                !sound .125ms $tick begin=1ms;
+                !timeline dur=1s { !sound .125ms $tick; }
+                !sound .125ms $tick;
+            }
+            !timeline begin=click { !sound .125ms $tick begin=0; }
+        """)
+        steps = []
+        media = compile_media(source, on_step=lambda e, _: steps.append(e))
+        events = [e for e in steps if e["kind"] == "sound"]
+        self.assertEqual([e["start_frame"] for e in events], [96, 48, 0, 96, 0])
+        self.assertEqual([e["frames"] for e in events], [6] * 5)
+        self.assertEqual(media.audio.frames, 102)
+        # The six audio samples must not index the four visual keyframes.
+        self.assertEqual(samples(media.audio)[-6:], [(.25, .25)] * 6)
+
+    def test_timing_errors(self):
+        for attr in ("repeatCount=indefinite", "repeatCount=2", "repeatDur=1s",
+                     "end=1s", "begin=click", "begin=-.1s"):
+            with self.subTest(attr=attr):
+                self.error(f"!timeline {attr} {{!sound 1ms $(s=>0);}}", "E_AUDIO_TIMING")
+        for duration in ("0", "-1s", ".001ms", "1min", "Infinity", "$(1/0)", "$(false)", "$([1])"):
+            with self.subTest(duration=duration):
+                err = self.error(f"!sound {duration} $(s=>0);", "E_AUDIO_TIME")
+                self.assertEqual(err.details["sample_rate"], 48000)
+        self.error("!sound .1ms $(s=>0) begin=-1;", "E_AUDIO_TIME")
+
+    def test_signature_and_channel_errors(self):
+        for fields in ("", "1ms", "1ms $(s=>0) 0", "1ms $(s=>0) end=1s",
+                       "1ms $(s=>0) begin=0 ...({begin:1})"):
+            with self.subTest(fields=fields):
+                self.error(f"!sound {fields};", "E_SOUND_SYNTAX")
+        self.error("!sound 1ms $(42);", "E_AUDIO_SAMPLE")
+        for bad in ("null", "true", "1e40", "0/0", "'0'", "[]", "[0]", "[1,2,3]", "[0,0]"):
+            with self.subTest(value=bad):
+                err = self.error(f"!sound .1ms $((s,n)=>n===2?{bad}:0);", "E_AUDIO_SAMPLE")
+                self.assertEqual(err.details["sample_index"], 2)
+
+    def test_sample_diagnostics_preserve_context(self):
+        body = """
+            macro hit(){ !sound .1ms $((s,n)=>[0,n===3?1/0:0]) begin=1ms; }
+            !sound .1ms $(s=>0);
+            hit();
+        """
+        for backend in BACKENDS:
+            err = self.error(body, "E_AUDIO_SAMPLE", backend=backend)
+            info = err.diagnostic(document(body))
+            self.assertEqual(info["node"]["name"], "!sound")
+            self.assertEqual(info["calls"][-1]["name"], "hit")
+            self.assertEqual(info["event_index"], 1)
+            self.assertEqual(info["sample_time"], 3 / 48000)
+            self.assertEqual((info["sample_index"], info["global_frame"], info["channel"]), (3, 51, 1))
+            err = self.error("!sound .1ms $((s,n)=>n===2?missing:0);", "E_NAME", backend=backend)
+            self.assertEqual(err.details["sample_index"], 2)
+
+    def test_clip_after_cancellation_and_before_float32_rounding(self):
+        result = compile_media(document("""
+            !sound .125ms $(s=>2);
+            !sound .125ms $(s=>[.5,-.5]);
+            !sound .125ms $(s=>-2);
+        """))
+        self.assertEqual(samples(result.audio), [(.5, -.5)] * 6)
+        err = self.error("""
+            !sound .125ms $(s=>[0,1]);
+            macro high(){ !sound .125ms $((s,n)=>[0,n===3?2**-26:0]); }
+            high();
+        """, "E_AUDIO_CLIP")
+        self.assertEqual(err.stack[-1][0], "high")
+        self.assertEqual(err.details["peak"], 1 + 2**-26)
+        self.assertEqual(err.details["related_events"], [0, 1])
+        self.assertEqual((err.details["global_frame"], err.details["channel"]), (3, 1))
+
+    def test_hard_clip_counts_frames_across_blocks(self):
+        source = document("!sound .125ms $((s,n)=>[n/2,-n]) begin=$(4094/48000);")
+        media = compile_media(source, audio=AudioOptions(clip="hard"))
+        self.assertEqual(media.manifest["audio"]["clipped_frames"], 4)
+        self.assertEqual(media.manifest["audio"]["peak"], 5)
+        self.assertEqual(samples(media.audio)[-6:], [(0, 0), (.5, -1)] + [(1, -1)] * 4)
+        err = self.error("!sound .125ms $((s,n)=>[n/2,-n]) begin=$(4094/48000);", "E_AUDIO_CLIP")
+        self.assertEqual(err.details["global_frame"], 4099)
+
+    def test_sparse_blocks_mix_in_commit_order_not_start_time_order(self):
+        # Sorting by start time would add .25 to -2**60 before cancellation
+        # and lose the small signal to binary64 rounding.
+        media = compile_media(document("""
+            !sound .125ms $((s,n)=>n===0?2**60:0) begin=$(8194/48000);
+            !sound .125ms $((s,n)=>n===2?-(2**60):0) begin=$(8192/48000);
+            !sound .125ms $((s,n)=>n===1?.25:0) begin=$(8193/48000);
+        """))
+        self.assertEqual(media.audio.pcm, bytes(8194 * 8) + struct.pack("<ff", .25, .25) + bytes(5 * 8))
+
+    def test_indexed_noise_is_independent_of_random_state(self):
+        self.assertEqual(noise(0), 0.7666216164272852)
+        self.assertEqual(noise(1), -0.13694400590298006)
+        self.assertEqual(noise(0, 42), 0.4831297575436466)
+        self.assertEqual(noise(2**53 - 1, 2**53 - 1), 0.14304712516921092)
+        for backend in BACKENDS:
+            result = compile_media(document("""
+                !seed 42;
+                !sound .125ms $((s,n)=>[noise(n,42),2*Math.random()-1]);
+            """), backend=backend)
+            self.assertEqual(result.manifest["random_calls"], 6)
+            self.assertEqual(result.manifest["random_position"], 6)
+            expected = b"".join(struct.pack("<ff", x, x) for x in (noise(i, 42) for i in range(6)))
+            self.assertEqual(result.audio.pcm, expected)
+        for args in ("", "1,2,3", "1.2", "-1", "1,-1", "false", "0,2**53", "0/0"):
+            with self.subTest(args=args):
+                self.error(f"noise({args});", "E_TYPE")
+
+    def test_audio_budgets_cover_overlaps_and_sparse_events(self):
+        for body, metric, limit in (
+            ("!sound 1ms $(s=>0);", "audio_events", 0),
+            ("!sound 1ms $(s=>0);!sound 1ms $(s=>0);", "audio_samples", 95),
+            ("!sound 1ms $(s=>0) begin=1ms;", "audio_frames", 95),
+            ("!sound 1ms $(s=>0) begin=1e308;", "audio_frames", 1000),
+            ("!sound .125ms $(s=>0) begin=1s;", "allocation", 10000),
+        ):
+            with self.subTest(metric=metric):
+                err = self.error(body, "E_BUDGET", limits=Limits(**{metric: limit}))
+                self.assertEqual(err.details["budget"]["metric"], metric)
+
+    def test_cancelled_sampling_never_commits_partial_event(self):
+        for backend in BACKENDS:
+            vm = Compiler(document("!sound 1ms $(s=>s);"), backend=backend)
+            vm.cancel = lambda vm=vm: vm.audio_event_count > 0 and vm.steps > 50
+            with self.assertRaises(VelaError) as error:
+                vm.compile()
+            self.assertEqual(error.exception.code, "E_BUDGET")
+            self.assertIn("sample_index", error.exception.details)
+            self.assertEqual(vm.audio_events, [])
+
+    def test_sound_only_macros_commit_on_continue_break_and_return(self):
+        source = document("""
+            macro hit(i){ !sound .125ms $(s=>(i+1)/8) begin=$(i*.000125); }
+            macro sequence(){
+                for(const i of [0,1,2,3]){
+                    hit(i);
+                    if(i===0){ continue; }
+                    if(i===1){ break; }
+                }
+                for(let i=2;i<5;i++){
+                    hit(i);
+                    return;
+                }
+                hit(4);
+            }
+            sequence();
+        """)
+        for backend in BACKENDS:
+            media = compile_media(source, backend=backend)
+            self.assertEqual(media.svg, compile_svg(document("")))
+            self.assertEqual(samples(media.audio), [(x, x) for x in (.125, .25, .375) for _ in range(6)])
+            events = media.manifest["audio"]["events"]
+            self.assertEqual([e["start_frame"] for e in events], [0, 6, 12])
+            self.assertEqual([name for name, _ in events[-1]["calls"]], ["sequence", "hit"])
+
+    def test_failed_macro_or_iteration_discards_only_pending_events(self):
+        for backend in BACKENDS:
+            for body in (
+                """
+                macro fail(){ !sound .125ms $(s=>.5); missing(); }
+                !sound .125ms $(s=>.25);
+                fail();
+                """,
+                """
+                for(const i of [1,2]){
+                    !sound .125ms $(s=>i/4);
+                    if(i===2){ missing(); }
+                }
+                """,
+            ):
+                with self.subTest(backend=backend, body=body):
+                    vm = Compiler(document(body), backend=backend)
+                    with self.assertRaises(VelaError) as error:
+                        vm.compile()
+                    self.assertEqual(error.exception.code, "E_NAME")
+                    self.assertEqual(len(vm.audio_events), 1)
+                    self.assertEqual(vm.audio_events[0].pcm[0], .25)
+                    self.assertEqual(vm.audio_sample_count, 12)
+                    self.assertIsNone(vm.audio)
+
+    def test_untaken_branches_do_not_fire_or_call_wave(self):
+        source = document("""
+            if(false){ !sound 1s $(s=>missing()); }
+            let calls=0;
+            !sound .125ms $((s,n)=>n%2===0 ? ++calls/8 : 0);
+            text { !text $calls; }
+        """)
+        for backend in BACKENDS:
+            media = compile_media(source, backend=backend, optimization=1)
+            self.assertEqual(media.manifest["audio"]["event_count"], 1)
+            self.assertIn(b">3</text>", media.svg)
+            self.assertEqual(samples(media.audio)[::2], [(x, x) for x in (.125, .25, .375)])

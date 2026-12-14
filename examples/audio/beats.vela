@@ -1,0 +1,21 @@
+!vela 0.4;
+
+const duration = 2;
+const beats = [0, .25, .6];
+const keys = [...beats, 1];
+const tone = s => .15 * Math.min(1, s/.005, (.16-s)/.06) * Math.sin(2*Math.PI*660*s);
+
+svg "0 0 240 100" {
+  rect 0 0 240 100 fill=#f5f7fc;
+  line 30 50 210 50 stroke=#cbd5e1 stroke-width=2;
+  for (const u of beats) {
+    circle $(30+180*u) 50 3 fill=#94a3b8;
+    !sound 160ms $tone begin=$(duration*u);
+  }
+
+  !timeline dur=$(duration + "s") keyTimes=$keys fill=freeze {
+    circle 30 50 10 fill=#567dff {
+      animate cx values=$(t => 30+180*t);
+    }
+  }
+}

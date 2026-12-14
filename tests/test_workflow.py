@@ -233,6 +233,12 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertEqual(count(svg), svg_tokens)
                 self.assertEqual(count(source), source_tokens)
                 self.assertEqual(count(format_source(source, compact=True)), compact_tokens)
+        beats = (EXAMPLES / "beats.vela").read_text(encoding="utf-8")
+        silent = "".join(
+            line for line in beats.splitlines(keepends=True)
+            if not line.lstrip().startswith(("const tone ", "!sound "))
+        )
+        self.assertEqual((count(silent), count(beats)), (166, 214))
         guide = (ROOT / "docs/model-guide.md").read_text(encoding="utf-8").rstrip("\r\n")
         self.assertLessEqual(count(guide), 1000)
         self.assertEqual(meta["library"], "tiktoken/0.14.0")

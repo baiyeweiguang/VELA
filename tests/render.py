@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
-from vela import compile_svg, format_source, optimize
+from vela import compile_media, compile_svg, format_source, optimize
 from vela.importer import equivalent
 from vela.token_count import asset
 
@@ -44,6 +44,7 @@ CASES = {
     **{name: IMPORT_CASES[original] for name, original in ORIGINALS.items()},
     "pelican": ([0, 0.2, 0.5, 1, 1.887, 1.888, 1.889, 4, 7.999, 8, 8.001], None, (1200, 900)),
     "astrolabe": ([0, 7, 12, 24], None, (640, 640)),
+    "beats": ([0, 0.5, 1.2, 2], None, (240, 100)),
     "blink": ([0, 1.45, 1.7, 3.82, 4.8], None, (360, 240)),
     "branches": ([0], None, (400, 300)),
     "curve": ([0, 1, 2, 4], None, (360, 360)),
@@ -52,6 +53,7 @@ CASES = {
     "reflection": ([0], None, (720, 440)),
     "orbit": ([0, 2, 4, 5.5, 7.99, 8], None, (720, 540)),
     "visibility": ([0], None, (460, 356)),
+    "viaduct": ([0, 0.4375, 4, 8.75, 9.3625, 13.99, 14], None, (1200, 760)),
     "west-lake": ([0, 1.5, 8.5, 12, 21.5, 24], None, (1200, 800)),
     "summit": ([0, 0.6, 1.6, 3, 4.96, 6.99, 7], None, (960, 540)),
     "crane-lantern": ([0, 1.2, 4.31, 5.2, 6.15, 7.99, 8], None, (960, 640)),
@@ -308,6 +310,16 @@ class RenderTest(unittest.TestCase):
                 elif name == "css":
                     self.assertEqual(actual["click"].getpixel((162, 191)), (8, 174, 148))
                     self.assertIsNone(ImageChops.difference(actual[0], actual[5]).getbbox())
+                elif name == "beats":
+                    media = compile_media(pretty, optimization=1)
+                    times = [
+                        event["start_frame"] / media.audio.sample_rate
+                        for event in media.manifest["audio"]["events"]
+                    ]
+                    times.append(media.timing.end)
+                    self.assertEqual(times, schedule[0])
+                    for t, x in zip(times, (30, 75, 138, 210), strict=True):
+                        self.assertEqual(actual[t].getpixel((x, 50)), (86, 125, 255))
                 elif name == "orbit":
                     self.assertIsNone(ImageChops.difference(actual[0], actual[8]).getbbox())
                     self.assertNotEqual(

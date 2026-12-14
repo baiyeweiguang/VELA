@@ -17,6 +17,15 @@ WHITESPACE = "\t\n\v\f\r \xa0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".jo
 )
 
 
+def splitmix64(position, seed):
+    """One position of VELA's reproducible random stream, mapped to [0, 1)."""
+    mask = (1 << 64) - 1
+    z = (seed + position * 0x9E3779B97F4A7C15) & mask
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & mask
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
+    return ((z ^ (z >> 31)) >> 11) / (1 << 53)
+
+
 def truth(v):
     if v is UNDEFINED or v is None:
         return False

@@ -7,17 +7,18 @@ import math
 import platform
 import sys
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from time import perf_counter
 from types import SimpleNamespace
 
+from .audio import AudioOptions, emit_sound, mix_audio
 from .geometry_api import TransformContext
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
 from .motion import Timeline, make_element, timeline
 from .native3d import Backend3D
 from .nativevm import execution, select_backend
-from .parser import Parser
+from .parser import FEATURES, VERSION, Parser
 from .projection import render
 from .references import References
 from .runtime import RANDOM_ALGORITHM, Cell, Jump, Native, Runtime
@@ -29,8 +30,7 @@ from .svg_checks import validate_tree
 from .svg_output import finish_svg
 from .values import decimal
 
-VERSION = "0.3"
-BACKEND = f"vela-interpreter/3 {platform.python_implementation()}/{platform.python_version()}"
+BACKEND = f"vela-interpreter/4 {platform.python_implementation()}/{platform.python_version()}"
 TOP = {"xml": XML, "": SVG}
 
 
@@ -45,9 +45,10 @@ class Sink:
     space: SpaceContext | None = None
     timeline: Timeline | None = None
     parent: Element | None = None
+    events: list = field(default_factory=list)
 
     def batch(self):
-        return replace(self, nodes=[], visible=False)
+        return replace(self, nodes=[], events=[], visible=False)
 
 
 def special(kind, target, value, at, root):
@@ -91,6 +92,7 @@ class Compiler(Runtime):
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
         optimization=0, visual_error=None, optimize_2d=False, strict_svg=False, svg_target="portable",
+        audio=None,
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
@@ -108,6 +110,14 @@ class Compiler(Runtime):
             raise ValueError("svg_target 需要 portable 或 chromium")
         if svg_target == "chromium" and (optimization != 2 or not optimize_2d):
             raise ValueError("--svg-target chromium 需要 -O2 --optimize-2d")
+        if audio is not None and not isinstance(audio, AudioOptions):
+            raise ValueError("audio 需要 AudioOptions")
+        self.audio_options = audio or AudioOptions()
+        self.audio = None
+        self.audio_events = []
+        self.audio_event_count = self.audio_sample_count = 0
+        self.audio_cache = {}
+        self.audio_stats = {"cache_hits": 0, "optimized_events": 0}
         self.svg_target = svg_target
         self.optimize_2d = optimize_2d
         self.optimization = optimization
@@ -136,6 +146,7 @@ class Compiler(Runtime):
         self.root_count = self.node_count = self.byte_count = 0
         self.opaque = False
         self.version = VERSION
+        self.features = FEATURES[VERSION]
         self.camera = self.lens = None
         self.spatial_context = self.transform_context = self.sample = None
 
@@ -148,10 +159,11 @@ class Compiler(Runtime):
         finally:
             self.sample = previous
 
-    def event(self, kind, name, at):
+    def event(self, kind, name, at, **details):
         if self.on_step:
             self.on_step(
                 {
+                    **details,
                     "kind": kind,
                     "name": name,
                     "offset": at,
@@ -242,11 +254,11 @@ class Compiler(Runtime):
             self.root_count += count
 
     def commit(self, sink, batch, name, at):
-        if not batch.nodes:
-            return
-        self.validate_roots(sink, batch.nodes, at)
-        sink.nodes.extend(batch.nodes)
-        if sink.visible:
+        if batch.nodes:
+            self.validate_roots(sink, batch.nodes, at)
+            sink.nodes.extend(batch.nodes)
+        sink.events.extend(batch.events)
+        if batch.nodes and sink.visible:
             for child in batch.nodes:
                 self.register(child)
             self.event("node", name, at)
@@ -322,6 +334,11 @@ class Compiler(Runtime):
         else:
             name = args[0].value
         try:
+            if stmt.kind == "setting" and name == "!sound":
+                if sink.root or sink.space is not None:
+                    raise VelaError(at, "!sound 需要位于二维 SVG 内容中", "E_AUDIO_CONTEXT")
+                emit_sound(self, stmt, env, sink)
+                return
             if stmt.kind == "setting" and name == "!timeline":
                 if sink.root or sink.space is not None:
                     raise VelaError(at, "!timeline 需要位于二维 SVG 内容中", "E_TIMELINE")
@@ -381,6 +398,7 @@ class Compiler(Runtime):
                             canvas,
                             timeline=sink.timeline,
                             parent=node,
+                            events=sink.events,
                         ),
                     )
                 except VelaError:
@@ -443,7 +461,10 @@ class Compiler(Runtime):
         parser = Parser(self.source)
         program = parser.parse()
         self.version = parser.version
-        if self.version == "0.3":
+        self.features = parser.features
+        if "audio" in self.features:
+            self.globals["noise"] = Cell(Native("noise"))
+        if "geometry" in self.features:
             self.globals["camera"] = Cell(Native("camera"))
         else:
             for name in GEOMETRY_GLOBALS:
@@ -458,7 +479,8 @@ class Compiler(Runtime):
                 self.document.nodes.append(Literal("raw-svg", raw.args[0], raw.at))
             else:
                 self.execute(
-                    program, self.globals, Sink(self.document.nodes, None, {"xml": XML}, True, True)
+                    program, self.globals,
+                    Sink(self.document.nodes, None, {"xml": XML}, True, True, events=self.audio_events),
                 )
                 if self.root_count != 1:
                     raise VelaError(len(self.source), "缺少 svg 根元素", "E_XML")
@@ -476,6 +498,8 @@ class Compiler(Runtime):
             output = serialize(self.document)
             if len(output) > self.limits.output:
                 raise self.exceeded(len(self.source), "output", len(output))
+            self.audio = mix_audio(self, self.audio_events)
+            self.audio_cache.clear()
             self.event("document", "", len(self.source))
             return output
         except RecursionError:
@@ -494,6 +518,16 @@ class Compiler(Runtime):
                 stack.extend(reversed(node.children))
         return {
             "syntax": self.version,
+            "audio": {
+                **self.audio_stats,
+                "events": [
+                    {
+                        "index": event.index, "offset": event.at, "calls": event.calls,
+                        "start_frame": event.start, "frames": event.frames, "channels": event.channels,
+                    }
+                    for event in self.audio_events
+                ],
+            },
             "strict_svg": self.strict_svg,
             "projection_digits": self.projection_digits,
             "svg_optimization": {
@@ -510,6 +544,8 @@ class Compiler(Runtime):
             "budget_used": {
                 "steps": self.steps, "allocation": self.allocated,
                 "nodes": self.node_count, "output": len(output),
+                "audio_events": self.audio_event_count, "audio_samples": self.audio_sample_count,
+                "audio_frames": self.audio.frames if self.audio else 0,
             },
             "steps": self.steps,
             "seed": self.seed,

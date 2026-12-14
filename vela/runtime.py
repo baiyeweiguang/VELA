@@ -21,6 +21,7 @@ from .values import (
     int32,
     normalize,
     number,
+    splitmix64,
     truth,
     utf16,
 )
@@ -35,6 +36,10 @@ class Limits:
     nodes: int = 100_000
     output: int = 32 * 1024**2
     allocation: int = 2 * 1024**3
+    audio_events: int = 100_000
+    audio_samples: int = 48_000 * 600
+    audio_frames: int = 48_000 * 300
+    export_bytes: int = 128 * 1024**2
 
 
 @dataclass
@@ -90,6 +95,13 @@ def validate_seed(seed):
     if type(seed) is not int or not 0 <= seed < 2**53:
         raise ValueError("seed 需要 0 至 9007199254740991 之间的整数")
     return seed
+
+
+def budget_error(at, metric, used, limit):
+    flag = "--max-" + metric.replace("_", "-")
+    error = VelaError(at, f"超出 {metric} 预算，当前 {used}，上限 {limit} ({flag})", "E_BUDGET")
+    error.details["budget"] = {"metric": metric, "used": used, "limit": limit, "option": flag}
+    return error
 
 
 class Runtime(Library):
@@ -151,11 +163,7 @@ class Runtime(Library):
             self.reset_random(secrets.randbits(53))
         self.random_calls += 1
         self.random_position += 1
-        mask = (1 << 64) - 1
-        z = (self.active_seed + self.random_position * 0x9E3779B97F4A7C15) & mask
-        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & mask
-        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
-        return ((z ^ (z >> 31)) >> 11) / (1 << 53)
+        return splitmix64(self.random_position, self.active_seed)
 
     def capture(self, error, env):
         # Only numeric bindings, bounded even during deep stack unwinding.
@@ -175,11 +183,7 @@ class Runtime(Library):
             error.details["bindings"] = values
 
     def exceeded(self, at, metric, used):
-        limit = getattr(self.limits, metric)
-        flag = "--max-" + metric
-        error = VelaError(at, f"超出 {metric} 预算，当前 {used}，上限 {limit} ({flag})", "E_BUDGET")
-        error.details["budget"] = {"metric": metric, "used": used, "limit": limit, "option": flag}
-        return error
+        return budget_error(at, metric, used, getattr(self.limits, metric))
 
     def charge(self, at, steps=1, size=0):
         self.steps += steps
