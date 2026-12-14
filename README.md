@@ -117,6 +117,8 @@ svg "-120 -165 240 180" {
 
 ## 快速开始
 
+把完整的 [VELA Skill 目录](skills/vela/) 交给 Agent，就可以直接说「用 VELA 画一艘随波起伏的小船，给我 `.vela` 源码和 SVG 动画。」
+
 需要 Python 3.10 或更高版本，仅依赖标准库。
 
 ```bash

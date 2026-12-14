@@ -8,7 +8,15 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from xml.etree import ElementTree
 
-from vela import Compiler, VelaError, compile_svg, format_source, import_svg, optimize
+from vela import (
+    Compiler,
+    VelaError,
+    compile_media,
+    compile_svg,
+    format_source,
+    import_svg,
+    optimize,
+)
 from vela.__main__ import main
 from vela.bench import lines, projection_options, summarize
 from vela.importer import equivalent
@@ -35,6 +43,25 @@ class ConversionTests(unittest.TestCase):
                         formatted = format_source(source, compact=compact)
                         self.assertEqual(compile_svg(formatted, strict_refs=True, seed=42), svg)
                     self.assertEqual(ElementTree.fromstring(svg).tag, f"{{{SVG}}}svg")
+
+    def test_vela_skill(self):
+        skill = ROOT / "skills" / "vela"
+        entry = (skill / "SKILL.md").read_text(encoding="utf-8")
+        links = set(re.findall(r"\]\((references/[^)#]+\.md)\)", entry))
+        references = {p.relative_to(skill).as_posix() for p in skill.glob("references/*.md")}
+        self.assertTrue(references)
+        self.assertEqual(links, references)
+        for name in sorted(references):
+            text = (skill / name).read_text(encoding="utf-8")
+            samples = re.findall(r"```vela\n(.*?)```", text, re.DOTALL)
+            self.assertTrue(samples, name)
+            for index, source in enumerate(samples, 1):
+                with self.subTest(document=name, example=index):
+                    media = compile_media(source, strict_refs=True, strict_svg=True, seed=42)
+                    self.assertEqual(ElementTree.fromstring(media.svg).tag, f"{{{SVG}}}svg")
+                    if "!sound" in source:
+                        self.assertIsNotNone(media.audio)
+                        self.assertTrue(any(media.audio.pcm))
 
     def test_xml_characters_and_explicit_spaces(self):
         src = (
