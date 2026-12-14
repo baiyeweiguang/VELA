@@ -136,7 +136,7 @@ python -m vela export examples/beats.vela -O1 -o beats.html
 
 ## 示例与文档
 
-[examples/](examples/) 收录 18 组示例，每份 `.vela` 源码都配有同名的 `.svg` 编译结果。
+[examples/](examples/) 顶层收录 18 组 `.vela` 源码和同名的 `.svg` 编译结果。
 
 | 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |
@@ -160,6 +160,14 @@ python -m vela export examples/beats.vela -O1 -o beats.html
 | SVG 与 XHTML | [混合文本与命名空间](examples/text-foreign.vela) | [图形](examples/text-foreign.svg) |
 
 复现湖心晚照时加 `--projection-digits 2`，双峰索道和月下鹤灯用 `--projection-digits 2 -O1`。其余示例使用默认参数。要操作交互动画，请在浏览器中直接打开 SVG 文件。
+
+[音画示例](examples/audio/) 收录《三次节拍》《暮色山行》和《湖心晚照》的配声源码。可在仓库根目录按需导出离线 HTML，或将输出后缀改为 `.wav` 单独导出音轨。
+
+```bash
+python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
+python -m vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html
+python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000000000 --max-allocation 30000000000 -o build/west-lake.html
+```
 
 | 文档 | 用途 |
 | --- | --- |
