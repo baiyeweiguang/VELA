@@ -19,7 +19,9 @@ def between(a, b, c):
     """Only forward, straight runs. Never erase a turn back along the same line."""
     x, y = b[0] - a[0], b[1] - a[1]
     u, v = c[0] - b[0], c[1] - b[1]
-    return x * u + y * v >= 0 and abs(x * v - y * u) <= 1e-10 * max(abs(x), abs(y), abs(u), abs(v))
+    return x * u + y * v >= 0 and abs(x * v - y * u) <= 1e-10 * max(
+        abs(x), abs(y), abs(u), abs(v)
+    )
 
 
 def simplify(points, closed=False):
@@ -98,15 +100,29 @@ def mesh_runs(edges, bends):
                     yield path
 
 
-def visible(shape, strip, vertices, view, vis):
+def visible(shape, strip, vertices, view, vis, trace):
     for i, j in pairwise(strip):
         vis.charge(shape.at, 1, 96)
         edge = view.segment(vertices[i], vertices[j])
         if edge:
-            for a, b in vis.edge(*edge, shape.at):
+            for a, b, left, right in vis.edge(*edge, shape.at, trace is not None):
                 # Shared face planes can cut their own endpoint by a few ulps.
-                start = i if coincident(a, edge[0]) and view.contains(vertices[i]) else None
-                end = j if coincident(b, edge[1]) and view.contains(vertices[j]) else None
+                start = (
+                    i if coincident(a, edge[0]) and view.contains(vertices[i]) else None
+                )
+                end = (
+                    j if coincident(b, edge[1]) and view.contains(vertices[j]) else None
+                )
+                if trace is not None and max(abs(a[0] - b[0]), abs(a[1] - b[1])) > 1e-7:
+                    vis.charge(shape.at, 1, 128)
+                    trace.append(
+                        (
+                            i,
+                            j,
+                            -1 if start is not None else left,
+                            -1 if end is not None else right,
+                        )
+                    )
                 yield (
                     start,
                     (edge[0] if start is not None else a)[:2],
@@ -119,11 +135,11 @@ def coincident(a, b):
     return abs(a[0] - b[0]) <= 1e-10 and abs(a[1] - b[1]) <= 1e-10
 
 
-def strips(shape, vertices, view, vis, join):
+def strips(shape, vertices, view, vis, join, trace):
     if join:
         edges = []
         for strip in shape.paths:
-            for i, a, j, b in visible(shape, strip, vertices, view, vis):
+            for i, a, j, b in visible(shape, strip, vertices, view, vis, trace):
                 if not coincident(a, b):
                     vis.charge(shape.at, 2, 640)
                     edges.append((i, a, j, b))
@@ -132,7 +148,7 @@ def strips(shape, vertices, view, vis, join):
     for strip in shape.paths:
         path = []
         last = None
-        for i, a, j, b in visible(shape, strip, vertices, view, vis):
+        for i, a, j, b in visible(shape, strip, vertices, view, vis, trace):
             if not path or i is None or i != last:
                 if path:
                     yield path
@@ -143,12 +159,12 @@ def strips(shape, vertices, view, vis, join):
             yield path
 
 
-def outlines(shape, vertices, view, vis, digits, interpolate):
+def outlines(shape, vertices, view, vis, digits, interpolate, trace=None):
     """Stable point order is required when SMIL interpolates between samples."""
     join = shape.kind == "mesh" and shape.simple_stroke and not interpolate
     parts = []
     single = None
-    for path in strips(shape, vertices, view, vis, join):
+    for path in strips(shape, vertices, view, vis, join, trace):
         if not interpolate:
             path = compact(path, digits)
         if len(path) < 2:

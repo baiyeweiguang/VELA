@@ -71,11 +71,14 @@ using Attributes = std::vector<std::pair<std::string, std::string>>;
 struct Anchor { std::string x, y; };
 using Payload = std::variant<std::string, Line, Attributes, Anchor>;
 enum class Channel { surface, stroke, anchor };
+// Stable input face/edge provenance, independent of compacted frame indices.
+using Trace = std::vector<std::array<std::int64_t, 4>>;
 struct Entry {
     std::size_t shape;
     Channel kind;
     Paint paint;
     Payload payload;
+    Trace trace{};
 };
 struct Frame {
     bool continuous = true;

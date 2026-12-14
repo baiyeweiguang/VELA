@@ -127,6 +127,7 @@ class Shape:
     panel: object | None = None
     clip_id: str | None = None
     motion_group: object | None = None
+    scopes: tuple = ()
 
     def samples(self, vm):
         """Materialize the fallback perimeter only if some view needs it."""
@@ -399,6 +400,7 @@ class SpaceContext:
     text: list | None = None
     group: bool = False
     motion_group: object | None = None
+    scopes: tuple = ()
 
     def current_matrix(self, local: bool) -> Matrix:
         poses = self.local if local else self.world
@@ -468,7 +470,10 @@ class SpaceContext:
                 raise invalid(at, "三维 g 需要子块，id 请放在具体图元上")
             # Use one identity for all parts of the outermost moving group.
             group = self.motion_group or (object() if motion else None)
-            scope = SpaceContext(self.scene, world, local, style, group=True, motion_group=group)
+            scope = SpaceContext(
+                self.scene, world, local, style, group=True, motion_group=group,
+                scopes=self.scopes + (object(),),
+            )
             scope.execute(vm, children, env, sink)
             return
         textured = kind == "mesh" and ("uv" in attrs or children is not None)
@@ -480,7 +485,8 @@ class SpaceContext:
         if textured and (mode != "solid" or "uv" not in attrs or children is None):
             raise invalid(at, "mesh 贴图需要 mode=solid、uv 和二维 SVG 子块")
         shape = Shape(
-            at, tuple(vm.stack), kind, style, [], motion=motion, motion_group=self.motion_group
+            at, tuple(vm.stack), kind, style, [], motion=motion, motion_group=self.motion_group,
+            scopes=self.scopes,
         )
         # Animated geometry stays in local coordinates. Apply absolute poses,
         # never compound the previous sample's transform.

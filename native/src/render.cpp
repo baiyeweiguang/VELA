@@ -156,6 +156,7 @@ Frame render_frame(Scene& scene, const Camera& camera, Budget& budget) {
     auto items = project_items(scene, view, budget);
     Frame frame;
     std::vector<Face> faces;
+    std::int64_t source = 0;
     for (std::size_t i = 0; i < items.size(); ++i) {
         auto& item = items[i];
         const auto& shape = scene.shapes[i];
@@ -167,7 +168,10 @@ Frame render_frame(Scene& scene, const Camera& camera, Budget& budget) {
                 if (!view.contains(v)) { frame.continuous = false; break; }
             }
         }
-        if (item.oval) continue;
+        if (item.oval) {
+            source += static_cast<std::int64_t>(shape.faces.size());
+            continue;
+        }
         item.first = faces.size();
         for (const auto& [indices, color] : shape.faces) {
             budget.charge(at, indices.size(), 256 + 192 * indices.size());
@@ -178,8 +182,11 @@ Frame render_frame(Scene& scene, const Camera& camera, Budget& budget) {
                 loop.push_back(item.vertices[index]);
             }
             auto points = view.polygon(loop, budget, at);
-            if (auto face = Face::create(std::move(points), faces.size(), color, budget, at))
+            if (auto face = Face::create(std::move(points), faces.size(), color, budget, at)) {
+                face->source = source;
                 faces.push_back(std::move(*face));
+            }
+            ++source;
         }
         item.end = faces.size();
     }
@@ -207,25 +214,28 @@ Frame render_frame(Scene& scene, const Camera& camera, Budget& budget) {
         // Hash lookup only. Emit distinct fills in first surviving face order,
         // including empty piece lists for completely occluded painted faces.
         std::unordered_map<std::size_t, std::size_t> slots;
-        std::vector<std::pair<std::size_t, std::vector<Polygon>>> fills;
+        struct Fill { std::size_t color; std::vector<Polygon> pieces; Trace trace; };
+        std::vector<Fill> fills;
         for (auto j = item.first; j < item.end; ++j) {
             const auto& face = faces[j];
             if (!face.color) continue;
             auto [pos, fresh] = slots.try_emplace(*face.color, fills.size());
-            if (fresh) fills.emplace_back().first = *face.color;
-            auto& pieces = fills[pos->second].second;
-            auto visible = vis.surface(face, at);
+            if (fresh) fills.push_back({*face.color, {}, {}});
+            auto& fill = fills[pos->second];
+            auto& pieces = fill.pieces;
+            auto visible = vis.surface(face, at, scene.orbit ? &fill.trace : nullptr);
             pieces.insert(pieces.end(), std::make_move_iterator(visible.begin()),
                           std::make_move_iterator(visible.end()));
         }
-        for (const auto& [color, pieces] : fills) {
+        for (auto& [color, pieces, trace] : fills) {
             auto path = boundary(pieces, scene.digits, budget, at);
             if (!path.empty())
-                frame.entries.push_back({i, Channel::surface, color, std::move(path)});
+                frame.entries.push_back({i, Channel::surface, color, std::move(path), std::move(trace)});
         }
         if (shape.paths.empty()) continue;
+        Trace trace;
         Payload payload = outlines(shape, item.vertices, view, vis, scene.digits,
-                                   scene.orbit && frame.continuous, budget);
+                                   scene.orbit && frame.continuous, budget, scene.orbit ? &trace : nullptr);
         if (scene.orbit && std::holds_alternative<Line>(payload)) {
             const auto& line = std::get<Line>(payload);
             payload = "M" + line.a + "L" + line.b;
@@ -234,7 +244,7 @@ Frame render_frame(Scene& scene, const Camera& camera, Budget& budget) {
             if (path->empty()) continue;
             budget.string(at, path->size());
         }
-        frame.entries.push_back({i, Channel::stroke, {}, std::move(payload)});
+        frame.entries.push_back({i, Channel::stroke, {}, std::move(payload), std::move(trace)});
     }
     return frame;
 }
