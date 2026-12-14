@@ -77,6 +77,10 @@ class Closure:
     macro: bool = False
     scope: dict | None = None
 
+    # Shared by both VM dispatchers. The first write creates per-closure
+    # state: a warm-up count, a numeric plan, or None for direct VM calls.
+    _numeric = 0
+
 
 class ShortCircuit(Exception):
     """Exit the current contiguous optional chain without evaluating its suffix."""

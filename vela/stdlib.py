@@ -159,12 +159,16 @@ class Cursor:
 
 
 class Library:
-    def bind_callback(self, fn, at, count=None):
+    def bind_callback(self, fn, at, count=None, *, array=False):
         """Bind once per batch with no intervening calls to other user functions."""
         if self.numeric_call:
-            from .numeric import bind_numeric
+            # Short maps are cheaper directly on the native VM. Keep the
+            # existing threshold for the Python VM and animation sampling.
+            minimum = 16 if array and self.vm["used"] == "cpp" else 4
+            if count is None or count >= minimum:
+                from .numeric import bind_numeric
 
-            return bind_numeric(self, fn, at, count)
+                return bind_numeric(self, fn, at)
         return lambda args: self.call(fn, args, at)
 
     def method(self, value, key):
@@ -504,7 +508,7 @@ class Library:
             )
             self.capacity(size, at, 0)
             values = (source.get(str(i), UNDEFINED) for i in range(size))
-        call = self.bind_callback(mapper, at, size) if mapper is not UNDEFINED else None
+        call = self.bind_callback(mapper, at, size, array=True) if mapper is not UNDEFINED else None
         out = []
         for i, item in enumerate(values):
             self.capacity(i + 1, at)
@@ -650,7 +654,8 @@ class Library:
         self.require_callback(callback, at)
         if name == "map":
             self.capacity(n, at, n)
-        call = self.bind_callback(callback, at, n)
+        count = n - 1 if name == "reduce" and acc is UNSET else n
+        call = self.bind_callback(callback, at, count, array=True)
         result = []
         for i in range(n):
             if i < len(receiver):

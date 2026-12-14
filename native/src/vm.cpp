@@ -40,6 +40,7 @@ Machine::Machine(py::object compiler) : vm(std::move(compiler)) {
     expr_type = runtime.attr("Expr");
     lower = py::module_::import("vela.bytecode").attr("lower");
     numeric_call = py::getattr(vm, "numeric_call", py::none());
+    numeric_key = py::str("_numeric");
     state = vm.attr("__dict__");
     steps_key = py::str("steps");
     allocation_key = py::str("allocated");
@@ -128,6 +129,7 @@ PYBIND11_MODULE(_vela_nativevm, m) {
     using velavm::Machine;
     m.def("sincos", &velavm::sincos);
     m.attr("API_VERSION") = 2;
+    m.attr("NUMERIC_CALL") = true;
     m.attr("__version__") = VELA3D_VERSION;
     py::class_<Machine>(m, "Machine")
         .def(py::init<py::object>())

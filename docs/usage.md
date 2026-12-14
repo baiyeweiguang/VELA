@@ -97,7 +97,9 @@ python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 
 ## 数值计算优化
 
-`-O1` 和 `-O2` 自动加速重复调用的数值函数、数组回调、动画和音频采样，支持定长循环、数值查表和标量递推。`-O0` 使用原始执行路径。`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数。
+`-O1` 和 `-O2` 自动加速重复调用的数值函数、数组回调、动画和音频采样，支持定长循环、数值查表和标量递推。短数组可由虚拟机直接执行，避免重复建立执行计划。`-O0` 使用原始执行路径。
+
+`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数。使用 C++ 后端时，可通过 [`vm.capabilities`](native-3d.md#安装与检查) 检查已安装扩展提供的加速能力。
 
 ## 压缩 SVG 动画
 

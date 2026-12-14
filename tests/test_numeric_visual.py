@@ -42,6 +42,27 @@ class NumericVisualTests(unittest.TestCase):
             polyline $p; circle $z 0 1;
         """, batches=3)
 
+    def test_array_batch_cutoffs_count_callback_invocations(self):
+        for backend in BACKENDS:
+            limit = 16 if backend == "cpp" else 4
+            # Without an initial value reduce calls the callback once less.
+            for size, batches in ((limit - 1, 0), (limit, 3), (limit + 1, 4)):
+                with self.subTest(backend=backend, size=size):
+                    src = f"""!vela 0.4; svg {{
+                        const a=Array.from({{length:{size}}},(_,i)=>i);
+                        const b=a.map(x=>x*2);
+                        const x=b.reduce((s,v)=>s+v), y=b.reduce((s,v)=>s+v,0);
+                        circle $x $y 1;
+                    }}"""
+                    ref = Compiler(src, backend=backend, optimization=1, cancel=lambda: False)
+                    vm = Compiler(src, backend=backend, optimization=1)
+                    self.assertEqual(vm.compile(), ref.compile())
+                    self.assertEqual((vm.steps, vm.allocated), (ref.steps, ref.allocated))
+                    self.assertEqual(vm.numeric_stats["batches"], batches)
+
+    def test_short_timeline_keeps_its_own_cutoff(self):
+        self.compare("!timeline samples=3 dur=1s {g {animate cx values=$(t=>10*t);}}")
+
     def test_late_type_change_and_capture_between_batches(self):
         self.compare("""
             const a=Array.from({length:32},(_,i)=>i);

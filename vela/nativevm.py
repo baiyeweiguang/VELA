@@ -32,7 +32,7 @@ def _load(requested):
                 raise
             if requested == "auto":
                 return None
-            raise ImportError("请安装 vela-svg-native 0.3.0 或运行 python -m pip install ./native") from exc
+            raise ImportError("请安装 vela-svg-native 或运行 python -m pip install ./native") from exc
         if getattr(module, "API_VERSION", None) != API_VERSION:
             raise ImportError(f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}，请重新安装 ./native")
         if not callable(module.Machine) or not isinstance(module.__version__, str):
@@ -58,6 +58,14 @@ def execution(compiler):
 
     machine = module.Machine(compiler)
     info["version"] = module.__version__
+    sincos = getattr(module, "sincos", None)
+    # The first development builds of 0.3.0 with sincos shipped the call
+    # hook alongside it, before the hook had its own capability flag.
+    legacy_hook = module.__version__ == "0.3.0" and callable(sincos)
+    info["capabilities"] = {
+        "numeric_call": getattr(module, "NUMERIC_CALL", legacy_hook),
+        "sincos": callable(sincos),
+    }
     # The shared SVG sink, library callbacks and destructuring helpers must
     # re-enter this same machine. Restore the instance even on cancellation
     # and sever the compiler -> bound method -> machine -> compiler cycle.
@@ -67,8 +75,8 @@ def execution(compiler):
         "execute": machine.execute,
         "execute_block": _child,
     }
-    if compiler.optimization and hasattr(module, "sincos"):
-        routes["native_sincos"] = lru_cache(maxsize=32768)(module.sincos)
+    if compiler.optimization and callable(sincos):
+        routes["native_sincos"] = lru_cache(maxsize=32768)(sincos)
     saved = {key: vars(compiler)[key] for key in routes if key in vars(compiler)}
     vars(compiler).update(routes)
     try:

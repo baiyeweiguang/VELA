@@ -419,9 +419,9 @@ def _run(vm, args, at, plan):
     return result
 
 
-def bind_numeric(vm, fn, at, count=None):
+def bind_numeric(vm, fn, at):
     """A batch has no intervening user code. Retire on the first failed guard."""
-    pending = isinstance(fn, Closure) and (count is None or count >= 4)
+    pending = isinstance(fn, Closure)
     plan = None
 
     def call(args):
@@ -446,8 +446,11 @@ def bind_numeric(vm, fn, at, count=None):
 
 def try_call(vm, fn, args, at):
     """Specialize frequently invoked closures independently of their call sites."""
-    state = getattr(fn, "_numeric", 0)
-    if state is None or fn.macro:
+    state = fn._numeric
+    if state is None:
+        return None
+    if fn.macro:
+        fn._numeric = None
         return None
     if type(state) is int:
         if state < 4:

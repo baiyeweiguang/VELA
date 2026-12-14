@@ -29,7 +29,8 @@ class NumericEngineTests(unittest.TestCase):
                         reference = data
                     self.assertEqual(data, reference)
                     # Older native extensions lack the ordinary call hook.
-                    if not error and (backend == "python" or events):
+                    if not error and (backend == "python" or events
+                                      or vm.vm["capabilities"]["numeric_call"]):
                         self.assertEqual(vm.numeric_stats["calls"] > 0, bool(level and accelerated))
         return reference[0]
 
@@ -128,6 +129,53 @@ class NumericEngineTests(unittest.TestCase):
             for(let i=0;i<32;i++){sum+=f(i);}
             text { !text $(f("v")+sum); }
         """)
+
+    @unittest.skipUnless("cpp" in BACKENDS, "optional computation VM")
+    def test_native_capabilities_match_ordinary_call_dispatch(self):
+        import _vela_nativevm
+
+        src = """!vela 0.4; svg {
+            const f=x=>x*2;
+            for(let i=0;i<12;i++){f(i);}
+        }"""
+        vm = Compiler(src, backend="cpp", optimization=1)
+        report = vm.manifest(vm.compile())
+        info = report["vm"]
+        self.assertEqual(info["version"], _vela_nativevm.__version__)
+        self.assertEqual(info["capabilities"], {
+            "numeric_call": report["numeric"]["calls"] > 0,
+            "sincos": callable(getattr(_vela_nativevm, "sincos", None)),
+        })
+
+    @unittest.skipUnless("cpp" in BACKENDS, "optional computation VM")
+    def test_native_skips_retired_closures_individually(self):
+        import _vela_nativevm
+
+        if not getattr(_vela_nativevm, "NUMERIC_CALL", False):
+            self.skipTest("older computation VM")
+        # Same body and call site, different captures. Only the numeric
+        # multiplier can specialize. Both must still run on every iteration.
+        src = """!vela 0.4; svg {
+            function make(k){return x=>x*k;}
+            const funcs=[make("2"),make(3)];
+            let total=0;
+            for(const f of funcs){
+                for(let i=0;i<12;i++){total+=f(i);}
+            }
+            circle $total 0 1;
+        }"""
+        vm = Compiler(src, backend="cpp", optimization=1)
+        original = vm.numeric_call
+
+        def track(vm, fn, args, at):
+            self.assertIsNotNone(getattr(fn, "_numeric", 0), "re-entered retired closure")
+            return original(vm, fn, args, at)
+
+        vm.numeric_call = track
+        ref = Compiler(src, backend="python")
+        self.assertEqual(vm.compile(), ref.compile())
+        self.assertEqual((vm.steps, vm.allocated), (ref.steps, ref.allocated))
+        self.assertGreater(vm.numeric_stats["calls"], 0)
 
     def test_ordinary_call_with_mutated_captures(self):
         self.compare("""

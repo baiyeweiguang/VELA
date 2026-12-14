@@ -39,7 +39,8 @@ public:
     [[noreturn]] void fail(Py_ssize_t at, const char* message, const char* code);
 
 private:
-    py::object numeric_call, lower, state, steps_key, allocation_key, parent_key, value_key, writable_key;
+    py::object numeric_call, numeric_key, lower, state;
+    py::object steps_key, allocation_key, parent_key, value_key, writable_key;
     std::uint64_t step_limit = 0, allocation_limit = 0;
     bool fast_charge = false;
 
