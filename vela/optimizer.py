@@ -174,7 +174,8 @@ def optimize(source, encoding="o200k_base", *, report=None, seed=None):
     vm = Compiler(source, seed=seed)
     output = vm.compile()
     compact = format_source(source, compact=True)
-    if compile_svg(compact, seed=vm.seed) != output:
+    check = Compiler(compact, seed=vm.seed)
+    if check.compile() != output or check.audio != vm.audio:
         raise VelaError(0, "格式化改变了输出", "E_XML")
     baseline = min([source, compact], key=count)
     if vm.opaque or not static(Parser(source).parse()):

@@ -294,9 +294,29 @@ def key_error(exc, i, count):
 
 
 # SVG clock values include minutes, hours and the two colon-separated formats.
-_CLOCK = re.compile(r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*(?:ms|s|min|h)?")
+_CLOCK = re.compile(r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*(ms|s|min|h)?")
 _COLON_CLOCK = re.compile(r"(?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?")
 _ENUMS = {"restart": ("always", "whenNotActive", "never"), "fill": ("freeze", "remove")}
+
+
+def clock_seconds(text, *, signed=False):
+    """Convert a single SVG clock value. Event and syncbase expressions are unknown."""
+    if text == "indefinite":
+        return math.inf
+    sign = 1
+    if signed and text.startswith(("+", "-")):
+        sign = -1 if text[0] == "-" else 1
+        text = text[1:].strip()
+    if match := _CLOCK.fullmatch(text):
+        amount = float(match[1])
+        value = amount / 1000 if match[2] == "ms" else amount * {"min": 60, "h": 3600}.get(match[2], 1)
+    elif _COLON_CLOCK.fullmatch(text):
+        value = 0
+        for part in text.split(":"):
+            value = 60 * value + float(part)
+    else:
+        return None
+    return sign * value if math.isfinite(value) else None
 
 
 def timing_attribute(attr, code="E_SVG_ANIMATION"):

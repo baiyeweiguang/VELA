@@ -9,11 +9,12 @@ import re
 import sys
 import unicodedata
 from bisect import bisect_right
-from dataclasses import fields
+from dataclasses import asdict, fields
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import (
+    AudioOptions,
     Compiler,
     Limits,
     VelaError,
@@ -23,6 +24,7 @@ from . import (
     serialize,
 )
 from .compiler import VERSION
+from .media import compiled_media
 from .native3d import BACKENDS
 from .runtime import validate_seed
 
@@ -70,6 +72,9 @@ def report(exc, text, filename, level="error", as_json=False):
         print(f"  → {item['name']} ({filename}:{item['line']}:{item['column']})", file=sys.stderr)
     if "frame" in d and "keyframe" not in d:
         print(f"  三维采样帧 {d['frame']}", file=sys.stderr)
+    if "global_frame" in d:
+        print(f"  声音事件 {d['event_index']}，局部样本 {d['sample_index']}，全局帧 {d['global_frame']}",
+              file=sys.stderr)
     if d.get("bindings"):
         print("  " + "  ".join(f"{k}={v}" for k, v in d["bindings"].items()), file=sys.stderr)
     if "seed" in d:
@@ -77,19 +82,27 @@ def report(exc, text, filename, level="error", as_json=False):
 
 
 def arguments(argv):
-    cli = argparse.ArgumentParser(prog="vela", description=f"VELA {VERSION} → SVG")
+    cli = argparse.ArgumentParser(prog="vela", description=f"VELA {VERSION} → SVG / WAV / HTML")
     cli.add_argument("--version", action="version", version=f"VELA {VERSION}")
     commands = cli.add_subparsers(dest="command", required=True)
-    builds = ("compile", "check", "steps", "render", "diff")
+    builds = ("compile", "check", "steps", "render", "diff", "export")
     for name in (*builds, "import-svg", "fmt", "optimize"):
         p = commands.add_parser(name)
         p.add_argument("input", nargs="?", default="-")
         p.add_argument("--json-errors", action="store_true")
         if name not in ("check", "steps"):
-            p.add_argument("-o", "--output")
+            p.add_argument("-o", "--output", required=name == "export")
+        if name == "export":
+            p.add_argument("--format", choices=("assets", "wav", "html"),
+                           help="由 .wav/.html 后缀推断。assets 同时导出 SVG 和可选 WAV")
+            p.add_argument("--start", type=float, default=0, help="源作品中的开始秒数")
+            p.add_argument("--duration", type=float, help="成品时长（秒）")
         if name in (*builds, "optimize"):
             p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
         if name in builds:
+            p.add_argument("--sample-rate", type=int, choices=(44100, 48000), default=48000)
+            p.add_argument("--clip", choices=("error", "hard"), default="error",
+                           help="混音超幅时出错或硬削波")
             p.add_argument("--strict-refs", action="store_true")
             p.add_argument("--strict-svg", action="store_true", help="校验 SVG 几何、路径与动画数据")
             p.add_argument("--backend", choices=BACKENDS, help="编译期计算后端")
@@ -99,7 +112,7 @@ def arguments(argv):
                 help="三维投影坐标保留的小数位数，默认 6",
             )
             p.add_argument("-O", "--optimization", type=int, choices=(0, 1, 2), default=0,
-                           help="三维 SVG 输出优化，0 保留原输出，1 紧凑编码，2 自适应插值")
+                           help="0 保留原输出，1 紧凑编码，2 自适应插值。1 和 2 加速纯数值声音")
             p.add_argument("--visual-error", type=float,
                            help="-O2 投影顶点拟合阈值，单位为画布坐标，默认 0.15")
             p.add_argument("--optimize-2d", action="store_true",
@@ -109,7 +122,7 @@ def arguments(argv):
             p.add_argument("--manifest")
             for field in fields(Limits):
                 p.add_argument(
-                    "--max-" + field.name, dest="max_" + field.name, type=int, default=field.default
+                    "--max-" + field.name.replace("_", "-"), type=int, default=field.default
                 )
         if name in ("render", "diff"):
             p.add_argument(
@@ -164,17 +177,31 @@ def arguments(argv):
         cli.error("PNG 和 JSON 不能同时写入标准输出")
     if args.command == "diff" and len(args.time) != (1 if args.against else 2):
         cli.error("diff 需要 --time T1 T2，或 --time T --against 参考.png")
+    outputs = [getattr(args, "output", None)]
+    if args.command == "export":
+        if args.output == "-":
+            cli.error("export 需要输出文件路径")
+        if not args.format:
+            args.format = Path(args.output).suffix[1:].lower()
+            if args.format not in ("wav", "html"):
+                cli.error("export 请使用 .wav、.html 后缀或指定 --format")
+        if args.format == "assets":
+            if args.start or args.duration is not None:
+                cli.error("assets 只导出完整资产，不接受 --start 或 --duration")
+            outputs = [args.output + ext for ext in (".svg", ".wav")]
     destinations = [
         Path(d).resolve()
         for d in [
             getattr(args, "out", None),
             getattr(args, "report", None),
-            getattr(args, "output", None),
+            *outputs,
             getattr(args, "manifest", None) if args.command != "bench" else None,
         ]
         if d and d != "-"
     ]
-    if len(destinations) != len(set(destinations)):
+    if len(destinations) != len(set(destinations)) or any(
+        path in other.parents for path in destinations for other in destinations
+    ):
         cli.error("输出路径冲突")
     for key in (
         "input",
@@ -227,13 +254,34 @@ def build(args, text, filename):
         backend=args.backend,
         backend3d=args.backend3d,
         seed=args.seed,
+        audio=AudioOptions(sample_rate=args.sample_rate, clip=args.clip),
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
         on_step=step if args.command == "steps" else None,
     )
     output = vm.compile()
     for warning in vm.warnings:
         report(warning, text, filename, "warning", args.json_errors)
-    if args.command in ("render", "diff"):
+    if args.command == "export":
+        from .export import export_files
+
+        media = compiled_media(vm, output)
+        if args.manifest:
+            from .bench import provenance
+
+            media.manifest.update({**provenance(), **media.manifest, "source": filename})
+        result = export_files(
+            media, args.format, args.output, start=args.start, duration=args.duration,
+            manifest_path=None if args.manifest == "-" else args.manifest,
+        )
+        if args.manifest == "-":
+            data = {**media.manifest, "export": asdict(result)}
+            atomic("-", json.dumps(data, indent=2, ensure_ascii=False).encode())
+        return
+    elif args.command == "compile" and vm.audio is not None:
+        warning = VelaError(vm.audio_events[0].at, "SVG 只包含画面，音画作品请使用 vela export",
+                            "W_AUDIO_OMITTED")
+        report(warning, text, filename, "warning", args.json_errors)
+    elif args.command in ("render", "diff"):
         from .preview import inspect_frames
 
         reference = getattr(args, "against", None)

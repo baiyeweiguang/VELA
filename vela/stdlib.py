@@ -224,6 +224,15 @@ class Library:
             return isinstance(v, float) and v.is_integer()
         if name == "random":
             return self.random_number()
+        if name == "noise":
+            from .audio import noise
+
+            if not 1 <= len(args) <= 2:
+                raise VelaError(at, "noise 需要采样序号和可选种子", "E_TYPE")
+            try:
+                return noise(*args)
+            except ValueError as exc:
+                raise VelaError(at, str(exc), "E_TYPE") from exc
         if name == "JSON.parse":
             return json_api.parse(self, v, second, at)
         if name == "JSON.stringify":

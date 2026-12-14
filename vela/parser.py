@@ -19,6 +19,13 @@ from .lexer import (
 from .model import VelaError
 from .values import decimal, normalize, number
 
+VERSION = "0.4"
+FEATURES = {
+    "0.2": frozenset(),
+    "0.3": frozenset({"geometry"}),
+    "0.4": frozenset({"geometry", "audio"}),
+}
+
 ASSIGN = {
     "=",
     "+=",
@@ -146,12 +153,13 @@ class Parser(Lexer):
     def parse(self):
         try:
             if self.peek() != "!" or not self.source.startswith("!vela", self.pos):
-                raise VelaError(self.pos, "需要 !vela 0.3; 或 !vela 0.2;", "E_VERSION")
+                raise VelaError(self.pos, "需要 !vela 0.4;、!vela 0.3; 或 !vela 0.2;", "E_VERSION")
             self.emit(self.pos + 5, "tag")
             end = self.pos
-            if self.skip() == end or self.peek() not in ("0.2", "0.3"):
-                raise VelaError(self.pos, "仅支持 !vela 0.3; 和 !vela 0.2;", "E_VERSION")
+            if self.skip() == end or self.peek() not in FEATURES:
+                raise VelaError(self.pos, "仅支持 VELA 0.4、0.3 和 0.2", "E_VERSION")
             self.version = self.take(role="field")
+            self.features = FEATURES[self.version]
             self.take(";", "end")
             if self.source.startswith("!raw-svg", self.skip()):
                 p = self.pos
@@ -256,8 +264,10 @@ class Parser(Lexer):
         elif self.context != "function" and word == "!" and DIRECTIVE.match(self.source, at):
             directive = self.xml_token("tag", DIRECTIVE)
             kind = directive.value[1:]
-            if kind in ("space3d", "camera", "intrinsic", "light", "orbit", "timeline"):
-                if self.version != "0.3":
+            if kind in ("space3d", "camera", "intrinsic", "light", "orbit", "timeline", "sound"):
+                if kind == "sound" and "audio" not in self.features:
+                    raise directive.error("!sound 需要 !vela 0.4;", "E_VERSION")
+                if "geometry" not in self.features:
                     raise directive.error(f"{directive.value} 需要 !vela 0.3;", "E_VERSION")
                 if kind == "space3d":
                     body = yield self.block()
@@ -627,7 +637,7 @@ class Parser(Lexer):
         if word == "new":
             self.take()
             if self.peek() not in ("Map", "Set") and not (
-                self.version == "0.3" and self.peek() == "Path2D"
+                "geometry" in self.features and self.peek() == "Path2D"
             ):
                 raise VelaError(at, f"不支持构造 {self.peek()}", "E_UNSUPPORTED")
             name = self.take()

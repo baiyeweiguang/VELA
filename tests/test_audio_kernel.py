@@ -1,0 +1,128 @@
+"""Differential tests against the unoptimized audio VM on both backends."""
+
+import importlib.util
+import unittest
+
+from vela import Compiler, Limits, VelaError
+
+BACKENDS = ("python", "cpp") if importlib.util.find_spec("_vela_nativevm") else ("python",)
+
+
+class AudioKernelTests(unittest.TestCase):
+    def compare(self, body, optimized, hits=0):
+        src = "!vela 0.4; svg {" + body + "}"
+        reference = None
+        for backend in BACKENDS:
+            for level in (0, 1, 2):
+                vm = Compiler(src, seed=42, backend=backend, optimization=level)
+                svg = vm.compile()
+                events = [(e.start, e.channels, e.pcm.tobytes()) for e in vm.audio_events]
+                data = svg, events, vm.audio, vm.steps, vm.allocated, vm.random_calls
+                if reference is None:
+                    reference = data
+                self.assertEqual(data, reference, (backend, level))
+                self.assertEqual(vm.audio_stats["optimized_events"], optimized if level else 0)
+                self.assertEqual(vm.audio_stats["cache_hits"], hits if level else 0)
+        return vm.audio_events
+
+    def test_stereo_with_helpers_and_destructured_math(self):
+        self.compare("""
+            const {sin, PI, exp, min}=Math;
+            const env=s=>min(1,s/.001)*exp(-25*s);
+            function tone(s,f){return .1*env(s)*sin(2*PI*f*s);}
+            for (const i of [1,2,1]){
+                !sound 3ms $((s,n)=>{
+                    const a=tone(s,330), b=.03*noise(n,i);
+                    return [a+b,.05*Math.cos(n%9)-b];
+                }) begin=$(i*.01);
+            }
+        """, 3, 1)
+
+    def test_cache_uses_current_transitive_captures_and_length(self):
+        events = self.compare("""
+            let gain=.1;
+            const level=x=>gain*x, wave=s=>level(.5);
+            !sound 1ms $wave;
+            gain=.2;
+            !sound 1ms $wave;
+            !sound 2ms $wave;
+            gain=.1;
+            !sound 1ms $wave begin=.1;
+        """, 4, 1)
+        self.assertIs(events[0].pcm, events[3].pcm)
+        self.assertNotEqual(events[0].pcm, events[1].pcm)
+
+    def test_signed_zero_in_both_caches(self):
+        events = self.compare("""
+            let zero=0;
+            const wave=()=>Math.sin(zero);
+            !sound 1ms $wave;
+            zero=-0;
+            !sound 1ms $wave;
+        """, 2)
+        self.assertNotEqual(events[0].pcm.tobytes(), events[1].pcm.tobytes())
+
+    def test_dynamic_dispatch_and_side_effects_use_reference_path(self):
+        self.compare("""
+            let i=0;
+            const {random}=Math;
+            const data=[.1];
+            const tick=()=>i++;
+            const f=x=>tick()*.0001;
+            !sound 1ms $f;
+            !sound 1ms $(s=>.1*random());
+            !sound 1ms $(s=>data[0]);
+            !sound 1ms $(s=>s?1e-4:0);
+            g {const Math={sin:tick}; !sound 1ms $(s=>Math.sin(s)*.0001);}
+            circle $i 4 2;
+        """, 0)
+
+    def test_bound_helper_inlining(self):
+        declarations = 'const f0=s=>s;'
+        for n in range(1, 9):
+            declarations += f'const f{n}=s=>f{n-1}(s)+f{n-1}(s);'
+        self.compare(declarations + '!sound .025ms $f8;', 0)
+
+    def compare_error(self, body, limits=None, cancel_at=None):
+        src = "!vela 0.4; svg {" + body + "}"
+        reference = None
+        for backend in BACKENDS:
+            for level in (0, 1):
+                checks = 0
+
+                def cancel():
+                    nonlocal checks
+                    checks += 1
+                    return checks == cancel_at
+
+                vm = Compiler(
+                    src, limits=limits, backend=backend, optimization=level,
+                    cancel=cancel if cancel_at else None,
+                )
+                with self.assertRaises(VelaError) as raised:
+                    vm.compile()
+                error = raised.exception.diagnostic(src)
+                data = error, vm.steps, vm.allocated, checks
+                if reference is None:
+                    reference = data
+                self.assertEqual(data, reference, (backend, level))
+        return error
+
+    def test_late_errors_keep_exact_frame_and_accounting(self):
+        for wave, index in [("n/(n-7)", 7), ("[0,n*1e38]", 4), ("noise(n,2-n)", 3)]:
+            with self.subTest(wave=wave):
+                error = self.compare_error(f'!sound 1ms $((s,n)=>{wave}) begin=.01;')
+                self.assertEqual(error["sample_index"], index)
+                self.assertEqual(error["global_frame"], 480 + index)
+
+    def test_preflight_and_cache_hit_never_skip_limits_or_cancel(self):
+        body = 'const f=s=>.1*Math.sin(440*s);!sound 1ms $f;!sound 1ms $f begin=.1;'
+        for limits in (Limits(steps=1100), Limits(allocation=28000)):
+            error = self.compare_error(body, limits)
+            self.assertEqual(error["event_index"], 1)
+            self.assertGreater(error["sample_index"], 0)
+        self.compare_error(body, Limits(depth=1))
+        self.compare_error(body, cancel_at=100)
+        self.compare_error('!sound 1ms $(s=>[s,s]);', Limits(array=1))
+        self.compare_error('function f(x){return f(x);} !sound 1ms $f;', Limits(depth=5))
+        self.compare_error('const x=.1; !sound 1ms $(s=>{const y=x,x=0;return y;});')

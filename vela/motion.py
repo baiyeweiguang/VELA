@@ -123,7 +123,7 @@ def make_element(vm, tag, fields, env, sink):
     typed = False
     callback = transform_fn = motion = kernel_shape = None
     for key, value, at in vm.fields(fields, env):
-        if vm.version == "0.3" and (isinstance(value, (list, Matrix)) or vm.is_callable(value)):
+        if "geometry" in vm.features and (isinstance(value, (list, Matrix)) or vm.is_callable(value)):
             signature = SIGNATURES.get(local, ())
             name = key.value if key else signature[len(args)] if len(args) < len(signature) else ""
             if (
