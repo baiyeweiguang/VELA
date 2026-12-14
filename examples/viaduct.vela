@@ -1,0 +1,201 @@
+!vela 0.3;
+!seed 27;
+
+const ink="#1c203e", gold="#ffc363", cream="#fff3c6";
+const place=(x,y,k=1)=>[k,0,0,k,x,y];
+const d="M-140 500C380 615 760 263 1450 445";
+const rail=new Path2D(d), length=rail.getTotalLength();
+const point=s=>rail.getPointAtLength(s);
+
+// 以两处轮轨接触点的连线为车身轴线。
+function pose(s,r) {
+  const a=point(s-r), b=point(s+r);
+  const x=(a.x+b.x)/2, y=(a.y+b.y)/2;
+  const dx=b.x-a.x, dy=b.y-a.y, span=Math.hypot(dx,dy);
+  const c=span?dx/span:1, h=span?dy/span:0;
+  return matrix(place(x,y))*matrix([c,h,-h,c,0,0]);
+}
+
+macro skyline() {
+  rect 0 0 1200 620 fill="url(#sky)";
+  g fill=$cream {
+    circle 854 222 184 opacity=.07;
+    circle 854 222 149 opacity=.17;
+    circle 854 222 117;
+  }
+  path "M0 71H153L117 66H73L40 59H0 M73 80H212L173 76H120 M384 163H762L687 155H564L528 146H479Z M982 118H1200V97L1148 107H1082Z M809 244H1200V220L1116 228H974L935 239H842Z M675 268H924L865 262H720Z" fill=#ffac77;
+  path "M0 183L96 85L122 117L159 135L211 197L294 241L342 213L400 241L447 216L511 170L540 201L560 208L597 253L651 269L680 248L710 255L733 232L796 299L846 286L875 299L941 243L958 251L1009 210L1054 246L1094 200L1126 179L1200 220V550H0Z" fill=#d37877;
+  path "M511 170L540 201L560 208L597 253L568 233L577 251L549 221L528 207L533 230Z M733 232L754 254L739 248L742 259L729 247L702 272Z M1126 179L1113 217L1110 204L1060 243L1094 200Z M1009 210L987 243L990 231L957 254Z" fill=#ffcf94;
+  path "M0 213L65 170L93 184L139 155L166 152L218 94L238 96L280 53L310 89L325 95L365 159L395 168L464 238L487 232L540 276L575 288L669 348L737 363L792 322L827 329L888 286L927 300L985 267L1023 282L1148 186L1200 201V610H0Z" fill="url(#rock)";
+  path "M280 53L310 89L325 95L365 159L395 168L464 238L487 232L540 276L575 288L669 348L585 315L522 297L467 259L479 288L390 220L399 241L343 190L356 228L306 158L297 116L257 165L276 100L247 124Z M1148 186L1115 238L1118 221L1063 280L1070 259L992 316L1033 274Z" fill=#ef8a70;
+  path "M166 152L218 94L238 96L280 53L310 89L325 95L365 159L395 168L464 238L387 184L369 183L338 150L340 171L313 118L298 106L280 53L263 115L248 117L213 173L227 124L193 161L203 134Z M274 128L235 195L263 166L245 214L287 145L285 114Z M84 183L139 155L166 152L117 178L123 168Z" fill=#ffe1a6;
+  path "M0 259L91 208L80 228L187 172L143 226L184 208L118 281L210 224L166 272L235 241L285 176L281 233L304 216L340 285L313 262L329 317L428 346L489 337L628 414H0Z" fill=#423b69;
+  path "M345 213L370 232L363 216L428 283L400 266L438 302L393 283Z M483 270L536 304L519 299L565 333L506 306Z M277 113L251 154L246 166L264 141L257 162L270 143Z" fill=#e17f6c;
+  path "M-5 282L182 323L313 359L414 361L553 430L738 393L877 354L1008 326L1205 226V580H0Z" fill=#6a4866;
+  g fill=$ink {
+    for (const [x,y,k] of [[580,82,1],[618,101,.72],[649,90,.5],[665,117,.6]]) {
+      path "M-20 -6Q-7 -6 0 1Q9 -8 20 -8Q7 -4 0 6Q-6 -2 -20 -6" transform=$(place(x,y,k));
+    }
+  }
+}
+
+macro woods(x0,x1,y0,y1,n,k,shade) {
+  g fill=$shade {
+    const h=Math.ceil(14*k+6);
+    polygon $([[x0,y0-h],[x1,y1-h],[x1,800],[x0,800]]);
+    for (let i=0;i<n;i++) {
+      const t=(i+Math.random())/n;
+      const x=Math.round(x0+(x1-x0)*t), y=Math.round(y0+(y1-y0)*t);
+      use #fir transform=$(place(x,y,+(k*(.4+Math.random()*.8)).toFixed(2)));
+    }
+  }
+}
+
+macro valley() {
+  woods(0,634,335,526,110,.37,"#383660");
+  woods(613,1200,528,325,115,.38,"#423b61");
+  rect 0 525 1200 235 fill="url(#water)";
+  for(let i=0;i<94;i++) {
+    const x=240+Math.round(Math.random()*790), y=533+Math.round(Math.random()*225);
+    line $x $y $(x+9+i%7*9) $y stroke=$cream opacity=.37 stroke-width=2;
+  }
+  woods(0,506,489,660,72,.69,"#283054");
+  woods(750,1200,596,417,66,.65,"#2a2b50");
+}
+
+macro viaduct() {
+  const step=length/10;
+  for (let i=0;i<10;i++) {
+    const a=point(i*step), b=point((i+1)*step);
+    const y=Math.round((a.y+b.y)/2), w=Math.round(b.x)-Math.round(a.x);
+    const left=Math.round(a.y)-y, right=Math.round(b.y)-y;
+    const arch=`M15 ${106+left}C15 ${70+left} 44 41 ${w/2} 41S${w-15} ${70+right} ${w-15} ${106+right}`;
+    const span=arch+`V400H${w+1}V${right+8}L-1 ${left+8}V400H15Z`;
+    g transform=$(place(Math.round(a.x),y)) {
+      path $span fill=$ink transform="translate(11 4)";
+      path $span fill="url(#stone)";
+      path $arch stroke=#b25b57 stroke-width=10 fill=none transform="translate(0 -5)";
+      path $arch stroke=#e07e5c stroke-width=7 stroke-dasharray=$([12,1]) fill=none transform="translate(0 -5)";
+      g transform=$(place(0,left)) {
+        path "M13 112H16L24 400H-22L-15 112Z" fill=#66364d;
+        path "M8 112H16L24 400H12Z M-19 99H19V106H-19Z" fill=#d97052;
+        rect -17 106 34 8 fill=#4c3248;
+        path "M-19 100H19" stroke=#ff9f62 stroke-width=2;
+      }
+    }
+  }
+  g fill=none {
+    path $d stroke=$ink stroke-width=24 transform="translate(0 14)";
+    path $d stroke=#d97256 stroke-width=10 transform="translate(0 17)";
+    path $d stroke=#ffc380 stroke-width=3 transform="translate(0 13)";
+    path $d stroke=$ink stroke-width=4;
+  }
+  for (let s=0;s<length;s+=18) {
+    rect -5 3 10 5 fill=#855055 transform=$(pose(s,1));
+  }
+}
+
+macro smoke() {
+  g fill=#fff3d3 opacity=.94 {
+    for (let i=0;i<14;i++) {
+      const h=i%2?12:-5;
+      circle 42 -88 6 {
+        const puff={dur:"2.8s",begin:`-${i/5}s`,repeatCount:"indefinite"};
+        animate cx values=$([42,25,-16,-73,-144,-219]) ...puff;
+        animate cy values=$([-88,-118+h/3,-135+h,-162-h,-185+h,-194-h]) ...puff;
+        animate r values=$([6,14,22,30+h/2,37,38]) ...puff;
+        animate opacity values=$([.9,1,1,.92,.39,0]) ...puff;
+      }
+    }
+  }
+}
+
+macro wheels(x,r) {
+  g transform=$(place(x,-r)) {
+    circle 0 0 $r fill=$ink;
+    circle 0 0 $(r-3) stroke=#e87047 stroke-width=2;
+    circle 0 0 3 fill=$gold;
+  }
+}
+
+macro engine() {
+  g id=engine fill=$ink {
+    smoke();
+    path "M-84 -23H73L83 -3H67L51 -13H-84Z M-72 -80H-27V-29H-72Z M-79 -77Q-77 -86 -66 -86H-31Q-22 -86 -20 -77Z";
+    path "M-70 -74H-30V-28H-70Z M-70 -29H70V-19H-70Z" fill=#e54030;
+    rect -64 -69 23 26 rx=5 fill=$cream;
+    rect -54 -70 3 28;
+    rect -35 -55 96 28 rx=10;
+    path "M-11 -54V-65Q-2 -74 7 -65V-54 M34 -54L30 -75L24 -82V-89H60V-82L54 -75L50 -54";
+    path "M-80 -79H-20 M-34 -49H52 M-68 -27H65 M24 -85H60" stroke=$gold stroke-width=3;
+    path "M-14 -55V-31M16 -55V-31M41 -55V-31" stroke=#af5742 stroke-width=4;
+    circle 61 -45 9;
+    circle 64 -45 6 fill=$cream;
+    for (const x of [-51,-12,27]) { wheels(x,19); }
+    wheels(58,10);
+    g {
+      animateMotion path="M7 0A7 7 0 1 1-7 0A7 7 0 1 1 7 0" dur=.875s repeatCount=indefinite;
+      path "M-51 -19H27" stroke=#ffcf84 stroke-width=5 stroke-linecap=round;
+    }
+  }
+}
+
+macro coach() {
+  g id=coach fill=$ink {
+    rect -82 -21 164 8;
+    for(const x of [-58,-34,34,58]) { wheels(x,11); }
+    rect -74 -69 148 50 rx=4 fill=#e53f2e;
+    rect -74 -34 148 14 fill=#a82536;
+    path "M-5 -28L0 -31L5 -28L0 -25Z" fill=$gold;
+    path "M-78 -65Q-75 -76 -62 -76H62Q75 -76 78 -65Z";
+    for (let i=0;i<7;i++) {
+      rect $(-66+19*i) -59 15 20 rx=3 fill=$cream;
+    }
+    path "M-70 -73H70" stroke=#78607a stroke-width=2;
+    path "M-74 -64H74 M-74 -34H74 M-74 -23H74" stroke=$gold stroke-width=2;
+  }
+}
+
+// 先后两趟列车共用一段轨道，首帧也能看到完整编组。
+macro crossing(offset) {
+  // 14 秒内主动轮转 16 圈，连杆和车身在同一时刻复位。
+  const travel=16*2*Math.PI*19;
+  const car=(t,i)=>pose(906+(t+offset)*travel-i*158,i?46:54);
+  for(let i=0;i<4;i++) {
+    g transform=$(t=>car(t,i)) {
+      use $(i?"#coach":"#engine");
+    }
+  }
+}
+
+svg $([0,0,1200,760]) width=1200 height=760 {
+  title { !text "暮色山行"; }
+  defs {
+    linearGradient 0 0 0 1 id=sky {
+      stop 0 #69517c; stop .27 #ef786a; stop .46 #ffc072; stop .83 #ffdb8e;
+    }
+    linearGradient 0 0 0 1 id=rock {
+      stop 0 #524478; stop .7 #b45c6b;
+    }
+    linearGradient 0 0 0 1 id=water {
+      stop 0 #ffd187; stop .5 #bf7372; stop 1 #5c537a;
+    }
+    linearGradient 0 0 0 1 id=stone {
+      stop 0 #b75749; stop .3 #74384a; stop .9 #2e294a;
+    }
+    path id=fir d="M0 -100L-8 -70L-4 -72L-14 -51L-8 -54L-19 -30L-12 -34L-24 -10L-3 -15L-3 2H3V-15L24 -10L13 -34L19 -30L8 -54L14 -51L4 -72L8 -70Z";
+    coach();
+    engine();
+  }
+  skyline();
+  valley();
+  viaduct();
+  !timeline dur=14s samples=84 repeatCount=indefinite {
+    crossing(0);
+    crossing(-1);
+  }
+  woods(-50,441,526,792,31,1.23,ink);
+  woods(855,1250,801,529,29,1.43,ink);
+  woods(-80,307,590,819,16,2.23,"#10182e");
+  woods(978,1280,797,612,13,2.44,"#10182e");
+}

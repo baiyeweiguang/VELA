@@ -130,12 +130,13 @@ python -m vela compile examples/pelican.vela -o pelican.svg
 
 ## 示例与文档
 
-[examples/](examples/) 收录 16 组示例，每份 `.vela` 源码都配有同名的 `.svg` 编译结果。
+[examples/](examples/) 收录 17 组示例，每份 `.vela` 源码都配有同名的 `.svg` 编译结果。
 
 | 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |
 | 湖心晚照 | [相机投影、倒影与涟漪](examples/west-lake.vela) | [动画](examples/west-lake.svg) |
 | 双峰索道 | [独立运动、动态光照与三维平面贴图](examples/summit.vela) | [动画](examples/summit.svg) |
+| 暮色山行 | [轨道弧长采样与车厢矩阵变换](examples/viaduct.vela) | [动画](examples/viaduct.svg) |
 | 月下鹤灯 | [曲面 UV 贴图、动态裁剪与非均匀采样](examples/crane-lantern.vela) | [动画](examples/crane-lantern.svg) |
 | 海风顺行 | [关节运动与函数采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
 | 星轨花盘 | [参数化宏与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |

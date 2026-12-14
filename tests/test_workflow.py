@@ -135,7 +135,7 @@ class ConversionTests(unittest.TestCase):
                 self.assertTrue(any(node.tag.rsplit("}", 1)[-1] in animations for node in tree.iter()), name)
 
     def test_showcase_programs(self):
-        for name in ("pelican", "astrolabe", "orbit", "visibility"):
+        for name in ("pelican", "astrolabe", "orbit", "visibility", "viaduct"):
             with self.subTest(name=name):
                 program = (EXAMPLES / f"{name}.vela").read_text()
                 svg = (EXAMPLES / f"{name}.svg").read_bytes()
