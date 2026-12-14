@@ -142,12 +142,16 @@ svg.setAttribute("width", width);
 svg.setAttribute("height", height);
 doc.replaceChild(svg, doc.documentElement);
 svg.pauseAnimations();
+// Finished CSS animations without forwards fill disappear from getAnimations().
+// Keep their handles for backward seeks, but release cancelled animations.
+const animations = new Set();
 new ResizeObserver(() => {
   const scale = Math.min(stage.clientWidth / width, stage.clientHeight / height);
   frame.style.transform = "translate(-50%,-50%) scale(" + scale + ")";
 }).observe(stage);
 
-let ctx, gain, buffer, node, origin, raf, playing = false, resume = false, position = 0;
+let ctx, gain, buffer, node, raf, playing = false, resume = false, position = 0;
+let startedAt, offset, elapsed;
 function prepareAudio() {
   ctx = new AudioContext();
   gain = ctx.createGain();
@@ -171,16 +175,32 @@ function show(t) {
   position = Math.min(duration, Math.max(0, t));
   const scene = start + position;
   svg.setCurrentTime(scene);
-  for (const a of doc.getAnimations()) {
-    a.pause();
+  for (const a of doc.getAnimations()) animations.add(a);
+  for (const a of animations) {
+    if (a.playState === "idle") { animations.delete(a); continue; }
+    if (a.playState !== "paused") a.pause();
     a.currentTime = scene * 1000;
   }
   seek.value = position;
   time.textContent = position.toFixed(3) + " / " + duration.toFixed(3) + " s";
 }
 function clock() { return ctx ? ctx.currentTime : performance.now() / 1000; }
+function outputTime() {
+  const current = clock();
+  if (!ctx || !ctx.getOutputTimestamp) return current;
+  const {contextTime, performanceTime} = ctx.getOutputTimestamp();
+  // Before the first output sample the browser can report (0, 0).
+  if (contextTime === 0 && performanceTime === 0)
+    return current - (ctx.baseLatency || 0) - (ctx.outputLatency || 0);
+  if (!Number.isFinite(contextTime) || !Number.isFinite(performanceTime)) return current;
+  const estimate = contextTime + (performance.now() - performanceTime) / 1000;
+  return Math.min(current, estimate);
+}
 function now() {
-  const t = Math.max(0, clock() - origin);
+  // Hold the requested offset until the scheduled source reaches the output.
+  // Clamp before wrapping so jitter cannot jump back across a loop boundary.
+  if (!ctx || ctx.state === "running") elapsed = Math.max(elapsed, outputTime() - startedAt);
+  const t = offset + elapsed;
   return pressed(loop) ? t % duration : Math.min(t, duration);
 }
 function stop(t) {
@@ -206,9 +226,10 @@ function run(t) {
     node.loop = pressed(loop);
     node.connect(gain);
   }
-  const when = clock();
-  origin = when - position;
-  if (node) node.start(when, position);
+  startedAt = clock();
+  offset = position;
+  elapsed = 0;
+  if (node) node.start(startedAt, offset);
   playing = true;
   play.textContent = "暂停";
   tick();

@@ -204,7 +204,7 @@ class PlaybackTests(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         media = compile_scene("""
-            style { !text "@keyframes fade{from{opacity:0}to{opacity:1}} g{animation:fade 2s linear}"; }
+            style { !text "@keyframes fade{from{opacity:0}to{opacity:1}} g{animation:fade 1.5s linear}"; }
             defs { rect 0 0 30 20 id=play; }
             g { use #play { animate x values="0;100" dur=2s; } }
             text 0 20 { !cdata "</script><script>alert(1)</script>"; }
@@ -224,9 +224,14 @@ class PlaybackTests(unittest.TestCase):
                 page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
                 page.set_content(html)
                 self.assertTrue(page.evaluate("!playing && !ctx && document.body.scrollWidth <= 390"))
+                # A finished animation without forwards fill leaves getAnimations().
+                opacity = "Number(frame.contentWindow.getComputedStyle(doc.querySelector('g')).opacity)"
+                page.locator("#seek").fill("0.8")
+                self.assertEqual(page.evaluate(opacity), 1)
                 page.locator("#seek").fill("0.1")
                 self.assertEqual(page.evaluate("svg.getCurrentTime()"), 1)
                 self.assertEqual(page.evaluate("doc.querySelector('use').getBBox().x"), 50)
+                self.assertAlmostEqual(page.evaluate(opacity), 1 / 1.5, places=5)
                 self.assertAlmostEqual(page.evaluate("doc.getAnimations()[0].currentTime"), 1000)
                 page.click("#play")
                 self.wait(page, "playing && position>.12")
@@ -242,10 +247,55 @@ class PlaybackTests(unittest.TestCase):
                 page.locator("#seek").fill("0.9")
                 page.click("#play")
                 self.wait(page, "playing && node.loop && position<.5 && gain.gain.value===0")
+                self.assertAlmostEqual(page.evaluate(f"{opacity} - svg.getCurrentTime()/1.5"), 0, places=5)
                 page.click("#loop")
                 self.wait(page, "!playing && position===duration")
                 page.click("#replay")
                 self.wait(page, "playing && position<.5")
+                self.assertAlmostEqual(page.evaluate(f"{opacity} - svg.getCurrentTime()/1.5"), 0, places=5)
                 self.assertFalse(errors)
+            finally:
+                browser.close()
+
+    def test_output_clock(self):
+        from playwright.sync_api import sync_playwright
+
+        media = compile_scene('!sound 5ms $(s=>.1);')
+        with TemporaryDirectory() as folder, sync_playwright() as runner:
+            path = Path(folder) / "clock.html"
+            export_html(media, path, duration=1)
+            browser = runner.chromium.launch(executable_path=CHROMIUM)
+            try:
+                page = browser.new_page(offline=True)
+                page.set_content(path.read_text(encoding="utf-8"))
+                # Freeze both clocks and advance the output independently of scheduling.
+                page.evaluate("""() => {
+                  window.rendered = 10;
+                  window.stamp = {contextTime:9.96, performanceTime:2000};
+                  performance.now = () => 2000;
+                  Object.defineProperties(AudioContext.prototype, {
+                    currentTime: {get: () => rendered},
+                    state: {get: () => "running"},
+                    baseLatency: {get: () => .01},
+                    outputLatency: {get: () => .03},
+                    getOutputTimestamp: {writable:true, value: () => stamp}
+                  });
+                  seek.value = .9;
+                  seek.dispatchEvent(new Event("input"));
+                  loop.click();
+                  play.click();
+                }""")
+                self.assertAlmostEqual(page.evaluate("position"), .9)
+                self.assertAlmostEqual(page.evaluate(
+                    "rendered=10.01; stamp={contextTime:0, performanceTime:0}; now()"), .9)
+                # The output hasn't reached the new source yet. Don't rewind the seek.
+                self.assertAlmostEqual(page.evaluate(
+                    "rendered=10.02; stamp={contextTime:9.98, performanceTime:2000}; now()"), .9)
+                self.assertAlmostEqual(page.evaluate(
+                    "rendered=10.08; stamp={contextTime:10.03, performanceTime:1990}; now()"), .94)
+                self.assertAlmostEqual(page.evaluate("rendered=10.16; stamp.contextTime=10.10; now()"), .01)
+                # Timestamp jitter must not wrap back to the end of the previous loop.
+                self.assertAlmostEqual(page.evaluate("stamp.contextTime=10.08; now()"), .01)
+                self.assertAlmostEqual(page.evaluate("ctx.getOutputTimestamp=undefined; now()"), .06)
             finally:
                 browser.close()

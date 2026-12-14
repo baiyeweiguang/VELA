@@ -46,7 +46,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 - `--start` 与 `--duration` 仅用于 WAV 和 HTML，单位为秒。起点默认为 0。音频按原时间轴上的两个端点取整，超出区间的部分裁去，不足时补静音。完整资产始终从 0 开始，保留开头的静音。
 - `--sample-rate` 取 `48000`（默认）或 `44100`。`--clip error`（默认）在最终峰值超过 1 时报错，`--clip hard` 将波形截到 `[-1,1]`。`-O1` 和 `-O2` 可加速纯数值波形并复用重复采样结果。
-- 播放器支持暂停、跳转、静音、音量和循环。有声音时按音频时钟定位 SMIL 和 CSS 动画。HTML 不支持脚本、超链接、交互事件、外部资源、`foreignObject` 和 `!raw-svg`，这些作品可用 `--format assets` 导出。
+- 播放器支持暂停、跳转、重播、静音、音量和循环。有声音时，播放器根据浏览器提供的音频输出时间戳定位 SMIL 和 CSS 动画。浏览器不支持输出时间戳时，使用音频上下文时钟。HTML 不支持脚本、超链接、交互事件、外部资源、`foreignObject` 和 `!raw-svg`，这些作品可用 `--format assets` 导出。
 
 ## 编译三维图形
 
@@ -270,7 +270,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | `--max-audio-events` | 100,000 个声音事件 |
 | `--max-audio-samples` | 全部事件累计 28,800,000 次波形采样 |
 | `--max-audio-frames` | 14,400,000 帧，含静音区间 |
-| `--max-export-bytes` | 每次导出合计 134,217,728 字节 |
+| `--max-export-bytes` | 每次导出合计 134,217,728 字节，包括写入文件或标准输出的清单 |
 
 超过可配置的上限时，错误的 `budget` 给出指标、触发错误时的计数、上限和对应命令行选项。例如，`{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` 表示第 101 个节点触发限制。计数包括本次未获准的操作，批量操作可一次超过上限多项。优化前的中间输出也受预算限制。取消、宿主栈或系统内存限制不对应某个可调计数器。
 
