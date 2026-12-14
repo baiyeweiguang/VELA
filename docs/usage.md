@@ -171,6 +171,8 @@ python -m vela fmt smil.vela --compact -o compact.vela
 
 声音诊断中的 `track`、`event_index`、`sample_index`、`global_frame` 和 `channel` 分别表示声轨、事件序号、片段内采样序号、全局音频帧和声道，从 0 开始。`sample_time` 是片段内的秒数。
 
+`mdct()` 解码错误可包含组号 `mdct_group`、组内帧号 `mdct_frame`、波形内的绝对频谱帧号 `mdct_absolute_frame` 和频点下标 `mdct_bin`，均从 0 开始。绝对频谱帧号等于组起点加组内帧号，与 `!sound` 的播放起点无关。
+
 ## 渲染、差异检测与源码反查
 
 普通编译不依赖浏览器。以下命令在仓库根目录运行。已有系统 Chromium 时可跳过第二行。

@@ -70,6 +70,55 @@ class MDCTTests(unittest.TestCase):
                 data[0][0] = source_rate
                 self.check_wave(data, spectra, 80, out_rate)
 
+    def test_overlap_cancels_before_inverse_transform(self):
+        # Each coefficient is finite, but transforming either group on its
+        # own would overflow. Exercise both sparse and FFT-sized inputs.
+        for hop in (4, 16):
+            pos = [1, 6160, [[0, [0] + [1] * hop]]]
+            neg = [1, 6160, [[0, [0] + [-1] * hop]]]
+            quiet = [0, -20, [[0], [0, [0, 1]]]]
+            with self.subTest(hop=hop):
+                self.check_wave([[48000, hop, 1], pos, neg], [], 2 * hop)
+                # Preserve a quiet contribution even if a partial sum overflows.
+                self.check_wave([[48000, hop, 1], pos, quiet, pos, neg, neg],
+                                [(1, {0: .1})], 2 * hop)
+
+    def test_noise_fills_only_its_own_groups_empty_bins(self):
+        # The first group's bin is occupied. The other group must still
+        # contribute noise at that bin of the same absolute frame.
+        data = [[48000, 4, 1],
+                [1, -20, [[0, [2, 1]]], [[2, 3, [0, -6]]]],
+                [0, -20, [], [[2, 3, [1, -6]]]]]
+        value = .1 + math.copysign(gain(-26), noise(6, 42))
+        self.check_wave(data, [(1, {2: value})], 8)
+
+    def test_unrepresentable_bin_sum_reports_absolute_frame(self):
+        src = """!vela 0.4;
+            const g=[7,6160,[[0,[2,1]]]];
+            const f=mdct([[48000,4,1],g,g]);
+            svg;"""
+        with self.assertRaises(VelaError) as exc:
+            compile_svg(src)
+        self.assertEqual(exc.exception.code, "E_TYPE")
+        self.assertEqual(exc.exception.details["mdct_absolute_frame"], 7)
+        self.assertEqual(exc.exception.details["mdct_bin"], 2)
+
+    def test_absolute_frame_and_combined_db_limits(self):
+        maximum = 2**53 - 1
+        src = f"!vela 0.4; const f=mdct([[1,1,1],[{maximum - 1},0,[[0],[0,[0,1]]]]]);"
+        self.assertIn(b'x="-0.707', compile_svg(src + f"svg x=$(f({maximum}));"))
+        for group in (
+            f"[{maximum},0,[[0],[0]]]",
+            f"[{maximum},0,[],[[0,1,[1,0]]]]",
+            "[0,-1e308,[[-1e308,[0,1]]]]",
+            "[0,-1e308,[],[[0,1,[0,-1e308]]]]",
+        ):
+            with self.subTest(group=group):
+                with self.assertRaises(VelaError) as exc:
+                    compile_svg(f"!vela 0.4; const f=mdct([[1,1,1],[0,0,[]],{group}]); svg;")
+                self.assertEqual(exc.exception.code, "E_TYPE")
+                self.assertEqual(exc.exception.details["mdct_group"], 1)
+
     def test_noise_interpolates_db_and_fills_only_empty_bins(self):
         # The first band outlasts frames. The second has just one control point.
         bands = [[5, 8, [2, -8]], [1, 5, [0, -2], [2, -10], [3, -30]]]

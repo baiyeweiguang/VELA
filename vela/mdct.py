@@ -4,7 +4,9 @@ import math
 from array import array
 from collections.abc import Callable
 from dataclasses import dataclass
+from fractions import Fraction
 from heapq import merge
+from itertools import groupby
 from operator import itemgetter
 
 from .audio import noise
@@ -32,6 +34,8 @@ def _finite(x):
 
 
 def _gain(db, at):
+    # Finite operands can sum to -inf, which exponentiation turns into zero.
+    _require(math.isfinite(db), at, "合计分贝值需要有限数")
     try:
         value = 10.0 ** (db / 20)
     except OverflowError:
@@ -99,7 +103,7 @@ def _levels(lo, hi, points):
         first, a = last, b
 
 
-def _group(vm, group, hop, quant, at):
+def _group(vm, index, group, hop, at):
     _require(isinstance(group, list) and len(group) in (3, 4), at,
              "组需要 [start,gainDb,frames] 和可选的频带数组")
     start, base, frames = group[:3]
@@ -107,6 +111,7 @@ def _group(vm, group, hop, quant, at):
     _require(_integer(start) and _finite(base), at, "组起点需要非负整数，增益需要有限数")
     _require(isinstance(frames, list) and isinstance(bands, list), at, "frames 和 bands 需要数组")
     start = int(start)
+    _require(start + len(frames) <= 2**53, at, "绝对帧号超出安全整数范围")
     envelopes = []
     for lo, hi, points in _bands(vm, bands, hop, at):
         first, last = int(points[0][0]), int(points[-1][0])
@@ -116,37 +121,73 @@ def _group(vm, group, hop, quant, at):
         vm.charge(at, count, 192 * count)
         envelopes.append(_levels(lo, hi, points))
 
-    # Merge the envelopes by frame. Keep only one spectrum live and skip
-    # gaps between bands, even when their control points are very far apart.
-    levels = merge(*envelopes, key=itemgetter(0))
-    point = next(levels, None)
-    i = 0
-    while i < len(frames) or point is not None:
-        if i >= len(frames):
-            vm.charge(at)
-            i = point[0]
-        m = start + i
+    if not frames and not envelopes:
+        return None
+    # Reserve the group iterator and its merge entry. Stable merge puts
+    # an explicit frame before its bands, skipping any gaps between them.
+    vm.charge(at, size=1024)
+    by_frame = itemgetter(0)
+    events = merge(enumerate(frames), *envelopes, key=by_frame)
+    return ((start + i, index, i, base, row) for i, row in groupby(events, by_frame))
+
+
+def _spectrum(vm, m, base, row, hop, quant, at):
+    weights = {}
+    for event in row:
+        if len(event) == 2:  # (frame index, explicit frame)
+            weights = _frame(vm, event[1], base, hop, quant, at)
+            continue
+        _, lo, hi, db = event
+        vm.charge(at, 0)
+        level = _gain(base + db, at)
+        values = {k: noise(m * hop + k, 42) for k in range(lo, hi) if not weights.get(k)}
+        norm = math.sqrt(sum(x * x for x in values.values()))
+        if norm:
+            for k, x in values.items():
+                weights[k] = level * (x / norm)
+    return weights
+
+
+def _sum_bin(values):
+    try:
+        return math.fsum(values)
+    except OverflowError:
+        # A partial sum can exceed binary64 even when later groups cancel it.
+        return float(sum(map(Fraction, values)))
+
+
+def _combine(vm, rows, hop, quant, at):
+    """Combine groups before the inverse transform, one absolute frame at a time."""
+    weights = {}
+    overlaps = {}
+    for m, index, i, base, row in rows:
         try:
-            weights = _frame(vm, frames[i], base, hop, quant, at) if i < len(frames) else {}
-            while point is not None and point[0] == i:
-                _, lo, hi, db = point
-                level = _gain(base + db, at)
-                values = {k: noise(m * hop + k, 42) for k in range(lo, hi) if not weights.get(k)}
-                norm = math.sqrt(sum(x * x for x in values.values()))
-                if norm:
-                    for k, x in values.items():
-                        weights[k] = level * (x / norm)
-                point = next(levels, None)
+            part = _spectrum(vm, m, base, row, hop, quant, at)
+            if not weights:
+                weights = part
+                continue
+            vm.charge(at, len(part), 128 * len(part))
+            for k, value in part.items():
+                if k not in weights:
+                    weights[k] = value
+                elif value:
+                    if k not in overlaps:
+                        overlaps[k] = [weights[k]]
+                    overlaps[k].append(value)
         except VelaError as exc:
-            exc.details["mdct_frame"] = i
+            exc.details.update(mdct_group=index, mdct_frame=i)
             raise
-        # Explicit zeroes reserve bins for overlap checks but must not
-        # affect the choice of transform or the reconstructed samples.
-        if 0.0 in weights.values():
-            weights = {k: value for k, value in weights.items() if value}
-        if weights:
-            yield m, weights
-        i += 1
+    for k, values in overlaps.items():
+        try:
+            weights[k] = _sum_bin(values)
+        except OverflowError as exc:
+            error = VelaError(at, "mdct 合计频谱系数超出有限数范围", "E_TYPE")
+            error.details["mdct_bin"] = k
+            raise error from exc
+    # Zero coefficients, including exact cancellation, need no transform.
+    if 0.0 in weights.values():
+        weights = {k: value for k, value in weights.items() if value}
+    return weights
 
 
 def _indices(vm, at, n):
@@ -259,16 +300,31 @@ def decode(vm, data, at):
     rate, hop, quant = map(int, header)
     vm.capacity(2 * hop, at, 0)
     vm.charge(at, len(data), 256 + len(data) * 8)
-    blocks = {}
-    transform = None
+    groups = []
     for index, group in enumerate(data[1:]):
         try:
-            for m, weights in _group(vm, group, hop, quant, at):
-                if transform is None:
-                    transform = _Transform(vm, hop, at)
-                transform.add(vm, m, weights, blocks, at)
+            stream = _group(vm, index, group, hop, at)
+            if stream is not None:
+                groups.append(stream)
         except VelaError as exc:
             exc.details["mdct_group"] = index
+            raise
+
+    blocks = {}
+    transform = None
+    by_frame = itemgetter(0)
+    # Consume each row before advancing its group. Only the current frame's
+    # bins need to be decoded, even for widely separated or unsorted groups.
+    for m, rows in groupby(merge(*groups, key=by_frame), by_frame):
+        try:
+            weights = _combine(vm, rows, hop, quant, at)
+            if not weights:
+                continue
+            if transform is None:
+                transform = _Transform(vm, hop, at)
+            transform.add(vm, m, weights, blocks, at)
+        except VelaError as exc:
+            exc.details["mdct_absolute_frame"] = m
             raise
 
     end = (max(blocks, default=-1) + 1) * hop
