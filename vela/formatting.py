@@ -46,6 +46,8 @@ def format_source(source, compact=False):
             kind in ("open", "do_while")
             or word == "else"
             or prev in ("if", "while", "for", "switch", "case", "return", ",", ";")
+            or prev == "import" and word == "{"
+            or prev == "}" and word == "from"
         ):
             if word != ";":
                 gap = True

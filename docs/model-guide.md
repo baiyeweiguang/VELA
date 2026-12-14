@@ -1,6 +1,6 @@
-Compile-time SVG/audio. Browsers run animations, CSS, scripts.
+Single-file compile-time SVG/audio. Browsers run animations, CSS, scripts.
 
-`!vela 0.4;` then one svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag key=value { children }`. Quote keywords. Macros capture xmlns:prefix.
+`!vela 0.5;` then one svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag key=value { children }`. Quote keywords. Macros capture xmlns:prefix.
 
 Bare literals, JSON or raw `"""..."""` strings. XML auto-escaped. Spaces via `!text " ";`. !comment, !pi. style/script take !text or !cdata.
 
@@ -10,7 +10,7 @@ svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/
 Unquoted $name or $(expr). Avoid duplicate attributes via ...({...pen,stroke:"blue"}).
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 macro hit(x,b){
   circle $x 10 5{animate r values="9;5" begin=$b dur=.2s;}
   !sound .2s $(s=>(.2-s)*Math.sin(2765*s)) begin=$b;
@@ -22,7 +22,7 @@ In svg outside repeating timelines, `!sound [track] duration $fn [begin=time];` 
 
 `mdct([[rate,hop,Q],...groups])` → mono fn. Group `[startFrame,dB,frames,noiseBands?]`, frame `[ΔdB,...runs]` every hop/rate seconds. Run `[k,...q]` sets consecutive bins from k, integer |q|≤Q. Bin k at (k+.5)*rate/(2*hop) Hz.
 
-JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No imports, prototypes, regex or host APIs.
+JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No prototypes, regex or host APIs.
 
 - Math PI abs min max floor ceil round sqrt pow hypot log exp sin cos tan atan2. Seed Math.random() with `!seed 42;`, reset `!seed;`.
 - Array.from/isArray. Arrays at includes join slice concat flat flatMap map filter reduce forEach find some every toSorted toReversed. push pop splice fill reverse sort mutate.
@@ -32,7 +32,7 @@ JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., 
 Arrays for points, viewBox, stroke-dasharray, text positions, filter matrices, values, keyTimes, keySplines, keyPoints. Nest vectors. !timeline values/transform take (t,i) with t=i/samples or keyTimes in [0,1].
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const p=new Path2D("M10 20Q50 0 90 20");
 svg "0 0 100 40" {
   !timeline dur=2s { circle 0 0 4 transform=$(t=>{

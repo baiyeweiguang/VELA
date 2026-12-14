@@ -5,10 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 import unicodedata
-from bisect import bisect_right
 from dataclasses import fields
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -26,6 +24,7 @@ from . import (
 from .audio import TRACK_COUNT
 from .compiler import VERSION
 from .media import compiled_media
+from .modules import FileModules
 from .native3d import BACKENDS
 from .runtime import validate_seed
 
@@ -66,11 +65,14 @@ def report(exc, text, filename, level="error", as_json=False):
         if not unicodedata.combining(c)
     )
     print(
-        f"{filename}:{d['line']}:{col + 1}: {level}: {exc.code} {exc}\n  {snippet}\n  {' ' * width}^",
+        f"{d['file']}:{d['line']}:{col + 1}: {level}: {exc.code} {exc}\n  {snippet}\n  {' ' * width}^",
         file=sys.stderr,
     )
+    for item in d.get("imports", []):
+        print(f"  import {item['file']}:{item['line']}:{item['column']}", file=sys.stderr)
     for item in d["calls"] + ([d["node"]] if d["node"] else []):
-        print(f"  → {item['name']} ({filename}:{item['line']}:{item['column']})", file=sys.stderr)
+        print(f"  → {item['name']} ({item.get('file', filename)}:{item['line']}:{item['column']})",
+              file=sys.stderr)
     if "frame" in d and "keyframe" not in d:
         print(f"  三维采样帧 {d['frame']}", file=sys.stderr)
     if "global_frame" in d:
@@ -101,6 +103,9 @@ def arguments(argv):
             p.add_argument("--duration", type=float, help="成品时长（秒）")
         if name in (*builds, "optimize"):
             p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
+            group = p.add_mutually_exclusive_group()
+            group.add_argument("--module-root", type=Path, help="允许导入的项目目录，默认入口所在目录")
+            group.add_argument("--no-imports", action="store_true", help="禁用文件导入")
         if name in builds:
             p.add_argument("--sample-rate", type=int, choices=(44100, 48000), default=48000)
             p.add_argument("--track", type=int, action="append", default=[], metavar="ID",
@@ -220,18 +225,23 @@ def arguments(argv):
         source = getattr(args, key, None)
         if source and source != "-" and Path(source).resolve() in destinations:
             cli.error("输入与输出文件不能相同")
+    args.destinations = destinations
     return args
 
 
+def module_files(args):
+    if args.no_imports or (args.input == "-" and args.module_root is None):
+        return None
+    return FileModules(args.input, args.module_root, args.destinations)
+
+
 def build(args, text, filename):
-    starts = [0] + [m.end() for m in re.finditer(r"\r\n?|\n", text)]
     snapshots = 0
 
     def step(event, doc):
         nonlocal snapshots
-        p = event["offset"]
-        line = bisect_right(starts, p)
-        event.update(line=line, column=p - starts[line - 1] + 1)
+        if "line" not in event:
+            event.update(vm.sources.position(event["offset"]))
         if args.snapshot_dir and event["kind"] == "node" and vm.root_count == 1:
             snapshots += 1
             args.snapshot_dir.mkdir(parents=True, exist_ok=True)
@@ -250,6 +260,8 @@ def build(args, text, filename):
 
     vm = Compiler(
         text,
+        filename=filename,
+        modules=module_files(args),
         strict_refs=args.strict_refs,
         strict_svg=args.strict_svg,
         projection_digits=args.projection_digits,
@@ -264,7 +276,7 @@ def build(args, text, filename):
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
         on_step=step if args.command == "steps" else None,
     )
-    output = vm.compile()
+    output = vm.check() if args.command == "check" else vm.compile()
     for warning in vm.warnings:
         report(warning, text, filename, "warning", args.json_errors)
     if args.command == "export":
@@ -284,7 +296,8 @@ def build(args, text, filename):
     elif args.command == "compile" and vm.audio is not None:
         warning = VelaError(vm.audio_events[0].at, "SVG 只包含画面，音画作品请使用 vela export",
                             "W_AUDIO_OMITTED")
-        report(warning, text, filename, "warning", args.json_errors)
+        warning.stack = vm.audio_events[0].calls
+        report(vm.locate_error(warning), text, filename, "warning", args.json_errors)
     elif args.command in ("render", "diff"):
         from .preview import inspect_frames
 
@@ -317,9 +330,13 @@ def build(args, text, filename):
                     file=sys.stderr,
                 )
             for node in result["nodes"]:
-                chain = " → ".join(f"{a['name']}@{a['line']}" for a in node["calls"] + [node])
+                chain = " → ".join(
+                    f"{a['name']}@{a['file']}:{a['line']}" if "file" in a else f"{a['name']}@{a['line']}"
+                    for a in node["calls"] + [node]
+                )
                 print(
-                    f"  {filename}:{node['line']}:{node['column']}  {chain}  影响 {node['affected_pixels']} 像素",
+                    f"  {node.get('file', filename)}:{node['line']}:{node['column']}  "
+                    f"{chain}  影响 {node['affected_pixels']} 像素",
                     file=sys.stderr,
                 )
         for message in result["browser_messages"]:
@@ -355,7 +372,8 @@ def main(argv=None):
         elif args.command == "fmt":
             result = format_source(text, compact=args.compact)
         elif args.command == "optimize":
-            result = optimize(text, args.encoding, seed=args.seed)
+            result = optimize(text, args.encoding, seed=args.seed, filename=filename,
+                              modules=module_files(args))
         else:
             build(args, text, filename)
             return 0

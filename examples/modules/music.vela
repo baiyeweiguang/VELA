@@ -1,0 +1,23 @@
+!vela 0.5;
+
+// Each pair gives a time in seconds and a bell index from left to right.
+export const notes=[
+  [.25,2],[.65,1],[1.05,3],[1.65,4],[2.45,2],
+  [3.05,0],[3.45,1],[3.85,3],[4.45,2],[5.25,0]
+];
+const pitch=[392,440,523.25,587.33,659.25];
+
+export function bell(hz,gain=.18){
+  const w=2*Math.PI*hz;
+  return s=>{
+    const attack=Math.min(1,s*550);
+    const tone=Math.sin(w*s)+.32*Math.sin(2.007*w*s)+.11*Math.sin(3.021*w*s);
+    return gain*attack*Math.exp(-4.8*s)*tone;
+  };
+}
+
+export macro play(track=1){
+  for(const [at,i] of notes){
+    !sound $track 1.75s $(bell(pitch[i])) begin=$at;
+  }
+}

@@ -203,6 +203,8 @@ class Library:
         return UNSET
 
     def native(self, name, args, receiver, at):
+        if self.initializing_module and name in ("random", "camera.project", "getLocalMatrix", "getCTM"):
+            raise VelaError(at, f"模块初始化期间不能调用 {name}", "E_MODULE")
         v = args[0] if args else UNDEFINED
         second = args[1] if len(args) > 1 else UNDEFINED
         if name == "matrix":

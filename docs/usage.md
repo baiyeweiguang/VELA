@@ -1,4 +1,4 @@
-# VELA 0.4 编译器使用说明
+# VELA 0.5 编译器使用说明
 
 ## 安装与首次编译
 
@@ -23,6 +23,33 @@ python -m vela compile dots.vela -o dots.svg
 
 在浏览器中打开 `dots.svg`，可以看到三个从左到右逐渐变大的圆。
 
+## 编译多文件项目
+
+用入口文件编译完整作品。示例[夜风铃](../examples/modules/main.vela)从 [chimes.vela](../examples/modules/chimes.vela) 加载绘图宏，从 [music.vela](../examples/modules/music.vela) 加载配乐。两者共享同一张音符表。语言规则见[模块](spec.md#11-模块)。
+
+```bash
+python -m vela check examples/modules/music.vela
+python -m vela check examples/modules/main.vela --strict-refs --strict-svg
+python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest chimes.json
+```
+
+文件输入默认以入口所在目录为模块根。项目跨目录时，使用 `--module-root .` 允许访问当前目录内的文件。编译器会检查实际路径，拒绝越界的符号链接、绝对导入路径、网络地址与输出文件冲突。标准输入默认关闭文件导入，显式指定 `--module-root` 时从该目录解析入口的相对路径。`--no-imports` 可用于单文件测评。
+
+`check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
+
+Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码后的文本作为 `modules` 映射传给 `Compiler`、`compile_svg`、`compile_media`、`parse` 或 `optimize`。`filename` 默认为 `main.vela`。只提供文件名不会开放磁盘访问。
+
+```python
+from vela import compile_svg
+
+files = {"lib/dots.vela": "!vela 0.5; export macro dot(x){ circle $x 20 6; }"}
+source = '''!vela 0.5;
+import {dot} from "../lib/dots.vela";
+svg "0 0 80 40" { dot(20); dot(60); }
+'''
+svg = compile_svg(source, filename="art/main.vela", modules=files)
+```
+
 ## 选择计算后端
 
 `compile`、`export`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
@@ -36,7 +63,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 音画导出
 
-`!vela 0.4;` 支持[声音事件](spec.md#10-声音事件)。`compile` 仍只写 SVG，有声音时给出 `W_AUDIO_OMITTED` 提示。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
+0.4 起支持[声音事件](spec.md#10-声音事件)。`compile` 仍只写 SVG，有声音时给出 `W_AUDIO_OMITTED` 提示。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
 
 | 命令 | 产物 |
 | --- | --- |
@@ -53,7 +80,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 编译三维图形
 
-编译器兼容 `!vela 0.2;` 和 `!vela 0.3;`。[三维空间](spec.md#9-三维空间)需要 0.3 或 0.4。默认安装仅需 Python 标准库即可使用全部三维功能。
+编译器兼容 0.2、0.3 和 0.4 的文件。[三维空间](spec.md#9-三维空间)需要 0.3 或更高版本。默认安装仅需 Python 标准库即可使用全部三维功能。
 
 可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`export`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
 
@@ -152,6 +179,9 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | 错误码 | 检查项 |
 | --- | --- |
 | `E_VERSION`、`E_PARSE`、`E_UNSUPPORTED` | 版本头、文法、未支持的构造 |
+| `E_IMPORT`、`E_EXPORT`、`E_MODULE` | 导入语法、缺失或无效的导出、库的初始化与输出限制 |
+| `E_IMPORT_PATH`、`E_IMPORT_DISABLED`、`E_IMPORT_NOT_FOUND` | 路径不合法、没有模块访问权限、文件缺失或不可读 |
+| `E_IMPORT_CYCLE` | 依赖图中出现循环 |
 | `E_NAME`、`E_UNINITIALIZED`、`E_TYPE` | 绑定、初始化、数据类型 |
 | `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
 | `E_SVG_VALUE`、`E_DUP_ATTR` | 插入值和重复属性 |
@@ -243,11 +273,14 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 `steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`sound` 表示一个声音事件采样完成，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链，`syntax` 记录输入版本。
 
+多文件编译中，`syntax` 在完成链接后发出。每个库初始化后发出一次 `module` 事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
+
 `compile`、`export`、`check`、`steps`、`render` 和 `diff` 可用 `--manifest 文件名` 保存 JSON 清单。
 
 | 字段 | 含义 |
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和 SVG 的摘要、SVG 字节数 |
+| `sources`、`project_sha256` | 多文件项目按首次读取顺序记录入口和依赖的项目内路径及源码摘要，再计算整份列表的摘要。`source_sha256` 只覆盖入口 |
 | `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数 |
 | `strict_svg` | 是否启用全局 SVG 语义检查 |
 | `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
@@ -272,6 +305,9 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | 参数 | 默认上限 |
 | --- | ---: |
 | `--max-steps` | 100,000,000 |
+| `--max-modules` | 256 个不同的依赖文件，入口不计入 |
+| `--max-module-depth` | 入口到依赖的最长路径为 64 次导入 |
+| `--max-source-bytes` | 入口与依赖的 UTF-8 源码合计 33,554,432 字节。相同模块只计一次 |
 | `--max-depth` | 256 次调用，JSON 容器嵌套也以此为上限 |
 | `--max-array` | 单个数组、对象、Map、Set、路径弧长索引或展开后的调用实参列表 1,000,000 项 |
 | `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |

@@ -40,6 +40,9 @@ class Limits:
     audio_samples: int = 48_000 * 600
     audio_frames: int = 48_000 * 300
     export_bytes: int = 128 * 1024**2
+    modules: int = 256
+    module_depth: int = 64
+    source_bytes: int = 32 * 1024**2
 
 
 @dataclass
@@ -109,6 +112,7 @@ def budget_error(at, metric, used, limit):
 
 
 class Runtime(Library):
+    initializing_module = False
     numeric_call = None
     native_sincos = None
 
@@ -156,6 +160,9 @@ class Runtime(Library):
         self.globals.update({key: Cell(value) for key, value in GLOBALS.items()})
 
     def reset_random(self, seed):
+        if self.initializing_module:
+            at = self.stack[-1][1] if self.stack else 0
+            raise VelaError(at, "模块初始化期间不能重置随机序列", "E_MODULE")
         # The initial seed is the replay key for the whole compilation.
         # A source directive can restart the stream without resetting budgets.
         if self.seed is None:

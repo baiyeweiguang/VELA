@@ -19,11 +19,12 @@ from .lexer import (
 from .model import VelaError
 from .values import decimal, normalize, number
 
-VERSION = "0.4"
+VERSION = "0.5"
 FEATURES = {
     "0.2": frozenset(),
     "0.3": frozenset({"geometry"}),
     "0.4": frozenset({"geometry", "audio"}),
+    "0.5": frozenset({"geometry", "audio", "modules"}),
 }
 
 ASSIGN = {
@@ -81,6 +82,13 @@ class Expr:
     kind: str
     at: int
     args: tuple = ()
+
+
+@dataclass(frozen=True)
+class Import:
+    path: str
+    at: int
+    names: tuple[tuple[str, str, int], ...]  # exported name, local name, position
 
 
 def binding_names(pattern):
@@ -151,13 +159,15 @@ class Parser(Lexer):
     switches = 0
 
     def parse(self):
+        self.imports: list[Import] = []
+        self.exports: set[str] = set()
         try:
             if self.peek() != "!" or not self.source.startswith("!vela", self.pos):
-                raise VelaError(self.pos, "需要 !vela 0.4;、!vela 0.3; 或 !vela 0.2;", "E_VERSION")
+                raise VelaError(self.pos, f"需要版本头 !vela {VERSION};", "E_VERSION")
             self.emit(self.pos + 5, "tag")
             end = self.pos
             if self.skip() == end or self.peek() not in FEATURES:
-                raise VelaError(self.pos, "仅支持 VELA 0.4、0.3 和 0.2", "E_VERSION")
+                raise VelaError(self.pos, "支持的 VELA 版本为 " + "、".join(FEATURES), "E_VERSION")
             self.version = self.take(role="field")
             self.features = FEATURES[self.version]
             self.take(";", "end")
@@ -181,13 +191,65 @@ class Parser(Lexer):
             raise VelaError(self.pos, f"需要标识符，读到 {name!r}", "E_UNSUPPORTED")
         return self.take()
 
+    def import_statement(self, locals_):
+        self.take("import")
+        if not self.accept("{"):
+            raise VelaError(self.pos, '需要 import { name } from "./file.vela";', "E_IMPORT")
+        names = []
+        while True:
+            at = self.skip()
+            remote = self.identifier()
+            local = self.identifier() if self.accept("as") else remote
+            if local in locals_:
+                raise VelaError(at, f"重复导入名称 {local}", "E_NAME")
+            locals_.add(local)
+            names.append((remote, local, at))
+            if not self.accept(",") or self.peek() == "}":
+                break
+        self.take("}")
+        self.take("from")
+        quote = self.peek()
+        at = self.pos
+        if quote not in ('"', "'"):
+            raise VelaError(at, "模块路径需要静态字符串", "E_IMPORT")
+        path, end, _ = js_chunk(self.source, at, quote)
+        if "\\" in self.source[at:end]:
+            raise VelaError(at, "模块路径请使用 / 分隔，不能使用转义", "E_IMPORT")
+        self.emit(end, "field")
+        self.take(";", "end")
+        self.imports.append(Import(path, at, tuple(names)))
+
     def block(self, top=False, params=()):
         if not top:
             self.take("{", "open")
+        else:
+            params = set()
         block = Block()
         while (word := self.peek()) and (top or word != "}"):
+            exporting = False
+            if word in ("import", "export") and QNAME.match(self.source, self.pos)[0] == word:
+                if "modules" not in self.features:
+                    raise VelaError(self.pos, f"{word} 需要 !vela 0.5;", "E_VERSION")
+                if not top:
+                    raise VelaError(self.pos, f"{word} 只能在文件顶层使用", "E_IMPORT")
+                if word == "import":
+                    if block.code:
+                        raise VelaError(self.pos, "import 必须写在声明和执行语句之前", "E_IMPORT")
+                    self.import_statement(params)
+                    continue
+                self.take("export")
+                if self.peek() not in ("const", "function", "macro"):
+                    raise VelaError(self.pos, "仅可导出 const、function 或 macro", "E_EXPORT")
+                exporting = True
             stmt = yield from self.statement()
             block.append(stmt, params)
+            if exporting:
+                if stmt.kind == "const":
+                    self.exports.update(binding_names(stmt))
+                elif stmt.kind in ("function", "macro"):
+                    self.exports.add(stmt.args[0])
+                else:
+                    raise VelaError(stmt.at, "无效的导出声明", "E_EXPORT")
         if not top:
             self.take("}", "close")
         return block

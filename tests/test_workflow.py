@@ -30,18 +30,33 @@ ROOT = EXAMPLES.parent
 READY = asset("o200k_base").is_file()
 
 
+def documented_programs(text):
+    """Unnamed blocks stand alone. Named blocks form one virtual project."""
+    projects = [(s, None) for s in re.findall(r"```vela\n(.*?)```", text, re.DOTALL)]
+    files = dict(re.findall(r"```vela ([\w./-]+\.vela)\n(.*?)```", text, re.DOTALL))
+    if files:
+        projects.append((files.pop("main.vela"), files))
+    return projects
+
+
 class ConversionTests(unittest.TestCase):
     def test_documented_examples(self):
         for name in ("README.md", "docs/model-guide.md", "docs/spec.md", "docs/usage.md"):
             text = (ROOT / name).read_text(encoding="utf-8")
-            samples = re.findall(r"```vela\n(.*?)```", text, re.DOTALL)
+            samples = documented_programs(text)
             self.assertTrue(samples, name)
-            for index, source in enumerate(samples):
+            for index, (source, modules) in enumerate(samples):
                 with self.subTest(document=name, example=index + 1):
-                    svg = compile_svg(source, strict_refs=True, seed=42)
+                    svg = compile_svg(source, modules=modules, strict_refs=True, seed=42)
                     for compact in (False, True):
                         formatted = format_source(source, compact=compact)
-                        self.assertEqual(compile_svg(formatted, strict_refs=True, seed=42), svg)
+                        formatted_modules = modules and {
+                            path: format_source(code, compact=compact) for path, code in modules.items()
+                        }
+                        self.assertEqual(
+                            compile_svg(formatted, modules=formatted_modules, strict_refs=True, seed=42),
+                            svg,
+                        )
                     self.assertEqual(ElementTree.fromstring(svg).tag, f"{{{SVG}}}svg")
 
     def test_vela_skill(self):
@@ -53,11 +68,11 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(links, references)
         for name in sorted(references):
             text = (skill / name).read_text(encoding="utf-8")
-            samples = re.findall(r"```vela\n(.*?)```", text, re.DOTALL)
+            samples = documented_programs(text)
             self.assertTrue(samples, name)
-            for index, source in enumerate(samples, 1):
+            for index, (source, modules) in enumerate(samples, 1):
                 with self.subTest(document=name, example=index):
-                    media = compile_media(source, strict_refs=True, strict_svg=True, seed=42)
+                    media = compile_media(source, modules=modules, strict_refs=True, strict_svg=True, seed=42)
                     self.assertEqual(ElementTree.fromstring(media.svg).tag, f"{{{SVG}}}svg")
                     if "!sound" in source:
                         self.assertIsNotNone(media.audio)

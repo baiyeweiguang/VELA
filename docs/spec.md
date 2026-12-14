@@ -1,12 +1,12 @@
-# VELA 0.4 语言规范
+# VELA 0.5 语言规范
 
-[执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [三维空间](#9-三维空间) · [声音事件](#10-声音事件) · [文法摘要](#附录-文法摘要)
+[执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [三维空间](#9-三维空间) · [声音事件](#10-声音事件) · [模块](#11-模块) · [文法摘要](#附录-文法摘要)
 
 ## 1 执行模型
 
 VELA 是生成 SVG/XML 和可选音轨的编译期语言。解析器先检查整个文件的语法，包括未执行的分支，再构造语法树。解释器依次执行语句、求值并生成节点和声音事件。序列化器按生成顺序写出 XML，不添加排版空白。生成的 SVG 动画、CSS 和字面脚本留给浏览器执行。音轨与 SVG 分开生成，详见[音画导出](usage.md#音画导出)。
 
-文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.4;`。编译器也接受 `!vela 0.3;` 和 `!vela 0.2;`。0.3 起支持 SVG 属性数组、时间轴、编译期几何 API、投影查询和三维指令。0.4 新增 `!sound`、内置函数 `noise`、`mdct` 和常量 `sampleRate`。标识符和 XML 名称区分大小写。
+文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.5;`。编译器也接受 0.2、0.3 和 0.4 版本头。0.3 起支持 SVG 属性数组、时间轴、编译期几何 API、投影查询和三维指令。0.4 新增 `!sound`、内置函数 `noise`、`mdct` 和常量 `sampleRate`。0.5 新增编译期模块。标识符和 XML 名称区分大小写。
 
 ```vela
 !vela 0.4;
@@ -561,7 +561,7 @@ svg $([0,0,160,100]) {
 | `Symbol.iterator`、生成器、自定义迭代协议 | 仅支持第 4 节的内置可迭代值和迭代器，带 `next` 字段的普通对象不可迭代 |
 | `thisArg`、将宏用作回调 | 回调通过参数或闭包访问数据。生成节点时在视觉块中使用 `for...of` 调用宏 |
 | 正则表达式 | `split`、`replace`、`replaceAll` 按字面字符串匹配 |
-| `try/catch`、`throw`、模块、`async/await` | 无对应语法。编译诊断由调用方处理 |
+| `try/catch`、`throw`、`async/await` | 无对应语法。编译诊断由调用方处理 |
 | `Date`、`eval`、浏览器文档树、文件和网络接口 | 无对应编译期内置对象或方法 |
 
 ## 9 三维空间
@@ -922,12 +922,61 @@ x(r) = w(r) × Σₖ a[m,k] cos(π(r+0.5+H/2)(k+0.5)/H)
 
 返回的函数只读取第一个参数 `s`，即有限的局部秒数。负时间返回 0。其余时间对应源样本位置 `s*rate`，非整数位置在相邻样本间线性插值，没有贡献的样本取 0。`!sound` 仍按 `sampleRate` 取样，超出事件时长的部分舍去。
 
+## 11 模块
+
+0.5 起，每个文件可以从其他 `.vela` 文件静态导入具名绑定。一次编译从一个入口开始，所有参与文件的版本头必须相同。入口负责输出文档。库文件以声明提供可复用的计算、图形和声音。
+
+### 11.1 导入和导出
+
+`lights.vela`
+
+```vela lights.vela
+!vela 0.5;
+const glow="#ed943f";
+export const radius=8;
+export function slot(i){return 20+30*i;}
+export macro lantern(x,y,r=radius){
+  ellipse $x $y $r $(r*1.2) fill=$glow {
+    animate opacity values=$([.6,1,.6]);
+  }
+}
+```
+
+`main.vela`
+
+```vela main.vela
+!vela 0.5;
+import { lantern as lamp, slot } from "./lights.vela";
+svg "0 0 100 40" {
+  !timeline dur=2s repeatCount=indefinite {
+    for(let i=0;i<3;i++){ lamp(slot(i),20); }
+  }
+}
+```
+
+- `import` 紧接版本头，先于其他顶层语句。花括号内至少一个名称，允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
+- `modulePath` 是单引号或双引号包围、无转义的静态相对路径，以 `./` 或 `../` 开头，以 `.vela` 结尾。路径相对发起导入的文件解析，目录分隔符为 `/`。宿主限定可访问的项目范围。
+- `export` 可修饰顶层 `const`、`function` 和 `macro`。多绑定或解构声明导出其中的全部名称。其余声明只在本文件内可见。导入名与顶层声明共享名称空间，不得重名。内层可以遮蔽导入名。
+- 导入名为只读绑定，所指的数组或对象仍遵循第 4 节的引用语义。默认导入、命名空间导入、转导出与动态导入均不在本版语法内。
+
+### 11.2 初始化和调用
+
+编译器先检查所有依赖的语法、版本和导出名，再开始求值。沿各文件中导入的书写顺序深度优先访问，先初始化依赖，最后执行入口。循环导入报错。同一模块在单次编译中只初始化一次，多条路径导入同一模块的绑定共享值。不同编译之间不共享模块状态。
+
+库顶层只接受导入及 `const`、函数和宏声明。库的初始化器及其调用的函数不能执行 `!seed`、`Math.random()`、`getCTM()`、`getLocalMatrix()` 或 `camera.project()`。将这类计算放在入口执行期间调用的函数或宏中。`noise(n,seed)` 和 `mdct(data)` 可用于初始化。
+
+函数与宏捕获声明处的词法环境。例中 `lamp` 可以访问 `glow` 和 `radius`，即使入口没有导入它们。宏调用继承当前位置的时间轴、变换、三维空间和音轨上下文。直接把相互遮挡的几何宏放在同一个 `!space3d` 中。宏只在调用时产生节点或声音事件，每次调用独立展开。输出的 ID 和本地引用在整份 SVG 中统一解析，重复调用时可用参数区分 ID。
+
 ## 附录 文法摘要
 
 方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。`space`、`setting` 和空间图元遵守第 9 节的位置与版本限制。
 
 ```ebnf
-file       = "!vela" ( "0.4" | "0.3" | "0.2" ) ";" ( { visual } | "!raw-svg" string ";" ) ;
+file       = "!vela" ( "0.5" | "0.4" | "0.3" | "0.2" ) ";"
+             ( { import } { visual | export } | "!raw-svg" string ";" ) ;
+import     = "import" "{" named { "," named } [ "," ] "}" "from" modulePath ";" ;
+named      = identifier [ "as" identifier ] ;
+export     = "export" ( "const" initialized { "," initialized } ";" | function | macro ) ;
 visual     = statement | element | special | macro | space | setting | timeline | sound ;
 sound      = "!sound" [ value ] value value { attribute | spread } ";" ;
 timeline   = "!timeline" { attribute | spread } block ;

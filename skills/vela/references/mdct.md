@@ -1,9 +1,9 @@
-# VELA 0.4 · Spectral audio
+# VELA 0.5 · Spectral audio
 
 Use `mdct(data)` when you have grouped spectra. Decode once and reuse the returned mono function with `!sound`. It reads local seconds and snapshots its input at construction.
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const data=[[16000,512,9],[1,-16,[[0,[27,9]],[-6,[27,-9]]]]];
 const tone=mdct(data);
 svg "0 0 80 40" {

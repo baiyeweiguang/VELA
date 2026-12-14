@@ -17,6 +17,7 @@ from .audio import AudioOptions, emit_sound, mix_audio
 from .geometry_api import TransformContext
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
+from .modules import DECLARATIONS, Module, Project
 from .motion import Timeline, make_element, timeline
 from .native3d import Backend3D
 from .nativevm import execution, select_backend
@@ -26,6 +27,7 @@ from .projection import render
 from .references import References
 from .runtime import RANDOM_ALGORITHM, Cell, Jump, Native, Runtime
 from .serializer import ATTRIBUTE, _markup, serialize
+from .sources import Sources
 from .space import Scene, SpaceContext
 from .stdlib import GEOMETRY_GLOBALS
 from .structure import declaration
@@ -95,7 +97,7 @@ class Compiler(Runtime):
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
         optimization=0, visual_error=None, optimize_2d=False, strict_svg=False, svg_target="portable",
-        audio=None,
+        audio=None, filename=None, modules=None,
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
@@ -144,6 +146,11 @@ class Compiler(Runtime):
         self.vm = {"requested": select_backend(backend), "used": None}
         self.backend3d = Backend3D(backend3d, profile3d)
         self.source = source
+        self.sources = Sources(str(filename or "main.vela"), source)
+        self.modules = modules
+        self.module_graph = None
+        self.source_bytes = 0
+        self.named_source = filename is not None or modules is not None
         self.strict_refs = strict_refs
         self.strict_svg = strict_svg
         self.canvas = self.last_scene = self.active_scene = None
@@ -170,12 +177,14 @@ class Compiler(Runtime):
 
     def event(self, kind, name, at, **details):
         if self.on_step:
+            if self.module_graph:
+                details.update(self.sources.trace(at, details.get("calls", self.stack)))
             self.on_step(
                 {
-                    **details,
                     "kind": kind,
                     "name": name,
                     "offset": at,
+                    **details,
                     "pending": sorted(self.references.pending),
                     "steps": self.steps,
                     "active_seed": self.active_seed,
@@ -443,10 +452,49 @@ class Compiler(Runtime):
             if offset in self.locations:
                 name, at, error.stack = self.locations[offset]
                 error.origin = (name, at)
-            results.append(error)
+            results.append(self.locate_error(error))
         return results
 
+    def locate_error(self, error):
+        if self.named_source or len(self.sources.files) > 1:
+            self.sources.attach(error)
+        return error
+
+    def scope(self, block, parent):
+        # Both VMs use this hook. A module has its own top-level environment
+        # whose only parent is the standard library.
+        if not isinstance(parent, Module):
+            return super().scope(block, parent)
+        env = super().scope(block, self.globals)
+        for alias, (dep, name) in parent.bindings.items():
+            env[alias] = Cell(dep.env[name].value)
+        parent.env = env
+        return env
+
+    def check(self):
+        """Validate an entry document or a library with no SVG root."""
+        return self._run(check=True)
+
+    def initialize_modules(self, program, library):
+        """Execute linked declarations in dependency order, before the first visual."""
+        self.initializing_module = True
+        try:
+            parent = self.globals
+            if self.module_graph:
+                for dep in self.module_graph.order[:-1]:
+                    self.execute(dep.block, dep, Sink([], None, TOP, True, False))
+                    self.event("module", dep.path, dep.source.base)
+                parent = self.module_graph.entry
+            if library:
+                self.execute(program, parent, Sink([], None, TOP, True, False))
+            return parent
+        finally:
+            self.initializing_module = False
+
     def compile(self):
+        return self._run(check=False)
+
+    def _run(self, check):
         # Computation (expressions and function calls) still uses recursion.
         # Only CPython 3.11+ has heap frames for these nested calls.
         previous = sys.getrecursionlimit()
@@ -454,8 +502,9 @@ class Compiler(Runtime):
             sys.setrecursionlimit(max(previous, 8192))
         try:
             with execution(self):
-                return self._compile()
+                return self._compile(check)
         except VelaError as exc:
+            self.locate_error(exc)
             # A failed compile has no output manifest. Retain enough information
             # to reproduce the failing execution, even with an automatic seed.
             if self.random_calls:
@@ -465,7 +514,10 @@ class Compiler(Runtime):
             if previous != sys.getrecursionlimit():
                 sys.setrecursionlimit(previous)
 
-    def _compile(self):
+    def _compile(self, check):
+        self.source_bytes = len(self.source.encode("utf-8", "surrogatepass"))
+        if self.source_bytes > self.limits.source_bytes:
+            raise self.exceeded(0, "source_bytes", self.source_bytes)
         self.charge(0, 0, len(self.source) * 4)
         parser = Parser(self.source)
         program = parser.parse()
@@ -481,6 +533,10 @@ class Compiler(Runtime):
             for name in GEOMETRY_GLOBALS:
                 self.globals.pop(name, None)
         self.opaque = bool(program.code and program.code[0].kind == "raw")
+        library = bool(parser.exports) and all(s.kind in DECLARATIONS for s in program.code)
+        if parser.imports:
+            self.module_graph = Project(self.sources, self.modules, parser, program)
+            self.module_graph.link(self)
         self.event("syntax", "", 0)
         try:
             if self.opaque:
@@ -489,8 +545,15 @@ class Compiler(Runtime):
                     raise VelaError(raw.at, "整文 !raw-svg 无法进行结构化 SVG 校验", "E_SVG_VALUE")
                 self.document.nodes.append(Literal("raw-svg", raw.args[0], raw.at))
             else:
+                parent = self.globals
+                if self.module_graph or library:
+                    parent = self.initialize_modules(program, library)
+                if library:
+                    if check:
+                        return b""
+                    raise VelaError(0, "库文件没有画布，请编译导入该库的入口文件", "E_MODULE")
                 self.execute(
-                    program, self.globals,
+                    program, parent,
                     Sink(self.document.nodes, None, {"xml": XML}, True, True, events=self.audio_events),
                 )
                 if self.root_count != 1:
@@ -517,6 +580,11 @@ class Compiler(Runtime):
         except RecursionError:
             raise VelaError(len(self.source), "超出解释器嵌套限制", "E_BUDGET") from None
 
+    def origin(self, at, calls):
+        if self.module_graph:
+            return self.sources.trace(at, calls)
+        return {"offset": at, "calls": calls}
+
     def manifest(self, output):
         origins = []
         stack = list(reversed(self.document.nodes))
@@ -524,7 +592,7 @@ class Compiler(Runtime):
             node = stack.pop()
             name = node.name if isinstance(node, Element) else "!" + node.kind
             origins.append(
-                {"name": name, "offset": node.offset, "calls": self.origins.get(id(node), ())}
+                {"name": name, **self.origin(node.offset, self.origins.get(id(node), ()))}
             )
             if isinstance(node, Element):
                 stack.extend(reversed(node.children))
@@ -535,7 +603,7 @@ class Compiler(Runtime):
                 **self.audio_stats,
                 "events": [
                     {
-                        "index": event.index, "track": event.track, "offset": event.at, "calls": event.calls,
+                        "index": event.index, "track": event.track, **self.origin(event.at, event.calls),
                         "start_frame": event.start, "frames": event.frames, "channels": event.channels,
                     }
                     for event in self.audio_events
@@ -555,6 +623,9 @@ class Compiler(Runtime):
             "step_version": 2,
             "limits": asdict(self.limits),
             "budget_used": {
+                "source_bytes": self.source_bytes,
+                "modules": len(self.sources.files) - 1,
+                "module_depth": self.module_graph.entry.depth - 1 if self.module_graph else 0,
                 "steps": self.steps, "allocation": self.allocated,
                 "nodes": self.node_count, "output": len(output),
                 "audio_events": self.audio_event_count, "audio_samples": self.audio_sample_count,
@@ -567,13 +638,17 @@ class Compiler(Runtime):
             "random_algorithm": RANDOM_ALGORITHM,
             "random_calls": self.random_calls,
             "source_sha256": hashlib.sha256(self.source.encode()).hexdigest(),
+            **(self.module_graph.manifest() if self.module_graph else {}),
             "output_sha256": hashlib.sha256(output).hexdigest(),
             "output_bytes": len(output),
             "opaque": self.opaque,
             "runtime_checked": False,
             "origins": origins,
             "pending": sorted(self.references.pending),
-            "duplicates": self.references.duplicates,
+            "duplicates": (
+                [{"name": name, **self.sources.position(at)} for name, at in self.references.duplicates]
+                if self.module_graph else self.references.duplicates
+            ),
         }
 
 

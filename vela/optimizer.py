@@ -179,16 +179,16 @@ def _same_audio(a, b):
     )
 
 
-def optimize(source, encoding="o200k_base", *, report=None, seed=None):
+def optimize(source, encoding="o200k_base", *, report=None, seed=None, filename=None, modules=None):
     count, _ = tokenizer(encoding)
-    vm = Compiler(source, seed=seed)
+    vm = Compiler(source, seed=seed, filename=filename, modules=modules)
     output = vm.compile()
     compact = format_source(source, compact=True)
-    check = Compiler(compact, seed=vm.seed)
+    check = Compiler(compact, seed=vm.seed, filename=filename, modules=modules)
     if check.compile() != output or not _same_audio(check, vm):
         raise VelaError(0, "格式化改变了输出", "E_XML")
     baseline = min([source, compact], key=count)
-    if vm.opaque or not static(Parser(source).parse()):
+    if vm.module_graph or vm.opaque or not static(Parser(source).parse()):
         return baseline
     doc = read_xml(output)
     search = Search(doc, baseline, count, vm.version)
