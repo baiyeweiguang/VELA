@@ -236,6 +236,18 @@ class Library:
             return isinstance(v, float) and v.is_integer()
         if name == "random":
             return self.random_number()
+        if name == "mdct":
+            from .mdct import Waveform, decode
+
+            if len(args) != 1:
+                raise VelaError(at, "mdct 需要一份频谱数据", "E_TYPE")
+            # Both VMs dispatch by name. The function owns the PCM, the
+            # per-compiler index only keeps a weak reference to the function.
+            wave = Waveform(f"mdct[{next(self.waveform_ids)}]", decode(self, v, at))
+            self.waveforms[wave.name] = wave
+            return wave
+        if name.startswith("mdct["):
+            return self.waveforms[name].sample(v, at)
         if name == "noise":
             from .audio import noise
 

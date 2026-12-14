@@ -18,15 +18,16 @@ macro hit(x,b){
 svg "0 0 60 20"{hit(10,0);hit(50,.3);}
 ```
 
-In svg outside repeating timelines, `!sound [track_id] duration $fn [begin=time];` immediately samples fn(localSeconds,index) → number or [L,R]. Track 0–255 defaults to 0. Times in s/ms. Absolute begin inherits !timeline begin or 0. sampleRate (Hz), deterministic noise(index,seed=0).
+In svg outside repeating timelines, `!sound [track] duration $fn [begin=time];` samples fn(localSeconds,index) → number or [L,R]. Tracks 0–255 (default 0), s/ms. Absolute begin inherits !timeline begin or 0. sampleRate in Hz, deterministic noise(index,seed=0).
 
-JS const/let, arrays, objects, destructuring, spread, functions, arrows, recursion, if, switch, loops, for...of, typeof, ?., ??, bitwise. Functions compute. Macros emit. No imports, prototypes, regex or host APIs.
+`mdct([[rate,hop,Q],...groups])` → mono fn. Group `[startFrame,dB,frames,noiseBands?]`, frame `[ΔdB,...runs]` every hop/rate seconds. Run `[k,...q]` sets consecutive bins from k, integer |q|≤Q. Bin k at (k+.5)*rate/(2*hop) Hz.
 
-- Math PI E SQRT2 SQRT1_2 abs min max floor ceil round trunc sign sqrt cbrt pow hypot imul log log2 log10 exp sin cos tan asin acos atan atan2 sinh cosh tanh. Seed Math.random() via `!seed 42;`, reset via `!seed;`.
-- Number.isFinite/isInteger Number String parseInt parseFloat JSON.parse/stringify. Numbers toFixed toString(radix).
-- Strings length slice padStart padEnd trim repeat startsWith endsWith includes split replace replaceAll (literal).
-- Array.from/isArray. Arrays length at includes join slice concat flat flatMap map filter reduce forEach find findIndex some every toSorted toReversed. push pop shift unshift splice fill reverse sort mutate.
-- Object.keys/values/entries/fromEntries/groupBy, Map.groupBy. new Map()/new Set() share size has delete clear forEach. Map get/set. Set add. Map/Set/array keys/values/entries iterators have next().
+JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No imports, prototypes, regex or host APIs.
+
+- Math PI abs min max floor ceil round sqrt pow hypot log exp sin cos tan atan2. Seed Math.random() with `!seed 42;`, reset `!seed;`.
+- Array.from/isArray. Arrays at includes join slice concat flat flatMap map filter reduce forEach find some every toSorted toReversed. push pop splice fill reverse sort mutate.
+- Number String parseInt parseFloat. Numbers toFixed toString(radix). Strings slice padStart split trim replace/replaceAll (literal). JSON.parse/stringify.
+- Object.keys/values/entries/fromEntries/groupBy. new Map()/new Set() share size has delete clear. Map get/set. Set add.
 
 Arrays for points, viewBox, stroke-dasharray, text positions, filter matrices, values, keyTimes, keySplines, keyPoints. Nest vectors. !timeline values/transform take (t,i) with t=i/samples or keyTimes in [0,1].
 
