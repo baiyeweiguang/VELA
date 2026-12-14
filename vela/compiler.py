@@ -90,7 +90,7 @@ class Compiler(Runtime):
     def __init__(
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
-        optimization=0, visual_error=None, optimize_2d=False, strict_svg=False,
+        optimization=0, visual_error=None, optimize_2d=False, strict_svg=False, svg_target="portable",
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
@@ -104,6 +104,11 @@ class Compiler(Runtime):
                 raise ValueError("visual_error 需要有限正数")
         if type(optimize_2d) is not bool or (optimize_2d and not optimization):
             raise ValueError("--optimize-2d 需要 -O1 或 -O2")
+        if svg_target not in ("portable", "chromium"):
+            raise ValueError("svg_target 需要 portable 或 chromium")
+        if svg_target == "chromium" and (optimization != 2 or not optimize_2d):
+            raise ValueError("--svg-target chromium 需要 -O2 --optimize-2d")
+        self.svg_target = svg_target
         self.optimize_2d = optimize_2d
         self.optimization = optimization
         self.visual_error = (float(visual_error) if visual_error is not None
@@ -113,6 +118,8 @@ class Compiler(Runtime):
         self.svg_stats = {
             "tracks": 0, "fitted_tracks": 0, "input_keys": 0, "output_keys": 0,
             "style_rules": 0, "style_bytes_saved": 0, "paths_2d": 0,
+            "group_defs": 0, "group_uses": 0, "path_defs": 0, "path_uses": 0,
+            "layer_defs": 0, "layer_uses": 0, "reuse_bytes_saved": 0, "reuse_gzip_bytes_saved": 0,
         }
         self.projection_digits = projection_digits
         self.vm = {"requested": select_backend(backend), "used": None}
@@ -488,7 +495,7 @@ class Compiler(Runtime):
             "projection_digits": self.projection_digits,
             "svg_optimization": {
                 "level": self.optimization, "visual_error": self.visual_error,
-                "optimize_2d": self.optimize_2d, **self.svg_stats,
+                "optimize_2d": self.optimize_2d, "svg_target": self.svg_target, **self.svg_stats,
             },
             "backend": BACKEND if self.vm["used"] != "cpp" else f"vela-cpp-vm/{self.vm['version']}",
             "vm": self.vm.copy(),

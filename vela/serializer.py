@@ -21,7 +21,7 @@ def _markup(node: Literal) -> str:
     return node.value.translate(TEXT)
 
 
-def _parts(document: Document) -> Iterator[str]:
+def _parts(document: Document, replacements=None) -> Iterator[str]:
     # Character references are not legal outside the root. The compiler has
     # already restricted these nodes to XML whitespace.
     stack = [
@@ -32,6 +32,9 @@ def _parts(document: Document) -> Iterator[str]:
         if isinstance(item, str):
             yield item
         elif isinstance(item, Element):
+            # Measure proposed SVG rewrites without modifying the live source tree.
+            if replacements:
+                item = replacements.get(id(item), item)
             yield "<" + item.name
             for attr in item.attributes:
                 yield f' {attr.name}="{attr.value.translate(ATTRIBUTE)}"'

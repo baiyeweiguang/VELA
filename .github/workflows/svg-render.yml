@@ -1,0 +1,57 @@
+name: SVG rendering
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Chromium pixel comparisons
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Pillow, Playwright and Chromium
+        run: |
+          python -m pip install ".[render]"
+          python -m playwright install --with-deps --no-shell chromium
+          # The preview tests and renderer both look up chromium on PATH.
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+
+          bin_dir = Path(os.environ["RUNNER_TEMP"]) / "vela-browser"
+          bin_dir.mkdir()
+          with sync_playwright() as runner:
+              (bin_dir / "chromium").symlink_to(runner.chromium.executable_path)
+          with open(os.environ["GITHUB_PATH"], "a") as path:
+              print(bin_dir, file=path)
+          PY
+      - name: Run browser tests and reject skipped comparisons
+        run: |
+          chromium --version
+          python - <<'PY'
+          import unittest
+
+          tests = unittest.defaultTestLoader.loadTestsFromNames([
+              "tests.test_svg_reuse.ReuseTests.test_pixels",
+              "tests.test_svg_reuse.ReuseTests.test_context_paint_pixels",
+              "tests.test_preview.PreviewTests",
+              "tests.test_uvmesh.UVRender",
+              "tests.test_refinement.Refinement.test_midframes_in_browser",
+              "tests.test_visible_clip.VisibleClip.test_render_tracks_moving_occluder",
+          ])
+          result = unittest.TextTestRunner(verbosity=2).run(tests)
+          if not result.testsRun or result.skipped or not result.wasSuccessful():
+              raise SystemExit("Every Chromium comparison must run and pass")
+          PY

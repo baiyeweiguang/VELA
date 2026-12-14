@@ -95,11 +95,20 @@ python -m vela compile examples/west-lake.vela --projection-digits 2 -O2 --visua
 
 默认只处理 `!space3d` 生成的图元。`--visual-error` 仅用于 `-O2`，取有限正数，默认 0.15。阈值按投影取舍后的原始采样时刻计算，单位是路径所在坐标系的用户单位。它不约束采样之间的画面、变换后的屏幕像素或抗锯齿差异。需要保留离散轨道的切换时刻时选 `-O1`。
 
-手写二维折线也可显式添加 `--optimize-2d`。适用范围为绝对 `M`、`L`、`Z` 和省略 `L` 的坐标对，最多六位小数。路径可以是静态的，也可以只带一个等间隔、结构一致的线性 `animate d` 动画。曲线、自定 `keyTimes`、叠加动画等保持原样。
-
-样式复用会将部分绘制属性移入文档内的 `<style>`，并在图元上添加 `class`。仅在节省字节时启用。文档含脚本、样式表、现有类名、内联样式、事件处理器或 `foreignObject` 等内容时，跳过样式复用和手写二维路径优化。嵌入有外部 CSS 的页面或依赖 DOM 属性的程序应使用 `-O0`。
+加上 `--optimize-2d` 后，编译器也会紧凑编码手写二维折线。支持绝对 `M`、`L`、`Z` 和省略 `L` 的坐标对，最多六位小数。路径可以是静态的，也可以只带一个等间隔、结构一致的线性 `animate d` 动画。曲线、自定 `keyTimes`、叠加动画等跳过这一步。
 
 Python 接口可写 `compile_svg(source, optimization=2, visual_error=0.15, optimize_2d=True)`。`--manifest` 的 `svg_optimization` 记录优化选项、处理的轨道数、拟合轨道数、优化前后的关键帧数、二维路径数和样式节省字节数。全局处理在 `document` 事件前完成，输出以最后一次快照为准。优化过程也计入编译预算。
+
+## 复用静态二维图形
+
+| 编译选项 | 效果与兼容性 |
+| --- | --- |
+| `-O1 --optimize-2d` 或 `-O2 --optimize-2d` | 默认目标 `portable`。用 `<defs>` 和 `<use>` 复用图形组和路径，用 `<style>` 合并重复样式。 |
+| `-O2 --optimize-2d --svg-target chromium` | 额外复用多层路径。渲染器需支持 CSS `d: path(...)` 和自定义属性，否则部分路径可能不可见。 |
+
+编译器仅在 SVG 字节数减少且 gzip（级别 9）体积不增加时采用复用方案。可在 `--manifest` 的 `svg_optimization` 中查看复用次数和节省的字节数。
+
+含动画、脚本或已有样式表的文档会跳过结构复用。若 `fill` 或 `stroke` 使用 `context-fill` 或 `context-stroke`，整个文档也会跳过结构复用，避免新增的 `<use>` 改变取色来源。页面依赖外部 CSS 或原有 DOM 结构时，请使用 `-O0`。
 
 ## 命令行与诊断
 

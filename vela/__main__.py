@@ -103,7 +103,9 @@ def arguments(argv):
             p.add_argument("--visual-error", type=float,
                            help="-O2 投影顶点拟合阈值，单位为画布坐标，默认 0.15")
             p.add_argument("--optimize-2d", action="store_true",
-                           help="同时优化简单二维折线及其等间隔线性 d 动画，需 -O1 或 -O2")
+                           help="优化二维折线、线性 d 动画，复用静态图形和样式，需 -O1 或 -O2")
+            p.add_argument("--svg-target", choices=("portable", "chromium"), default="portable",
+                           help="chromium 可用 CSS d 属性复用多层路径，需 -O2 --optimize-2d")
             p.add_argument("--manifest")
             for field in fields(Limits):
                 p.add_argument(
@@ -205,7 +207,7 @@ def build(args, text, filename):
             event["snapshot"] = str(path)
         if (
             args.snapshot_dir and event["kind"] == "document"
-            and (vm.svg_stats["style_rules"] or vm.svg_stats["paths_2d"])
+            and any(vm.svg_stats[k] for k in ("style_rules", "paths_2d", "reuse_bytes_saved"))
         ):
             # Document-wide passes need the full tree. Keep the last snapshot in sync.
             path = args.snapshot_dir / f"{snapshots:06d}.svg"
@@ -221,6 +223,7 @@ def build(args, text, filename):
         optimization=args.optimization,
         visual_error=args.visual_error,
         optimize_2d=args.optimize_2d,
+        svg_target=args.svg_target,
         backend=args.backend,
         backend3d=args.backend3d,
         seed=args.seed,
