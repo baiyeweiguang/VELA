@@ -1,6 +1,6 @@
 # VELA 编译加速
 
-`vela-svg-native` 提供编译期计算虚拟机和三维内核。两个模块可独立使用，均支持原有的 `.vela` 程序。二维文档不会加载三维内核。
+`vela-svg-native` 提供编译期计算虚拟机和三维内核。两者可独立选择。导入 `std:3d` 需要 C++ 三维内核。基础三维图元和 `camera.project` 可以直接在纯 Python 环境运行。
 
 ## 安装与检查
 
@@ -22,7 +22,7 @@ python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orb
 | Linux x86-64 | 可用 GCC 14 或具备同等 C++20 标准库支持的 Clang。Debian 系统可安装 `build-essential` 和对应版本的 Python 开发包。 |
 | macOS Apple Silicon / Intel | 安装近期的 Xcode Command Line Tools。确保 Python 与编译目标架构一致。 |
 
-查看 `orbit.json` 中的 `vm.used` 和 `backend3d.used`。两者都为 `cpp` 时，这次编译使用了两个原生模块。纯二维程序的 `backend3d.used` 为 `null`。
+上述命令生成的 `orbit.json` 中，`vm.used`、`backend3d.used` 和 `backend3d.stdlib` 应均为 `cpp`，分别对应虚拟机、基础三维后端和建模标准库。
 
 使用 C++ 计算后端时，`vm.version` 给出已加载的扩展版本。`vm.capabilities.numeric_call` 表示普通函数调用能否进入数值引擎，`vm.capabilities.sincos` 表示是否提供原生正弦和余弦计算。能力标记在 `-O0` 下也会显示，实际命中情况见[数值计算优化](usage.md#数值计算优化)。
 
@@ -31,9 +31,9 @@ python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orb
 | 执行阶段 | 命令行选项 | Python 参数 | 环境变量 | 默认值 |
 | --- | --- | --- | --- | --- |
 | 编译期计算 | `--backend` | `backend` | `VELA_BACKEND` | `python` |
-| 三维建模、查询与渲染 | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
+| `!space3d` 与 `camera.project` | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
 
-`compile`、`check`、`steps`、`render`、`diff` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
+`compile`、`export`、`build`、`check`、`steps`、`render`、`diff` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
 
 已安装的扩展如果缺少动态库、接口版本不匹配或初始化失败，`auto` 和 `cpp` 都会报错。原生执行失败后不会切换到 Python 重算。出现加载问题时，可用 `python -m pip show vela-svg-native` 检查安装位置，并在同一解释器里重新安装匹配的版本。
 
@@ -49,7 +49,9 @@ assert info["used"] == "cpp"
 print(info["counters"], info["timings"])
 ```
 
-清单中的 `backend3d` 记录请求值 `requested`、实际选择 `used`、`build_info` 和 `counters`。未执行三维操作时 `used` 为 `null`。`counters` 统计场景数、原始采样帧数 `frames`、遮挡细化的额外帧数 `refinement_frames`（仅在补采样时出现），以及采样阶段消耗的步数和逻辑分配字节数。执行过 `std:3d` 或 `camera.project` 时，`model_calls` 记录调用次数。增量编译复用结果时也会恢复该计数。整周动画最后一个时间点复用首帧，不重复计入帧数。只有显式开启 `profile3d=True` 才记录分阶段耗时，单位为秒。
+清单中的 `backend3d.requested` 和 `backend3d.used` 分别记录基础三维后端的请求值与实际选择，尚未选择时 `used` 为 `null`。导入 `std:3d` 时，`backend3d.stdlib` 为 `cpp`。构建信息和计数见 `build_info` 与 `counters`。
+
+`counters` 统计场景数、原始采样帧数 `frames`、遮挡细化的额外帧数 `refinement_frames`（仅在补采样时出现），以及采样阶段消耗的步数和逻辑分配字节数。执行过 `std:3d` 或 `camera.project` 时，`model_calls` 记录调用次数。增量编译复用结果时也会恢复该计数。整周动画最后一个时间点复用首帧，不重复计入帧数。只有显式开启 `profile3d=True` 才记录分阶段耗时，单位为秒。
 
 ## 编译期计算
 
@@ -61,10 +63,10 @@ Python 解析器生成同一棵语法树。参考解释器直接执行语法树�
 
 ## 三维执行与诊断
 
-`--3d-backend` 独立控制整个三维计算路径。例如，`--backend python --3d-backend cpp` 让 Python 执行 VELA 程序，三维计算使用 C++。仅导入 `std:3d` 不会加载扩展。首次调用模块函数、调用 `camera.project` 或进入 `!space3d` 时才选择三维内核。
+入口或任一依赖文件导入 `std:3d` 时，链接器立即加载三维扩展。未调用导入的函数或使用空导入 `import {} from "std:3d";` 时也会检查。扩展不可用时在导入处报 `E_BACKEND`。
 
-- `std:3d` 的全部 16 个函数使用选定的三维内核，包括基本体、轮廓与曲面建模、包围盒、投影和向量运算。即使程序只读取网格坐标并绘制二维路径，这一选择也生效。
-- 两个内核共用 VELA 数据对象、源码位置、预算、取消和 SVG 路径解析。网格仍返回可读写的普通数组。`surface` 等用户函数按原顺序交给 `--backend` 选定的虚拟机执行。
+- `std:3d` 的全部 16 个函数固定使用 C++。例如，用 `--backend python --3d-backend python` 编译 Orbit 时，Python 执行 VELA 代码并渲染 `!space3d`，C++ 执行 `icosahedron(2)`。
+- 两个内核共用 VELA 数据对象、源码位置、预算、取消和 SVG 路径解析。网格仍返回可读写的普通数组。传给 `surface` 等函数的回调按原顺序交给 `--backend` 选定的虚拟机执行。
 - 增量缓存记录实际使用的三维后端及其构建信息。切换后端时，依赖这些计算的缓存条目会重新求值。
 
 | 阶段 | 工作内容 |

@@ -11,7 +11,7 @@ from unittest.mock import patch
 from vela import Compiler, Limits, VelaError, compile_svg, parse, serialize
 from vela.__main__ import main
 
-from .examples import EXAMPLE_OPTIONS, EXAMPLES
+from .examples import EXAMPLE_OPTIONS, EXAMPLES, compiling_sample
 from .test_compile_time import CASES as LANGUAGE_CASES
 from .test_drawing_js import CASES as DRAWING_CASES
 from .test_execution import CALCULATIONS
@@ -146,8 +146,8 @@ class VMParityTests(unittest.TestCase):
         # computation. Avoid serializing a multi-megabyte document at each event.
         geometry = "cpp" if importlib.util.find_spec("_vela_native3d") else "python"
         for path in sorted(EXAMPLES.glob("*.vela")):
-            with self.subTest(example=path.stem):
-                source = path.read_text(encoding="utf-8")
+            source = path.read_text(encoding="utf-8")
+            with self.subTest(example=path.stem), compiling_sample(self, source):
                 expected = path.with_suffix(".svg").read_bytes()
                 reports = []
                 for backend in ("python", "cpp"):

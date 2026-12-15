@@ -24,16 +24,16 @@ jobs:
         run: |
           python -I - <<'PY'
           from importlib.util import find_spec
-          from pathlib import Path
           from vela import Compiler
 
           assert find_spec("_vela_native3d") is None
           assert find_spec("_vela_nativevm") is None
-          vm = Compiler(Path("examples/orbit.vela").read_text(), backend="auto", backend3d="auto")
+          source = '!vela 0.5;svg "0 0 100 100" { !space3d { line 0 0 0 1 1 1; } }'
+          vm = Compiler(source, backend="auto", backend3d="auto")
           svg = vm.compile()
           assert vm.manifest(svg)["vm"]["used"] == "python"
           assert vm.manifest(svg)["backend3d"]["used"] == "python"
-          assert svg == Path("examples/orbit.svg").read_bytes()
+          assert b'<line stroke="currentColor" x1="50" y1="50"' in svg
           PY
       - run: python -m unittest discover -v
         env:

@@ -119,7 +119,7 @@ svg "-120 -165 240 180" {
 
 把完整的 [VELA Skill 目录](skills/vela/) 交给 Agent，就可以直接说「用 VELA 画一艘随波起伏的小船，给我 `.vela` 源码和 SVG 动画。」
 
-需要 Python 3.10 或更高版本，仅依赖标准库。
+在项目根目录运行以下命令，只需 Python 3.10 或更高版本。
 
 ```bash
 python -m vela check examples/pelican.vela --strict-refs --strict-svg
@@ -134,7 +134,7 @@ python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 
 绘制静态二维图案时，使用 `-O1 --optimize-2d` 可让编译器自动[复用重复的图形、路径和样式](docs/usage.md#复用静态二维图形)。
 
-对于计算密集的绘图程序和多帧相机动画，可用 `python -m pip install ./native` 安装[可选的 C++20 扩展](docs/native-3d.md)。默认使用 Python 解释器，安装后 `std:3d`、`camera.project` 和 `!space3d` 自动使用 C++ 三维内核。添加 `--backend cpp` 即可用 C++ 执行编译期计算。
+基础三维图元、`!space3d` 和 `camera.project` 都可以用纯 Python 运行。编译 [Orbit](examples/orbit.vela) 和[甜甜圈](examples/visibility.vela) 等导入 `std:3d` 的程序前，请运行 `python -m pip install ./native` 安装 [C++20 扩展](docs/native-3d.md)。安装后，基础三维计算也会默认使用 C++。添加 `--backend cpp` 可启用 C++ 虚拟机。
 
 ## 示例与文档
 

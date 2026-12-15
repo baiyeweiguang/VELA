@@ -10,10 +10,12 @@ from vela import Limits, VelaError, compile_svg
 from vela.geometry import dot, normal
 
 from .test_dynamic3d import BACKENDS
+from .test_native3d import NATIVE
 
 HEADER = '!vela 0.5; import {lathe,loft,sweep,surface} from "std:3d";'
 
 
+@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class SurfaceTests(unittest.TestCase):
     def render(self, body):
         outputs = [

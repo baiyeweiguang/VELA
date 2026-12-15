@@ -207,6 +207,8 @@ class Project:
                 if ref.path.startswith("std:"):
                     if ref.path != "std:3d":
                         raise VelaError(at, f"未知标准模块 {ref.path!r}", "E_IMPORT_NOT_FOUND")
+                    # Resolve even empty imports before any initializer or cache hit.
+                    vm.backend3d.require_stdlib(at)
                     from .std3d import EXPORTS
 
                     for name, local, pos in ref.names:

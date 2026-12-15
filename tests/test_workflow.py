@@ -23,7 +23,7 @@ from vela.importer import equivalent
 from vela.model import SVG
 from vela.token_count import asset, sha, tokenizer
 
-from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES
+from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES, compiling_sample
 from .test_compiler import HEADER
 
 ROOT = EXAMPLES.parent
@@ -46,7 +46,7 @@ class ConversionTests(unittest.TestCase):
             samples = documented_programs(text)
             self.assertTrue(samples, name)
             for index, (source, modules) in enumerate(samples):
-                with self.subTest(document=name, example=index + 1):
+                with self.subTest(document=name, example=index + 1), compiling_sample(self, source):
                     svg = compile_svg(source, modules=modules, strict_refs=True, seed=42)
                     for compact in (False, True):
                         formatted = format_source(source, compact=compact)
@@ -71,7 +71,7 @@ class ConversionTests(unittest.TestCase):
             samples = documented_programs(text)
             self.assertTrue(samples, name)
             for index, (source, modules) in enumerate(samples, 1):
-                with self.subTest(document=name, example=index):
+                with self.subTest(document=name, example=index), compiling_sample(self, source):
                     media = compile_media(source, modules=modules, strict_refs=True, strict_svg=True, seed=42)
                     self.assertEqual(ElementTree.fromstring(media.svg).tag, f"{{{SVG}}}svg")
                     if "!sound" in source:
@@ -184,7 +184,8 @@ class ConversionTests(unittest.TestCase):
                 compact = format_source(program, compact=True)
                 self.assertEqual(format_source(compact, compact=True), compact)
                 for variant in (program, compact):
-                    self.assertEqual(compile_svg(variant, strict_refs=True), svg)
+                    with compiling_sample(self, variant):
+                        self.assertEqual(compile_svg(variant, strict_refs=True), svg)
                 self.assertTrue(equivalent(compile_svg(import_svg(svg), strict_refs=True), svg))
 
     def test_format_lexical(self):
@@ -256,9 +257,10 @@ class BenchmarkTests(unittest.TestCase):
             "!vela 0.3;svg{" + "circle cx=2 cy=4 r=5 fill=navy;" * 10 + "}",
             (EXAMPLES / "visibility.vela").read_text(),
         ):
-            short = optimize(src)
-            self.assertEqual(short.partition(";")[0], src.partition(";")[0])
-            self.assertEqual(compile_svg(short), compile_svg(src))
+            with compiling_sample(self, src):
+                short = optimize(src)
+                self.assertEqual(short.partition(";")[0], src.partition(";")[0])
+                self.assertEqual(compile_svg(short), compile_svg(src))
 
     def test_actual_tokenizer(self):
         count, meta = tokenizer("o200k_base")

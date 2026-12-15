@@ -9,10 +9,12 @@ from vela import Compiler, Limits, VelaError, compile_svg
 from vela.incremental import IncrementalCompiler
 
 from .test_motion import BACKENDS
+from .test_native3d import NATIVE
 
 HEADER = '!vela 0.5;\nimport {bounds,box,project} from "std:3d";\n'
 
 
+@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class Std3dQueries(unittest.TestCase):
     def render(self, body):
         results = []

@@ -2,7 +2,7 @@
 
 Place `!space3d` at the root SVG child level, optionally inside a timeline. Put objects that must occlude each other in the same block. Separate blocks draw in document order. Spaces cannot nest.
 
-For solids and generated meshes, [Modeling](modeling.md) covers `import {box} from "std:3d";` and `mesh ...(box(2)) fill=#168197;`. For a manual mesh, use vertex and face arrays.
+With the VELA C++ extension, use [Modeling](modeling.md) for generated meshes such as `import {box} from "std:3d";` and `mesh ...(box(2)) fill=#168197;`. For pure Python, use vertex and face arrays directly.
 
 ```vela
 !vela 0.5;

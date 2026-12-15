@@ -6,6 +6,7 @@ from collections import Counter
 
 from vela import Limits, VelaError, compile_svg
 
+from .test_native3d import NATIVE
 from .test_space import xml
 
 HEADER = '!vela 0.5;import {extrude} from "std:3d";'
@@ -18,6 +19,7 @@ def mesh(profile):
     return json.loads(root[0].get("result"))
 
 
+@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class ExtrudeTests(unittest.TestCase):
     def assert_solid(self, geom, n, area):
         vertices = geom["vertices"]

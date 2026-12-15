@@ -871,7 +871,9 @@ svg "0 0 240 140" {
 
 ### 9.9 三维建模标准库
 
-`std:3d` 提供具名函数，按[第 11 节](#11-模块)导入。在普通计算中生成几何对象，放进 `!space3d` 的 `mesh` 中绘制。重复使用同一对象时，可以分别指定样式和变换。
+通过[具名导入](#111-导入和导出)使用 `std:3d`。该模块需要 [C++ 三维扩展](native-3d.md#安装与检查)。直接在 `!space3d` 中绘制图元和调用 `camera.project` 均无需导入该模块。
+
+建模函数在编译期生成几何对象。将对象展开到 `!space3d` 的 `mesh` 上即可绘制。重复使用同一对象时，可以分别指定样式和变换。
 
 ```vela
 !vela 0.5;
@@ -1064,8 +1066,8 @@ svg "0 0 100 40" {
 }
 ```
 
-- `import` 紧接版本声明，先于其他顶层语句。花括号内至少一个名称，允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
-- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](#99-三维建模标准库)的 `box` 绑定为 `cuboid`。其他以 `std:` 开头的名称报错。标准库导入不查找文件。
+- `import` 紧接版本声明，先于其他顶层语句。导入文件模块时，花括号内至少有一个名称。具名列表允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
+- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](#99-三维建模标准库)的 `box` 绑定为 `cuboid`。其他以 `std:` 开头的名称报错。标准库导入不查找文件。仅 `std:3d` 允许空列表，写作 `import {} from "std:3d";`。
 - `from` 后的裸标识符指定同目录的模块。`from lights` 等价于 `from "./lights.vela"`。编译器按发起导入的文件所在目录解析，不读取同名变量，也不搜索其他目录。两种写法指向同一文件时只初始化一次。
 - 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
 - `export` 可修饰顶层 `const`、`function` 和 `macro`。多绑定或解构声明导出其中的全部名称。其余声明只在本文件内可见。导入名与顶层声明共享名称空间，不得重名。内层可以遮蔽导入名。
@@ -1073,7 +1075,7 @@ svg "0 0 100 40" {
 
 ### 11.2 初始化和调用
 
-编译器先检查所有依赖的语法和导出名，再开始求值。沿各文件中导入的书写顺序深度优先访问，先初始化依赖，最后执行入口。循环导入报错。同一模块在单次编译中只初始化一次，多条路径导入同一模块的绑定共享值。不同编译之间不共享模块状态。
+编译器先检查所有依赖的语法和导出名，再开始求值。入口或任一依赖导入 `std:3d` 时，链接阶段即加载 C++ 三维扩展。即便导入列表为空或没有调用导入的函数，扩展不可用时也会在导入处报 `E_BACKEND`。沿各文件中导入的书写顺序深度优先访问，先初始化依赖，最后执行入口。循环导入报错。同一模块在单次编译中只初始化一次，多条路径导入同一模块的绑定共享值。不同编译之间不共享模块状态。
 
 库顶层只接受导入及 `const`、函数和宏声明。库的初始化器及其调用的函数不能执行 `!seed`、`Math.random()`、`getCTM()`、`getLocalMatrix()` 或 `camera.project()`。将这类计算放在入口执行期间调用的函数或宏中。`noise(n,seed)` 和 `mdct(data)` 可用于初始化。
 
@@ -1088,7 +1090,9 @@ file       = "!vela" version ";"
              ( { import } { visual | export } | "!raw-svg" string ";" ) ;
 version    = digit { digit } "." digit { digit } ;
 digit      = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
-import     = "import" "{" named { "," named } [ "," ] "}" "from" ( identifier | modulePath | stdModule ) ";" ;
+import     = "import" "{" ( names "}" "from" ( identifier | modulePath )
+                          | [ names ] "}" "from" stdModule ) ";" ;
+names      = named { "," named } [ "," ] ;
 named      = identifier [ "as" identifier ] ;
 export     = "export" ( "const" initialized { "," initialized } ";" | function | macro ) ;
 visual     = statement | element | special | macro | space | setting | timeline | sound ;

@@ -22,7 +22,7 @@ def select_backend(value):
     return requested
 
 
-def load_backend(requested, at):
+def load_backend(requested, at, *, action="无法加载 C++ 三维后端"):
     if requested == "python":
         return None, None
     try:
@@ -50,7 +50,7 @@ def load_backend(requested, at):
             raise ImportError(f"{MODULE} 缺少三维内核")
         return module, info
     except Exception as exc:
-        raise VelaError(at, f"无法加载 C++ 三维后端：{exc}", "E_BACKEND") from exc
+        raise VelaError(at, f"{action}：{exc}", "E_BACKEND") from exc
 
 
 def _camera(c):
@@ -186,7 +186,7 @@ def sample_native(module, vm, scene, timings):
 class Backend3D:
     def __init__(self, backend, profile):
         self.requested = select_backend(backend)
-        self.used = self.module = self.build_info = None
+        self.used = self.module = self.stdlib = self.build_info = None
         self.counters = {"scenes": 0, "frames": 0, "steps": 0, "allocated": 0}
         self.timings = (
             dict.fromkeys(("collect", "pack", "kernel", "unpack", "assemble"), 0.0)
@@ -199,6 +199,7 @@ class Backend3D:
             "requested": self.requested,
             "used": self.used,
             "build_info": self.build_info,
+            **({"stdlib": "cpp"} if self.stdlib is not None else {}),
             "counters": self.counters.copy(),
             **({"timings": self.timings.copy()} if self.timings else {}),
         }
@@ -209,18 +210,27 @@ class Backend3D:
             self.used = "cpp" if self.module else "python"
         return self.module
 
+    def require_stdlib(self, at):
+        """Link std:3d once, independently of the core primitive renderer."""
+        if self.stdlib is not None:
+            return
+        self.stdlib, self.build_info = load_backend(
+            "cpp", at, action='导入 "std:3d" 需要 C++ 三维内核'
+        )
+        if self.requested != "python":
+            self.module = self.stdlib
+        self.used = "cpp" if self.module else "python"
+
     def model(self, vm, name, args, at):
-        module = self.ensure(at)
         self.counters["model_calls"] = self.counters.get("model_calls", 0) + 1
-        if module:
-            return module.model(vm, at, name.removeprefix("std:3d."), args)
         if name == "camera.project":
-            from .camera import project
+            module = self.ensure(at)
+            if module is None:
+                from .camera import project
 
-            return project(vm, args, at)
-        from .std3d import FUNCTIONS
-
-        return FUNCTIONS[name](vm, args, at)
+                return project(vm, args, at)
+            return module.model(vm, at, name, args)
+        return self.stdlib.model(vm, at, name.removeprefix("std:3d."), args)
 
     def sample(self, vm, scene, reference, *, refinement=False):
         self.ensure(scene.at)

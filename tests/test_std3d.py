@@ -10,8 +10,10 @@ from vela import Compiler, Limits, VelaError, compile_svg, format_source
 from vela.incremental import IncrementalCompiler
 
 from .test_modules import BACKENDS, HEADER
+from .test_native3d import NATIVE
 
 
+@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class StandardModuleTests(unittest.TestCase):
     def test_immutable_opt_in_and_no_file_capability(self):
         src = HEADER + """import {box as cube, bounds} from "std:3d";
@@ -24,11 +26,8 @@ class StandardModuleTests(unittest.TestCase):
                 self.assertEqual(vm.compile(), expected)
                 self.assertEqual(len(vm.sources.files), 1)
         cases = (
-            ("E_NAME", "svg data-x=$(box());"),
             ("E_TYPE", 'import {box} from "std:3d"; box=3;svg;'),
             ("E_NAME", 'import {box} from "std:3d"; const box=3;svg;'),
-            ("E_IMPORT_NOT_FOUND", 'import {box} from "std:other"; svg;'),
-            ("E_IMPORT_NOT_FOUND", 'import {box} from "std:3d/../file"; svg;'),
             ("E_IMPORT_DISABLED", 'import {box} from "std:3d"; import {y} from file; svg;'),
         )
         for code, body in cases:
@@ -85,6 +84,18 @@ class StandardModuleTests(unittest.TestCase):
             with self.subTest(expr=expr), self.assertRaises(VelaError) as caught:
                 compile_svg(prefix + f"const x={expr}; svg;")
             self.assertEqual(caught.exception.code, "E_TYPE")
+
+
+class Core3DTests(unittest.TestCase):
+    def test_no_global_box_or_unknown_standard_module(self):
+        for body, code in (
+            ("svg data-x=$(box());", "E_NAME"),
+            ('import {box} from "std:other"; svg;', "E_IMPORT_NOT_FOUND"),
+            ('import {box} from "std:3d/../file"; svg;', "E_IMPORT_NOT_FOUND"),
+        ):
+            with self.subTest(body=body), self.assertRaises(VelaError) as caught:
+                compile_svg(HEADER + body)
+            self.assertEqual(caught.exception.code, code)
 
     def test_edges_select_strokes_without_changing_faces(self):
         base = HEADER + """svg "0 0 100 100" { !space3d {

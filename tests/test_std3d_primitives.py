@@ -6,28 +6,31 @@ from collections import Counter
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg
-from vela import std3d_primitives as solids
 from vela.geometry import cross, dot, sub
 
 from .test_motion import BACKENDS
+from .test_native3d import NATIVE
 
 HEADER = '!vela 0.5; import {box,sphere,cylinder,cone,torus,icosahedron} from "std:3d";'
 
 
+@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class PrimitiveTests(unittest.TestCase):
     def test_closed_oriented_meshes(self):
+        import _vela_native3d
+
         vm = Compiler("!vela 0.5; svg {}")
         cases = (
-            (solids.box, 8, 6),
-            (solids.sphere, 24 * 11 + 2, 24 * 12),
-            (solids.cylinder, 48, 26),
-            (solids.cone, 25, 25),
-            (solids.torus, 36 * 16, 36 * 16),
-            (solids.icosahedron, 12, 20),
+            ("box", 8, 6),
+            ("sphere", 24 * 11 + 2, 24 * 12),
+            ("cylinder", 48, 26),
+            ("cone", 25, 25),
+            ("torus", 36 * 16, 36 * 16),
+            ("icosahedron", 12, 20),
         )
-        for build, nv, nf in cases:
-            with self.subTest(build=build.__name__):
-                mesh = build(vm, [], 0)
+        for name, nv, nf in cases:
+            with self.subTest(name=name):
+                mesh = _vela_native3d.model(vm, 0, name, [])
                 vs, fs = mesh["vertices"], mesh["faces"]
                 self.assertEqual((len(vs), len(fs)), (nv, nf))
                 self.assertEqual(len(set(map(tuple, vs))), nv)
@@ -41,11 +44,11 @@ class PrimitiveTests(unittest.TestCase):
                         self.assertAlmostEqual(dot(normal, sub(p, a)), 0)
                     # Torus normals point away from the major circle.
                     inside = (0, 0, 0)
-                    if build is solids.torus:
+                    if name == "torus":
                         r = math.hypot(a[0], a[2])
                         inside = (a[0] / r, 0, a[2] / r)
                     self.assertGreater(dot(normal, sub(a, inside)), 0)
-                    if build is solids.icosahedron:
+                    if name == "icosahedron":
                         self.assertAlmostEqual(math.dist(a, b), 2)
                 for (a, b), count in edges.items():
                     self.assertNotEqual(a, b)

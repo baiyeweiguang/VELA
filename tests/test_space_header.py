@@ -6,10 +6,15 @@ from tempfile import TemporaryDirectory
 from vela import Compiler, VelaError, compile_svg, format_source
 from vela.incremental import IncrementalCompiler
 
+from .examples import NATIVE_3D
 from .test_modules import BACKENDS, HEADER
 
-IMPORT = HEADER + 'import {box,project} from "std:3d";\n'
-MESH = 'mesh ...(box(2)) fill=#45abcd stroke=navy;'
+# Header semantics remain testable with an explicit mesh and the core projection API.
+IMPORT = HEADER + ('import {box,project} from "std:3d";\n' if NATIVE_3D else '')
+TRIANGLE = '$([[-1,-1,0],[1,-1,0],[0,1,0]]) $([[0,1,2]])'
+MESH = 'mesh ' + ('...(box(2))' if NATIVE_3D else TRIANGLE) + ' fill=#45abcd stroke=navy;'
+UNIT = '...(box())' if NATIVE_3D else TRIANGLE
+PROJECT = 'project(view,[0,0,0])' if NATIVE_3D else 'camera.project([0,0,0])'
 
 
 class SpaceHeaderTests(unittest.TestCase):
@@ -30,7 +35,7 @@ class SpaceHeaderTests(unittest.TestCase):
             '...view light="-2 3 4" ambient=.4',
             '!camera 4 2 9; !intrinsic ortho 22 22; !light -2 3 4 ambient=.4;',
             before='const view={eye:[4,2,9],mode:"ortho",fx:22,fy:22};',
-            after='const p=project(view,[0,0,0]);circle $(p[0]) $(p[1]) 2;',
+            after=f'const p={PROJECT};circle $(p[0]) $(p[1]) 2;',
         )
         self.equivalent('eye="4 2 9"', '!camera 4 2 9;', '!light 1 3 5;' + MESH)
 
@@ -45,7 +50,7 @@ class SpaceHeaderTests(unittest.TestCase):
         )
         self.equivalent(
             'dur=2s samples=3', '!orbit 0 dur=2s samples=3;',
-            'mesh ...(box()) transform=$(t=>"rotateX("+90*t+")") fill=#45abcd;',
+            f'mesh {UNIT} transform=$(t=>"rotateX("+90*t+")") fill=#45abcd;',
         )
         self.equivalent(
             'eye="2 2 7" orbit=45', '!orbit 45; !camera 2 2 7;',

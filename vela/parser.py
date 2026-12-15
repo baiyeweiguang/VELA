@@ -194,7 +194,7 @@ class Parser(Lexer):
         if not self.accept("{"):
             raise VelaError(self.pos, "需要 import { name } from file;", "E_IMPORT")
         names = []
-        while True:
+        while self.peek() != "}":
             at = self.skip()
             remote = self.identifier()
             local = self.identifier() if self.accept("as") else remote
@@ -202,7 +202,7 @@ class Parser(Lexer):
                 raise VelaError(at, f"重复导入名称 {local}", "E_NAME")
             locals_.add(local)
             names.append((remote, local, at))
-            if not self.accept(",") or self.peek() == "}":
+            if not self.accept(","):
                 break
         self.take("}")
         self.take("from")
@@ -223,6 +223,8 @@ class Parser(Lexer):
         else:
             raise VelaError(at, '需要模块名或相对路径，如 music 或 "./music.vela"', "E_IMPORT")
         self.take(";", "end")
+        if not names and not path.startswith("std:"):
+            raise VelaError(at, "文件导入至少需要一个名称", "E_IMPORT")
         self.imports.append(Import(path, at, tuple(names)))
 
     def block(self, top=False, params=()):
