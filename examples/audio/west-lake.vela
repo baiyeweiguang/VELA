@@ -1,4 +1,4 @@
-!vela 0.4;
+!vela 0.5;
 // 湖心晚照  /  SUNSET OVER WEST LAKE
 // A 24-second closed orbit. All geometry, optics and timing run in VELA.
 !seed 731;

@@ -7,7 +7,7 @@
 将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec.md)。
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const points=[[10,20],[30,20],[50,20]];
 svg "0 0 60 40" {
   for (const [i,[x,y]] of points.entries()) {
@@ -280,7 +280,7 @@ python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comp
 `Math.random()` 在编译时取样。将下面的程序保存为 `stars.vela`。每颗星的位置和闪烁周期会写入 SVG，浏览器直接播放动画。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 320 180" {
   rect 0 0 320 180 fill=#112640;
   for (let i=0;i<60;i++) {

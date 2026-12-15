@@ -1,4 +1,4 @@
-!vela 0.3;
+!vela 0.5;
 !seed 35;
 
 const t=(1+Math.sqrt(5))/2;

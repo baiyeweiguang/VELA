@@ -32,7 +32,7 @@ VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识�
 下面的 `branch` 宏在每个分叉点生成两条子枝。函数 `spread` 根据递归深度计算分叉角度，`...ink` 复用线条样式。递归深度降至零时，`bud` 在枝梢绘制花苞。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {

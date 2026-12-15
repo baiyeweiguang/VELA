@@ -9,7 +9,7 @@ VELA 是生成 SVG/XML 和可选音轨的编译期语言。解析器先检查整
 文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.5;`。编译器也接受 0.2、0.3 和 0.4 版本头。0.3 起支持 SVG 属性数组、时间轴、编译期几何 API、投影查询和三维指令。0.4 新增 `!sound`、内置函数 `noise`、`mdct` 和常量 `sampleRate`。0.5 新增编译期模块。标识符和 XML 名称区分大小写。
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const r=8;
 svg "0 0 100 40" {
   circle 20 20 $r fill=#197b92;
@@ -69,7 +69,7 @@ svg "0 0 100 40" {
 文本和属性内容按实际字符书写，序列化器负责 XML 转义。源码缩进不产生文本节点。用 `!text " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg {
   style { !text """.label { fill: navy; }"""; }
   text 5 20 "class"=label {
@@ -115,7 +115,7 @@ svg {
 `!timeline` 是 0.3 引入的视觉块，可以在根 `svg` 内的二维内容中使用。它创建块作用域，节点按原顺序输出，不生成额外的 XML 元素。声音事件如何使用 `begin` 见[第 10 节](#10-声音事件)。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 120 60" {
   !timeline dur=3s samples=60 repeatCount=indefinite {
     circle 60 30 6 fill=#197b92 {
@@ -251,7 +251,7 @@ svg "0 0 120 60" {
 下面两行圆点的横坐标和半径逐项相同。每次调用宏都从同一位置开始取样。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 macro row(y) {
   !seed 42;
   for (let i=0;i<8;i++) {
@@ -267,7 +267,7 @@ svg "0 0 166 60" { row(15); row(45); }
 函数计算并返回数据，可以接收和返回函数。回调遵守同一规则，`forEach` 回调也不能直接输出节点或声音事件。宏在视觉上下文中作为语句调用，原位展开零个或多个节点，也可只生成声音事件。宏可接收计算函数、相互组合和递归，须在声明执行后调用，不能作为值传递。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const ink={stroke:"#145764","stroke-width":2};
 function angle(i,n) { return i*360/n; }
 macro ticks(n) {
@@ -285,7 +285,7 @@ svg "-100 -100 200 200" { ticks(60); }
 形参和解构模式从左到右初始化。只有缺失或值为 `undefined` 时才计算默认值，可读取已经初始化的参数。`null`、`false` 和 `0` 均原样保留。`...rest` 将剩余实参或迭代项收集到数组中，在对象模式中收集剩余字段。剩余项必须位于末尾，不能带默认值或尾逗号。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 macro dots({r=3,...attrs}={},...points) {
   for (const [x,y] of points) {
     circle $x $y $r ...attrs;
@@ -352,7 +352,7 @@ svg "0 0 60 60" {
 替换串中的 `$$` 输出美元符，`$&` 插入匹配内容，<code>$&#96;</code> 和 `$'` 分别插入匹配前后的文本。回调的返回值直接作为替换文本。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const xs=[4,255,128];
 const hex=x=>x.toString(16).padStart(2,"0");
 const fill="#"+xs.map(hex).join("");
@@ -389,7 +389,7 @@ svg "0 0 100 100" {
 连接两条边界时，在副本上反转下边界就能保留原始点序。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const upper=[[4,18],[32,4],[60,12]];
 const lower=[[4,28],[32,14],[60,22]];
 const boundary=upper.concat(lower.toReversed());
@@ -429,7 +429,7 @@ svg "0 0 64 32" {
 下例过滤未设置的属性，按点阵顺序生成圆。`entries()` 提供的索引用于计算半径。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const key="stroke-width";
 const options={fill:"navy",stroke:undefined,[key]:2};
 const attrs=Object.fromEntries(
@@ -461,7 +461,7 @@ svg "0 0 60 40" {
 | `iterator.next()` | 消费一项并返回 `{value,done:false}`，耗尽后返回 `{value:undefined,done:true}` |
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const colors=new Map(Object.entries({sea:"#197b92",sun:"#ffb247"}));
 const bands=new Set(["sea","sun","sea"]);
 svg "0 0 120 40" {
@@ -503,7 +503,7 @@ svg "0 0 120 40" {
 下面先将局部图形旋转 90°，再平移到 `(40,20)`。圆心与线段终点重合。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const move=matrix([1,0,0,1,40,20]);
 const turn=matrix([0,1,-1,0,0,0]);
 const pose=move*turn;
@@ -530,7 +530,7 @@ svg "0 0 80 48" {
 下面的圆点按弧长等距排列，矩形沿同一条路径运动。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const d="M10 60 C50 -10 110 110 150 40";
 const curve=new Path2D(d), length=curve.getTotalLength();
 function pose(t) {
@@ -572,7 +572,7 @@ svg $([0,0,160,100]) {
 `!space3d { … }` 在根 `svg` 的子节点位置生成一批标准 SVG 节点。块内执行编译期语句、循环和宏，先收集世界坐标、面和样式，块结束时统一计算可见部分。同一块的图元彼此遮挡。不同块及其间的二维节点按源码展开顺序叠放，各块互不消隐。空间不能嵌套。普通 SVG 元素保留第 2 节的签名。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 400 180" {
   !space3d {
     !camera 0 0 8 0 0 0 up="0 1 0" near=0.1 far=100;
@@ -605,7 +605,7 @@ svg "0 0 400 180" {
 默认相机在 `(0,0,10)`，看向原点，竖直视场角为 60°。设根 `viewBox` 为 `x y W H`，默认主点为 `(x + W/2, y + H/2)`，默认透视焦距为 `fx = fy = H / (2 tan 30°)`。没有 `viewBox` 时以 `(0,0)` 为原点，分别读取无单位或带 px 的宽高。无法确定的宽、高分别按 300、150 计算内参。推定的宽高不写入 SVG，也不作为额外裁剪边界。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 400 300" {
   !space3d {
     mesh $([[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]]) $([[0,1,3],[1,2,3],[2,0,3],[0,2,1]])
@@ -665,7 +665,7 @@ svg "0 0 400 300" {
 ### 9.4 网格消隐和光照
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const V=[[-1,-1,0],[1,-1,0],[0,1,0],[0,0,2]];
 const F=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]];
 svg "0 0 300 240" {
@@ -708,7 +708,7 @@ svg "0 0 300 240" {
 下例中，立柱左右移动，白色横线上下移动。两者共用一组采样时刻。`clipId=panel` 使白线只出现在立柱没有遮挡的蓝色区域。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 240 120" {
   !timeline dur=4s keyTimes=$([0,.2,.5,.8,1]) repeatCount=indefinite {
     !space3d {
@@ -729,7 +729,7 @@ svg "0 0 240 120" {
 `!timeline` 可以同步二维动画和三维场景。下面的标牌随支架摆动，红柱按深度遮住标牌的一部分。标牌内的圆沿二维时间轴移动。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 320 180" {
   !timeline dur=4s samples=60 repeatCount=indefinite {
     !space3d {
@@ -789,7 +789,7 @@ svg "0 0 320 180" {
 下面在二维画布上绘制一个跟随相机运动的标记。该点始终在近远面之间。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 240 160" {
   !space3d { !camera 0 4 8; !intrinsic 240 240; }
   const track=t=>camera.project([2,0,0],360*t);
@@ -823,7 +823,7 @@ svg "0 0 240 160" {
 下面的网格在中间向前折起。两个面共用一幅图案，纹样沿折线延续。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const V=[[-2,1,0],[0,1,1],[2,1,0],[-2,-1,0],[0,-1,1],[2,-1,0]];
 const F=[[0,3,4,1],[1,4,5,2]];
 const UV=[[0,0],[.5,0],[1,0],[0,1],[.5,1],[1,1]];
@@ -844,7 +844,7 @@ svg "0 0 240 140" {
 `!sound [track_id] duration wave [begin=time];` 在根 `svg` 内的二维内容中生成一段声音。两个位置参数时使用声轨 0，三个时首项为声轨编号（0 至 255 的整数）。可用 `const` 为编号命名。唯一的具名参数为 `begin`，也可用属性包传入。
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 svg "0 0 40 40" {
   const ts=[.5,.54,.66], drum=1;
   !timeline $ts {
@@ -886,7 +886,7 @@ svg "0 0 40 40" {
 `mdct(data)` 在调用时校验并固定频谱数据，返回可复用的单声道波形函数。此后修改输入数组不影响返回值。首次读取有效范围内的波形时执行逆变换并缓存结果，画面中的直接调用也可读取波形。声轨、开始时间和持续时间由 `!sound` 指定。
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const frames=[-9,0,-12].map(d=>[d,[27,9,-9]]);
 const bands=[[92,104,[0,-24],[2,-48]]];
 const voiceData=[

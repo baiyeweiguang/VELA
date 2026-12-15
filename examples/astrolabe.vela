@@ -1,4 +1,4 @@
-!vela 0.3;
+!vela 0.5;
 // Each plate turns through an integral number of petals per cycle.
 const range=n=>Array.from({length:n},(_,i)=>i);
 const rotate=a=>`rotate(${a})`;

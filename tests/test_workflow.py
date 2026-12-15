@@ -21,6 +21,7 @@ from vela.__main__ import main
 from vela.bench import lines, projection_options, summarize
 from vela.importer import equivalent
 from vela.model import SVG
+from vela.parser import VERSION
 from vela.token_count import asset, sha, tokenizer
 
 from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES
@@ -40,6 +41,24 @@ def documented_programs(text):
 
 
 class ConversionTests(unittest.TestCase):
+    def test_published_examples_use_current_version(self):
+        header = f"!vela {VERSION};"
+        for path in EXAMPLES.rglob("*.vela"):
+            with self.subTest(example=path):
+                self.assertTrue(path.read_text(encoding="utf-8").startswith(header))
+        docs = [
+            ROOT / "README.md",
+            *(ROOT / "docs").rglob("*.md"),
+            *(ROOT / "skills/vela").rglob("*.md"),
+        ]
+        for path in docs:
+            samples = documented_programs(path.read_text(encoding="utf-8"))
+            for index, (entry, modules) in enumerate(samples, 1):
+                with self.subTest(document=path, example=index):
+                    self.assertTrue(entry.startswith(header))
+                    for name, source in (modules or {}).items():
+                        self.assertTrue(source.startswith(header), name)
+
     def test_documented_examples(self):
         for name in ("README.md", "docs/model-guide.md", "docs/spec.md", "docs/usage.md"):
             text = (ROOT / name).read_text(encoding="utf-8")
@@ -257,7 +276,7 @@ class BenchmarkTests(unittest.TestCase):
             (EXAMPLES / "visibility.vela").read_text(),
         ):
             short = optimize(src)
-            self.assertTrue(short.startswith("!vela 0.3;"))
+            self.assertEqual(short.partition(";")[0], src.partition(";")[0])
             self.assertEqual(compile_svg(short), compile_svg(src))
 
     def test_actual_tokenizer(self):
