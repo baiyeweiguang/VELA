@@ -1,7 +1,8 @@
 // Match vela/rotation.py, including rounding of the intermediate corrections.
 // This fixed-size path needs 160 fractional bits only for |x| < 2^24. Larger
 // inputs use the reference implementation's full 1280-bit range reduction.
-#include "velavm/machine.hpp"
+#include "velavm/sincos.hpp"
+#include <pybind11/pybind11.h>
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,7 @@
 #include <utility>
 
 namespace velavm {
+namespace py = pybind11;
 namespace {
 using Word = std::uint32_t;
 using Wide = std::uint64_t;
@@ -162,11 +164,13 @@ double combine(Fixed base, Fixed slope, Fixed delta, double versine) {
 }
 }  // namespace
 
-py::tuple sincos(double angle) {
+std::pair<double, double> sincos_pair(double angle) {
     const double a = std::abs(angle);
-    if (a < 0x1p-27) return py::make_tuple(angle, 1.0);
-    if (!(a < 0x1p24) || std::fegetround() != FE_TONEAREST)
-        return py::module_::import("vela.rotation").attr("sincos")(angle);
+    if (a < 0x1p-27) return {angle, 1.0};
+    if (!(a < 0x1p24) || std::fegetround() != FE_TONEAREST) {
+        auto pair = py::module_::import("vela.rotation").attr("sincos")(angle).cast<py::tuple>();
+        return {pair[0].cast<double>(), pair[1].cast<double>()};
+    }
     const Word quadrant = Word(std::nearbyint(a / 0x1.921fb54442d18p0));
     const auto full = product(Words<1>{quadrant}, half_pi);
     Fixed offset;
@@ -193,6 +197,11 @@ py::tuple sincos(double angle) {
         case 2: s = -s; c = -c; break;
         case 3: std::swap(s, c); s = -s; break;
     }
-    return py::make_tuple(angle < 0 ? -s : s, c);
+    return {angle < 0 ? -s : s, c};
+}
+
+py::tuple sincos(double angle) {
+    auto [s, c] = sincos_pair(angle);
+    return py::make_tuple(s, c);
 }
 }  // namespace velavm

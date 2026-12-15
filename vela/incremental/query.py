@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 
+from ..model import VelaError
 from .inputs import DECLINE, Reads, Uncacheable
 
 
@@ -29,9 +30,13 @@ class Meter:
             raise Uncacheable
         counters = [{k: n - old.get(k, 0) for k, n in group.items() if n != old.get(k, 0)}
                     for group, old in zip(self.groups(), self.counters)]
-        return dict(costs=costs, counters=counters,
-                    stream=self.stream if costs[-1] or self.reset else None,
-                    end=[self.vm.active_seed, self.vm.random_position] if self.reset else None)
+        backend = self.vm.backend3d
+        model = [backend.used, backend.build_info] if counters[-1].get("model_calls") else None
+        return {
+            "costs": costs, "counters": counters, "model": model,
+            "stream": self.stream if costs[-1] or self.reset else None,
+            "end": [self.vm.active_seed, self.vm.random_position] if self.reset else None,
+        }
 
     def fits(self, meta):
         limits = self.vm.limits
@@ -91,6 +96,18 @@ class Query:
                     continue
             except DECLINE:
                 continue
+            # Lazily validate the backend only for a matching result that
+            # actually evaluated a 3D builtin. On failure execute the source
+            # again so the import diagnostic points to the exact call.
+            model = row["meta"].get("model")
+            if model:
+                backend = self.vm.backend3d
+                try:
+                    backend.ensure(0)
+                except VelaError:
+                    continue
+                if model != [backend.used, backend.build_info]:
+                    continue
             data = store.get(self.key, row)
             if data is not None:
                 self.meter.apply(row["meta"])

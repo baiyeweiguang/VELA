@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 # Change this revision when the interpreter, input fingerprints or codecs change.
-ABI = ["vela-incremental-5", sys.implementation.cache_tag, platform.python_version(),
+ABI = ["vela-incremental-6", sys.implementation.cache_tag, platform.python_version(),
        sys.byteorder, sys.platform, platform.machine()]
 MAX_OBJECT = 64 << 20
 MAX_CACHE = 256 << 20
@@ -122,7 +122,10 @@ class Store:
         if out not in self.pending:
             self.pending[out] = data
             self.bytes += len(data)
-        row = dict(kind=kind, reads=list(reads), inputs=inputs, out=out, meta=meta, size=len(data))
+        row = {
+            "kind": kind, "reads": list(reads), "inputs": inputs,
+            "out": out, "meta": meta, "size": len(data),
+        }
         history = [r for r in old if r["inputs"] != inputs or (
             isinstance(meta, dict) and meta.get("stream") != r["meta"].get("stream")
         )]

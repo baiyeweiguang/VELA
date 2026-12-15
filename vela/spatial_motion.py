@@ -15,6 +15,7 @@ from .geometry import (
     mul,
     scalar,
     transform,
+    transform_tokens,
     unit,
 )
 from .matrix import Matrix
@@ -164,13 +165,18 @@ def sample_track(vm, scene, at, field, compute):
 
 def transform_value(vm, value, at):
     """Snapshot a static field or callback result before the next expression."""
+    native = vm.backend3d.ensure(at)
     if isinstance(value, Matrix):
         value = value.values
     if isinstance(value, (list, tuple)):
         vm.charge(at, 16, 320)
-        return affine(value, at)
+        return native.transform_value(vm, at, value) if native else affine(value, at)
     text = vm.svg_value(value, at).value
     vm.charge(at, len(text))
+    if not text:
+        return IDENTITY
+    if native:
+        return native.transform_value(vm, at, transform_tokens(text, at))
     return transform(IDENTITY, text, at)
 
 
@@ -184,10 +190,14 @@ def transforms(vm, scene, parent, value, at):
         base = parent[0] if len(parent) == 1 else parent[i]
         if call:
             local.append(transform_value(vm, call(args), at))
-        if base is not IDENTITY:
-            # sample_track accounts for the world matrices. Each distinct
-            # local pose has separate storage only when composition is needed.
-            vm.charge(at, 12, 576 if dynamic or i == 0 else 0)
+        if base is IDENTITY:
+            return local[-1]
+        # sample_track accounts for the world matrices. Each distinct
+        # local pose has separate storage only when composition is needed.
+        vm.charge(at, 12, 576 if dynamic or i == 0 else 0)
+        native = vm.backend3d.ensure(at)
+        if native:
+            return native.compose(vm, at, base, local[-1])
         return compose(base, local[-1], at)
 
     if dynamic or len(parent) > 1:

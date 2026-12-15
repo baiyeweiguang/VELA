@@ -138,6 +138,9 @@ def assemblies(vm, scene, pinned):
         candidates
     ) == len({bool(s.motion) for s in candidates}):
         return {}
+    native = vm.backend3d.ensure(scene.at)
+    if native:
+        return native.assembly_links(vm, scene, pinned)
     parts = Components(len(shapes))
     scopes, supports, offsets = defaultdict(list), defaultdict(list), defaultdict(list)
     painted, boxes, tracks, motions, parents, ends = set(), {}, {}, {}, {}, {}
@@ -252,29 +255,37 @@ def separate_islands(vm, scene, linked):
         vm.charge(
             shape.at, len(shape.vertices) + len(shape.faces), 256 * len(shape.faces)
         )
-        parts = Components(len(shape.faces))
-        seen = {}
-        for j, (face, _) in enumerate(shape.faces):
-            for v in face:
-                parts.link(j, seen.setdefault(shape.vertices[v], j))
-        points = defaultdict(list)
-        for j, (face, _) in enumerate(shape.faces):
-            points[parts.find(j)].extend(shape.vertices[v] for v in face)
-        if len(points) < 2:
-            continue
-        boxes = {j: _bounds(p, 1e-9) for j, p in points.items()}
-        active = []
-        for j in sorted(boxes, key=lambda k: boxes[k][0][0]):
-            vm.charge(shape.at, 1 + len(active))
-            active = [k for k in active if boxes[k][0][1] >= boxes[j][0][0]]
-            for k in active:
-                if _overlap(boxes[k], boxes[j]):
-                    parts.link(j, k)
-            active.append(j)
-        if len({parts.find(j) for j in boxes}) > 1:
+        native = vm.backend3d.ensure(scene.at)
+        roots = native.face_islands(vm, shape) if native else _face_islands(vm, shape)
+        if roots is not None:
             faces = [
-                (face, Island(paint, parts.find(j)))
+                (face, Island(paint, roots[j]))
                 for j, (face, _) in enumerate(shape.faces)
             ]
             result.shapes[i] = replace(shape, faces=faces)
     return result
+
+
+def _face_islands(vm, shape):
+    parts = Components(len(shape.faces))
+    seen = {}
+    for j, (face, _) in enumerate(shape.faces):
+        for v in face:
+            parts.link(j, seen.setdefault(shape.vertices[v], j))
+    points = defaultdict(list)
+    for j, (face, _) in enumerate(shape.faces):
+        points[parts.find(j)].extend(shape.vertices[v] for v in face)
+    if len(points) < 2:
+        return None
+    boxes = {j: _bounds(p, 1e-9) for j, p in points.items()}
+    active = []
+    for j in sorted(boxes, key=lambda k: boxes[k][0][0]):
+        vm.charge(shape.at, 1 + len(active))
+        active = [k for k in active if boxes[k][0][1] >= boxes[j][0][0]]
+        for k in active:
+            if _overlap(boxes[k], boxes[j]):
+                parts.link(j, k)
+        active.append(j)
+    if len({parts.find(j) for j in boxes}) < 2:
+        return None
+    return [parts.find(j) for j in range(len(shape.faces))]

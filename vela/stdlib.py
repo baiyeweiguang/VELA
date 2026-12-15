@@ -228,10 +228,8 @@ class Library:
                 self.charge(at, 32, 256)
                 self.capacity(2, at, 2)
                 return receiver.getPointAtLength(v, at)
-        if name == "camera.project":
-            from .camera import project
-
-            return project(self, args, at)
+        if name == "camera.project" or name.startswith("std:3d."):
+            return self.backend3d.model(self, name, args, at)
         if name == "Number":
             return self.numeric(v, at) if args else 0.0
         if name == "String":
@@ -330,10 +328,6 @@ class Library:
             self.capacity(2, at, 2)
             item = next(receiver.iterator, UNSET)
             return {"value": UNDEFINED if item is UNSET else item, "done": item is UNSET}
-        if name.startswith("std:3d."):
-            from .std3d import FUNCTIONS
-
-            return FUNCTIONS[name](self, args, at)
         raise VelaError(at, f"调用 {name} 的对象类型错误", "E_TYPE")
 
     def iterable(self, value, at):

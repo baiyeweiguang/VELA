@@ -136,7 +136,7 @@ svg "0 0 320 240" {
 }
 ```
 
-可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
+可选的 C++20 三维内核覆盖 `std:3d` 建模与查询、`camera.project` 和 `!space3d` 的几何、光照、运动、投影、贴图与消隐计算。`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。指定 `cpp` 后，首次三维操作就需要可用的原生内核。用户函数仍在 `--backend` 指定的虚拟机上执行。
 
 可以直接在 `!space3d` 中绘制。默认相机从 `(0,0,10)` 看向原点，主点居中，竖直视场角为 60°。修改视角时可单独写 `!camera 4 3 8;`。后续块沿用最近的相机和内参，写 `!camera; !intrinsic;` 可恢复默认配置。
 

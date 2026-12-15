@@ -115,6 +115,7 @@ def refine(vm, scene, frames, reference, steps, allocated, pinned, plan):
     # Prefer a coherent pass over a prefix of a scene. At high complexity
     # keep the authored samples and let the track writer cut unsafe intervals.
     saved = defaultdict(dict)
+    native = vm.backend3d.ensure(scene.at)
     while todo and len(todo) <= probes:
         candidates = []
         poses = []
@@ -126,14 +127,15 @@ def refine(vm, scene, frames, reference, steps, allocated, pinned, plan):
             vm.charge(
                 scene.at, 32 + 8 * len(scene.shapes), 768 + 384 * len(scene.shapes)
             )
-            pose = mix(scene, i, f)
+            degrees = orbit.angle * mid
+            pose = native.mix(scene, i, f, degrees) if native else mix(scene, i, f)
             if pose is None:
                 continue
-            camera, lens, matrices = pose
-            if orbit.angle:
-                camera = camera.orbit(orbit.angle * mid)
+            if not native and degrees:
+                camera, lens, matrices = pose
+                pose = camera.orbit(degrees), lens, matrices
             candidates.append((i, lo, mid, hi, left, right))
-            poses.append((camera, lens, matrices))
+            poses.append(pose)
         if not poses:
             break
         probes -= len(poses)

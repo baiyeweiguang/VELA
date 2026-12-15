@@ -1,4 +1,4 @@
-"""Optional whole-scene acceleration. No extension import until the first scene."""
+"""Lazy backend for modelling, camera queries and whole-scene rendering."""
 
 from __future__ import annotations
 
@@ -9,10 +9,9 @@ from dataclasses import asdict
 from time import perf_counter
 
 from .model import VelaError
-from .rotation import rotation
 
 MODULE = "_vela_native3d"
-API_VERSION = 5
+API_VERSION = 6
 BACKENDS = ("auto", "python", "cpp")
 
 
@@ -42,7 +41,12 @@ def load_backend(requested, at):
                 f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}，请重新安装 ./native"
             )
         info = module.build_info()
-        if not callable(module.render_scene) or info["backend"] != "cpp":
+        functions = (
+            "render_scene", "model", "geometry", "oval_axes", "painted_faces",
+            "transform_value", "compose", "panel_uv", "panel_triangles", "panel_tiles",
+            "direction", "check_camera", "mix", "orbit_camera", "assembly_links", "face_islands",
+        )
+        if info["backend"] != "cpp" or not all(callable(getattr(module, f, None)) for f in functions):
             raise ImportError(f"{MODULE} 缺少三维内核")
         return module, info
     except Exception as exc:
@@ -81,9 +85,8 @@ def pack(scene):
     camera, lens, orbit = scene.camera, scene.lens, scene.orbit
     motion = None
     if orbit:
-        # At most 2048 pairs per scene. Frame zero uses the original camera.
-        rotations = [rotation(orbit.degrees(i)) for i in range(1, orbit.samples + 1)]
-        motion = (orbit.angle, rotations)
+        # Frame zero uses the original camera. Share time mapping with the VM.
+        motion = (orbit.angle, [orbit.degrees(i) for i in range(1, orbit.samples + 1)])
     payload = {
         "camera": _camera(camera),
         "lens": _lens(lens),
@@ -200,10 +203,27 @@ class Backend3D:
             **({"timings": self.timings.copy()} if self.timings else {}),
         }
 
-    def sample(self, vm, scene, reference, *, refinement=False):
+    def ensure(self, at):
         if self.used is None:
-            self.module, self.build_info = load_backend(self.requested, scene.at)
+            self.module, self.build_info = load_backend(self.requested, at)
             self.used = "cpp" if self.module else "python"
+        return self.module
+
+    def model(self, vm, name, args, at):
+        module = self.ensure(at)
+        self.counters["model_calls"] = self.counters.get("model_calls", 0) + 1
+        if module:
+            return module.model(vm, at, name.removeprefix("std:3d."), args)
+        if name == "camera.project":
+            from .camera import project
+
+            return project(vm, args, at)
+        from .std3d import FUNCTIONS
+
+        return FUNCTIONS[name](vm, args, at)
+
+    def sample(self, vm, scene, reference, *, refinement=False):
+        self.ensure(scene.at)
         steps, allocated = vm.steps, vm.allocated
         if refinement:
             self.counters.setdefault("refinement_frames", 0)

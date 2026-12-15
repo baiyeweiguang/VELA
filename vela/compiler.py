@@ -309,7 +309,10 @@ class Compiler(Runtime):
             raise VelaError(stmt.at, "!space3d 必须直接位于根 svg 内", "E_3D")
         timings = self.backend3d.timings
         start = perf_counter() if timings else 0
-        scene = Scene(self.camera, self.lens, sink.canvas, stmt.at, sink.timeline)
+        scene = Scene(
+            self.camera, self.lens, sink.canvas, stmt.at, sink.timeline,
+            native=self.backend3d.ensure(stmt.at),
+        )
         batch = sink.batch()
         batch.space = SpaceContext(scene)
         control = None

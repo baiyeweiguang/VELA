@@ -192,7 +192,8 @@ def canvas_size(value, at):
 
 
 class Scene:
-    def __init__(self, camera, lens, canvas, at, timeline=None, *, view_box=None):
+    def __init__(self, camera, lens, canvas, at, timeline=None, *, view_box=None, native=None):
+        self.native = native
         self.at = at
         self.camera = camera or Camera(DEFAULT_EYE, ORIGIN, Y, DEFAULT_NEAR, DEFAULT_FAR, at)
         attrs = {a.name: a.value for a in canvas.attributes} if canvas is not None else {}
@@ -229,7 +230,8 @@ class Scene:
         camera = self.cameras[i] if self.cameras else self.camera
         lens = self.lenses[i] if self.lenses else self.lens
         if i and self.orbit and self.orbit.angle:
-            camera = camera.orbit(self.orbit.degrees(i))
+            angle = self.orbit.degrees(i)
+            camera = self.native.orbit_camera(camera, angle) if self.native else camera.orbit(angle)
         return camera, lens
 
     def bind_track(self, vm, fn, at):
@@ -307,6 +309,10 @@ class Scene:
         setattr(self, {"camera": "cameras", "lens": "lenses", "light": "lights"}[field], poses)
 
     def set_values(self, name, args, attrs, at):
+        def direction(values):
+            p = vector(values, at)
+            return self.native.direction(at, p) if self.native else unit(p, at)
+
         def expand(key, keys):
             if key in attrs:
                 data = vector(attrs.pop(key), at)
@@ -322,13 +328,16 @@ class Scene:
             expand("target", ("tx", "ty", "tz"))
             values = bind(name, "ex ey ez tx ty tz", args, attrs, at, DEFAULT_EYE + ORIGIN)
             eye, target = values[:3], values[3:]
-            up = unit(vector(attrs.pop("up", Y), at), at)
+            up = direction(attrs.pop("up", Y))
             near = scalar(attrs.pop("near", DEFAULT_NEAR), at)
             far = scalar(attrs.pop("far", DEFAULT_FAR), at)
             if not 1e-15 <= near < far:
                 raise invalid(at, "需要 1e-15 ≤ near < far")
             self.camera = Camera(eye, target, up, near, far, at)
-            self.camera.basis()
+            if self.native:
+                self.native.check_camera(at, eye, target, up)
+            else:
+                self.camera.basis()
         elif name == "!intrinsic":
             if args and args[0] in ("ortho", "perspective"):
                 if "mode" in attrs:
@@ -350,11 +359,11 @@ class Scene:
             if len(args) == 1 and isinstance(args[0], (list, tuple)):
                 args = list(vector(args[0], at))
             expand("direction", ("x", "y", "z"))
-            direction = unit(vector(bind(name, "x y z", args, attrs, at), at), at)
+            axis = direction(bind(name, "x y z", args, attrs, at))
             ambient = scalar(attrs.pop("ambient", 0.25), at)
             if not 0 <= ambient <= 1:
                 raise invalid(at, "ambient 需要在 0 到 1 之间")
-            self.light = (direction, ambient)
+            self.light = (axis, ambient)
         elif name == "!orbit":
             angle = (
                 scalar(bind(name, "angle", args, attrs, at)[0], at)
@@ -566,9 +575,13 @@ class SpaceContext:
             and style.get("stroke-linejoin", self.scene.inherited_join) != "round"
         ):
             shape.simple_stroke = False
+        native = self.scene.native
         if kind in ("circle", "ellipse") and "segments" not in attrs:
-            shape.oval = oval_axes(values, matrix, at)
+            shape.oval = native.oval_axes(vm, at, values, matrix) if native else oval_axes(values, matrix, at)
             faces, paths = [OVAL_RING], [OVAL_RING + (0,)]
+        elif native:
+            vertices, faces, paths = native.geometry(vm, at, kind, values, attrs, matrix)
+            shape.vertices = vertices
         else:
             vertices, faces, paths = geometry(kind, values, attrs, vm, at)
             vm.charge(at, len(vertices), len(vertices) * 112)
@@ -606,24 +619,33 @@ class SpaceContext:
         if faces and mode != "wireframe" and (kind == "mesh" or style.get("fill") != "none"):
             if "opacity" in style and scalar(style["opacity"], at) != 1:
                 raise invalid(at, "三维遮挡面要求不透明")
-            tracks = {}
-            for indices in faces:
-                if shape.oval:
-                    n = unit(cross(*shape.oval[1:]), at)
-                else:
-                    vm.charge(at, len(indices), 128)
-                    n = normal([shape.vertices[i] for i in indices], at)
-                color = face_key(vm, self.scene, shape, n, paint)
-                if textured:
-                    # Visibility merges equal paints. Distinct UV triangles need
-                    # their own clip even when all faces have the same colour.
-                    if isinstance(color, ColorTrack):
-                        color = ColorTrack(color.values)
-                    else:
-                        if color not in tracks:
-                            count = self.scene.orbit.samples + 1 if self.scene.orbit else 1
-                            vm.charge(at, count, count * 8)
-                            tracks[color] = (color,) * count
-                        color = ColorTrack(tracks[color])
-                shape.faces.append((indices, color))
+            if native:
+                shape.faces = native.painted_faces(vm, at, self.scene, shape, faces)
+            else:
+                collect_faces(vm, self.scene, shape, faces, textured)
         self.scene.shapes.append(shape)
+
+
+def collect_faces(vm, scene, shape, faces, textured):
+    """Reference path. Consume UV triangles in order so budget errors keep their source."""
+    at = shape.at
+    tracks = {}
+    for indices in faces:
+        if shape.oval:
+            n = unit(cross(*shape.oval[1:]), at)
+        else:
+            vm.charge(at, len(indices), 128)
+            n = normal([shape.vertices[i] for i in indices], at)
+        color = face_key(vm, scene, shape, n, paint)
+        if textured:
+            # Visibility merges equal paints. Distinct UV triangles need
+            # their own clip even when all faces have the same colour.
+            if isinstance(color, ColorTrack):
+                color = ColorTrack(color.values)
+            else:
+                if color not in tracks:
+                    count = scene.orbit.samples + 1 if scene.orbit else 1
+                    vm.charge(at, count, count * 8)
+                    tracks[color] = (color,) * count
+                color = ColorTrack(tracks[color])
+        shape.faces.append((indices, color))

@@ -98,13 +98,20 @@ def _integer_column(column):
     return tuple(n * (scale // d) for n, d in ratios)
 
 
-def affine(values, at):
-    """Freeze a column-major 4x4 matrix into the kernels' four XYZ columns."""
+def _matrix_values(values, at):
     if isinstance(values, str):
         values = re.split(r"\s*,\s*|\s+", values.strip(), maxsplit=16)
     elif len(values) != 16 or not all(isinstance(x, float) for x in values):
         raise invalid(at, "三维变换矩阵需要按列排列的 16 个数值")
-    data = vector(values, at, 16)
+    return vector(values, at, 16)
+
+
+def affine(values, at):
+    """Freeze a column-major 4x4 matrix into the kernels' four XYZ columns."""
+    return _affine(_matrix_values(values, at), at)
+
+
+def _affine(data, at):
     if data[3::4] != (0, 0, 0, 1):
         raise invalid(at, "三维仿射矩阵的最后一行必须是 0 0 0 1，不支持透视变换")
     x, y, z, p = (data[i : i + 3] for i in range(0, 16, 4))
@@ -122,9 +129,8 @@ def compose(parent, local, at):
     return (*cols, apply(parent, local[3], at))
 
 
-def transform(parent, text, at):
-    """Affine matrices stored by column. As in SVG, the rightmost acts first."""
-    m = parent
+def transform_tokens(text, at):
+    """Parse one operation at a time, preserving error order in both kernels."""
     i = 0
     while i < len(text):
         match = TRANSFORM.match(text, i)
@@ -135,20 +141,32 @@ def transform(parent, text, at):
         i = match.end()
         op, body = match.groups()
         if op == "matrix3d":
-            m = compose(m, affine(body, at), at)
-            continue
-        if op == "translate":
-            m = (*m[:3], apply(m, vector(body, at), at))
+            yield op, _matrix_values(body, at)
+        elif op == "translate":
+            yield op, vector(body, at)
         elif op == "scale":
             parts = re.split(r"[\s,]+", body.strip())
-            factors = vector(parts * 3 if len(parts) == 1 else parts, at)
-            if 0 in factors:
+            yield op, vector(parts * 3 if len(parts) == 1 else parts, at)
+        else:
+            yield op, scalar(body, at)
+
+
+def transform(parent, text, at):
+    """Affine matrices stored by column. As in SVG, the rightmost acts first."""
+    m = parent
+    for op, value in transform_tokens(text, at):
+        if op == "matrix3d":
+            m = compose(m, _affine(value, at), at)
+            continue
+        if op == "translate":
+            m = (*m[:3], apply(m, value, at))
+        elif op == "scale":
+            if 0 in value:
                 raise invalid(at, "三维缩放不能为零")
-            m = (*(mul(c, f) for c, f in zip(m, factors)), m[3])
+            m = (*(mul(c, f) for c, f in zip(m, value)), m[3])
         else:
             axis = (X, Y, Z)["XYZ".index(op[-1])]
-            angle = scalar(body, at)
-            m = (*(linear(m, rotate(v, axis, angle)) for v in (X, Y, Z)), m[3])
+            m = (*(linear(m, rotate(v, axis, value)) for v in (X, Y, Z)), m[3])
         if not all(abs(x) <= 1e24 for c in m for x in c):
             raise invalid(at, "变换矩阵超出范围")
     return m

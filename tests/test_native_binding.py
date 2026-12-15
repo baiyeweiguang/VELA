@@ -24,7 +24,7 @@ class BindingTests(unittest.TestCase):
             "camera": ((0, 0, 4), (0, 0, 0), (0, 1, 0), 0.01, 1e9),
             "lens": (10, 10, 50, 50, False),
             "viewport": None, "paints": 0, "shapes": [self.line],
-            "orbit": (360, [(1, 0), (0, -1), (-1, 0), (0, 1)]),
+            "orbit": (360, [90, 180, 270, 360]),
         }
 
     def render(self, cancel=None):
@@ -104,9 +104,9 @@ class BindingTests(unittest.TestCase):
         for key, value in (
             ("camera", ()), ("lens", (1, 1, math.inf, 0, False)),
             ("viewport", (0, 0, 0, 1)), ("orbit", (360, 4)),
-            ("orbit", (360, [(0, 1)])), ("orbit", (360, [(0, 1)] * 2049)),
-            ("orbit", (360, [(math.nan, 0), (0, 1)])),
-            ("orbit", (360, [(0, 2), (0, 1)])),
+            ("orbit", (360, [0])), ("orbit", (360, [0] * 2049)),
+            ("orbit", (360, [math.nan, 0])),
+            ("orbit", (360, [1e25, 0])),
             ("orbit", (360, [(0,), (0, 1)])),
         ):
             old = self.scene[key]

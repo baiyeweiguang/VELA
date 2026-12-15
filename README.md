@@ -134,7 +134,7 @@ python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 
 绘制静态二维图案时，使用 `-O1 --optimize-2d` 可让编译器自动[复用重复的图形、路径和样式](docs/usage.md#复用静态二维图形)。
 
-对于计算密集的绘图程序和多帧相机动画，可用 `python -m pip install ./native` 安装[可选的 C++20 扩展](docs/native-3d.md)。默认保留 Python 解释器，并自动启用已安装的三维内核。添加 `--backend cpp` 即可用 C++ 执行编译期计算。
+对于计算密集的绘图程序和多帧相机动画，可用 `python -m pip install ./native` 安装[可选的 C++20 扩展](docs/native-3d.md)。默认使用 Python 解释器，安装后 `std:3d`、`camera.project` 和 `!space3d` 自动使用 C++ 三维内核。添加 `--backend cpp` 即可用 C++ 执行编译期计算。
 
 ## 示例与文档
 
