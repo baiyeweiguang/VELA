@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .sources import Source
+
 SVG = "http://www.w3.org/2000/svg"
 XML = "http://www.w3.org/XML/1998/namespace"
 XMLNS = "http://www.w3.org/2000/xmlns/"
@@ -20,29 +22,36 @@ class VelaError(ValueError):
         self.frame: int | None = None
         self.stack: tuple[tuple[str, int], ...] = ()
         self.origin: tuple[str, int] | None = None
+        self.sources = self.source_file = self.file = None
 
-    def diagnostic(self, source: str, filename="<input>") -> dict:
-        import re
-        from bisect import bisect_right
-
-        lines = [0] + [m.end() for m in re.finditer(r"\r\n?|\n", source)]
+    def diagnostic(self, source: str = "", filename="<input>") -> dict:
+        src = self.source_file or Source(str(filename), source)
+        lines = src.starts
 
         def location(at):
-            line = bisect_right(lines, at)
-            return {"line": line, "column": at - lines[line - 1] + 1, "offset": at}
+            if self.sources:
+                return self.sources.position(at)
+            position = src.position(at)
+            position.pop("file")
+            return position
 
-        pos = location(self.offset)
+        chain = []
+        via = src.via
+        while via is not None:
+            chain.append(self.sources.position(via))
+            via = self.sources.lookup(via).via
+        pos = src.position(self.offset)
         start = lines[pos["line"] - 1]
-        end = lines[pos["line"]] if pos["line"] < len(lines) else len(source)
+        end = lines[pos["line"]] if pos["line"] < len(lines) else len(src.text)
         return {
             **pos,
             **self.details,
-            "file": str(filename),
+            **({"imports": chain[::-1]} if chain else {}),
             "code": self.code,
             **({"seed": self.seed} if self.seed is not None else {}),
             **({"frame": self.frame} if self.frame is not None else {}),
             "message": str(self),
-            "snippet": source[start:end].rstrip("\r\n"),
+            "snippet": src.text[start:end].rstrip("\r\n"),
             "runtime_checked": False,
             "calls": [{"name": name, **location(at)} for name, at in self.stack],
             "node": {"name": self.origin[0], **location(self.origin[1])} if self.origin else None,

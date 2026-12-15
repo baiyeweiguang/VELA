@@ -12,7 +12,7 @@
 
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。
-- **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。
+- **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。用[编译期模块](docs/spec.md#11-模块)跨文件复用函数、图形组件和音色。
 - **3D Graphics**　原生支持三维建模、网格（Mesh）、光照、相机和[矢量纹理](docs/spec.md#98-网格贴图)。
 - **Animation**　用[时间轴](docs/spec.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
 - **Audio**　原生支持[多轨音频合成](examples/audio/)，可[按轨导出 WAV](docs/usage.md#音画导出)。
@@ -32,7 +32,7 @@ VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识�
 下面的 `branch` 宏在每个分叉点生成两条子枝。函数 `spread` 根据递归深度计算分叉角度，`...ink` 复用线条样式。递归深度降至零时，`bud` 在枝梢绘制花苞。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {
@@ -124,9 +124,11 @@ svg "-120 -165 240 180" {
 ```bash
 python -m vela check examples/pelican.vela --strict-refs --strict-svg
 python -m vela compile examples/pelican.vela -o pelican.svg
-python -m vela build examples/pelican.vela --stats
+python -m vela build examples/modules/main.vela -O1 --stats
 python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 ```
+
+[夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。修改任一模块后，重新运行上面的 `build` 命令即可[增量构建](docs/usage.md#增量构建)。运行 `python -m vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage.md#编译多文件项目)。
 
 编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage.md#压缩-svg-动画)。
 
@@ -164,5 +166,5 @@ python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 | 文档 | 用途 |
 | --- | --- |
 | [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
-| [VELA 0.4 语言规范](docs/spec.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec.md#8-javascript-兼容边界) |
+| [VELA 语言规范](docs/spec.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec.md#8-javascript-兼容边界) |
 | [编译器使用说明](docs/usage.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与测试 |

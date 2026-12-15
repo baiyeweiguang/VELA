@@ -78,17 +78,12 @@ class AudioTests(unittest.TestCase):
                         self.assertEqual(media.audio.pcm, expected)
                         self.assertEqual(media.manifest["audio"]["optimized_events"], int(level > 0))
 
-    def test_sample_rate_is_read_only_and_versioned(self):
+    def test_sample_rate_is_read_only_and_can_be_shadowed(self):
         for backend in BACKENDS:
             self.error("sampleRate=44100;", "E_TYPE", backend=backend)
             self.assertIn(b'x="48000"', compile_svg("!vela 0.4;svg x=$sampleRate;", backend=backend))
-            for version in ("0.2", "0.3", "0.4"):
-                source = f"!vela {version}; const sampleRate=12; svg x=$sampleRate;"
-                self.assertIn(b'x="12"', compile_svg(source, backend=backend))
-                if version != "0.4":
-                    with self.assertRaises(VelaError) as exc:
-                        compile_svg(f"!vela {version}; svg x=$sampleRate;", backend=backend)
-                    self.assertEqual(exc.exception.code, "E_NAME")
+            source = "!vela 0.4; const sampleRate=12; svg x=$sampleRate;"
+            self.assertIn(b'x="12"', compile_svg(source, backend=backend))
 
     def test_track_selection_preserves_timeline_and_stereo(self):
         source = document("""

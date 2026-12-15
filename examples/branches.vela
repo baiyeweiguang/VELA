@@ -1,4 +1,4 @@
-!vela 0.3;
+!vela 0.5;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {

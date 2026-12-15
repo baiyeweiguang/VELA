@@ -1,9 +1,9 @@
-# VELA 0.4 · Paths and matrices
+# VELA · Paths and matrices
 
 Use `new Path2D(d)` on SVG path data. `getTotalLength()` returns local arc length. `getPointAtLength(s)` takes distance, clamps it to the path, and returns `{x,y}`. Sample nonempty paths only.
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const d="M8 42 Q60 -24 112 42";
 const pathData=new Path2D(d);
 const move=matrix([1,0,0,1,0,4]);

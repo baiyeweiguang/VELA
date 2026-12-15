@@ -1,4 +1,4 @@
-"""VELA 0.4 → SVG and optional audio. Also accepts 0.2 and 0.3 documents."""
+"""Compile VELA programs to SVG and optional audio."""
 
 from .audio import AudioBuffer, AudioOptions
 from .compiler import Compiler, compile_svg, parse

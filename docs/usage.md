@@ -1,4 +1,4 @@
-# VELA 0.4 编译器使用说明
+# VELA 编译器使用说明
 
 ## 安装与首次编译
 
@@ -7,7 +7,7 @@
 将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec.md)。
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const points=[[10,20],[30,20],[50,20]];
 svg "0 0 60 40" {
   for (const [i,[x,y]] of points.entries()) {
@@ -22,6 +22,37 @@ python -m vela compile dots.vela -o dots.svg
 ```
 
 在浏览器中打开 `dots.svg`，可以看到三个从左到右逐渐变大的圆。
+
+`!vela 0.5;` 声明文件版本。编译器按当前语言规则处理所有输入，不保证兼容旧程序。复现历史作品时，请使用当时的编译器。
+
+## 编译多文件项目
+
+用入口文件编译完整作品。示例[夜风铃](../examples/modules/main.vela)用 `import { chime } from chimes;` 导入[绘图宏](../examples/modules/chimes.vela)，用 `import { play as melody } from music;` 导入[配乐](../examples/modules/music.vela)。两者共享同一张音符表。
+
+`from music` 等价于 `from "./music.vela"`，只查找当前源文件同目录下的 `music.vela`。跨目录或文件名含连字符时写完整相对路径，如 `from "../audio/wind-bell.vela"`。详见[模块](spec.md#11-模块)。
+
+```bash
+python -m vela check examples/modules/music.vela
+python -m vela check examples/modules/main.vela --strict-refs --strict-svg
+python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest chimes.json
+```
+
+文件输入默认以入口所在目录为模块根。项目跨目录时，使用 `--module-root .` 允许访问当前目录内的文件。编译器会检查实际路径，拒绝越界的符号链接、绝对导入路径、网络地址与输出文件冲突。标准输入默认关闭文件导入，显式指定 `--module-root` 时从该目录解析入口的相对路径。`--no-imports` 可用于单文件测评。
+
+`check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
+
+Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码后的文本作为 `modules` 映射传给 `Compiler`、`compile_svg`、`compile_media`、`parse` 或 `optimize`。`filename` 默认为 `main.vela`。只提供文件名不会开放磁盘访问。
+
+```python
+from vela import compile_svg
+
+files = {"lib/dots.vela": "!vela 0.5; export macro dot(x){ circle $x 20 6; }"}
+source = '''!vela 0.5;
+import {dot} from "../lib/dots.vela";
+svg "0 0 80 40" { dot(20); dot(60); }
+'''
+svg = compile_svg(source, filename="art/main.vela", modules=files)
+```
 
 ## 增量构建
 
@@ -42,6 +73,20 @@ python -m vela clean
 
 每次构建都解析源码，按输入复用函数、宏、循环、图形片段、三维投影、MDCT 解码和音频块。无法安全重放的状态会重新计算。依赖随机数的计算可用 `!seed` 或 `--seed` 固定序列。首次构建或大范围修改可能增加耗时。
 
+### 修改导入的模块
+
+多文件项目始终对入口执行 `build`。例如先构建[夜风铃](../examples/modules/main.vela)，再修改 [chimes.vela](../examples/modules/chimes.vela) 中的铃身颜色，重复执行同一条命令。
+
+```bash
+python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
+```
+
+编译器重新读取入口和所有直接、间接依赖，检查语法、导出名、循环依赖和目录边界。`--module-root` 和 `--no-imports` 与 `compile` 用法相同。`from music` 与 `from "./music.vela"` 指向同一份依赖。仅修改库文件时，清单的 `source_sha256` 保持不变，`project_sha256` 随之变化。链接失败时保留上一次成功的产物和缓存。
+
+复用以计算结果为单位。库中的函数和宏按本次源码重新绑定，编译器检查它们使用的变量和传入的参数。上游修改后若计算结果相同，下游仍可命中。具有副作用或依赖共享对象身份的初始化表达式会重新执行。只改铃身颜色时可以复用声音，修改共享音符表时画面和声音都会按新节奏更新。
+
+`--stats` 中的 `module_const_hits` 统计复用的库常量声明，`macro_hits`、`projection_hits` 和 `pcm_hits` 分别统计复用的宏展开、三维投影和波形采样。清单里的 `audio.cache_hits` 只统计音频内核在本次运行中的复用。增量构建直接读到 PCM 时会跳过该内核，两个计数可以不同。
+
 `clean` 按 `build/` 内的记录删除中间数据和两个目录中未被手动改动的成品。`compile` 和 `export` 保持全量编译。
 
 ## 选择计算后端
@@ -57,7 +102,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 音画导出
 
-`!vela 0.4;` 支持[声音事件](spec.md#10-声音事件)。`compile` 只写 SVG，有声音时给出 `W_AUDIO_OMITTED` 提示。`compile`、`render`、`diff` 跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
+对包含[声音事件](spec.md#10-声音事件)的作品，`compile` 只写 SVG，并给出 `W_AUDIO_OMITTED` 提示。`compile`、`render`、`diff` 跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
 
 | 命令 | 产物 |
 | --- | --- |
@@ -65,7 +110,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 | `python -m vela export examples/beats.vela -o beats.wav` | 单独的 WAV，默认到最后一段声音结束。无声作品须用 `--duration` 指定静音长度 |
 | `python -m vela export examples/beats.vela -O1 -o beats.html` | 自包含的离线播放器。默认到画面和声音中较晚的结束时间，无限或未知时长需指定 `--duration` |
 | `python -m vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | 暮色山行，14 秒 |
-| `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000000000 --max-allocation 30000000000 -o build/west-lake.html` | 湖心晚照，24 秒 |
+| `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | 湖心晚照，24 秒 |
 
 - `--start` 与 `--duration` 仅用于 WAV 和 HTML，单位为秒。起点默认为 0。音频按原时间轴上的两个端点取整，超出区间的部分裁去，不足时补静音。完整资产始终从 0 开始，保留开头的静音。
 - `--track ID` 只混合指定声轨（0–255），可重复指定，默认混合全部。各轨保留相同的起点和总时长。`viaduct.vela` 的 0 轨是轮轨声，1 轨是汽笛声。
@@ -74,7 +119,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 编译三维图形
 
-编译器兼容 `!vela 0.2;` 和 `!vela 0.3;`。[三维空间](spec.md#9-三维空间)需要 0.3 或 0.4。默认安装仅需 Python 标准库即可使用全部三维功能。
+仅用 Python 标准库即可编译[三维空间](spec.md#9-三维空间)中的全部图元。
 
 可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
 
@@ -172,7 +217,10 @@ python -m vela fmt smil.vela --compact -o compact.vela
 
 | 错误码 | 检查项 |
 | --- | --- |
-| `E_VERSION`、`E_PARSE`、`E_UNSUPPORTED` | 版本头、文法、未支持的构造 |
+| `E_VERSION`、`E_PARSE`、`E_UNSUPPORTED` | 版本声明格式、文法、未支持的构造 |
+| `E_IMPORT`、`E_EXPORT`、`E_MODULE` | 导入语法、缺失或无效的导出、库的初始化与输出限制 |
+| `E_IMPORT_PATH`、`E_IMPORT_DISABLED`、`E_IMPORT_NOT_FOUND` | 路径不合法、没有模块访问权限、文件缺失或不可读 |
+| `E_IMPORT_CYCLE` | 依赖图中出现循环 |
 | `E_NAME`、`E_UNINITIALIZED`、`E_TYPE` | 绑定、初始化、数据类型 |
 | `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
 | `E_SVG_VALUE`、`E_DUP_ATTR` | 插入值和重复属性 |
@@ -234,7 +282,7 @@ python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comp
 `Math.random()` 在编译时取样。将下面的程序保存为 `stars.vela`。每颗星的位置和闪烁周期会写入 SVG，浏览器直接播放动画。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 320 180" {
   rect 0 0 320 180 fill=#112640;
   for (let i=0;i<60;i++) {
@@ -262,18 +310,21 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 运行 `python -m vela steps examples/filter.vela --snapshot-dir snapshots` 后，可将标准输出中的事件与 `snapshots/` 下的 SVG 对照。前向引用在相应定义出现前会保留在 `pending` 中。
 
-`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`sound` 表示一个声音事件采样完成，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链，`syntax` 记录输入版本。
+`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`sound` 表示一个声音事件采样完成，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链。
+
+多文件编译中，`syntax` 在完成链接后发出。每个库初始化后发出一次 `module` 事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
 
 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 可用 `--manifest 文件名` 保存 JSON 清单。
 
 | 字段 | 含义 |
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和 SVG 的摘要、SVG 字节数 |
+| `sources`、`project_sha256` | 多文件项目按首次读取顺序记录入口和依赖的项目内路径及源码摘要，再计算整份列表的摘要。`source_sha256` 只覆盖入口 |
 | `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数。仅编译画面时，`skipped_events` 记录跳过的事件数，`sample_calls` 为实际采样数，未采样事件的声道数和未混音的峰值为 `null` |
 | `strict_svg` | 是否启用全局 SVG 语义检查 |
 | `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
 | `budget_used` | 累计步数、估算分配字节数、节点计数、最终 SVG 字节数和声音事件、采样、混音帧数 |
-| `syntax`、`backend`、`platform`、`serialization` | 语言版本、计算后端、平台和序列化方式 |
+| `syntax`、`backend`、`platform`、`serialization` | 入口文件声明的版本号、计算后端、平台和序列化方式 |
 | `vm` | 计算后端的请求值 `requested` 和实际值 `used`。C++ 模式还记录扩展版本、已编译的语句块数和表达式数 |
 | `backend3d` | 请求和实际使用的三维后端、构建信息与内核计数。纯二维文件的 `used` 为 `null` |
 | `projection_digits` | 三维投影坐标输出的小数位数上限 |
@@ -288,17 +339,22 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 ## 执行预算
 
-以下限制适用于 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff`。导出字节数在 `export` 或 `build` 写文件时检查。例如，`python -m vela check dots.vela --max-steps 10000` 会在超出步数预算时报 `E_BUDGET`。
+以下限制适用于 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff`。超出预算时报 `E_BUDGET`。导出字节数在 `export` 或 `build` 写文件时检查。
+
+`--max-steps` 和 `--max-allocation` 的整数可加后缀 `M`，分别表示百万步和 MiB（1,048,576 字节）。裸整数、Python `Limits` 和 JSON 仍按步和字节计。
 
 | 参数 | 默认上限 |
 | --- | ---: |
-| `--max-steps` | 100,000,000 |
+| `--max-steps` | `200M`（2 亿步） |
+| `--max-modules` | 256 个不同的依赖文件，入口不计入 |
+| `--max-module-depth` | 入口到依赖的最长路径为 64 次导入 |
+| `--max-source-bytes` | 入口与依赖的 UTF-8 源码合计 33,554,432 字节。相同模块只计一次 |
 | `--max-depth` | 256 次调用，JSON 容器嵌套也以此为上限 |
 | `--max-array` | 单个数组、对象、Map、Set、路径弧长索引或展开后的调用实参列表 1,000,000 项 |
 | `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |
 | `--max-nodes` | 100,000 个节点 |
 | `--max-output` | SVG 33,554,432 字节 |
-| `--max-allocation` | 2,147,483,648 字节的累计分配估算 |
+| `--max-allocation` | `4096M`（累计分配估算 4 GiB） |
 | `--max-audio-events` | 100,000 个声音事件 |
 | `--max-audio-samples` | 全部事件累计 28,800,000 次波形采样 |
 | `--max-audio-frames` | 14,400,000 帧，含静音区间 |
@@ -310,7 +366,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 ## XML 导入与格式化
 
-从编译后的 SVG 导入只能恢复画面，重新调节三维相机或编辑音轨需要保留原始 `.vela`。导入器继续使用兼容的 0.2 二维语法。
+从编译后的 SVG 导入只能恢复画面，重新调节三维相机或编辑音轨需要保留原始 `.vela`。
 
 `import-svg` 保留元素及属性 QName、命名空间声明、属性字符串、所有子节点顺序、混合文本、显式空白、注释、CDATA 和 PI。导入器实际编译并重新解析输出，核对结构。比较忽略属性排列、引号选择、实体写法和空元素写法。XML 声明不作为 PI，XML 换行按解析规则标准化。读取源字节或属性顺序的脚本可能观察到序列化差异。
 

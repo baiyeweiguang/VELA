@@ -93,8 +93,6 @@ class SvgArrayTests(unittest.TestCase):
                 with self.assertRaises(VelaError) as error:
                     xml(body)
                 self.assertEqual(error.exception.code, "E_SVG_VALUE")
-        with self.assertRaises(VelaError):
-            compile_svg("!vela 0.2;svg $([0,0,5,5]);")
 
     def test_budget_and_component_diagnostics(self):
         for backend in BACKENDS:

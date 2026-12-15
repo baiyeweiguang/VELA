@@ -1,15 +1,17 @@
-# VELA 0.4 语言规范
+# VELA 语言规范
 
-[执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [三维空间](#9-三维空间) · [声音事件](#10-声音事件) · [文法摘要](#附录-文法摘要)
+[执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [三维空间](#9-三维空间) · [声音事件](#10-声音事件) · [模块](#11-模块) · [文法摘要](#附录-文法摘要)
 
 ## 1 执行模型
 
 VELA 是生成 SVG/XML 和可选音轨的编译期语言。解析器先检查整个文件的语法，包括未执行的分支，再构造语法树。解释器依次执行语句、求值并生成节点和声音事件。序列化器按生成顺序写出 XML，不添加排版空白。生成的 SVG 动画、CSS 和字面脚本留给浏览器执行。音轨与 SVG 分开生成，详见[音画导出](usage.md#音画导出)。
 
-文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。第一个语句为 `!vela 0.4;`。编译器也接受 `!vela 0.3;` 和 `!vela 0.2;`。0.3 起支持 SVG 属性数组、时间轴、编译期几何 API、投影查询和三维指令。0.4 新增 `!sound`、内置函数 `noise`、`mdct` 和常量 `sampleRate`。标识符和 XML 名称区分大小写。
+文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。标识符和 XML 名称区分大小写。
+
+每个文件的第一条语句是版本声明，例如 `!vela 0.5;`。版本号由两组连续的十进制数字组成，中间用一个点分隔。编译器对所有文件应用当前语言规则，声明的版本号不影响语法、可用功能或执行语义。
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const r=8;
 svg "0 0 100 40" {
   circle 20 20 $r fill=#197b92;
@@ -19,7 +21,7 @@ svg "0 0 100 40" {
 
 结构化文档展开后恰有一个 SVG 命名空间的 `svg` 根元素。根外可放处理指令、XML 注释和仅含空格、制表符、回车或换行的文本。
 
-另一种文档形式是版本头后仅有 `!raw-svg "整份文档";`。它要求一个双引号或三双引号字符串，不解析内部结构。
+另一种文档形式是版本声明后仅有 `!raw-svg "整份文档";`。它要求一个双引号或三双引号字符串，不解析内部结构。
 
 文件顶层、元素内容和宏体是视觉上下文，可以混写计算语句与节点。函数体是计算上下文。分支、循环和内层块继承所在的上下文。只有实际执行到的视觉语句才会产生节点，循环每次迭代和宏每次调用的结果都插入当前位置。
 
@@ -69,7 +71,7 @@ svg "0 0 100 40" {
 文本和属性内容按实际字符书写，序列化器负责 XML 转义。源码缩进不产生文本节点。用 `!text " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg {
   style { !text """.label { fill: navy; }"""; }
   text 5 20 "class"=label {
@@ -91,7 +93,7 @@ svg {
 
 ### 2.4 动画与数组
 
-`animate`、`animateTransform`、`animateMotion`、`mpath` 和 `set` 直接生成同名 SVG 元素。字符串按原值写出。从 0.3 起，SVG 命名空间中还允许以下数组插入，位置参数、具名属性和属性包遵循相同规则。
+`animate`、`animateTransform`、`animateMotion`、`mpath` 和 `set` 直接生成同名 SVG 元素。字符串按原值写出。SVG 命名空间中还允许以下数组插入，位置参数、具名属性和属性包遵循相同规则。
 
 | 元素 | 字段 | 输入及输出 |
 | --- | --- | --- |
@@ -112,10 +114,10 @@ svg {
 
 ### 2.5 时间轴与函数采样
 
-`!timeline` 是 0.3 引入的视觉块，可以在根 `svg` 内的二维内容中使用。它创建块作用域，节点按原顺序输出，不生成额外的 XML 元素。声音事件如何使用 `begin` 见[第 10 节](#10-声音事件)。
+`!timeline` 是用于根 `svg` 内二维内容的视觉块。它创建块作用域，节点按原顺序输出，不生成额外的 XML 元素。声音事件如何使用 `begin` 见[第 10 节](#10-声音事件)。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 120 60" {
   !timeline dur=3s samples=60 repeatCount=indefinite {
     circle 60 30 6 fill=#197b92 {
@@ -127,7 +129,7 @@ svg "0 0 120 60" {
 }
 ```
 
-- 0.4 起，`!timeline $ts` 可直接使用绝对时间标记。数组 `ts` 含 2 至 2049 个非负有限秒数，按非递减顺序排列，末项大于首项。读取该位置参数时固定所有值。首项为 `begin`，首尾之差为 `dur`，各项减去首项再除以时长得到 `keyTimes`。例如 `[1,1.25,1.75,2.25]` 对应 `begin=1 dur=1.25 keyTimes=$([0,.2,.6,1])`。此时不能再指定 `begin`、`dur`、`samples` 或 `keyTimes`。
+- `!timeline $ts` 可直接使用绝对时间标记。数组 `ts` 含 2 至 2049 个非负有限秒数，按非递减顺序排列，末项大于首项。读取该位置参数时固定所有值。首项为 `begin`，首尾之差为 `dur`，各项减去首项再除以时长得到 `keyTimes`。例如 `[1,1.25,1.75,2.25]` 对应 `begin=1 dur=1.25 keyTimes=$([0,.2,.6,1])`。此时不能再指定 `begin`、`dur`、`samples` 或 `keyTimes`。
 - 具名字段和展开项在进入块时求值一次。可用 `begin`、`dur`、`end`、`repeatCount`、`repeatDur`、`fill`、`restart` 为块内的 SVG 动画元素及 `set` 提供默认属性。元素显式给出的同名属性优先。时间轴的 `dur` 可用正的 SVG 时长、`media` 或 `indefinite`，`repeatCount` 可用正数或 `indefinite`。省略的属性保持缺省。
 - 后代元素、视觉循环及调用的宏使用当前时间轴。内层时间轴独立设置，退出后恢复外层。时间轴也可包围根画布下的 `!space3d`，详见第 9.5 节。它不改变 CSS 或脚本。
 - `samples=N` 将一个周期等分为 N 个区间，默认为 48，取 1 至 2048 的整数。采样点为 `t=i/N`，`i` 从 0 到 N，包含两个端点。
@@ -251,7 +253,7 @@ svg "0 0 120 60" {
 下面两行圆点的横坐标和半径逐项相同。每次调用宏都从同一位置开始取样。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 macro row(y) {
   !seed 42;
   for (let i=0;i<8;i++) {
@@ -267,7 +269,7 @@ svg "0 0 166 60" { row(15); row(45); }
 函数计算并返回数据，可以接收和返回函数。回调遵守同一规则，`forEach` 回调也不能直接输出节点或声音事件。宏在视觉上下文中作为语句调用，原位展开零个或多个节点，也可只生成声音事件。宏可接收计算函数、相互组合和递归，须在声明执行后调用，不能作为值传递。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const ink={stroke:"#145764","stroke-width":2};
 function angle(i,n) { return i*360/n; }
 macro ticks(n) {
@@ -285,7 +287,7 @@ svg "-100 -100 200 200" { ticks(60); }
 形参和解构模式从左到右初始化。只有缺失或值为 `undefined` 时才计算默认值，可读取已经初始化的参数。`null`、`false` 和 `0` 均原样保留。`...rest` 将剩余实参或迭代项收集到数组中，在对象模式中收集剩余字段。剩余项必须位于末尾，不能带默认值或尾逗号。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 macro dots({r=3,...attrs}={},...points) {
   for (const [x,y] of points) {
     circle $x $y $r ...attrs;
@@ -307,9 +309,9 @@ svg "0 0 60 60" {
 | 调用 | 结果 |
 | --- | --- |
 | `Math.random()` | 编译时取下一个伪随机数，范围为 [0, 1)。实参会求值，但不设种子。重置序列见[第 5.4 节](#54-随机序列) |
-| `sampleRate` | 0.4 起只读的全局 Number，值为本次编译的音频采样率（Hz），默认 48000，可选 44100 |
-| `noise(n[,seed])` | 0.4 起按序号取确定性噪声，范围为 [−1, 1)。`n` 和 `seed` 均为 0 至 9007199254740991 的整数，默认种子为 0。取该种子对应的 SplitMix64 序列第 `n+1` 个值，乘 2 再减 1。独立于 `Math.random()` 和 `!seed` |
-| `mdct(data)` | 0.4 起将分组频谱数据解码为单声道波形函数，见[第 10.4 节](#104-mdct-波形) |
+| `sampleRate` | 只读的全局 Number，值为本次编译的音频采样率（Hz），默认 48000，可选 44100 |
+| `noise(n[,seed])` | 按序号取确定性噪声，范围为 [−1, 1)。`n` 和 `seed` 均为 0 至 9007199254740991 的整数，默认种子为 0。取该种子对应的 SplitMix64 序列第 `n+1` 个值，乘 2 再减 1。独立于 `Math.random()` 和 `!seed` |
+| `mdct(data)` | 将分组频谱数据解码为单声道波形函数，见[第 10.4 节](#104-mdct-波形) |
 | `Math.abs(x)` | 绝对值 |
 | `Math.sign(x)` | 正数返回 1，负数返回 −1，保留正负零和 `NaN` |
 | `Math.imul(x,y)` | 先转为 32 位整数，乘积的低 32 位按有符号整数返回 |
@@ -352,7 +354,7 @@ svg "0 0 60 60" {
 替换串中的 `$$` 输出美元符，`$&` 插入匹配内容，<code>$&#96;</code> 和 `$'` 分别插入匹配前后的文本。回调的返回值直接作为替换文本。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const xs=[4,255,128];
 const hex=x=>x.toString(16).padStart(2,"0");
 const fill="#"+xs.map(hex).join("");
@@ -389,7 +391,7 @@ svg "0 0 100 100" {
 连接两条边界时，在副本上反转下边界就能保留原始点序。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const upper=[[4,18],[32,4],[60,12]];
 const lower=[[4,28],[32,14],[60,22]];
 const boundary=upper.concat(lower.toReversed());
@@ -429,7 +431,7 @@ svg "0 0 64 32" {
 下例过滤未设置的属性，按点阵顺序生成圆。`entries()` 提供的索引用于计算半径。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const key="stroke-width";
 const options={fill:"navy",stroke:undefined,[key]:2};
 const attrs=Object.fromEntries(
@@ -461,7 +463,7 @@ svg "0 0 60 40" {
 | `iterator.next()` | 消费一项并返回 `{value,done:false}`，耗尽后返回 `{value:undefined,done:true}` |
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const colors=new Map(Object.entries({sea:"#197b92",sun:"#ffb247"}));
 const bands=new Set(["sea","sun","sea"]);
 svg "0 0 120 40" {
@@ -503,7 +505,7 @@ svg "0 0 120 40" {
 下面先将局部图形旋转 90°，再平移到 `(40,20)`。圆心与线段终点重合。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const move=matrix([1,0,0,1,40,20]);
 const turn=matrix([0,1,-1,0,0,0]);
 const pose=move*turn;
@@ -530,7 +532,7 @@ svg "0 0 80 48" {
 下面的圆点按弧长等距排列，矩形沿同一条路径运动。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const d="M10 60 C50 -10 110 110 150 40";
 const curve=new Path2D(d), length=curve.getTotalLength();
 function pose(t) {
@@ -562,7 +564,7 @@ svg $([0,0,160,100]) {
 | `Symbol.iterator`、生成器、自定义迭代协议 | 仅支持第 4 节的内置可迭代值和迭代器，带 `next` 字段的普通对象不可迭代 |
 | `thisArg`、将宏用作回调 | 回调通过参数或闭包访问数据。生成节点时在视觉块中使用 `for...of` 调用宏 |
 | 正则表达式 | `split`、`replace`、`replaceAll` 按字面字符串匹配 |
-| `try/catch`、`throw`、模块、`async/await` | 无对应语法。编译诊断由调用方处理 |
+| `try/catch`、`throw`、`async/await` | 无对应语法。编译诊断由调用方处理 |
 | `Date`、`eval`、浏览器文档树、文件和网络接口 | 无对应编译期内置对象或方法 |
 
 ## 9 三维空间
@@ -572,7 +574,7 @@ svg $([0,0,160,100]) {
 `!space3d { … }` 在根 `svg` 的子节点位置生成一批标准 SVG 节点。块内执行编译期语句、循环和宏，先收集世界坐标、面和样式，块结束时统一计算可见部分。同一块的图元彼此遮挡。不同块及其间的二维节点按源码展开顺序叠放，各块互不消隐。空间不能嵌套。普通 SVG 元素保留第 2 节的签名。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 400 180" {
   !space3d {
     !camera 0 0 8 0 0 0 up="0 1 0" near=0.1 far=100;
@@ -605,7 +607,7 @@ svg "0 0 400 180" {
 默认相机在 `(0,0,10)`，看向原点，竖直视场角为 60°。设根 `viewBox` 为 `x y W H`，默认主点为 `(x + W/2, y + H/2)`，默认透视焦距为 `fx = fy = H / (2 tan 30°)`。没有 `viewBox` 时以 `(0,0)` 为原点，分别读取无单位或带 px 的宽高。无法确定的宽、高分别按 300、150 计算内参。推定的宽高不写入 SVG，也不作为额外裁剪边界。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 400 300" {
   !space3d {
     mesh $([[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]]) $([[0,1,3],[1,2,3],[2,0,3],[0,2,1]])
@@ -665,7 +667,7 @@ svg "0 0 400 300" {
 ### 9.4 网格消隐和光照
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const V=[[-1,-1,0],[1,-1,0],[0,1,0],[0,0,2]];
 const F=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]];
 svg "0 0 300 240" {
@@ -708,7 +710,7 @@ svg "0 0 300 240" {
 下例中，立柱左右移动，白色横线上下移动。两者共用一组采样时刻。`clipId=panel` 使白线只出现在立柱没有遮挡的蓝色区域。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 240 120" {
   !timeline dur=4s keyTimes=$([0,.2,.5,.8,1]) repeatCount=indefinite {
     !space3d {
@@ -729,7 +731,7 @@ svg "0 0 240 120" {
 `!timeline` 可以同步二维动画和三维场景。下面的标牌随支架摆动，红柱按深度遮住标牌的一部分。标牌内的圆沿二维时间轴移动。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 320 180" {
   !timeline dur=4s samples=60 repeatCount=indefinite {
     !space3d {
@@ -789,7 +791,7 @@ svg "0 0 320 180" {
 下面在二维画布上绘制一个跟随相机运动的标记。该点始终在近远面之间。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 svg "0 0 240 160" {
   !space3d { !camera 0 4 8; !intrinsic 240 240; }
   const track=t=>camera.project([2,0,0],360*t);
@@ -823,7 +825,7 @@ svg "0 0 240 160" {
 下面的网格在中间向前折起。两个面共用一幅图案，纹样沿折线延续。
 
 ```vela
-!vela 0.3;
+!vela 0.5;
 const V=[[-2,1,0],[0,1,1],[2,1,0],[-2,-1,0],[0,-1,1],[2,-1,0]];
 const F=[[0,3,4,1],[1,4,5,2]];
 const UV=[[0,0],[.5,0],[1,0],[0,1],[.5,1],[1,1]];
@@ -844,7 +846,7 @@ svg "0 0 240 140" {
 `!sound [track_id] duration wave [begin=time];` 在根 `svg` 内的二维内容中生成一段声音。两个位置参数时使用声轨 0，三个时首项为声轨编号（0 至 255 的整数）。可用 `const` 为编号命名。唯一的具名参数为 `begin`，也可用属性包传入。
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 svg "0 0 40 40" {
   const ts=[.5,.54,.66], drum=1;
   !timeline $ts {
@@ -886,7 +888,7 @@ svg "0 0 40 40" {
 `mdct(data)` 在调用时校验并固定频谱数据，返回可复用的单声道波形函数。此后修改输入数组不影响返回值。首次读取有效范围内的波形时执行逆变换并缓存结果，画面中的直接调用也可读取波形。声轨、开始时间和持续时间由 `!sound` 指定。
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const frames=[-9,0,-12].map(d=>[d,[27,9,-9]]);
 const bands=[[92,104,[0,-24],[2,-48]]];
 const voiceData=[
@@ -931,12 +933,64 @@ x(r) = w(r) × Σₖ a[m,k] cos(π(r+0.5+H/2)(k+0.5)/H)
 
 返回的函数只读取第一个参数 `s`，即有限的局部秒数。负时间返回 0。其余时间对应源样本位置 `s*rate`，非整数位置在相邻样本间线性插值，没有贡献的样本取 0。`!sound` 仍按 `sampleRate` 取样，超出事件时长的部分舍去。
 
+## 11 模块
+
+每个文件可以从其他 `.vela` 文件静态导入具名绑定。入口文件负责输出文档，库文件通过声明提供可复用的计算、图形和声音。入口和各个库独立声明版本，版本号可以不同。
+
+### 11.1 导入和导出
+
+`lights.vela`
+
+```vela lights.vela
+!vela 0.5;
+const glow="#ed943f";
+export const radius=8;
+export function slot(i){return 20+30*i;}
+export macro lantern(x,y,r=radius){
+  ellipse $x $y $r $(r*1.2) fill=$glow {
+    animate opacity values=$([.6,1,.6]);
+  }
+}
+```
+
+`main.vela`
+
+```vela main.vela
+!vela 0.5;
+import { lantern as lamp, slot } from lights;
+svg "0 0 100 40" {
+  !timeline dur=2s repeatCount=indefinite {
+    for(let i=0;i<3;i++){ lamp(slot(i),20); }
+  }
+}
+```
+
+- `import` 紧接版本声明，先于其他顶层语句。花括号内至少一个名称，允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
+- `from` 后的裸标识符指定同目录的模块。`from lights` 等价于 `from "./lights.vela"`。编译器按发起导入的文件所在目录解析，不读取同名变量，也不搜索其他目录。两种写法指向同一文件时只初始化一次。
+- 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
+- `export` 可修饰顶层 `const`、`function` 和 `macro`。多绑定或解构声明导出其中的全部名称。其余声明只在本文件内可见。导入名与顶层声明共享名称空间，不得重名。内层可以遮蔽导入名。
+- 导入名为只读绑定，所指的数组或对象仍遵循第 4 节的引用语义。默认导入、命名空间导入、转导出与动态导入均不在本版语法内。
+
+### 11.2 初始化和调用
+
+编译器先检查所有依赖的语法和导出名，再开始求值。沿各文件中导入的书写顺序深度优先访问，先初始化依赖，最后执行入口。循环导入报错。同一模块在单次编译中只初始化一次，多条路径导入同一模块的绑定共享值。不同编译之间不共享模块状态。
+
+库顶层只接受导入及 `const`、函数和宏声明。库的初始化器及其调用的函数不能执行 `!seed`、`Math.random()`、`getCTM()`、`getLocalMatrix()` 或 `camera.project()`。将这类计算放在入口执行期间调用的函数或宏中。`noise(n,seed)` 和 `mdct(data)` 可用于初始化。
+
+函数与宏捕获声明处的词法环境。例中 `lamp` 可以访问 `glow` 和 `radius`，即使入口没有导入它们。宏调用继承当前位置的时间轴、变换、三维空间和音轨上下文。直接把相互遮挡的几何宏放在同一个 `!space3d` 中。宏只在调用时产生节点或声音事件，每次调用独立展开。输出的 ID 和本地引用在整份 SVG 中统一解析，重复调用时可用参数区分 ID。
+
 ## 附录 文法摘要
 
-方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。`space`、`setting` 和空间图元遵守第 9 节的位置与版本限制。
+方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。`space`、`setting` 和空间图元遵守第 9 节的位置限制。
 
 ```ebnf
-file       = "!vela" ( "0.4" | "0.3" | "0.2" ) ";" ( { visual } | "!raw-svg" string ";" ) ;
+file       = "!vela" version ";"
+             ( { import } { visual | export } | "!raw-svg" string ";" ) ;
+version    = digit { digit } "." digit { digit } ;
+digit      = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+import     = "import" "{" named { "," named } [ "," ] "}" "from" ( identifier | modulePath ) ";" ;
+named      = identifier [ "as" identifier ] ;
+export     = "export" ( "const" initialized { "," initialized } ";" | function | macro ) ;
 visual     = statement | element | special | macro | space | setting | timeline | sound ;
 sound      = "!sound" [ value ] value value { attribute | spread } ";" ;
 timeline   = "!timeline" [ value ] { attribute | spread } block ;

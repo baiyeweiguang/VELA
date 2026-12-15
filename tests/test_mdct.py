@@ -204,14 +204,12 @@ class MDCTTests(unittest.TestCase):
         self.assertEqual(exc.exception.details["track"], 3)
         self.assertEqual(compile_media(src, audio=AudioOptions(tracks=(1,))).audio.pcm, bytes(48 * 8))
 
-    def test_version_shadowing_and_read_only_binding(self):
-        for version in ("0.2", "0.3", "0.4"):
-            prefix = f"!vela {version};"
-            svg = compile_svg(prefix + "svg kind=$(typeof mdct);")
-            self.assertIn(b'"function"' if version == "0.4" else b'"undefined"', svg)
-            self.assertIn(b'x="3"', compile_svg(prefix + "const mdct=3;svg x=$mdct;"))
+    def test_shadowing_and_read_only_binding(self):
+        prefix = "!vela 0.4;"
+        self.assertIn(b'kind="function"', compile_svg(prefix + "svg kind=$(typeof mdct);"))
+        self.assertIn(b'x="3"', compile_svg(prefix + "const mdct=3;svg x=$mdct;"))
         with self.assertRaises(VelaError) as exc:
-            compile_svg("!vela 0.4; mdct=42; svg;")
+            compile_svg(prefix + "mdct=42; svg;")
         self.assertEqual(exc.exception.code, "E_TYPE")
 
     def test_bad_data_rejected_at_construction(self):

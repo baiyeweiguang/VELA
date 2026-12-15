@@ -1,4 +1,4 @@
-!vela 0.3;
+!vela 0.5;
 
 // Wrap both indices to close the torus along both circles.
 const N=36, M=16, tau=2*Math.PI, V=[], F=[];

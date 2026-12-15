@@ -19,12 +19,8 @@ from .lexer import (
 from .model import VelaError
 from .values import decimal, normalize, number
 
-VERSION = "0.4"
-FEATURES = {
-    "0.2": frozenset(),
-    "0.3": frozenset({"geometry"}),
-    "0.4": frozenset({"geometry", "audio", "time_marks"}),
-}
+VERSION = "0.5"
+VERSION_NUMBER = re.compile(r"[0-9]+\.[0-9]+")
 
 ASSIGN = {
     "=",
@@ -76,11 +72,22 @@ DIRECTIVE = re.compile(r"![\w-]+")
 SEED_DIRECTIVE = re.compile(r"!seed(?=\s|;|//|/\*|$)")
 
 
+def is_identifier(word):
+    return word not in RESERVED and IDENT.fullmatch(word) is not None
+
+
 @dataclass(frozen=True)
 class Expr:
     kind: str
     at: int
     args: tuple = ()
+
+
+@dataclass(frozen=True)
+class Import:
+    path: str
+    at: int
+    names: tuple[tuple[str, str, int], ...]  # exported name, local name, position
 
 
 def binding_names(pattern):
@@ -151,15 +158,16 @@ class Parser(Lexer):
     switches = 0
 
     def parse(self):
+        self.imports: list[Import] = []
+        self.exports: set[str] = set()
         try:
             if self.peek() != "!" or not self.source.startswith("!vela", self.pos):
-                raise VelaError(self.pos, "需要 !vela 0.4;、!vela 0.3; 或 !vela 0.2;", "E_VERSION")
+                raise VelaError(self.pos, f"需要版本头 !vela {VERSION};", "E_VERSION")
             self.emit(self.pos + 5, "tag")
             end = self.pos
-            if self.skip() == end or self.peek() not in FEATURES:
-                raise VelaError(self.pos, "仅支持 VELA 0.4、0.3 和 0.2", "E_VERSION")
+            if self.skip() == end or not VERSION_NUMBER.fullmatch(self.peek()):
+                raise VelaError(self.pos, f"版本号应为两个用点分隔的整数，如 {VERSION}", "E_VERSION")
             self.version = self.take(role="field")
-            self.features = FEATURES[self.version]
             self.take(";", "end")
             if self.source.startswith("!raw-svg", self.skip()):
                 p = self.pos
@@ -177,17 +185,75 @@ class Parser(Lexer):
 
     def identifier(self):
         name = self.peek()
-        if not IDENT.fullmatch(name) or name in RESERVED:
+        if not is_identifier(name):
             raise VelaError(self.pos, f"需要标识符，读到 {name!r}", "E_UNSUPPORTED")
         return self.take()
+
+    def import_statement(self, locals_):
+        self.take("import")
+        if not self.accept("{"):
+            raise VelaError(self.pos, "需要 import { name } from file;", "E_IMPORT")
+        names = []
+        while True:
+            at = self.skip()
+            remote = self.identifier()
+            local = self.identifier() if self.accept("as") else remote
+            if local in locals_:
+                raise VelaError(at, f"重复导入名称 {local}", "E_NAME")
+            locals_.add(local)
+            names.append((remote, local, at))
+            if not self.accept(",") or self.peek() == "}":
+                break
+        self.take("}")
+        self.take("from")
+        spec = self.peek()
+        at = self.pos
+        if spec in ('"', "'"):
+            path, end, _ = js_chunk(self.source, at, spec)
+            if "\\" in self.source[at:end]:
+                raise VelaError(at, "模块路径请使用 / 分隔，不能使用转义", "E_IMPORT")
+            self.emit(end, "field")
+        elif is_identifier(spec):
+            # Keep the original token for fmt and resolve both forms identically.
+            path = f"./{self.take(role='field')}.vela"
+            if self.peek() != ";":
+                raise VelaError(
+                    self.pos, '模块名后需要分号，路径请写成 "./audio/music.vela"', "E_IMPORT"
+                )
+        else:
+            raise VelaError(at, '需要模块名或相对路径，如 music 或 "./music.vela"', "E_IMPORT")
+        self.take(";", "end")
+        self.imports.append(Import(path, at, tuple(names)))
 
     def block(self, top=False, params=()):
         if not top:
             self.take("{", "open")
+        else:
+            params = set()
         block = Block()
         while (word := self.peek()) and (top or word != "}"):
+            exporting = False
+            if word in ("import", "export") and QNAME.match(self.source, self.pos)[0] == word:
+                if not top:
+                    raise VelaError(self.pos, f"{word} 只能在文件顶层使用", "E_IMPORT")
+                if word == "import":
+                    if block.code:
+                        raise VelaError(self.pos, "import 必须写在声明和执行语句之前", "E_IMPORT")
+                    self.import_statement(params)
+                    continue
+                self.take("export")
+                if self.peek() not in ("const", "function", "macro"):
+                    raise VelaError(self.pos, "仅可导出 const、function 或 macro", "E_EXPORT")
+                exporting = True
             stmt = yield from self.statement()
             block.append(stmt, params)
+            if exporting:
+                if stmt.kind == "const":
+                    self.exports.update(binding_names(stmt))
+                elif stmt.kind in ("function", "macro"):
+                    self.exports.add(stmt.args[0])
+                else:
+                    raise VelaError(stmt.at, "无效的导出声明", "E_EXPORT")
         if not top:
             self.take("}", "close")
         return block
@@ -265,10 +331,6 @@ class Parser(Lexer):
             directive = self.xml_token("tag", DIRECTIVE)
             kind = directive.value[1:]
             if kind in ("space3d", "camera", "intrinsic", "light", "orbit", "timeline", "sound"):
-                if kind == "sound" and "audio" not in self.features:
-                    raise directive.error("!sound 需要 !vela 0.4;", "E_VERSION")
-                if "geometry" not in self.features:
-                    raise directive.error(f"{directive.value} 需要 !vela 0.3;", "E_VERSION")
                 if kind == "space3d":
                     body = yield self.block()
                     return Expr("space", at, (body,))
@@ -636,9 +698,7 @@ class Parser(Lexer):
         at = self.pos
         if word == "new":
             self.take()
-            if self.peek() not in ("Map", "Set") and not (
-                "geometry" in self.features and self.peek() == "Path2D"
-            ):
+            if self.peek() not in ("Map", "Set", "Path2D"):
                 raise VelaError(at, f"不支持构造 {self.peek()}", "E_UNSUPPORTED")
             name = self.take()
             return Expr("new", at, (name, self.arguments() if self.peek() == "(" else []))

@@ -1,4 +1,4 @@
-!vela 0.3;
+!vela 0.5;
 !pi vela "purpose=\"mixed-text\"";
 svg "0 0 420 220" width=420 height=220 xmlns:ex=urn:vela:example xml:space=preserve {
   !comment "Mixed SVG and XHTML";

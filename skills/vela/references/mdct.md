@@ -1,9 +1,9 @@
-# VELA 0.4 · Spectral audio
+# VELA · Spectral audio
 
 Use `mdct(data)` when you have grouped spectra. It snapshots the spectra immediately and caches the inverse transform on first use. Reuse the returned mono function with `!sound` or call it with local seconds.
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const data=[[16000,512,9],[1,-16,[[0,[27,9]],[-6,[27,-9]]]]];
 const tone=mdct(data);
 svg "0 0 80 40" {

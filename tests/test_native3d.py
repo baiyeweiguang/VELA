@@ -29,12 +29,11 @@ class BackendSelectionTests(unittest.TestCase):
             patch.dict(os.environ, VELA_3D_BACKEND="cpp"),
             patch.object(importlib, "import_module", side_effect=AssertionError("import")),
         ):
-            for version in ("0.2", "0.3"):
-                vm = Compiler(f"!vela {version};svg {{circle 3 4 5;}}")
-                info = vm.manifest(vm.compile())["backend3d"]
-                self.assertEqual(info["requested"], "cpp")
-                self.assertIsNone(info["used"])
-                self.assertNotIn("timings", info)
+            vm = Compiler(document("circle 3 4 5;"))
+            info = vm.manifest(vm.compile())["backend3d"]
+            self.assertEqual(info["requested"], "cpp")
+            self.assertIsNone(info["used"])
+            self.assertNotIn("timings", info)
             vm = Compiler(space(SEG), backend3d="python")
             self.assertEqual(vm.manifest(vm.compile())["backend3d"]["used"], "python")
 

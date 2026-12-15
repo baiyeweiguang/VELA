@@ -170,12 +170,12 @@ class GeometryAPI(unittest.TestCase):
         for node in root:
             self.assertEqual((node.get("cx"), node.get("cy")), ("120", "30"))
 
-    def test_queries_are_lazy_bounded_and_versioned(self):
+    def test_queries_are_lazy_and_bounded(self):
         src = document('g transform="var(--transform)" { circle 1 2 3; }')
         self.assertIn(b"var(--transform)", compile_svg(src))
         for backend in BACKENDS:
-            old = "!vela 0.2;svg t=$([typeof matrix,typeof Path2D,typeof getCTM].join());"
-            self.assertIn(b"undefined,undefined,undefined", compile_svg(old, backend=backend))
+            kinds = document("g t=$([typeof matrix,typeof Path2D,typeof getCTM].join());")
+            self.assertIn(b' t="function,function,function"', compile_svg(kinds, backend=backend))
             deep = document(
                 'g transform="translate(1)" {' * 600 + "g a=$((getCTM()*[0,0])[0]);" + "}" * 600
             )
@@ -186,7 +186,6 @@ class GeometryAPI(unittest.TestCase):
 
     def test_bad_geometry_cannot_escape_or_leak_context(self):
         for source, code in [
-            ("!vela 0.2;const a=new Path2D();svg;", "E_UNSUPPORTED"),
             ("!vela 0.3;const a=getCTM();svg;", "E_TYPE"),
             (document("const a=new DOMMatrix();"), "E_UNSUPPORTED"),
             (document("const a=new matrix([1,0,0,1,0,0]);"), "E_UNSUPPORTED"),

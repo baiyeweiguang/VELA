@@ -173,9 +173,10 @@ class StructureTests(unittest.TestCase):
         for case in [
             "",
             "svg;",
-            "!vela 0.1; svg;",
-            "!vela 0.1 svg;",
-            '!vela "0.1"; svg;',
+            "!vela ; svg;",
+            "!vela 1 svg;",
+            "!vela 1.2 svg;",
+            '!vela "1.2"; svg;',
             *[
                 HEADER + body
                 for body in [
@@ -267,6 +268,37 @@ class CliTests(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-m", "vela", *args], input=text.encode(), capture_output=True
         )
+
+    def test_budget_units(self):
+        for options, steps, allocation in (
+            ([], 200_000_000, 4 * 1024**3),
+            (["--max-steps", "3M", "--max-allocation", "5M"], 3_000_000, 5 * 1024**2),
+            (["--max-steps", "3000", "--max-allocation", "50000"], 3000, 50000),
+        ):
+            with self.subTest(options=options):
+                result = self.cli(HEADER + "svg;", "check", "--manifest", "-", *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                limits = json.loads(result.stdout)["limits"]
+                self.assertEqual((limits["steps"], limits["allocation"]), (steps, allocation))
+
+    def test_budget_diagnostic_keeps_exact_counts(self):
+        result = self.cli(
+            HEADER + 'const s="x".repeat(300000);svg;',
+            "check", "--max-allocation", "1M", "--json-errors",
+        )
+        self.assertEqual(result.returncode, 1)
+        error = json.loads(result.stderr)
+        self.assertEqual(error["code"], "E_BUDGET")
+        self.assertIn("1M", error["message"])
+        self.assertEqual(error["budget"]["limit"], 1024**2)
+        self.assertGreater(error["budget"]["used"], 1024**2)
+
+    def test_invalid_budget_suffix(self):
+        for flag, value in (("--max-steps", "2MM"), ("--max-allocation", "M"), ("--max-nodes", "2M")):
+            with self.subTest(flag=flag):
+                result = self.cli(HEADER + "svg;", "check", flag, value)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(flag.encode(), result.stderr)
 
     def test_output_and_check(self):
         text = HEADER + "svg { circle r=5; }"

@@ -1,0 +1,26 @@
+!vela 0.5;
+import { chime } from chimes;
+import { play as melody } from music;
+
+!seed 17;
+svg "0 0 800 460" width=800 height=460 {
+  title { !text "夜风铃"; }
+  defs {
+    linearGradient 0 0 0 1 id=night {
+      stop 0 #0b162d; stop .7 #174052; stop 1 #296465;
+    }
+    linearGradient 0 0 1 0 id=bronze {
+      stop 0 #4c2930; stop .16 #ca8054; stop .32 #ffe8a1;
+      stop .5 #ce9453; stop .78 #774133; stop 1 #d29c5c;
+    }
+  }
+  rect 0 0 800 460 fill="url(#night)";
+  for(let i=0;i<140;i++){
+    circle $(800*Math.random()) $(460*Math.random()) $(.4+1.2*Math.random())
+      fill=#fff2c3 opacity=$(.2+.6*Math.random());
+  }
+  for(const [i,y] of [108,178,248,178,108].entries()){
+    chime(i,120+140*i,y);
+  }
+  melody();
+}

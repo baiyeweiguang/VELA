@@ -1,11 +1,11 @@
-# VELA 0.4 · Core
+# VELA · Core
 
-Write UTF-8 `.vela`. Start with `!vela 0.4;` and emit one `svg` root. Computation runs at compile time. It produces ordered SVG nodes and optional audio. The browser runs the emitted animations, CSS and literal scripts.
+Start each UTF-8 `.vela` file with a version declaration such as `!vela 0.5;`. Current rules apply to every file. The entry emits one `svg` root. Compile-time code produces ordered SVG nodes and optional audio. Browsers run the emitted animations, CSS and literal scripts.
 
 ## Write a document
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 const pen={fill:"url(#sky)",stroke:"#13465c","stroke-width":2};
 function radius(i){return 4+2*i;}
 macro row(n){
@@ -57,7 +57,7 @@ animateMotion path
 
 ## Compute and emit
 
-Use `const` or `let`, explicit semicolons, `===` and `!==`. Use braces for branches and loops. Use `for...of` over arrays or `Object.entries(obj)`. Destructuring, spread, arrows, templates, closures, recursion, `?.` and `??` work. Use dense arrays. No modules, host APIs, classes, `this`, prototypes, regex or async.
+Use `const` or `let`, explicit semicolons, `===` and `!==`. Use braces for branches and loops. Use `for...of` over arrays or `Object.entries(obj)`. Destructuring, spread, arrows, templates, closures, recursion, `?.` and `??` work. Use dense arrays. No host APIs, classes, `this`, prototypes, regex or async.
 
 Functions and callbacks compute values. Start a return expression on the same line as `return`. Emit nodes in visual blocks, loops or `macro` bodies. Call a macro as a statement, e.g. `row(4);`. Use a visual loop for repeated nodes. A `map` or `forEach` callback cannot emit them.
 

@@ -6,7 +6,6 @@ import hashlib
 import math
 import re
 import shutil
-from bisect import bisect_right
 from collections import defaultdict
 from io import BytesIO
 from urllib.parse import unquote
@@ -120,7 +119,6 @@ def viewport(root, width, height):
 class SourceMap:
     def __init__(self, vm):
         self.vm = vm
-        self.starts = [0] + [m.end() for m in re.finditer(r"\r\n?|\n", vm.source)]
         self.nodes = []
         self.parents = []
         self.by_id = {}
@@ -154,8 +152,10 @@ class SourceMap:
             stack.extend((c, index) for c in reversed(n.children))
 
     def where(self, name, at):
-        line = bisect_right(self.starts, at)
-        return {"name": name, "offset": at, "line": line, "column": at - self.starts[line - 1] + 1}
+        position = self.vm.sources.position(at)
+        if not self.vm.module_graph:
+            position.pop("file")
+        return {"name": name, **position}
 
     def summary(self, i):
         node = self.nodes[i]
@@ -419,6 +419,7 @@ def inspect_frames(
                 if reference is not None:
                     report["reference_sha256"] = hashlib.sha256(reference).hexdigest()
                 report.update(
+                    **(vm.module_graph.manifest() if vm.module_graph else {}),
                     source_sha256=hashlib.sha256(vm.source.encode()).hexdigest(),
                     svg_sha256=hashlib.sha256(svg).hexdigest(),
                     browser=browser.version,

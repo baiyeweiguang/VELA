@@ -1,9 +1,9 @@
-# VELA 0.4 · Audio
+# VELA · Audio
 
 In 2D SVG content use `!sound [track] duration $fn [begin=time];`. Omit track for 0 or give an integer from 0 to 255. Use seconds or `ms`. Absolute begin defaults to the enclosing timeline's begin or zero. For shared timing, `!sound 1 $ts $fn;` uses the first and last absolute seconds of the same array as `!timeline $ts`. Use 2–2049 nonnegative, nondecreasing numbers spanning at least one sample. Omit `begin`. Intermediate marks do not restart the sound. Keep audio outside timelines with repeats, `repeatDur` or `end`. Use a loop to schedule repeated events.
 
 ```vela
-!vela 0.4;
+!vela 0.5;
 function tone(s,n){
   const envelope=.2*(1-s/.25);
   return envelope*Math.sin(2*Math.PI*440*s);

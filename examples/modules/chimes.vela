@@ -1,0 +1,37 @@
+!vela 0.5;
+import { notes } from music;
+
+export macro chime(i,x,y){
+  g transform=$(`translate(${x} ${y})`){
+    line 0 -320 0 -28 stroke=#bb9765;
+    for(const [at,k] of notes){
+      if(i===k){
+        !timeline begin=$at dur=1.2s {
+          circle 0 24 32 opacity=0 fill=none stroke=#ffeab2 {
+            animate r from=32 to=103;
+            animate opacity values=$([0,.8,0]) keyTimes=$([0,.05,1]);
+          }
+        }
+      }
+    }
+    g {
+      for(const [at,k] of notes){
+        if(i===k){
+          animateTransform transform rotate begin=$at dur=1.35s
+            values=$([0,11,-8,5,-3,1,0].map(a=>[a,-1,-27]));
+        }
+      }
+      circle 0 -26 7 fill=none stroke=#e1b777 stroke-width=3;
+      line 0 42 0 106 stroke=#dc9063 stroke-width=2;
+      path "M-7 95 L7 95 L7 150 L0 144 L-7 151Z" fill=#e77551;
+      path "M0 100V136" stroke=#ffbe89;
+      ellipse 0 43 35 7 fill=#150f20 stroke=#deb26c stroke-width=2;
+      circle 0 57 7 fill="url(#bronze)";
+      path "M-35 42 Q-23 29 -23 6 Q-23 -17 0 -23 Q23 -17 23 6 Q23 29 35 42 Q0 50 -35 42Z"
+        fill="url(#bronze)" stroke=#edcb89;
+      path "M-27 29 Q0 36 27 29 M-29 34 Q0 41 29 34 M-22 5 Q0 10 22 5"
+        stroke=#563328 fill=none;
+      path "M0 10 L5 18 L0 26 L-5 18Z" fill=#fff3c0;
+    }
+  }
+}

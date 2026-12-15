@@ -36,7 +36,6 @@ class Native:
     name: str
 
 
-GEOMETRY_GLOBALS = {"matrix", "Path2D", *geometry_api.QUERIES}
 GLOBALS = {
     name: Native(name)
     for name in (
@@ -50,7 +49,12 @@ GLOBALS = {
         "JSON",
         "parseFloat",
         "parseInt",
-        *GEOMETRY_GLOBALS,
+        "matrix",
+        "Path2D",
+        "camera",
+        *geometry_api.QUERIES,
+        "mdct",
+        "noise",
     )
 }
 GLOBALS.update({"undefined": UNDEFINED, "Infinity": INF, "NaN": NAN})
@@ -203,6 +207,8 @@ class Library:
         return UNSET
 
     def native(self, name, args, receiver, at):
+        if self.initializing_module and name in ("random", "camera.project", "getLocalMatrix", "getCTM"):
+            raise VelaError(at, f"模块初始化期间不能调用 {name}", "E_MODULE")
         v = args[0] if args else UNDEFINED
         second = args[1] if len(args) > 1 else UNDEFINED
         if name == "matrix":
