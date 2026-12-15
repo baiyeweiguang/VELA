@@ -2,6 +2,7 @@
 
 import unittest
 from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -55,6 +56,17 @@ class PackageLayoutTests(unittest.TestCase):
             for name in names.split():
                 with self.subTest(module=path, name=name):
                     self.assertIs(getattr(public, name), getattr(internal, name))
+
+    @unittest.skipUnless(find_spec("_vela_nativevm") and find_spec("_vela_native3d"),
+                         "optional native extensions")
+    def test_vm_with_pre_vector_compiler(self):
+        # Earlier Python builds using the same VM API have no vector counter.
+        src = '!vela 0.5; import {dot} from "std:3d"; svg { circle $(dot([1,2,3],[4,5,6])) 1 2; }'
+        vm = vela.Compiler(src, backend="cpp", optimization=1)
+        del vm.numeric_stats["vector_calls"]
+        self.assertEqual(vm.compile(), vela.compile_svg(src, backend="python", numeric=False))
+        self.assertEqual(vm.backend3d.counters["model_calls"], 1)
+        self.assertNotIn("vector_calls", vm.numeric_stats)
 
     def test_benchmark_digest_includes_nested_sources_and_paths(self):
         with TemporaryDirectory() as tmp, patch.object(bench, "PACKAGE", Path(tmp)):

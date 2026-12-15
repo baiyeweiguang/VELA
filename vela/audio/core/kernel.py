@@ -13,7 +13,10 @@ def _render(plan, frames, rate, first):
     for n in range(1, frames):
         r[0], r[1] = n / rate, float(n)
         for dst, evaluate in plan.ops:
-            r[dst] = evaluate(r)
+            if dst is None:
+                evaluate(r)
+            else:
+                r[dst] = evaluate(r)
         for index in plan.outputs:
             pcm.append(r[index])
             if not isfinite(pcm[-1]):
@@ -63,6 +66,7 @@ def try_sample(vm, plan, frames, sample_rate, at, first, before):
     except DECLINE:
         return None
     vm.charge(at, cost, size)
+    plan.account_vectors(vm, frames - 1)
     for slot, (cell, _) in plan.writes.items():
         cell.value = plan.values[slot]
     vm.audio_stats["optimized_events"] += 1

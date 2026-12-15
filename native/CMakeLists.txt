@@ -3,6 +3,7 @@ project(vela_native LANGUAGES CXX)
 
 find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module)
 find_package(pybind11 CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 
 # Compile the shared numeric implementation once. Each extension can still
 # be imported independently, without a fourth shared library in the wheel.
@@ -35,7 +36,9 @@ add_library(vela3d_core STATIC
     src/vela3d/core/render.cpp
 )
 target_include_directories(vela3d_core PUBLIC include)
+target_link_libraries(vela3d_core PUBLIC Threads::Threads)
 target_compile_features(vela3d_core PUBLIC cxx_std_20)
+target_link_libraries(_vela_nativevm PRIVATE vela3d_core)
 # Match the host's Python sum() accumulation when testing tiny polygon areas.
 if(Python_VERSION VERSION_LESS "3.12")
     target_compile_definitions(vela3d_core PRIVATE VELA_PY_LEGACY_SUM=1)
@@ -61,6 +64,7 @@ pybind11_add_module(_vela_native3d MODULE NO_EXTRAS
     src/vela3d/extend/solids.cpp
     src/vela3d/extend/surfaces.cpp
     src/vela3d/extend/uv.cpp
+    src/vela3d/extend/vectors.cpp
 )
 target_link_libraries(_vela_native3d PRIVATE vela3d_core)
 target_compile_definitions(_vela_native3d PRIVATE

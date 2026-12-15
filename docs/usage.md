@@ -108,7 +108,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 可直接把手写波形传给 `!sound`，也可从 [`std:audio`](spec.md#105-音频标准库) 导入振荡器、包络、滤波器和效果器。迁移使用全局 `noise` 或 `mdct` 的旧程序时，在每个用到这些函数的文件中，紧接版本声明添加 `import {noise,mdct} from "std:audio";`，按需保留名称。调用方式不变。
 
-运行 `python -m pip install ./native` 可安装可选的 C++ 音频内核。只用标准库振荡器、包络和效果器等构建的波形可自动加速，无需指定 `--backend cpp`。加上 `-O1` 或 `-O2` 可将部分纯数值回调与处理链一起执行。其他手写回调保留逐帧求值顺序。密集 MDCT 频谱的逆变换使用随扩展提供的 [PocketFFT](../native/third_party/pocketfft/README.md)，与纯 Python 变换可能有浮点舍入差异。
+运行 `python -m pip install ./native` 可安装可选的 C++ 音频内核。只用标准库振荡器、包络和效果器等构建的波形可自动加速，无需指定 `--backend cpp`。默认还会将部分纯数值回调与处理链一起执行，可通过 `--no-numeric` 关闭回调加速。其他手写回调保留逐帧求值顺序。密集 MDCT 频谱的逆变换使用随扩展提供的 [PocketFFT](../native/third_party/pocketfft/README.md)，与纯 Python 变换可能有浮点舍入差异。
 
 安装扩展后，在仓库根目录运行 `python -m tests.bench_audio` 可对比两套音频内核。默认固定 Python 虚拟机、48 kHz 和 `-O1`，每种实现预热一次后交替测量五次，报告完整 `compile_media` 耗时中位数和最大 PCM 误差。
 
@@ -125,7 +125,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 - `--start` 与 `--duration` 仅用于 WAV 和 HTML，单位为秒。起点默认为 0。音频按原时间轴上的两个端点取整，超出区间的部分裁去，不足时补静音。完整资产始终从 0 开始，保留开头的静音。
 - `--track ID` 只混合指定声轨（0–255），可重复指定，默认混合全部。各轨保留相同的起点和总时长。`viaduct.vela` 的 0 轨是轮轨声，1 轨是汽笛声。
-- `--sample-rate` 取 `48000`（默认）或 `44100`，源码用 `sampleRate` 读取。`--clip error`（默认）在最终峰值超过 1 时报错，`--clip hard` 将波形截到 `[-1,1]`。`-O1` 和 `-O2` 可加速纯数值波形并复用重复采样结果。
+- `--sample-rate` 取 `48000`（默认）或 `44100`，源码用 `sampleRate` 读取。`--clip error`（默认）在最终峰值超过 1 时报错，`--clip hard` 将波形截到 `[-1,1]`。编译器默认加速纯数值波形并复用重复采样结果。
 - 播放器支持暂停、跳转、重播、静音、音量和循环。有声音时，播放器根据浏览器提供的音频输出时间戳定位 SMIL 和 CSS 动画。浏览器不支持输出时间戳时，使用音频上下文时钟。HTML 不支持脚本、超链接、交互事件、外部资源、`foreignObject` 和 `!raw-svg`，这些作品可用 `--format assets` 导出。
 
 ## 编译三维图形
@@ -198,9 +198,11 @@ python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 
 ## 数值计算优化
 
-`-O1` 和 `-O2` 自动加速重复调用的数值函数、数组回调、动画和音频采样，支持定长循环、数值查表和标量递推。短数组可由虚拟机直接执行，避免重复建立执行计划。`-O0` 关闭上述数值优化，仍可使用 `std:audio` 的 C++ 音频内核。
+数值加速默认开启，独立于 SVG 编码级别。支持定长循环、查表、标量递推、定长数组解构和三维向量运算。用 `--no-numeric`（Python 参数 `numeric=False`）可关闭数值加速，核对普通虚拟机的计算结果。此选项不影响 `std:audio` 内置处理器和 MDCT 的原生实现。
 
-`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数。使用 C++ 后端时，可通过 [`vm.capabilities`](native-3d.md#安装与检查) 检查已安装扩展提供的加速能力。
+C++ 三维内核自动并行采样。`--jobs N`（Python 参数 `jobs=N`）指定线程上限，取 1–64，默认最多 4 个。`--jobs 1` 强制串行。
+
+`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数，`numeric.vector_calls` 记录加速的 `dot`、`cross` 和 `normalize` 调用次数。使用 C++ 后端时，可通过 [`vm.capabilities`](native-3d.md#安装与检查) 检查已安装扩展提供的加速能力。
 
 ## 压缩 SVG 动画
 
@@ -214,7 +216,7 @@ python -m vela compile examples/west-lake.vela --projection-digits 2 -O2 --visua
 | 选项 | 适用场景 | 对输出的影响 |
 | --- | --- | --- |
 | `-O0`（默认） | 需要保留原有 SVG 结构和属性 | 关闭输出优化 |
-| `-O1` | 需要保留采样坐标与切帧时刻 | 在绝对、相对、水平和垂直路径命令之间选择短写法，压缩连续重复的关键帧，保留线性动画停顿的两端，合并重复绘制样式 |
+| `-O1` | 需要保留采样坐标与切帧时刻 | 在绝对、相对、水平和垂直路径命令之间选择短写法，合并自动生成的离散轨道中的连续重复值，保留显式时间表和线性动画停顿的两端，合并重复绘制样式 |
 | `-O2` | 允许在采样点之间平滑运动 | 在 `-O1` 基础上拟合等间隔连续运动的顶点和锚点。显式时间表、补采样和轮廓切换保留各自的时刻 |
 
 默认只处理 `!space3d` 生成的图元。`--visual-error` 仅用于 `-O2`，取有限正数，默认 0.15。阈值按投影取舍后的原始采样时刻计算，单位是路径所在坐标系的用户单位。它不约束采样之间的画面、变换后的屏幕像素或抗锯齿差异。需要保留离散轨道的切换时刻时选 `-O1`。

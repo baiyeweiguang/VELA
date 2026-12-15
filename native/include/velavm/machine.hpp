@@ -42,7 +42,8 @@ private:
     py::object numeric_call, numeric_key, lower, state;
     py::object steps_key, allocation_key, parent_key, value_key, writable_key;
     std::uint64_t step_limit = 0, allocation_limit = 0;
-    bool fast_charge = false;
+    bool fast_charge = false, fast_vectors = false;
+    py::object model_counts, numeric_counts;
 
     py::object resolve(py::handle env, py::handle name, Py_ssize_t at, bool allow_missing = false);
     py::object read(py::handle obj, py::handle key, Py_ssize_t at, bool allow_macro);

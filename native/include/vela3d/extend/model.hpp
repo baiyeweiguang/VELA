@@ -20,5 +20,6 @@ py::object uv(const Context &ctx, py::list args);
 py::object curves(const Context &ctx, std::string_view name, py::list args);
 std::optional<Polygon> curve_path(const Context &ctx, py::handle value);
 void bind_curves(py::module_ &m);
+void bind_vectors(py::module_ &m);
 
 }  // namespace vela3d::extend

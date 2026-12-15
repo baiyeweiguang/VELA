@@ -4,6 +4,7 @@ import importlib.util
 import math
 import struct
 import unittest
+from itertools import product
 from unittest.mock import patch
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg, format_source
@@ -30,14 +31,15 @@ class StandardAudioTests(unittest.TestCase):
         """VM choice and numeric optimizations must preserve effects, PCM and budgets."""
         expected = None
         for backend in BACKENDS:
-            for level in (0, 1):
+            for level, numeric in product((0, 1), (False, True)):
                 result = compile_media(
-                    scene(body), backend=backend, optimization=level, audio=AudioOptions(rate), seed=42
+                    scene(body), backend=backend, optimization=level, numeric=numeric,
+                    audio=AudioOptions(rate), seed=42,
                 )
                 actual = result.svg, result.audio, result.manifest["budget_used"]
                 if expected is None:
                     expected = actual
-                self.assertEqual(expected, actual, (backend, level, rate))
+                self.assertEqual(expected, actual, (backend, level, numeric, rate))
         return samples(result.audio)
 
     def test_import_alias_and_transitive_initialization(self):
@@ -251,11 +253,11 @@ class StandardAudioTests(unittest.TestCase):
             ("limit(delay(sample([1.7e308,1.7e308]),1/sampleRate,.9,1))", 1),
             ("limit(lowpass(sample([1.7e308]),sampleRate*.49))", 0),
         ):
-            for level in (0, 1):
-                with self.subTest(wave=wave, level=level):
+            for level, numeric in product((0, 1), (False, True)):
+                with self.subTest(wave=wave, level=level, numeric=numeric):
                     src = scene(f"!sound 7 1ms $({wave}) begin=1ms;")
                     with self.assertRaises(VelaError) as caught:
-                        compile_media(src, optimization=level)
+                        compile_media(src, optimization=level, numeric=numeric)
                     err = caught.exception
                     self.assertEqual(err.code, "E_AUDIO_SAMPLE")
                     self.assertEqual(err.details["track"], 7)
@@ -281,11 +283,13 @@ class StandardAudioTests(unittest.TestCase):
             ("steps", 1000, "!sound 1s $(pan(lowpass(white(),3000),.5));"),
             ("audio_samples", 47, "!sound 1ms $(sine(220));"),
         ):
-            for level in (0, 1):
-                with self.subTest(metric=metric, level=level), self.assertRaises(VelaError) as caught:
-                    compile_media(scene(body), limits=Limits(**{metric: bound}), optimization=level)
-                self.assertEqual(caught.exception.code, "E_BUDGET")
-                self.assertEqual(caught.exception.details["budget"]["metric"], metric)
+            for level, numeric in product((0, 1), (False, True)):
+                with self.subTest(metric=metric, level=level, numeric=numeric):
+                    with self.assertRaises(VelaError) as caught:
+                        compile_media(scene(body), limits=Limits(**{metric: bound}),
+                                      optimization=level, numeric=numeric)
+                    self.assertEqual(caught.exception.code, "E_BUDGET")
+                    self.assertEqual(caught.exception.details["budget"]["metric"], metric)
 
     def test_direct_calls_and_stateful_restart(self):
         source = scene("""
@@ -340,17 +344,19 @@ class StandardAudioTests(unittest.TestCase):
             !sound 10ms $(pan(gain(w,s=>.4*Math.exp(-s*3)),s=>s-.5));
         """)
         for backend in BACKENDS:
-            ref = compile_media(src, backend=backend)
-            fast = compile_media(src, backend=backend, optimization=1)
-            self.assertEqual(fast.manifest["audio"]["optimized_events"], 1)
-            self.assertEqual(fast.manifest["budget_used"], ref.manifest["budget_used"])
-            self.assertEqual(fast.audio.pcm, ref.audio.pcm)
+            for level in (0, 1):
+                ref = compile_media(src, backend=backend, optimization=level, numeric=False)
+                fast = compile_media(src, backend=backend, optimization=level, numeric=True)
+                self.assertEqual(ref.manifest["audio"]["optimized_events"], 0)
+                self.assertEqual(fast.manifest["audio"]["optimized_events"], 1)
+                self.assertEqual(fast.manifest["budget_used"], ref.manifest["budget_used"])
+                self.assertEqual(fast.audio.pcm, ref.audio.pcm)
 
     def test_late_numeric_decline_preserves_vm_sample_and_diagnostics(self):
         # The huge angle at sample 1 is evaluated by VELA's wide range reducer.
         src = scene("!sound 1ms $(lowpass((s,n)=>.1*Math.sin(n*1e9),1000));")
         for backend in BACKENDS:
-            ref = compile_media(src, backend=backend)
+            ref = compile_media(src, backend=backend, numeric=False)
             actual = compile_media(src, backend=backend, optimization=1)
             self.assertEqual(actual.audio.pcm, ref.audio.pcm)
             self.assertEqual(actual.manifest["budget_used"], ref.manifest["budget_used"])

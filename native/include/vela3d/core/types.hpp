@@ -42,13 +42,16 @@ struct Contours {
     Strip groups;
     bool filter() const { return silhouette || crease || material || border; }
 };
-struct Shape {
+struct Geometry {
+    Polygon vertices;
+    std::optional<Oval> oval;
+};
+struct Shape : Geometry {
     SourceId at;
     Kind kind;
-    Polygon vertices;
+    std::optional<std::size_t> motion;
     std::vector<std::pair<Strip, Paint>> faces;
     std::vector<Strip> paths;
-    std::optional<Oval> oval;
     bool simple_stroke, round_cap, paint_server;
     Contours contours;
 };
@@ -92,6 +95,7 @@ struct Frame {
     std::vector<Entry> entries;
 };
 struct Result {
+    std::size_t parallel_frames = 0;
     std::vector<Frame> frames;
     std::vector<std::size_t> frame_refs;
 };

@@ -13,10 +13,13 @@ from bisect import bisect_right
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, parse, serialize
 from vela.__main__ import main
+from vela.space3d.core.motion import Orbit
+from vela.space3d.core.projection import animation
 from vela.svg.path_encoding import encode, read_path
 from vela.svg.tracks import optimize_track
 
@@ -137,6 +140,34 @@ class EncodingTests(unittest.TestCase):
         self.assertEqual(track.times, ["0", ".5", ".5625", "1"])
         self.assertFalse(track.discrete)
         self.assertEqual(decode(track.values[-1]), decode(values[-1]))
+
+    def test_only_generated_discrete_clocks_can_drop_aligned_holds(self):
+        values = ["M0 0"] * 3 + ["M2 2"] * 2 + ["M0 0"] * 2
+        grid = [i / 6 for i in range(7)]
+        uniform = Orbit(360, "4s", 6, "indefinite", 0)
+        clock = uniform.aligned(grid)
+        self.assertNotEqual(clock.time(5), grid[5])  # timer guard
+        shape = SimpleNamespace(at=0, calls=(), kind="line")
+
+        def build(orbit, level, linear=False):
+            vm = Compiler("", optimization=level)
+            node = animation(vm, shape, orbit, "d", values, linear)
+            return {a.name: a.value.split(";") for a in node.attributes}, vm.svg_stats
+
+        original, _ = build(clock, 0)
+        self.assertEqual(original["values"], values)
+        for level in (1, 2):
+            compact, stats = build(clock, level)
+            self.assertEqual(compact["calcMode"], ["discrete"])
+            for key in ("keyTimes", "values"):
+                self.assertEqual(compact[key], [original[key][i] for i in (0, 3, 5, 6)])
+            self.assertEqual((stats["input_keys"], stats["output_keys"]), (7, 4))
+            self.assertEqual(build(clock, level, True)[0]["keyTimes"], original["keyTimes"])
+            for authored in (clock.times, [0, .1, .1, .5, .6, .9, 1]):
+                explicit = Orbit(360, "4s", 6, "indefinite", 0, times=tuple(authored))
+                self.assertEqual(build(explicit, level)[0]["values"], values)
+            extra = uniform.aligned([0, .15, .2, .5, .7, .9, 1])
+            self.assertEqual(build(extra, level)[0]["values"], values)
 
     def test_anchor_and_arc_fallback(self):
         src = space("!orbit 90 samples=72; point 1 0 0;")

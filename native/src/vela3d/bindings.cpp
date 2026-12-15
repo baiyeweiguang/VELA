@@ -37,6 +37,7 @@ PYBIND11_MODULE(_vela_native3d, m) {
     });
     bind_mesh_cache(m);
     vela3d::extend::bind_curves(m);
+    vela3d::extend::bind_vectors(m);
     bind_shadows(m);
     bind_pose(m);
     bind_assemblies(m);

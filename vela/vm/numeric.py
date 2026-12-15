@@ -6,6 +6,7 @@ budget checks. Only fixed-cost paths can reuse that measurement.
 """
 
 from functools import lru_cache
+from itertools import groupby
 from math import exp
 from struct import pack
 
@@ -21,6 +22,9 @@ class Fallback(Exception):
 
 
 DECLINE = (Fallback, ValueError, OverflowError, RecursionError)
+VECTOR_BUILTINS = {"std:3d.dot", "std:3d.cross", "std:3d.normalize"}
+VECTOR_OPS = {"load3", "dot", "cross", "normalize"}
+FUSIBLE = VECTOR_OPS | {"+", "-", "*", "/", "neg"}
 BINARY = {"+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>"}
 
 
@@ -52,24 +56,55 @@ class Plan:
         self.cells = {}
         self.live = {}
         self.writes = {}
-        self.vector = False
+        self.vector_calls = 0
         self.tables = False
         self.remaining = 512  # Includes helper expansion and unrolled loop bodies.
-        self.outputs = self.function(fn, range(arity), root=True)
+        result = self.function(fn, range(arity))
+        self.vector = isinstance(result, tuple)
+        self.outputs = result if self.vector else (result,)
         # Only constant operands can fold. Never reassociate floating-point
         # expressions or commute arguments (not even the two signed zeroes).
         self.ops = []
-        for dst, op, src in self.code:
-            evaluate = _operation(op, src, vm)
-            if self.fixed.issuperset(src):
-                self.values[dst] = evaluate(self.values)
-                self.fixed.add(dst)
-            else:
-                self.ops.append((dst, evaluate))
+        if self.vector_calls:
+            self.vector_blocks(vm)
+        else:
+            for dst, op, src in self.code:
+                evaluate = _operation(op, src, vm)
+                if self.fixed.issuperset(src):
+                    self.values[dst] = evaluate(self.values)
+                    self.fixed.add(dst)
+                else:
+                    self.ops.append((dst, evaluate))
         self.common.clear()
         # Validate the metered call too. A string or iterator could otherwise
         # change the cost or cause destructive destructuring in the VM.
         _evaluate(self, args)
+
+    def vector_blocks(self, vm):
+        # Keep unsupported operations (e.g. reproducible trig) in their exact
+        # position. A block only exports registers read beyond its boundary.
+        block = getattr(vm.backend3d.stdlib, "VectorBlock", None)
+        if block is None:
+            raise Fallback
+        groups = [list(g) for _, g in groupby(self.code, key=lambda row: row[1] in FUSIBLE)]
+        live = set(self.outputs)
+        live.update(src for _, src in self.writes.values())
+        for group in reversed(groups):
+            if any(op in VECTOR_OPS for _, op, _ in group):
+                self.ops.append((None, block(len(self.values), group, sorted(live))))
+            else:
+                for dst, op, src in reversed(group):
+                    self.ops.append((dst, _operation(op, src, vm)))
+            for _, _, src in group:
+                live.update(src)
+        self.ops.reverse()
+
+    def account_vectors(self, vm, count=1):
+        # The first, metered call already accounted for its own builtins.
+        if self.vector_calls:
+            calls = self.vector_calls * count
+            vm.backend3d.counters["model_calls"] += calls
+            vm.numeric_stats["vector_calls"] += calls
 
     def spend(self, size=1):
         self.remaining -= size
@@ -92,7 +127,11 @@ class Plan:
     def emit(self, op, *operands):
         key = op, operands
         if key not in self.common:
-            dst = self.common[key] = self.slot(0.0)
+            dst = self.slot(0.0)
+            if op in ("load3", "cross", "normalize"):
+                self.common[key] = (dst, self.slot(0.0), self.slot(0.0))
+            else:
+                self.common[key] = dst
             self.code.append((dst, op, operands))
             if op == "row":
                 self.rows.append(dst)
@@ -131,7 +170,7 @@ class Plan:
             slot = local[name]
             if slot is None:  # Temporal dead zone.
                 raise Fallback
-            if slot < self.arity:
+            if not isinstance(slot, tuple) and slot < self.arity:
                 self.numbers.add(slot)
             return slot
         cell = env.resolve(name, node.at)
@@ -145,12 +184,19 @@ class Plan:
         if obj.kind == "get" and not row:
             table = self.lookup(*obj.args, env, local, row=True)
             return self.emit(op, table, self.scalar(key, env, local))
-        if obj.kind != "id":
-            raise Fallback
-        name = obj.args[0]
-        if name in local:
-            table = local[name]
-            if table is None or table >= self.arity or key.kind == "str":
+        if obj.kind != "id" or obj.args[0] in local:
+            table = local[obj.args[0]] if obj.kind == "id" else self.value(obj, env, local)
+            if isinstance(table, tuple) and not row:
+                if key.kind == "str" and key.args[0] == "length":
+                    return self.constant(float(len(table)))
+                index = self.scalar(key, env, local)
+                if index not in self.fixed:
+                    raise Fallback
+                i = self.values[index]
+                if not i.is_integer() or not 0 <= i < len(table):
+                    raise Fallback
+                return table[int(i)]
+            if not isinstance(table, int) or table >= self.arity or key.kind == "str":
                 raise Fallback
             return self.emit(op, table, self.scalar(key, env, local))
         data = self.capture(obj, env, local)
@@ -166,7 +212,35 @@ class Plan:
         self.tables = True
         return self.emit(op, self.slot(data), index)
 
+    def point(self, node, env, local):
+        # Arrays from the caller can change size or contents between calls.
+        # Keep their identity and validate all three components every time.
+        if node.kind == "id":
+            name = node.args[0]
+            if name not in local:
+                data = self.capture(node, env, local)
+                if type(data) is not list:
+                    raise Fallback
+                self.tables = True
+                return self.emit("load3", self.slot(data))
+            slot = local[name]
+            if isinstance(slot, int) and slot < self.arity:
+                return self.emit("load3", slot)
+        if node.kind == "get" and node.args[0].kind == "id":
+            slot = self.lookup(*node.args, env, local, row=True)
+            return self.emit("load3", slot)
+        value = self.value(node, env, local)
+        if not isinstance(value, tuple) or len(value) != 3:
+            raise Fallback
+        return value
+
     def scalar(self, node, env, local):
+        value = self.value(node, env, local)
+        if isinstance(value, tuple):
+            raise Fallback
+        return value
+
+    def value(self, node, env, local):
         self.spend()
         kind, args = node.kind, node.args
         if kind == "id":
@@ -178,7 +252,13 @@ class Plan:
                 return self.constant(self.capture(node, env, local))
             return self.lookup(*args, env, local)
         if kind == "group":
-            return self.scalar(args[0], env, local)
+            return self.value(args[0], env, local)
+        if kind == "array":
+            items = args[0]
+            self.spend(len(items))
+            if not items or any(k != "item" for k, _, _ in items):
+                raise Fallback
+            return tuple(self.scalar(x, env, local) for _, _, x in items)
         if kind == "unary" and args[0] in ("+", "-"):
             x = self.scalar(args[1], env, local)
             return x if args[0] == "+" else self.emit("neg", x)
@@ -186,9 +266,22 @@ class Plan:
             return self.emit(args[0], *(self.scalar(x, env, local) for x in args[1:]))
         if kind == "call":
             fn = self.capture(args[0], env, local)
-            inputs = tuple(self.scalar(x, env, local) for x in args[1])
             if isinstance(fn, Closure):
-                return self.function(fn, inputs)[0]
+                # A forwarded parameter may be a vector. Let the callee
+                # establish its guards, except for defaulted parameters.
+                inputs = tuple(
+                    local[x.args[0]] if x.kind == "id" and local.get(x.args[0]) is not None
+                    else self.value(x, env, local) for x in args[1]
+                )
+                return self.function(fn, inputs)
+            if isinstance(fn, Native) and fn.name in VECTOR_BUILTINS:
+                op = fn.name.removeprefix("std:3d.")
+                if len(args[1]) != (1 if op == "normalize" else 2):
+                    raise Fallback
+                self.vector_calls += 1
+                inputs = [i for x in args[1] for i in self.point(x, env, local)]
+                return self.emit(op, *inputs)
+            inputs = tuple(self.scalar(x, env, local) for x in args[1])
             if isinstance(fn, Native) and (
                 fn.name in MATH or (fn.name, len(inputs)) in self.extensions
             ):
@@ -212,6 +305,8 @@ class Plan:
             slot = self.cell(cell)
         old = self.read(target, env, local) if op != "=" else None
         value = self.scalar(rhs, env, local)
+        if isinstance(old, tuple):
+            raise Fallback
         if old is not None:
             value = self.emit(op[:-1], old, value)
         if name in local:
@@ -257,6 +352,25 @@ class Plan:
                     local[key] = child[key]
         del local[name]
 
+    def bind(self, pattern, value, local):
+        if pattern.kind == "id":
+            local[pattern.args[0]] = value
+            return
+        if pattern.kind != "p_array" or not pattern.args[0]:
+            raise Fallback
+        items = pattern.args[0]
+        self.spend(len(items))
+        for i, item in enumerate(items):
+            if item is None or item.kind != "id":
+                raise Fallback
+            if isinstance(value, tuple) and i < len(value):
+                slot = value[i]
+            elif isinstance(value, int) and value < self.arity:
+                slot = self.emit("item", value, self.constant(float(i)))
+            else:
+                raise Fallback
+            local[item.args[0]] = slot
+
     def statements(self, body, code, env, local, mutable):
         self.spend(len(code) + len(body.bindings))
         local.update(dict.fromkeys(body.bindings))
@@ -264,12 +378,11 @@ class Plan:
         for stmt in code:
             if stmt.kind in ("const", "let"):
                 for pattern, value in stmt.args:
-                    if pattern.kind != "id" or value is None:
+                    if value is None or (stmt.kind == "let" and pattern.kind != "id"):
                         raise Fallback
-                    name = pattern.args[0]
-                    local[name] = self.scalar(value, env, local)
+                    self.bind(pattern, self.value(value, env, local), local)
                     if stmt.kind == "let":
-                        mutable.add(name)
+                        mutable.add(pattern.args[0])
             elif stmt.kind == "expr":
                 self.assign(stmt.args[0], env, local, mutable)
             elif stmt.kind == "loop":
@@ -277,7 +390,7 @@ class Plan:
             else:
                 raise Fallback
 
-    def function(self, fn, inputs, *, root=False):
+    def function(self, fn, inputs):
         if fn.macro or fn in self.active:
             raise Fallback
         self.spend(len(fn.params))
@@ -291,21 +404,11 @@ class Plan:
                 if i >= len(inputs):
                     local[param.args[0]] = self.constant(default.args[0])
                     continue
-                if root:
-                    self.numbers.add(i)  # undefined would execute the default
+                if isinstance(inputs[i], int) and inputs[i] < self.arity:
+                    self.numbers.add(inputs[i])  # undefined would execute the default
             if i >= len(inputs):
                 raise Fallback
-            slot = inputs[i]
-            if param.kind == "id":
-                local[param.args[0]] = slot
-            elif root and param.kind == "p_array" and param.args[0]:
-                self.spend(len(param.args[0]))
-                for i, item in enumerate(param.args[0]):
-                    if item is None or item.kind != "id":
-                        raise Fallback
-                    local[item.args[0]] = self.emit("item", slot, self.constant(float(i)))
-            else:
-                raise Fallback
+            self.bind(param, inputs[i], local)
         body = fn.body
         if isinstance(body, Block):
             if not body.code or len(body.code) > self.remaining:
@@ -315,15 +418,7 @@ class Plan:
                 raise Fallback
             self.statements(body, body.code[:-1], fn.env, local, set(local))
             body = result.args[0]
-        if root and body.kind == "array":
-            items = body.args[0]
-            self.spend(len(items))
-            if not items or any(kind != "item" for kind, _, _ in items):
-                raise Fallback
-            self.vector = True
-            outputs = tuple(self.scalar(x, fn.env, local) for _, _, x in items)
-        else:
-            outputs = (self.scalar(body, fn.env, local),)
+        outputs = self.value(body, fn.env, local)
         self.active.remove(fn)
         return outputs
 
@@ -391,7 +486,10 @@ def _evaluate(plan, args):
             raise Fallback
         r[slot] = cell.value
     for dst, evaluate in plan.ops:
-        r[dst] = evaluate(r)
+        if dst is None:
+            evaluate(r)
+        else:
+            r[dst] = evaluate(r)
     return [r[i] for i in plan.outputs] if plan.vector else r[plan.outputs[0]]
 
 
@@ -410,6 +508,7 @@ def _run(vm, args, at, plan):
         raise Fallback
     result = _evaluate(plan, args)
     vm.charge(at, plan.steps, plan.size)
+    plan.account_vectors(vm)
     for cell, output in plan.writes.values():
         cell.value = plan.values[output]
     if not plan.started:

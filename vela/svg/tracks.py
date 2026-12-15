@@ -152,14 +152,20 @@ def static_path(vm, at, value, *, authored=False):
     return encode(paths, digits)[0]
 
 
-def optimize_track(vm, at, attr, values, continuous, *, authored=False, allow_fit=True, times=None):
+def optimize_track(vm, at, attr, values, continuous, *, authored=False, allow_fit=True,
+                   times=None, aligned_uniform=False):
     """Select the cheapest legal encoding, comparing whole SMIL attributes."""
     n = len(values) - 1
-    # Explicit keys include cuts and visibility events. Keep them exactly,
-    # even for constant runs and values inside the fitting tolerance.
+    # Keep authored clocks, equal-time cuts and adaptive samples intact.
+    # Collapse identical holds before parsing paths. Select the original
+    # aligned timestamps by index, never redistribute the remaining keys.
     explicit = times is not None
-    times = [decimal(t) for t in times] if explicit else _times(n, not continuous)
     vm.charge(at, n, (n + 1) * 128)
+    if (explicit and aligned_uniform and not authored and not continuous
+            and all(a < b for a, b in pairwise(times))):
+        held = _holds(values, times, True)
+        values, times = held.values, held.times
+    times = [decimal(t) for t in times] if explicit else _times(n, not continuous)
     digits = 6 if authored else vm.projection_digits
     encoded, paths = values, None
     if attr == "d" and continuous and explicit:
@@ -204,6 +210,6 @@ def optimize_track(vm, at, attr, values, continuous, *, authored=False, allow_fi
     if authored and not explicit and best.cost() >= sum(map(len, values)) + n:
         best = Track(values, None, False)
     vm.svg_stats["tracks"] += 1
-    vm.svg_stats["input_keys"] += len(values)
+    vm.svg_stats["input_keys"] += n + 1
     vm.svg_stats["output_keys"] += len(best.values)
     return best

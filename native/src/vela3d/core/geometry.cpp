@@ -37,6 +37,16 @@ double norm(double x, double y, double z) {
     return std::ldexp(root + residual / (2.0 * root), exponent);
 }
 
+// The ordinary builtin and the numeric plan must scale, round and divide
+// identically, including subnormals. An invalid plan resumes in the VM.
+std::optional<Vec> normalized(const Vec& v) {
+    const double scale = std::max({std::abs(v[0]), std::abs(v[1]), std::abs(v[2])});
+    if (!scale || !std::isfinite(scale)) return std::nullopt;
+    Vec scaled{v[0] / scale, v[1] / scale, v[2] / scale};
+    const double length = norm(scaled[0], scaled[1], scaled[2]);
+    return Vec{scaled[0] / length, scaled[1] / length, scaled[2] / length};
+}
+
 namespace {
 constexpr Vec X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
 

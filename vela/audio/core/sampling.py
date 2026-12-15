@@ -18,7 +18,7 @@ def append_sample(pcm, value, at, channel):
 
 def sample_callback(vm, fn, frames, rate, at):
     plan = None
-    if vm.optimization:
+    if vm.numeric_enabled:
         from . import kernel
 
         plan = kernel.prepare(vm, fn)

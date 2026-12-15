@@ -13,16 +13,16 @@ class AudioKernelTests(unittest.TestCase):
         src = document(body, imports=imports)
         reference = None
         for backend in BACKENDS:
-            for level in (0, 1, 2):
-                vm = Compiler(src, seed=42, backend=backend, optimization=level)
+            for level, numeric in ((0, False), (0, True), (1, True), (2, True)):
+                vm = Compiler(src, seed=42, backend=backend, optimization=level, numeric=numeric)
                 svg = vm.compile()
                 events = [(e.start, e.channels, e.pcm.tobytes()) for e in vm.audio_events]
                 data = svg, events, vm.audio, vm.steps, vm.allocated, vm.random_calls
                 if reference is None:
                     reference = data
                 self.assertEqual(data, reference, (backend, level))
-                self.assertEqual(vm.audio_stats["optimized_events"], optimized if level else 0)
-                self.assertEqual(vm.audio_stats["cache_hits"], hits if level else 0)
+                self.assertEqual(vm.audio_stats["optimized_events"], optimized if numeric else 0)
+                self.assertEqual(vm.audio_stats["cache_hits"], hits if numeric else 0)
         return vm.audio_events
 
     def test_stereo_with_helpers_and_destructured_math(self):
@@ -124,7 +124,7 @@ class AudioKernelTests(unittest.TestCase):
                     return checks == cancel_at
 
                 vm = Compiler(
-                    src, limits=limits, backend=backend, optimization=level,
+                    src, limits=limits, backend=backend, optimization=level, numeric=bool(level),
                     cancel=cancel if cancel_at else None,
                 )
                 with self.assertRaises(VelaError) as raised:

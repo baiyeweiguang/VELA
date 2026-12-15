@@ -121,14 +121,16 @@ def _expressions(vm, nodes):
     """
     from ..core.kernel import prepare
 
-    if not vm.optimization or vm.on_step:
+    if not vm.numeric_enabled or vm.on_step:
         return None
     result = []
     slots = 0
     for node in nodes:
         if node[0] == "call":
             plan = prepare(vm, node[2])
-            if plan is None or plan.tables or plan.writes:
+            # The DSP expression kernel only accepts scalar instructions.
+            # Leave 3D blocks to the numeric VM so it also meters model calls.
+            if plan is None or plan.tables or plan.writes or plan.vector_calls:
                 return None
             slots += len(plan.values)
             if slots > 32768:

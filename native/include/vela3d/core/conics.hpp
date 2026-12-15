@@ -29,6 +29,6 @@ private:
 };
 
 [[nodiscard]] std::optional<Ellipse> project(const View& view, const Oval& oval, int digits);
-[[nodiscard]] const Polygon& samples(Shape& shape, Budget& budget);
+[[nodiscard]] const Polygon& samples(Polygon&, const Oval&, SourceId, Budget&);
 
 }  // namespace vela3d::core

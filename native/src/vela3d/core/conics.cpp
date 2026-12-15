@@ -38,18 +38,18 @@ Vec evaluate(const Vec& center, const Vec& a, const Vec& b, double t) {
 }
 }  // namespace
 
-const Polygon& samples(Shape& shape, Budget& budget) {
-    if (shape.oval && shape.vertices.empty()) {
-        const auto& [center, a, b] = *shape.oval;
+const Polygon& samples(Polygon& vertices, const Oval& oval, SourceId at, Budget& budget) {
+    if (vertices.empty()) {
+        const auto& [center, a, b] = oval;
         constexpr std::size_t count = 64;
-        budget.charge(shape.at, count, count * 128);
-        shape.vertices.reserve(count);
+        budget.charge(at, count, count * 128);
+        vertices.reserve(count);
         for (std::size_t i = 0; i < count; ++i) {
             const double t = tau * static_cast<double>(i) / count;
-            shape.vertices.push_back(evaluate(center, a, b, t));
+            vertices.push_back(evaluate(center, a, b, t));
         }
     }
-    return shape.vertices;
+    return vertices;
 }
 
 std::optional<Ellipse> project(const View& view, const Oval& oval, int digits) {
