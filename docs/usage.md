@@ -110,7 +110,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 | `python -m vela export examples/beats.vela -o beats.wav` | 单独的 WAV，默认到最后一段声音结束。无声作品须用 `--duration` 指定静音长度 |
 | `python -m vela export examples/beats.vela -O1 -o beats.html` | 自包含的离线播放器。默认到画面和声音中较晚的结束时间，无限或未知时长需指定 `--duration` |
 | `python -m vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | 暮色山行，14 秒 |
-| `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000000000 --max-allocation 30000000000 -o build/west-lake.html` | 湖心晚照，24 秒 |
+| `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | 湖心晚照，24 秒 |
 
 - `--start` 与 `--duration` 仅用于 WAV 和 HTML，单位为秒。起点默认为 0。音频按原时间轴上的两个端点取整，超出区间的部分裁去，不足时补静音。完整资产始终从 0 开始，保留开头的静音。
 - `--track ID` 只混合指定声轨（0–255），可重复指定，默认混合全部。各轨保留相同的起点和总时长。`viaduct.vela` 的 0 轨是轮轨声，1 轨是汽笛声。
@@ -339,11 +339,13 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 ## 执行预算
 
-以下限制适用于 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff`。导出字节数在 `export` 或 `build` 写文件时检查。例如，`python -m vela check dots.vela --max-steps 10000` 会在超出步数预算时报 `E_BUDGET`。
+以下限制适用于 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff`。超出预算时报 `E_BUDGET`。导出字节数在 `export` 或 `build` 写文件时检查。
+
+`--max-steps` 和 `--max-allocation` 的整数可加后缀 `M`，分别表示百万步和 MiB（1,048,576 字节）。裸整数、Python `Limits` 和 JSON 仍按步和字节计。
 
 | 参数 | 默认上限 |
 | --- | ---: |
-| `--max-steps` | 100,000,000 |
+| `--max-steps` | `200M`（2 亿步） |
 | `--max-modules` | 256 个不同的依赖文件，入口不计入 |
 | `--max-module-depth` | 入口到依赖的最长路径为 64 次导入 |
 | `--max-source-bytes` | 入口与依赖的 UTF-8 源码合计 33,554,432 字节。相同模块只计一次 |
@@ -352,7 +354,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |
 | `--max-nodes` | 100,000 个节点 |
 | `--max-output` | SVG 33,554,432 字节 |
-| `--max-allocation` | 2,147,483,648 字节的累计分配估算 |
+| `--max-allocation` | `4096M`（累计分配估算 4 GiB） |
 | `--max-audio-events` | 100,000 个声音事件 |
 | `--max-audio-samples` | 全部事件累计 28,800,000 次波形采样 |
 | `--max-audio-frames` | 14,400,000 帧，含静音区间 |

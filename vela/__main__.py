@@ -26,7 +26,7 @@ from .compiler import VERSION
 from .media import compiled_media
 from .modules import FileModules
 from .native3d import BACKENDS
-from .runtime import validate_seed
+from .runtime import BUDGET_M, budget_text, validate_seed
 
 
 def parse_seed(text):
@@ -34,6 +34,16 @@ def parse_seed(text):
         return validate_seed(int(text))
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def budget_type(unit):
+    def parse(text):
+        try:
+            return int(text[:-1]) * unit if text.endswith("M") else int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError("需要整数，可加 M 后缀") from None
+
+    return parse
 
 
 def atomic(path, data):
@@ -136,8 +146,16 @@ def arguments(argv):
                            help="chromium 可用 CSS d 属性复用多层路径，需 -O2 --optimize-2d")
             p.add_argument("--manifest")
             for field in fields(Limits):
+                unit = BUDGET_M.get(field.name)
+                help_text = None
+                if unit:
+                    label = "步" if field.name == "steps" else "字节"
+                    help_text = f"默认 {budget_text(field.name, field.default)}，1M = {unit:,} {label}"
                 p.add_argument(
-                    "--max-" + field.name.replace("_", "-"), type=int, default=field.default
+                    "--max-" + field.name.replace("_", "-"),
+                    type=budget_type(unit) if unit else int,
+                    default=field.default,
+                    help=help_text,
                 )
         if name in ("render", "diff"):
             p.add_argument(

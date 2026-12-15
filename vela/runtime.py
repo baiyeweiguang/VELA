@@ -27,15 +27,19 @@ from .values import (
 )
 
 
+# Only the CLI and human-readable diagnostics use the M suffix.
+BUDGET_M = {"steps": 1_000_000, "allocation": 1024**2}
+
+
 @dataclass(frozen=True)
 class Limits:
-    steps: int = 100_000_000
+    steps: int = 200 * BUDGET_M["steps"]
     depth: int = 256
     array: int = 1_000_000
     string: int = 8_000_000
     nodes: int = 100_000
     output: int = 32 * 1024**2
-    allocation: int = 2 * 1024**3
+    allocation: int = 4096 * BUDGET_M["allocation"]
     audio_events: int = 100_000
     audio_samples: int = 48_000 * 600
     audio_frames: int = 48_000 * 300
@@ -108,9 +112,17 @@ def validate_seed(seed):
     return seed
 
 
+def budget_text(metric, value):
+    unit = BUDGET_M.get(metric)
+    if unit and value >= unit and value % unit == 0:
+        return f"{value // unit}M"
+    return str(value)
+
+
 def budget_error(at, metric, used, limit):
     flag = "--max-" + metric.replace("_", "-")
-    error = VelaError(at, f"超出 {metric} 预算，当前 {used}，上限 {limit} ({flag})", "E_BUDGET")
+    counts = f"当前 {budget_text(metric, used)}，上限 {budget_text(metric, limit)}"
+    error = VelaError(at, f"超出 {metric} 预算，{counts} ({flag})", "E_BUDGET")
     error.details["budget"] = {"metric": metric, "used": used, "limit": limit, "option": flag}
     return error
 
