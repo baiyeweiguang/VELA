@@ -22,6 +22,15 @@ class Std3dQueries(unittest.TestCase):
         self.assertEqual(results[0], results[-1])
         return ET.fromstring(results[0][0])
 
+    def test_default_scale_has_one_binary64_value_on_every_host(self):
+        root = self.render("""
+          svg height=100 {
+            g data-camera=$(camera.project([0,0,0])[2]) data-query=$(project({},[0,0,0])[2]);
+          }
+        """)
+        self.assertEqual(root[0].get("data-camera"), "8.660254037844387")
+        self.assertEqual(root[0].get("data-query"), "8.660254037844387")
+
     def test_local_bounds_are_independent_arrays(self):
         root = self.render("""
           const g=box(2,4,6);

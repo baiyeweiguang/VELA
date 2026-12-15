@@ -36,6 +36,9 @@ from .spatial_motion import (
 )
 
 DEFAULT_DISTANCE = 10.0
+# Fix tan(30°) at the nearest binary64 value, as in model_queries.cpp.
+# Host libm implementations differ by one ulp for tan(radians(30)).
+TAN_HALF_FOV = float.fromhex("0x1.279a74590331cp-1")
 DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9
 DEFAULT_EYE = (0.0, 0.0, DEFAULT_DISTANCE)
 ORIGIN = (0.0, 0.0, 0.0)
@@ -213,7 +216,7 @@ class Scene:
             height = 150.0 if height is None else height
         if min(width, height) <= 0:
             raise invalid(at, "三维画布宽高必须为正")
-        focal = height / (2 * math.tan(math.radians(30)))
+        focal = height / (2 * TAN_HALF_FOV)
         self.default_lens = Lens(focal, focal, x + width / 2, y + height / 2, False)
         self.lens = lens or self.default_lens
         self.light = None
