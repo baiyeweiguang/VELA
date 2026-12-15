@@ -602,6 +602,30 @@ svg "0 0 400 180" {
 - `!light` 和 `!orbit` 只作用于当前块。每种配置指令在一个块中最多执行一次，须在第一个图元或三维 `g` 之前。配置指令本身不输出 XML。
 - 块内的计算语句遵守第 4 至 7 节。空间几何专用字段还接受数组。每个图元在收集时固定局部坐标、索引、样式和变换轨迹。后续修改数组不影响已收集的几何。
 
+#### 块头配置
+
+`!space3d` 可直接接收具名属性和属性展开。相机、内参、光照和环绕各成一组，同组只能在块头或块内声明一次。不同组可以分开声明。块头不接收位置参数。
+
+| 块头字段 | 等价的块内指令 |
+| --- | --- |
+| `eye target up near far` | `!camera` 的同名字段 |
+| `mode fx fy cx cy` | `!intrinsic` 的同名字段 |
+| `light ambient` | `!light direction=… ambient=…`，`light` 为从表面指向光源的向量 |
+| `orbit dur samples keyTimes repeatCount` | `!orbit angle=…` 及其计时字段，`orbit` 为角度。只写计时字段时角度为 0 |
+
+块头表达式在外层作用域按书写顺序各求值一次，随后按环绕、相机、内参、光照的顺序应用各组配置。这样先确定采样时刻，再调用各组的动态字段。同组回调按字段出现的顺序求值。未声明的组沿用原有继承和缺省规则。块内的空指令仍可用于重置继承的相机或内参。
+
+```vela
+!vela 0.5;
+import {box} from "std:3d";
+const view={eye:[4,3,9],target:[0,0,0]};
+svg "0 0 320 240" {
+  !space3d ...view light="-3 6 4" orbit=360 dur=8s {
+    mesh ...(box(3,2,1)) fill=#328bc1;
+  }
+}
+```
+
 ### 9.2 坐标系、外参与内参
 
 世界坐标系为右手系，Y 向上。空间数值为绝对值不超过 `1e24` 的有限数，长度不带单位。指令的数值和向量可由 `$name`、`$(expr)` 提供。向量接受数组或以空白、逗号分隔的字符串。
@@ -855,9 +879,7 @@ import {lathe, box} from "std:3d";
 
 const post=lathe([[0,-1],[.32,-1],[.32,-.8],[.2,-.7],[.2,1],[0,1]],16);
 svg "0 0 320 200" {
-  !space3d {
-    !camera 3 2 7;
-    !light -2 5 4;
+  !space3d eye="3 2 7" light="-2 5 4" {
     for(const x of [-2,0,2]) {
       mesh ...post transform=$(`translate(${x} 0 0)`) fill=#a54532;
     }
@@ -1072,7 +1094,7 @@ export     = "export" ( "const" initialized { "," initialized } ";" | function |
 visual     = statement | element | special | macro | space | setting | timeline | sound ;
 sound      = "!sound" [ value ] value value { attribute | spread } ";" ;
 timeline   = "!timeline" [ value ] { attribute | spread } block ;
-space      = "!space3d" block ;
+space      = "!space3d" { attribute | spread } block ;
 setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
              { value } { attribute | spread } ";" ;
 element    = name { value } { attribute | spread } ( ";" | block ) ;

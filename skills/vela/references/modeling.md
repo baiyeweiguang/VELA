@@ -7,9 +7,7 @@ Import only the functions you use, immediately after the version header. The mod
 import {box,lathe} from "std:3d";
 const post=lathe([[0,-1],[.4,-1],[.2,-.7],[.2,1],[0,1]],16);
 svg "0 0 320 200" {
-  !space3d {
-    !camera 3 2 7;
-    !light -2 5 4;
+  !space3d eye="3 2 7" light="-2 5 4" {
     for(const x of [-2,0,2]) {
       mesh ...post transform=$(`translate(${x} 0 0)`) fill=#a54532;
     }

@@ -41,6 +41,15 @@ DEFAULT_EYE = (0.0, 0.0, DEFAULT_DISTANCE)
 ORIGIN = (0.0, 0.0, 0.0)
 OVAL_RING = tuple(range(64))
 
+# Establish the clock before sampling any dynamic camera, lens or light.
+HEADER_GROUPS = {
+    "!orbit": ("orbit", "dur", "samples", "keyTimes", "repeatCount"),
+    "!camera": ("eye", "target", "up", "near", "far"),
+    "!intrinsic": ("mode", "fx", "fy", "cx", "cy"),
+    "!light": ("light", "ambient"),
+}
+HEADER_FIELDS = {key: group for group, keys in HEADER_GROUPS.items() for key in keys}
+
 SIGNATURES = {
     "line": "x1 y1 z1 x2 y2 z2",
     "polyline": "points",
@@ -226,6 +235,32 @@ class Scene:
     def bind_track(self, vm, fn, at):
         clock = self.orbit or self.timeline
         return vm.bind_callback(fn, at, clock.samples + 1 if clock else 0)
+
+    def configure_header(self, vm, fields, env):
+        """Evaluate the header once, then apply the usual scene declarations."""
+        groups = {}
+        for key, value, pos in vm.fields(fields, env):
+            if key is None:
+                raise invalid(pos, "!space3d 只接受具名属性和属性展开")
+            group = HEADER_FIELDS.get(key.value)
+            if group is None:
+                raise key.error(f"!space3d 不支持属性 {key.value}", "E_3D")
+            _, attrs = groups.setdefault(group, (key.offset, {}))
+            name = {"orbit": "angle", "light": "direction"}.get(key.value, key.value)
+            if name in attrs:
+                raise key.error(f"重复属性 {key.value}", "E_DUP_ATTR")
+            if name == "keyTimes":
+                from .motion import key_times
+
+                value = key_times(vm, value, pos)
+            attrs[name] = value
+        for group in HEADER_GROUPS:
+            if group in groups:
+                at, attrs = groups[group]
+                if group == "!orbit":
+                    # Timing fields alone animate the scene with a stationary eye.
+                    attrs.setdefault("angle", 0.0)
+                self.configure(vm, group, [], attrs, at)
 
     def configure(self, vm, name, args, attrs, at):
         if self.started:

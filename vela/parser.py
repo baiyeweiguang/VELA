@@ -331,10 +331,10 @@ class Parser(Lexer):
             directive = self.xml_token("tag", DIRECTIVE)
             kind = directive.value[1:]
             if kind in ("space3d", "camera", "intrinsic", "light", "orbit", "timeline", "sound"):
+                fields = self.fields()
                 if kind == "space3d":
                     body = yield self.block()
-                    return Expr("space", at, (body,))
-                fields = self.fields()
+                    return Expr("space", at, (fields, body))
                 if kind == "timeline":
                     body = yield self.block()
                     return Expr("setting", at, (directive, fields, body))

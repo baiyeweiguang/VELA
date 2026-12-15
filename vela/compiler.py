@@ -316,7 +316,10 @@ class Compiler(Runtime):
         self.active_scene = scene
         self.spatial_context = batch.space
         try:
-            self.execute(stmt.args[0], env, batch)
+            fields, body = stmt.args
+            if fields:
+                scene.configure_header(self, fields, env)
+            self.execute(body, env, batch)
         except Jump as jump:
             control = jump
         finally:
