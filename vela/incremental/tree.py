@@ -2,8 +2,8 @@
 
 from dataclasses import fields
 
-from ..model import Attribute, Element, Literal
-from ..spatial_motion import ColorTrack
+from ..space3d.core.motion import ColorTrack
+from ..svg.model import Attribute, Element, Literal
 from .inputs import Anchors, Uncacheable
 from .store import fingerprint
 

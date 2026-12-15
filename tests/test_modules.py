@@ -135,7 +135,7 @@ class ModuleTests(unittest.TestCase):
                         compile_svg(entry, modules=files, backend=backend), expected
                     )
                     self.assertEqual(format_source(entry, compact=compact), entry)
-        with patch("vela.optimizer.tokenizer", return_value=(len, {})):
+        with patch("vela.tools.optimizer.tokenizer", return_value=(len, {})):
             result = optimize(source, modules={"lights.vela": module})
             self.assertIn("import", result)
             self.assertEqual(
@@ -369,7 +369,7 @@ class ModuleTests(unittest.TestCase):
                 )
 
     def test_mdct_decode_once(self):
-        from vela import mdct
+        from vela.audio.extend import mdct
 
         lib = HEADER + 'import {mdct} from "std:audio";'
         lib += "export const voice=mdct([[16000,512,9],[1,-16,[[0,[27,9]]]]]);"

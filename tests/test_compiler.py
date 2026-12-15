@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 from xml.dom import Node, minidom
 
 from vela import Compiler, VelaError, compile_svg, parse
-from vela.model import SVG
-from vela.structure import SIGNATURES
+from vela.svg.model import SVG
+from vela.svg.structure import SIGNATURES
 
 from .examples import EXAMPLE_OPTIONS, EXAMPLES, compiling_sample
 

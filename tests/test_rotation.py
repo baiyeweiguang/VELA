@@ -4,8 +4,8 @@ import math
 import sys
 import unittest
 
-from vela.rotation import rotation, sincos
-from vela.values import math_call
+from vela.common.rotation import rotation, sincos
+from vela.vm.values import math_call
 
 
 class RotationTests(unittest.TestCase):

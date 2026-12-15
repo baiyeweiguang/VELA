@@ -68,7 +68,7 @@ class StandardModuleTests(unittest.TestCase):
                 solid, hits = run("icosahedron")
                 self.assertNotEqual(cube, solid)
                 self.assertEqual(hits, 0)
-                with patch("vela.std3d.REVISION", 10001):
+                with patch("vela.space3d.extend.api.REVISION", 10001):
                     self.assertEqual(run("icosahedron"), (solid, 0))
 
     def test_vector_math_and_validation(self):

@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg
-from vela.audio import noise
-from vela.mdct import decode
+from vela.audio.extend.dsp import noise
+from vela.audio.extend.mdct import decode
 
 from .test_audio import BACKENDS, samples
 
@@ -263,7 +263,7 @@ class MDCTTests(unittest.TestCase):
         visual = "svg x=$(f(0)) y=$(f(1/48000)) { !sound 1ms $f; }"
         for backend in BACKENDS:
             expected = compile_media(prefix + visual, backend=backend)
-            with patch("vela.mdct.decode", wraps=decode) as decoder:
+            with patch("vela.audio.extend.mdct.decode", wraps=decode) as decoder:
                 compile_svg(prefix + "svg { !sound 1ms $f; circle $sampleRate 2 3; }", backend=backend)
                 decoder.assert_not_called()
                 result = compile_svg(prefix + change + visual, backend=backend)

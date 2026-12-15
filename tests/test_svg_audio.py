@@ -28,7 +28,7 @@ class VisualBuildTests(unittest.TestCase):
             for backend in BACKENDS:
                 with (
                     self.subTest(level=level, backend=backend),
-                    patch("vela.audio._sample") as sample,
+                    patch("vela.audio.dispatch._sample") as sample,
                     patch("vela.compiler.mix_audio") as mix,
                 ):
                     vm = Compiler(

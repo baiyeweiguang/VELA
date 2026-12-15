@@ -86,7 +86,7 @@ class AudioKernelTests(unittest.TestCase):
                 for warm in (4, 5, 6):
                     with self.subTest(backend=backend, level=level, warm=warm):
                         src = source.replace("WARM", str(warm))
-                        with patch("vela.audio_kernel.try_sample", return_value=None):
+                        with patch("vela.audio.core.kernel.try_sample", return_value=None):
                             direct = render(src, backend, level)
                         self.assertEqual(render(src, backend, level), direct)
 

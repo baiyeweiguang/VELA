@@ -39,7 +39,7 @@ class AudioBuildTests(unittest.TestCase):
                 self.assertEqual(check(body, 44100), 0)
                 for old, new in (("a=.3", "a=.4"), ("900", "500"), (".35", ".4"), ("a-s","a+s")):
                     self.assertEqual(check(body.replace(old, new)), 0)
-                with patch("vela.stdaudio.REVISION", 9999):
+                with patch("vela.audio.extend.api.REVISION", 9999):
                     self.assertEqual(check(body), 0)
 
     def test_external_state_and_direct_reads(self):

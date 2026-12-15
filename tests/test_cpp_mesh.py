@@ -5,10 +5,10 @@ import unittest
 from unittest.mock import patch
 
 from vela import compile_svg
-from vela.geometry import IDENTITY, apply
-from vela.model import VelaError
-from vela.runtime import Limits, Runtime
-from vela.space import geometry, oval_axes
+from vela.common.errors import VelaError
+from vela.space3d.core.geometry import IDENTITY, apply
+from vela.space3d.core.scene import geometry, oval_axes
+from vela.vm.runtime import Limits, Runtime
 
 AT = 17
 VERTICES = [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]]
@@ -55,9 +55,9 @@ class NativeMeshTests(unittest.TestCase):
         }"""
         expected = compile_svg(source, backend3d="python")
         with (
-            patch("vela.space.geometry", side_effect=AssertionError("Python geometry")),
-            patch("vela.space.oval_axes", side_effect=AssertionError("Python oval")),
-            patch("vela.space.points", side_effect=AssertionError("Python points")),
+            patch("vela.space3d.core.scene.geometry", side_effect=AssertionError("Python geometry")),
+            patch("vela.space3d.core.scene.oval_axes", side_effect=AssertionError("Python oval")),
+            patch("vela.space3d.core.scene.points", side_effect=AssertionError("Python points")),
         ):
             self.assertEqual(compile_svg(source, backend3d="cpp"), expected)
 

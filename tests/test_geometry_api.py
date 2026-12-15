@@ -5,7 +5,7 @@ import unittest
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
-from vela.matrix import Matrix, parse_svg_transform
+from vela.svg.matrix import Matrix, parse_svg_transform
 
 from .test_motion import BACKENDS, document
 

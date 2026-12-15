@@ -5,8 +5,8 @@ import unittest
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg
-from vela.matrix import Matrix, compose_transforms, parse_svg_transform
-from vela.model import SVG
+from vela.svg.matrix import Matrix, compose_transforms, parse_svg_transform
+from vela.svg.model import SVG
 
 from .test_motion import BACKENDS, document
 

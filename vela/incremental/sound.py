@@ -28,10 +28,10 @@ def samples(vm, fn, frames, rate, at, render):
 def inverse(vm, spectra, hop, at, decode):
     # Use the frozen spectrum, not the per-VM mdct[N] handle. Keep double
     # precision until ordinary linear resampling and float32 conversion.
-    from ..mdct import _fft
+    from ..audio import backend
 
     # The two FFTs have different rounding at binary64 precision.
-    key = vm.query_key("mdct", [_fft is not None, hop, fingerprint(list(spectra))])
+    key = vm.query_key("mdct", [backend.inverse is not None, hop, fingerprint(list(spectra))])
     meter = Meter(vm)
     for row in vm.store.candidates(key):
         if meter.fits(row["meta"]):

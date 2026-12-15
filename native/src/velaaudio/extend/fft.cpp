@@ -1,5 +1,5 @@
 // The input and output rotations, window and overlap-add are shared with
-// vela/mdct.py. Only the dense positive-sign DFT runs here.
+// vela/audio/extend/mdct.py. Only the dense positive-sign DFT runs here.
 #define POCKETFFT_NO_MULTITHREADING
 #define POCKETFFT_NO_VECTORS
 #include "pocketfft/pocketfft_hdronly.h"

@@ -95,13 +95,13 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(optimized.svg, compile_svg(TILES, **PORTABLE))
 
     def test_source_compaction_checks_pcm_too(self):
-        with patch("vela.optimizer.tokenizer", return_value=(len, {})):
+        with patch("vela.tools.optimizer.tokenizer", return_value=(len, {})):
             compact = optimize(PROGRAM)
             self.assertEqual(compact, format_source(PROGRAM, compact=True))
             self.assertEqual(compile_media(compact).audio, compile_media(PROGRAM).audio)
             for changed in (PROGRAM.replace(".125", ".25"), PROGRAM.replace("!sound ", "!sound 2 ")):
                 with (
-                    patch("vela.optimizer.format_source", return_value=changed),
+                    patch("vela.tools.optimizer.format_source", return_value=changed),
                     self.assertRaisesRegex(VelaError, "格式化改变了输出"),
                 ):
                     optimize(PROGRAM)

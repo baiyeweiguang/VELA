@@ -5,7 +5,7 @@ import unittest
 from xml.dom import minidom
 
 from vela import Compiler, Limits, VelaError, compile_svg, format_source, serialize
-from vela.model import SVG
+from vela.svg.model import SVG
 
 from .examples import EXAMPLE_OPTIONS, EXAMPLES, compiling_sample
 from .test_compiler import HEADER, xml

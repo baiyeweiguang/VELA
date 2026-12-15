@@ -13,8 +13,8 @@ from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
 from vela import compile_media, compile_svg, format_source, optimize
-from vela.importer import equivalent
-from vela.token_count import asset
+from vela.tools.importer import equivalent
+from vela.tools.token_count import asset
 
 from .examples import (
     EXAMPLE_OPTIONS,

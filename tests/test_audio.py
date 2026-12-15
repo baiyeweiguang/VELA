@@ -7,7 +7,7 @@ import struct
 import unittest
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg
-from vela.audio import noise
+from vela.audio.extend.dsp import noise
 
 BACKENDS = ["python", "cpp"] if importlib.util.find_spec("_vela_nativevm") else ["python"]
 

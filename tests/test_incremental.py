@@ -136,7 +136,7 @@ class IncrementalTests(unittest.TestCase):
             reset = src.replace("g {circle", "g {!seed 777;circle")
             self.check(reset, backend=backend, seed=3)
             self.assertEqual(self.check(reset, backend=backend, seed=3)["visual_hits"], 1)
-        with patch("vela.runtime.secrets.randbits", return_value=77):
+        with patch("vela.vm.runtime.secrets.randbits", return_value=77):
             self.check(src)
             self.assertFalse(self.check(src)["visual_hits"])
 

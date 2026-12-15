@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 
-from ..model import VelaError
+from ..common.errors import VelaError
 from .inputs import DECLINE, Reads, Uncacheable
 
 

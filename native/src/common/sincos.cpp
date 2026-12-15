@@ -1,4 +1,4 @@
-// Match vela/rotation.py, including rounding of the intermediate corrections.
+// Match vela/common/rotation.py, including rounding of the intermediate corrections.
 // This fixed-size path needs 160 fractional bits only for |x| < 2^24. Larger
 // inputs use the reference implementation's full 1280-bit range reduction.
 #include "common/sincos.hpp"

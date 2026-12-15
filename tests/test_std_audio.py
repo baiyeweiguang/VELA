@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg, format_source
-from vela.audio import noise
+from vela.audio.extend.dsp import noise
 
 from .test_audio import BACKENDS, samples
 from .test_modules import HEADER
@@ -313,7 +313,7 @@ class StandardAudioTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("_vela_nativeaudio"), "native audio required")
     def test_native_graph_is_one_render_and_matches_reference_loop(self):
-        import _vela_nativeaudio as native
+        from vela.audio.backend import module as native
 
         source = scene("""
             const pitch=envelope([[0,110],[.05,550]]), sig=sine(pitch);
@@ -361,17 +361,17 @@ class StandardAudioTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("_vela_nativeaudio"), "native audio required")
     def test_dense_mdct_uses_positive_sign_fft(self):
-        from vela import mdct
+        from vela.audio import backend
 
         src = scene("""
             const q=Array.from({length:512},(x,k)=>k%7-3);
             const w=mdct([[44100,512,3],[1,-60,[[0,[0,...q]]]]]);
             !sound 25ms $w;
         """)
-        with patch.object(mdct, "_fft", wraps=mdct._fft) as fft:
+        with patch.object(backend, "inverse", wraps=backend.inverse) as fft:
             actual = compile_media(src)
             fft.assert_called_once()
-        with patch.object(mdct, "_fft", None):
+        with patch.object(backend, "inverse", None):
             ref = compile_media(src)
         self.assertEqual(actual.manifest["budget_used"], ref.manifest["budget_used"])
         self.assertEqual(actual.audio.frames, ref.audio.frames)

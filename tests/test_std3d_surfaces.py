@@ -7,7 +7,7 @@ from collections import Counter
 from xml.etree import ElementTree as ET
 
 from vela import Limits, VelaError, compile_svg
-from vela.geometry import dot, normal
+from vela.space3d.core.geometry import dot, normal
 
 from .test_dynamic3d import BACKENDS
 from .test_native3d import NATIVE

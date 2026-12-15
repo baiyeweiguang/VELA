@@ -13,7 +13,7 @@
 
 namespace velaaudio::extend {
 
-// Same unsigned SplitMix64 positions and 53-bit conversion as vela.audio.noise.
+// Same unsigned SplitMix64 positions and 53-bit conversion as vela.audio.extend.dsp.noise.
 inline double noise(std::uint64_t n, std::uint64_t seed) {
     std::uint64_t z = seed + (n + 1) * UINT64_C(0x9e3779b97f4a7c15);
     z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);

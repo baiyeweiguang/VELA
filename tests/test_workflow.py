@@ -18,10 +18,10 @@ from vela import (
     optimize,
 )
 from vela.__main__ import main
-from vela.bench import lines, projection_options, summarize
-from vela.importer import equivalent
-from vela.model import SVG
-from vela.token_count import asset, sha, tokenizer
+from vela.svg.model import SVG
+from vela.tools.bench import lines, projection_options, summarize
+from vela.tools.importer import equivalent
+from vela.tools.token_count import asset, sha, tokenizer
 
 from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES, compiling_sample
 from .test_compiler import HEADER
@@ -160,7 +160,7 @@ class ConversionTests(unittest.TestCase):
                 compact = format_source(pretty, compact=True)
                 self.assertEqual(compact, import_svg(xml, compact=True))
                 # Exercise the optimizer offline. Token costs are checked separately.
-                with patch("vela.optimizer.tokenizer", return_value=(len, {})):
+                with patch("vela.tools.optimizer.tokenizer", return_value=(len, {})):
                     optimized = optimize(pretty)
                 for variant in (pretty, compact, optimized):
                     output = compile_svg(variant, strict_refs=True)
@@ -350,7 +350,7 @@ class BenchmarkTests(unittest.TestCase):
                 "bench", "generate", "--config", str(config),
                 "--out", str(out), "--tasks", str(task),
             ]
-            with patch("vela.generation.request") as request, redirect_stdout(StringIO()):
+            with patch("vela.tools.generation.request") as request, redirect_stdout(StringIO()):
                 self.assertEqual(main(args), 0)
                 request.assert_not_called()
             self.assertTrue(
@@ -382,7 +382,7 @@ class BenchmarkTests(unittest.TestCase):
 
             with (
                 patch.dict("os.environ", {"VELA_TEST_KEY": "test-only"}),
-                patch("vela.generation.request", side_effect=reply),
+                patch("vela.tools.generation.request", side_effect=reply),
                 redirect_stdout(StringIO()),
             ):
                 self.assertEqual(main(args + ["--live"]), 0)

@@ -8,7 +8,7 @@
 
 namespace velaaudio::extend {
 
-// Pure, straight-line subset of vela.numeric.Plan. Every assigned register is
+// Pure, straight-line subset of vela.vm.numeric.Plan. Every assigned register is
 // written after its operands, so only slots 0 (s) and 1 (n) need resetting.
 enum class MathOp {
     add, sub, mul, div, neg, abs, exp, min, max, sin, cos, noise, seeded_noise

@@ -1,16 +1,17 @@
 """Compile VELA programs to SVG and optional audio."""
 
 from .audio import AudioBuffer, AudioOptions
+from .common.errors import VelaError
 from .compiler import Compiler, compile_svg, parse
-from .export import ExportReport, export_assets, export_html, export_wav
-from .formatting import format_source
-from .importer import import_svg
 from .media import CompiledMedia, VisualTiming, compile_media
-from .model import Document, VelaError
-from .optimizer import optimize
-from .parser import Parser
-from .runtime import Limits
-from .serializer import serialize
+from .media.export import ExportReport, export_assets, export_html, export_wav
+from .svg.model import Document
+from .svg.serializer import serialize
+from .syntax.formatting import format_source
+from .syntax.parser import Parser
+from .tools.importer import import_svg
+from .tools.optimizer import optimize
+from .vm.runtime import Limits
 
 __all__ = [
     "AudioBuffer",

@@ -27,9 +27,9 @@ class NativeTransformTests(unittest.TestCase):
 
         expected = run("python")
         with (
-            patch("vela.spatial_motion.compose", side_effect=AssertionError("Python compose")),
-            patch("vela.spatial_motion.transform", side_effect=AssertionError("Python transform")),
-            patch("vela.geometry._affine", side_effect=AssertionError("Python affine")),
+            patch("vela.space3d.core.motion.compose", side_effect=AssertionError("Python compose")),
+            patch("vela.space3d.core.motion.transform", side_effect=AssertionError("Python transform")),
+            patch("vela.space3d.core.geometry._affine", side_effect=AssertionError("Python affine")),
         ):
             self.assertEqual(run("cpp"), expected)
 

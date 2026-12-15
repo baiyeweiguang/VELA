@@ -5,10 +5,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from vela import VelaError, compile_svg, panels
-from vela.geometry import Camera, Lens, View, apply
-from vela.native3d import Backend3D
-from vela.runtime import Runtime
+from vela import VelaError, compile_svg
+from vela.space3d.backend import Backend3D
+from vela.space3d.core import panels
+from vela.space3d.core.geometry import Camera, Lens, View, apply
+from vela.vm.runtime import Runtime
 
 from .test_space import PINHOLE, space
 from .test_uvmesh import FOLDED
@@ -73,7 +74,7 @@ class NativePanels(unittest.TestCase):
                 pairs = [(view.local(apply(matrix, p, 13) if matrix else p), uv) for p, uv in corners]
                 return panels.tiles(vm, shape, view, pairs)
 
-            with patch("vela.panels.matrix_text", side_effect=lambda coeff: coeff):
+            with patch("vela.space3d.core.panels.matrix_text", side_effect=lambda coeff: coeff):
                 self.compare(task)
                 self.compare(task, stop=12)
 
@@ -81,7 +82,7 @@ class NativePanels(unittest.TestCase):
         source = space(FOLDED, view=PINHOLE)
         expected = compile_svg(source, backend3d="python")
         with (
-            patch("vela.panels.tiles", side_effect=AssertionError("Python tiles")),
-            patch("vela.panels.View", side_effect=AssertionError("Python projection")),
+            patch("vela.space3d.core.panels.tiles", side_effect=AssertionError("Python tiles")),
+            patch("vela.space3d.core.panels.View", side_effect=AssertionError("Python projection")),
         ):
             self.assertEqual(compile_svg(source, backend3d="cpp"), expected)

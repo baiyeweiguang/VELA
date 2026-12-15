@@ -5,9 +5,9 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from vela import Compiler
-from vela.geometry import IDENTITY, ZERO, X, Y
-from vela.native3d import Backend3D
-from vela.posemix import mix
+from vela.space3d.backend import Backend3D
+from vela.space3d.core.geometry import IDENTITY, ZERO, X, Y
+from vela.space3d.core.posemix import mix
 
 from .test_dynamic3d import animated
 from .test_native3d import NATIVE
@@ -72,7 +72,7 @@ class NativePoseTests(unittest.TestCase):
         ref = Compiler(source, seed=71, backend3d="python")
         vm = Compiler(source, seed=71, backend3d="cpp")
         expected = ref.compile()
-        with patch("vela.refinement.mix", side_effect=AssertionError("Python pose mix")):
+        with patch("vela.space3d.core.refinement.mix", side_effect=AssertionError("Python pose mix")):
             self.assertEqual(vm.compile(), expected)
         self.assertGreater(vm.backend3d.counters["refinement_frames"], 0)
         self.assertEqual((vm.steps, vm.allocated), (ref.steps, ref.allocated))

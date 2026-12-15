@@ -6,7 +6,7 @@ from collections import Counter
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg
-from vela.geometry import cross, dot, sub
+from vela.space3d.core.geometry import cross, dot, sub
 
 from .test_motion import BACKENDS
 from .test_native3d import NATIVE

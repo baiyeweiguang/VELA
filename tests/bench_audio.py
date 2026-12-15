@@ -6,11 +6,13 @@ extension is toggled. Keep the same VM, optimization, sample rate and scene.
 
 import argparse
 import platform
+from contextlib import nullcontext
 from statistics import median
 from time import perf_counter
 from unittest.mock import patch
 
-from vela import AudioOptions, audio_plan, compile_media, mdct
+from vela import AudioOptions, compile_media
+from vela.audio import backend
 
 from .examples import EXAMPLES
 
@@ -33,10 +35,7 @@ def measure(source, runs, options):
     for i in range(runs + 1):
         # Warm each path once and alternate order to reduce timing bias.
         for native in (i % 2, 1 - i % 2):
-            with (
-                patch.object(audio_plan, "native", audio_plan.native if native else None),
-                patch.object(mdct, "_fft", mdct._fft if native else None),
-            ):
+            with nullcontext() if native else patch.multiple(backend, module=None, inverse=None):
                 start = perf_counter()
                 result = compile_media(source, **options)
                 elapsed = perf_counter() - start
@@ -60,7 +59,7 @@ def main():
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
-    if audio_plan.native is None or mdct._fft is None:
+    if backend.module is None or backend.inverse is None:
         parser.error("install the current ./native extension first")
     print(platform.platform(), platform.python_version(), args.backend, "-O1", args.rate, "Hz")
     options = dict(backend=args.backend, optimization=1, audio=AudioOptions(args.rate))
