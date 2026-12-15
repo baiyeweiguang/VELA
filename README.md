@@ -124,6 +124,7 @@ svg "-120 -165 240 180" {
 ```bash
 python -m vela check examples/pelican.vela --strict-refs --strict-svg
 python -m vela compile examples/pelican.vela -o pelican.svg
+python -m vela build examples/pelican.vela --stats
 python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 ```
 

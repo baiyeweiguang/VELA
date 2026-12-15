@@ -249,7 +249,12 @@ def emit_sound(vm, stmt, env, sink):
         channels = pcm = None
         if not skip:
             vm.audio_sample_count += frames
-            channels, pcm = _sample(vm, fn, frames, vm.audio_options.sample_rate, at)
+            if getattr(vm, "store", None) is not None and not (vm.cancel or vm.on_step):
+                from .incremental.sound import samples
+
+                channels, pcm = samples(vm, fn, frames, vm.audio_options.sample_rate, at, _sample)
+            else:
+                channels, pcm = _sample(vm, fn, frames, vm.audio_options.sample_rate, at)
             if vm.audio_dependencies is not None:
                 pcm = None
     except VelaError as exc:
@@ -337,11 +342,28 @@ def mix_audio(vm, events):
 
     peak, clipped, position = 0.0, 0, 0
     samples = array("f", [0]) * (2 * frames)
+    store = getattr(vm, "store", None) if not (vm.cancel or vm.on_step) else None
+    if store:
+        from .incremental.sound import mix_key
+
     for index in sorted(blocks):
         first = index * _BLOCK
         stop = min(first + _BLOCK, frames)
         # Charge both the binary64 block and the rounded float32 slice.
         _mix_charge(vm, blocks[index][0], 0, 128 + (stop - first) * 24)
+        if store:
+            key = mix_key(options.clip, first, stop, blocks[index])
+            cached = store.product(key)
+            if cached:
+                for event in blocks[index]:
+                    start = max(first, event.start)
+                    _mix_charge(vm, event, min(stop, event.start + event.frames) - start)
+                data, (block_peak, count) = cached
+                samples[2 * first : 2 * stop] = array("f", data)
+                peak = max(peak, block_peak)
+                clipped += count
+                continue
+            previous = clipped
         block = array("d", [0]) * (2 * (stop - first))
         for event in blocks[index]:
             start = max(event.start, first)
@@ -366,7 +388,10 @@ def mix_audio(vm, events):
                     clipped += 1
                     block[i] = max(-1, min(1, block[i]))
                     block[i + 1] = max(-1, min(1, block[i + 1]))
-        samples[2 * first : 2 * stop] = array("f", block)
+        rounded = array("f", block)
+        samples[2 * first : 2 * stop] = rounded
+        if store:
+            store.put(key, "mix", key, rounded.tobytes(), [block_peak, clipped - previous])
     if peak > 1 and options.clip == "error":
         raise _clip_error(blocks[position // (2 * _BLOCK)], position, peak, options.sample_rate)
     if sys.byteorder == "big":

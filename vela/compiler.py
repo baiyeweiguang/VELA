@@ -293,6 +293,9 @@ class Compiler(Runtime):
         if self.node_count > self.limits.nodes:
             raise self.exceeded(at, "nodes", self.node_count)
 
+    def render_scene(self, scene):
+        return render(self, scene)
+
     def project(self, stmt, env, sink):
         if sink.canvas is None:
             raise VelaError(stmt.at, "!space3d 必须直接位于根 svg 内", "E_3D")
@@ -317,7 +320,7 @@ class Compiler(Runtime):
             # scheduling, track assembly and strict validation exactly once.
             kernel_before = timings["pack"] + timings["kernel"] + timings["unpack"]
             start = perf_counter()
-        nodes = render(self, scene)
+        nodes = self.render_scene(scene)
         if self.strict_svg:
             nodes = list(nodes)
             validate_tree(self, nodes)
