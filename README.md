@@ -13,7 +13,7 @@
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。用[编译期模块](docs/spec.md#11-模块)跨文件复用函数、图形组件和音色。
-- **3D Graphics**　原生支持三维建模、网格（Mesh）、光照、相机和[矢量纹理](docs/spec.md#98-网格贴图)。
+- **3D Graphics**　原生支持三维网格、光照、相机和[矢量纹理](docs/spec.md#98-网格贴图)。按需导入 [`std:3d`](docs/spec.md#99-三维建模标准库)，用轮廓拉伸、旋转、放样、扫掠和参数曲面建模。
 - **Animation**　用[时间轴](docs/spec.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
 - **Audio**　原生支持[多轨音频合成](examples/audio/)，可[按轨导出 WAV](docs/usage.md#音画导出)。
 - **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
@@ -109,9 +109,9 @@ svg "-120 -165 240 180" {
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 海风顺行 | 8,353 | [6,860](examples/pelican.vela) | -1,493 | **-17.87%** | 6,042 |
 | 星轨花盘 | 3,821 | [903](examples/astrolabe.vela) | -2,918 | **-76.37%** | 802 |
-| Orbit | 6,124 | [637](examples/orbit.vela) | -5,487 | **-89.60%** | 593 |
+| Orbit | 6,124 | [432](examples/orbit.vela) | -5,692 | **-92.95%** | 397 |
 
-用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释和空白。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
+用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释、空白和导入语句。Orbit 用内置的 `icosahedron(2)` 生成正二十面体，计数不含标准库实现。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
 
 两种实现的画面和运动细节有差异。例如，Orbit 的直写 SVG 用二维关键帧近似多面体的旋转和轨道遮挡，VELA 则直接描述三维模型和相机运动。这组数字只比较三对源码的长度，不能据此推算同等画质下的普遍节省比例。
 

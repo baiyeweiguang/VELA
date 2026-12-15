@@ -39,6 +39,8 @@ python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest c
 
 文件输入默认以入口所在目录为模块根。项目跨目录时，使用 `--module-root .` 允许访问当前目录内的文件。编译器会检查实际路径，拒绝越界的符号链接、绝对导入路径、网络地址与输出文件冲突。标准输入默认关闭文件导入，显式指定 `--module-root` 时从该目录解析入口的相对路径。`--no-imports` 可用于单文件测评。
 
+内置的[三维建模标准库](spec.md#99-三维建模标准库)随编译器提供。`import {box} from "std:3d";` 在标准输入、`--no-imports` 和未传 `modules` 的 Python 调用中都可用。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
+
 `check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
 
 Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码后的文本作为 `modules` 映射传给 `Compiler`、`compile_svg`、`compile_media`、`parse` 或 `optimize`。`filename` 默认为 `main.vela`。只提供文件名不会开放磁盘访问。
@@ -119,7 +121,20 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 编译三维图形
 
-仅用 Python 标准库即可编译[三维空间](spec.md#9-三维空间)中的全部图元。
+仅用 Python 标准库即可编译[三维空间](spec.md#9-三维空间)中的全部图元。下面的单文件示例使用 `std:3d` 拉伸一个带孔的轮廓，沿外框、孔边和侧棱描线。将它保存为 `frame.vela`，运行 `python -m vela compile frame.vela --no-imports -o frame.svg`。
+
+```vela
+!vela 0.5;
+import {extrude} from "std:3d";
+const frame=extrude("M-2 -2H2V2H-2Z M-1 -1H1V1H-1Z",.6);
+svg "0 0 320 240" {
+  !space3d {
+    !camera 4 3 7;
+    !light 2 4 3;
+    mesh ...frame fill=#4ab6b2 stroke=#174555;
+  }
+}
+```
 
 可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
 
@@ -312,7 +327,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 `steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`sound` 表示一个声音事件采样完成，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链。
 
-多文件编译中，`syntax` 在完成链接后发出。每个库初始化后发出一次 `module` 事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
+多文件编译中，`syntax` 在完成链接后发出。每个库文件初始化后发出一次 `module` 事件，内置标准库不产生此事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
 
 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 可用 `--manifest 文件名` 保存 JSON 清单。
 

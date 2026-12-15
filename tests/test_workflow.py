@@ -267,7 +267,7 @@ class BenchmarkTests(unittest.TestCase):
         for name, svg_tokens, source_tokens, compact_tokens in (
             ("pelican", 51722, 6860, 6042),
             ("astrolabe", 20356, 903, 802),
-            ("orbit", 234458, 637, 593),
+            ("orbit", 234458, 432, 397),
         ):
             with self.subTest(name=name):
                 source = (EXAMPLES / f"{name}.vela").read_text(encoding="utf-8")

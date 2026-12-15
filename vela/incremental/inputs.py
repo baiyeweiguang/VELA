@@ -147,6 +147,16 @@ class Snapshot:
                 self.anchors.add(at)
             return ["fn", value.name, value.macro, value.scope, code,
                     [(name, self.cell(value.env, name)) for name in names]]
+        if type(value) is Native and value.name.startswith("std:3d."):
+            from ..std3d import REVISION
+
+            # project() can derive intrinsics and clipping from the current
+            # canvas even when called through an alias or a captured closure.
+            viewport = None
+            if value.name == "std:3d.project" and self.vm.canvas is not None:
+                viewport = {a.name: a.value for a in self.vm.canvas.attributes
+                            if a.name in ("viewBox", "width", "height")}
+            return ["native", value.name, REVISION, viewport]
         if type(value) is Native and value.name in ("camera", "camera.project"):
             scene = self.vm.last_scene
             if self.vm.active_scene or self.vm.canvas is None or scene is None:

@@ -1,15 +1,5 @@
 !vela 0.5;
-
-// Wrap both indices to close the torus along both circles.
-const N=36, M=16, tau=2*Math.PI, V=[], F=[];
-const index=(i,j)=>(i%N)*M+j%M;
-for (let i=0;i<N;i++) {
-  for (let j=0;j<M;j++) {
-    const a=tau*i/N, b=tau*j/M, r=1.9+.82*Math.cos(b);
-    V.push([r*Math.cos(a),.82*Math.sin(b),r*Math.sin(a)]);
-    F.push([index(i,j),index(i,j+1),index(i+1,j+1),index(i+1,j)]);
-  }
-}
+import {torus} from "std:3d";
 
 svg "0 0 460 356" width=460 height=356 {
   title { !text "Torus with hidden lines removed"; }
@@ -17,7 +7,7 @@ svg "0 0 460 356" width=460 height=356 {
   !space3d {
     !camera 0 5 10;
     !intrinsic ortho 72 72;
-    mesh $V $F mode=hidden transform="rotateZ(26)"
+    mesh ...(torus(1.9,.82,36,16)) mode=hidden transform="rotateZ(26)"
       stroke=#164f5a stroke-width=1.35 stroke-linecap=round;
   }
 }

@@ -1,6 +1,6 @@
 # VELA · Modules
 
-Imports follow each file’s version declaration. Versions may differ. `from lights` means `from "./lights.vela"` beside the importing file. For other directories or hyphens use quoted paths like `from "../lib/night-sky.vela"`. Supply all dependencies.
+Imports follow each file’s version declaration. Versions may differ. `from lights` means `from "./lights.vela"` beside the importing file. For other directories or hyphens use quoted paths like `from "../lib/night-sky.vela"`. Supply all file dependencies. The built-in [modeling library](modeling.md) uses `from "std:3d"` and needs no files.
 
 `lights.vela`
 

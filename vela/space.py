@@ -183,10 +183,12 @@ def canvas_size(value, at):
 
 
 class Scene:
-    def __init__(self, camera, lens, canvas, at, timeline=None):
+    def __init__(self, camera, lens, canvas, at, timeline=None, *, view_box=None):
         self.at = at
         self.camera = camera or Camera(DEFAULT_EYE, ORIGIN, Y, DEFAULT_NEAR, DEFAULT_FAR, at)
-        attrs = {a.name: a.value for a in canvas.attributes}
+        attrs = {a.name: a.value for a in canvas.attributes} if canvas is not None else {}
+        if view_box is not None:
+            attrs["viewBox"] = view_box
         self.inherited_dash = attrs.get("stroke-dasharray", "none")
         self.inherited_join = attrs.get("stroke-linejoin", "round")
         self.styled = "class" in attrs or "style" in attrs
@@ -365,6 +367,23 @@ def geometry(kind, values, attrs, vm, at):
             faces.append(face)
             for i, j in zip(face, face[1:] + face[:1]):
                 edges.setdefault((min(i, j), max(i, j)), (i, j))
+        if "edges" in attrs:
+            # Generated geometry can triangulate a face for visibility while
+            # keeping only the model's original edges for stroking.
+            selected = attrs.pop("edges")
+            if not isinstance(selected, list):
+                raise invalid(at, "mesh edges 需要索引对数组")
+            vm.charge(at, 2 * len(selected), 160 * len(selected))
+            visible = {}
+            for edge in selected:
+                if not isinstance(edge, list) or len(edge) != 2:
+                    raise invalid(at, "mesh edges 每条边需要两个顶点索引")
+                i, j = (count(v, 0, len(vertices) - 1, at) for v in edge)
+                key = min(i, j), max(i, j)
+                if key not in edges:
+                    raise invalid(at, "mesh edges 必须是 faces 中的边")
+                visible.setdefault(key, (i, j))
+            edges = visible
         return vertices, faces, list(edges.values())
     if kind in ("polygon", "polyline"):
         vertices = points(values[0], vm, at)

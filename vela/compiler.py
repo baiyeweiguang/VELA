@@ -470,6 +470,8 @@ class Compiler(Runtime):
         if not isinstance(parent, Module):
             return super().scope(block, parent)
         env = super().scope(block, self.globals)
+        for alias, builtin in parent.builtins.items():
+            env[alias] = Cell(builtin)
         for alias, (dep, name) in parent.bindings.items():
             env[alias] = Cell(dep.env[name].value)
         parent.env = env

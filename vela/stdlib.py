@@ -330,6 +330,10 @@ class Library:
             self.capacity(2, at, 2)
             item = next(receiver.iterator, UNSET)
             return {"value": UNDEFINED if item is UNSET else item, "done": item is UNSET}
+        if name.startswith("std:3d."):
+            from .std3d import FUNCTIONS
+
+            return FUNCTIONS[name](self, args, at)
         raise VelaError(at, f"调用 {name} 的对象类型错误", "E_TYPE")
 
     def iterable(self, value, at):
