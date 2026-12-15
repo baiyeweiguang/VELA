@@ -480,6 +480,9 @@ class Compiler(Runtime):
         """Validate an entry document or a library with no SVG root."""
         return self._run(check=True)
 
+    def execute_library(self, unit, sink):
+        self.execute(unit.block, unit, sink)
+
     def initialize_modules(self, program, library):
         """Execute linked declarations in dependency order, before the first visual."""
         self.initializing_module = True
@@ -487,7 +490,7 @@ class Compiler(Runtime):
             parent = self.globals
             if self.module_graph:
                 for dep in self.module_graph.order[:-1]:
-                    self.execute(dep.block, dep, Sink([], None, TOP, True, False))
+                    self.execute_library(dep, Sink([], None, TOP, True, False))
                     self.event("module", dep.path, dep.source.base)
                 parent = self.module_graph.entry
             if library:

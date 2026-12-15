@@ -8,6 +8,7 @@ from dataclasses import astuple
 
 from ..compiler import Compiler
 from ..native3d import load_backend
+from ..parser import binding_names, run_blocks
 from ..runtime import Closure
 from . import tree
 from .inputs import DECLINE, Syntax, binding, detached
@@ -53,7 +54,9 @@ class IncrementalCompiler(Compiler):
         self.calls_per_body[key] = count + 1
         try:
             code, positions, _ = self.syntax.describe(fn.body, fn.params)
-            q = Query(self, "function", code, fn.env, args, positions)
+            # Library initializers have stricter rules for random and scene queries.
+            q = Query(self, "function", code, fn.env, args, positions,
+                      context=self.initializing_module)
             data = q.lookup()
             if data is not None:
                 return json.loads(data)
@@ -64,10 +67,50 @@ class IncrementalCompiler(Compiler):
         q.publish(lambda: encode(detached(result, q.reads)))
         return result
 
+    def execute_library(self, unit, sink):
+        # Only declarations live at this level. Dispatch them through statement()
+        # on both backends, leaving expressions and function bodies to the VM.
+        if self.cancel or self.on_step:
+            return super().execute_library(unit, sink)
+        run_blocks(super().execute_block(unit.block, unit, sink))
+
+    def library_constant(self, stmt, env, execute):
+        # Rebuild closures in the current scope. Only replay independent data,
+        # never cells, shared objects or a reference into a previous build.
+        try:
+            code, positions, names = self.syntax.describe(stmt)
+            q = Query(self, "module_const", code, env, [], positions)
+            data = q.lookup()
+        except DECLINE:
+            yield from execute
+            return
+        targets = tuple(binding_names(stmt))
+        if data is not None:
+            for name, value in zip(targets, json.loads(data), strict=True):
+                env[name].value = value
+            return
+        with q.evaluate(names, outputs=set(targets)):
+            yield from execute
+        q.publish(lambda: encode(detached([env[name].value for name in targets], q.reads)))
+
+    def fragment_boundary(self, sink):
+        if self.active_scene or self.cancel or self.on_step:
+            return False
+        if self.module_graph and self.stack:
+            # An imported scene can own the whole canvas, or combine audio and
+            # projections. Its enclosing batch cannot be replayed as an SVG
+            # fragment, but independent children can still be reused.
+            return not self.active_query or not self.active_query.reads.valid
+        return not self.active_query and not self.stack and sink.visible
+
     def statement(self, stmt, env, sink):
         execute = super().statement(stmt, env, sink)
-        if (self.active_query or self.active_scene or self.stack or self.cancel or self.on_step
-                or sink is None or not sink.visible or stmt.kind not in ("element", "loop")
+        if (self.initializing_module and stmt.kind == "const" and sink is not None
+                and not self.active_query and not self.cancel and not self.on_step
+                and any(expr.kind not in ("const", "str", "id", "lambda") for _, expr in stmt.args)):
+            yield from self.library_constant(stmt, env, execute)
+            return
+        if (sink is None or stmt.kind not in ("element", "loop") or not self.fragment_boundary(sink)
                 or (stmt.kind == "element" and (sink.root or (
                     stmt.args[2] is None and sink.timeline is None)))):
             yield from execute
@@ -93,9 +136,8 @@ class IncrementalCompiler(Compiler):
             # Declarations append events even in a visual-only run.
             self.active_query.reads.valid = False
         # Native VM statement dispatch also goes through the shared SVG emitter.
-        if (self.vm["used"] == "cpp" and not self.active_query and not self.active_scene
-                and not self.cancel and not self.on_step and not sink.root and sink.visible
-                and stmt.kind == "element" and (stmt.args[2] is not None or sink.timeline)):
+        if (self.vm["used"] == "cpp" and not sink.root and stmt.kind == "element"
+                and (stmt.args[2] is not None or sink.timeline) and self.fragment_boundary(sink)):
             with self.fragment(stmt, env, sink) as needed:
                 if needed:
                     yield from execute
@@ -103,8 +145,18 @@ class IncrementalCompiler(Compiler):
             yield from execute
 
     def expand(self, fn, env, sink, at):
-        if self.active_query or self.active_scene or sink.root or self.cancel or self.on_step:
+        if self.active_scene or sink.root or self.cancel or self.on_step:
             return super().expand(fn, env, sink, at)
+        if self.active_query:
+            if not self.module_graph:
+                return super().expand(fn, env, sink, at)
+            if self.active_query.reads.valid:
+                body = fn.body.code
+                if not body or self.sources.lookup(at) is self.sources.lookup(body[0].at):
+                    return super().expand(fn, env, sink, at)
+                # Split at an imported macro call. Replaying the outer query
+                # would otherwise skip the child and its dependency checks.
+                self.active_query.reads.valid = False
         # Parameter evaluation and its effects have already happened.
         with self.fragment(fn.body, env, sink, macro=fn) as needed:
             if needed:
@@ -118,9 +170,11 @@ class IncrementalCompiler(Compiler):
             context = tree.context(sink, positions)
             args = []
             if macro:
-                context.extend([macro.scope, list(env), [name for name, _ in self.stack]])
-                positions.extend(at for _, at in self.stack)
+                context.extend([macro.scope, list(env)])
                 args = [cell.value for cell in env.values()]
+            if self.stack:
+                context.append([name for name, _ in self.stack])
+                positions.extend(at for _, at in self.stack)
             kind = "loop" if loop else "macro" if macro else "visual"
             q = Query(self, kind, code, env, args, positions, context)
             data = q.lookup()
@@ -144,12 +198,7 @@ class IncrementalCompiler(Compiler):
             return
 
         first = len(sink.nodes)
-        with q.evaluate():
-            if self.vm["used"] == "cpp":
-                # Native lookups can bypass Env.resolve. Track all possible
-                # free names at this boundary, including transitive captures.
-                for name in names:
-                    q.reads.observe(name)
+        with q.evaluate(names):
             yield True
         if not q.reads.valid or (sink.root and len(sink.nodes) > first):
             return

@@ -98,12 +98,25 @@ class Query:
                 return data
 
     @contextmanager
-    def evaluate(self):
+    def evaluate(self, native_names=(), *, outputs=()):
         previous, self.vm.active_query = self.vm.active_query, self
+        if outputs:
+            # A declaration may read a binding initialized earlier in the
+            # same declaration. Those values are outputs, not external inputs.
+            def observe(name):
+                if name not in outputs:
+                    self.reads.observe(name)
+        else:
+            observe = self.reads.observe
         if self.env is not None:
             observer = self.env.observe
-            self.env.observe = self.reads.observe
+            self.env.observe = observe
         try:
+            if self.vm.vm["used"] == "cpp":
+                # Native lookups can bypass Env.resolve. Track all possible
+                # free names at this boundary, including transitive captures.
+                for name in native_names:
+                    observe(name)
             yield
         finally:
             if self.env is not None:
