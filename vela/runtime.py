@@ -52,6 +52,8 @@ class Cell:
 
 
 class Env(dict):
+    observe = None
+
     def __init__(self, parent=None):
         super().__init__()
         self.parent = parent
@@ -59,6 +61,8 @@ class Env(dict):
     def resolve(self, name, at, *, allow_missing=False):
         current = self
         while current is not None:
+            if current.observe is not None:
+                current.observe(name)
             if name in current:
                 cell = current[name]
                 if cell.value is UNSET:

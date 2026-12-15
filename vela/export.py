@@ -104,7 +104,7 @@ def _clip(media, start, duration, target):
     return _Clip(start, count / rate, count, rate, data, tuple(diagnostics))
 
 
-def _wave(media, clip, other_bytes=0):
+def _wave(media, clip, other_bytes=0, store=None):
     size = clip.frames * 4
     _check(media, "export_bytes", other_bytes + 44 + size)
     if size > 0xFFFFFFFF - 36:
@@ -113,10 +113,20 @@ def _wave(media, clip, other_bytes=0):
     with wave.open(buf, "wb") as stream:
         stream.setparams((2, 2, clip.rate, clip.frames, "NONE", "not compressed"))
         for i in range(0, len(clip.pcm), 65536):
-            samples = struct.iter_unpack("<f", clip.pcm[i:i + 65536])
-            stream.writeframesraw(array("h", (
+            chunk = clip.pcm[i:i + 65536]
+            if store:
+                key = hashlib.sha256(b"wav16" + chunk).hexdigest()
+                cached = store.product(key)
+                if cached:
+                    stream.writeframesraw(cached[0])
+                    continue
+            samples = struct.iter_unpack("<f", chunk)
+            converted = array("h", (
                 max(-32768, min(32767, math.floor(x * 32768 + .5))) for x, in samples
-            )))
+            ))
+            stream.writeframesraw(converted)
+            if store:
+                store.put(key, "wav", key, converted.tobytes(), None)
         remaining = size - len(clip.pcm) // 2
         while remaining:
             n = min(remaining, 65536)
@@ -154,7 +164,7 @@ def _details(path, data):
     return {"path": str(path), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None, manifest_stream=None):
+def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None, manifest_stream=None, store=None):
     """Encode and stage a complete export, including the optional CLI manifest."""
     if fmt == "html":
         size = validate_svg(media.svg, media.manifest.get("opaque"))
@@ -162,7 +172,7 @@ def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None
     if fmt == "assets":
         files = {"svg": (Path(f"{path}.svg"), media.svg)}
         if media.audio:
-            files["wav"] = (Path(f"{path}.wav"), _wave(media, clip, len(media.svg)))
+            files["wav"] = (Path(f"{path}.wav"), _wave(media, clip, len(media.svg), store))
     elif fmt == "wav":
         files = {"wav": (Path(path), _wave(media, clip))}
     elif fmt == "html":

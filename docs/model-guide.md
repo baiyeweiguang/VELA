@@ -11,14 +11,15 @@ Unquoted $name or $(expr). Avoid duplicate attributes via ...({...pen,stroke:"bl
 
 ```vela
 !vela 0.5;
-macro hit(x,b){
-  circle $x 10 5{animate r values="9;5" begin=$b dur=.2s;}
-  !sound .2s $(s=>(.2-s)*Math.sin(2765*s)) begin=$b;
+macro hit(x,ts){
+  !timeline $ts{circle $x 10 5{animate r values=$(t=>9-4*t);}}
+  !sound $ts $(s=>(.2-s)*Math.sin(2765*s));
 }
-svg "0 0 60 20"{hit(10,0);hit(50,.3);}
+svg{hit(10,[0,.05,.2]);}
 ```
 
-In svg outside repeating timelines, `!sound [track] duration $fn [begin=time];` samples fn(localSeconds,index) → number or [L,R]. Tracks 0–255 (default 0), s/ms. Absolute begin inherits !timeline begin or 0. sampleRate in Hz, deterministic noise(index,seed=0).
+`!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Inherit absolute !timeline begin or 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz, deterministic noise(index,seed=0).
+`!timeline $ts` samples at nondecreasing absolute seconds [start,...,end]. Use $ts instead of duration and begin to share endpoints.
 
 `mdct([[rate,hop,Q],...groups])` → mono fn. Group `[startFrame,dB,frames,noiseBands?]`, frame `[ΔdB,...runs]` every hop/rate seconds. Run `[k,...q]` sets consecutive bins from k, integer |q|≤Q. Bin k at (k+.5)*rate/(2*hop) Hz.
 
@@ -33,13 +34,11 @@ Arrays for points, viewBox, stroke-dasharray, text positions, filter matrices, v
 
 ```vela
 !vela 0.5;
-const p=new Path2D("M10 20Q50 0 90 20");
-svg "0 0 100 40" {
-  !timeline dur=2s { circle 0 0 4 transform=$(t=>{
-    const {x,y}=p.getPointAtLength(t*p.getTotalLength());
-    return [1,0,0,1,x,y];
-  }); }
-}
+const p=new Path2D("M0 0L90 20");
+svg{!timeline dur=2s{circle 0 0 4 transform=$(t=>{
+  const {x,y}=p.getPointAtLength(t*p.getTotalLength());
+  return [1,0,0,1,x,y];
+});}}
 ```
 
 transform takes SVG strings, six-number arrays or matrices. `M=matrix(array)` supports `M*N` (N first), `M*[x,y]`, `M*[x,y,z]`, M.T(), M.inverse(). Local/cumulative getLocalMatrix()/getCTM().

@@ -127,6 +127,7 @@ svg "0 0 120 60" {
 }
 ```
 
+- 0.4 起，`!timeline $ts` 可直接使用绝对时间标记。数组 `ts` 含 2 至 2049 个非负有限秒数，按非递减顺序排列，末项大于首项。读取该位置参数时固定所有值。首项为 `begin`，首尾之差为 `dur`，各项减去首项再除以时长得到 `keyTimes`。例如 `[1,1.25,1.75,2.25]` 对应 `begin=1 dur=1.25 keyTimes=$([0,.2,.6,1])`。此时不能再指定 `begin`、`dur`、`samples` 或 `keyTimes`。
 - 具名字段和展开项在进入块时求值一次。可用 `begin`、`dur`、`end`、`repeatCount`、`repeatDur`、`fill`、`restart` 为块内的 SVG 动画元素及 `set` 提供默认属性。元素显式给出的同名属性优先。时间轴的 `dur` 可用正的 SVG 时长、`media` 或 `indefinite`，`repeatCount` 可用正数或 `indefinite`。省略的属性保持缺省。
 - 后代元素、视觉循环及调用的宏使用当前时间轴。内层时间轴独立设置，退出后恢复外层。时间轴也可包围根画布下的 `!space3d`，详见第 9.5 节。它不改变 CSS 或脚本。
 - `samples=N` 将一个周期等分为 N 个区间，默认为 48，取 1 至 2048 的整数。采样点为 `t=i/N`，`i` 从 0 到 N，包含两个端点。
@@ -845,26 +846,34 @@ svg "0 0 240 140" {
 ```vela
 !vela 0.4;
 svg "0 0 40 40" {
-  const at=.5, drum=1;
-  circle 20 20 6 { animate r values="12;6" dur=160ms begin=$at; }
-  !sound $drum 160ms $((s,n)=>.2*noise(n,42)*Math.exp(-40*s)) begin=$at;
+  const ts=[.5,.54,.66], drum=1;
+  !timeline $ts {
+    circle 20 20 6 { animate r values=$((t,i)=>[6,12,6][i]); }
+  }
+  !sound $drum $ts $((s,n)=>.2*noise(n,42)*Math.exp(-40*s));
 }
 ```
 
 ### 10.1 开始时间与持续时间
 
-- `duration` 是有限正时长，`begin` 是有限非负的绝对开始时间。数字以秒计，也可写 `.16s` 或 `160ms`。计算插入可返回数值或相同格式的字符串。
-- 省略 `begin` 时沿用当前 `!timeline` 的开始时间，两者均省略时为 0。若时间轴的开始时间不是上述格式，须为声音显式指定 `begin`。事件上显式的值覆盖默认值。时间轴从 1 秒开始时，`begin=200ms` 仍从第 0.2 秒开始。内层时间轴独立设置。时间轴的 `dur` 不截短声音。
+- `!sound [track_id] $ts $wave;` 在时长位置接受[第 2.5 节](#25-时间轴与函数采样)的时间标记数组。读取参数时固定首尾作为绝对起止时间，不继承时间轴的起点，也不能再指定 `begin`。中间标记不会分割声音或重置回调，可在波形函数中用 `ts[i]-ts[0]` 取得局部秒数。
+- 单独指定时长时，`duration` 是有限正时长，`begin` 是有限非负的绝对开始时间。数字以秒计，也可写 `.16s` 或 `160ms`。计算插入可返回数值或相同格式的字符串。
+- 使用单独时长且省略 `begin` 时沿用当前 `!timeline` 的开始时间，两者均省略时为 0。若时间轴的开始时间不是上述格式，须为声音显式指定 `begin`。事件上显式的值覆盖默认值。时间轴从 1 秒开始时，`begin=200ms` 仍从第 0.2 秒开始。内层时间轴独立设置。时间轴的 `dur` 不截短声音。
 - 声音所在的时间轴只允许省略 `repeatCount` 或设为 1，不接受 `repeatDur`、`end`。纯视觉时间轴仍可循环。重复声音用循环生成事件，整件作品可在播放器中循环。
 - 每次执行 `!sound` 产生一个事件，与同批次节点一起提交。`plane` 和带 `uv` 的 `mesh` 的二维子块可发声，三维几何块中不能直接发声。重复的视觉采样时刻、投影、裁剪、贴图三角形和 SVG `use` 都不会再次发声。
 
 ### 10.2 波形采样
 
-令 `Fs=sampleRate`，`Q(x)=floor(x×Fs+0.5)`，以秒为单位分别计算开始帧 `K=Q(begin)` 和长度 `N=Q(duration)`。`N` 至少为 1。事件占用全局帧区间 `[K,K+N)`。开始时间和长度独立取整，相邻事件可能重叠或相隔一帧。
+令 `Fs=sampleRate`，`Q(x)=floor(x×Fs+0.5)`，时间以秒计。事件占用全局帧区间 `[K,K+N)`，长度 `N` 至少为 1。
+
+- 单独指定时长时，`K=Q(begin)`，`N=Q(duration)`。开始时间和长度独立取整，相邻事件可能重叠或相隔一帧。
+- 使用时间标记时，`K=Q(ts[0])`，`N=Q(ts.at(-1))-K`。相邻事件共用同一个端点时恰好衔接。
 
 字段从左到右求值。声明处按 `n=0…N−1` 的顺序调用 `wave(s,n)`，`s=n/Fs` 是片段内的局部秒数。返回有限数或 `[左,右]` 两个有限数，整个事件须保持同一形式。每帧立即复制为有限 float32 值。视觉回调的 `t` 是归一化时间，声音与画面可[共用一张节拍表](../examples/beats.vela)，把 `t` 乘以动画秒数即可得到相应偏移量。
 
-波形函数遵循现有闭包与副作用规则。只输出 SVG 也执行声音采样。更改采样率会改变调用次数，写入外层变量或使用 `Math.random()` 可能影响后面的画面。需要可重复的噪声时可用 `noise(n,seed)`。
+波形函数遵循现有闭包与副作用规则。更改采样率会改变调用次数，写入外层变量或使用 `Math.random()` 可能影响后面的画面。需要可重复的噪声时可用 `noise(n,seed)`。
+
+仅编译画面时，编译器仍按顺序求值并检查声音声明的参数。能够确定采样不会影响后续求值时，跳过波形回调及其采样预算。有可观察的副作用或无法判定时仍按顺序采样。画面编译不混音。完整媒体编译、`check` 和 `steps` 执行所有声音事件并检查采样结果及混音。
 
 ### 10.3 混音
 
@@ -874,7 +883,7 @@ svg "0 0 40 40" {
 
 ### 10.4 MDCT 波形
 
-`mdct(data)` 在调用时读取频谱数据，返回可复用的单声道波形函数。此后修改输入数组不影响返回值。声轨、开始时间和持续时间由 `!sound` 指定。
+`mdct(data)` 在调用时校验并固定频谱数据，返回可复用的单声道波形函数。此后修改输入数组不影响返回值。首次读取有效范围内的波形时执行逆变换并缓存结果，画面中的直接调用也可读取波形。声轨、开始时间和持续时间由 `!sound` 指定。
 
 ```vela
 !vela 0.4;
@@ -980,7 +989,7 @@ named      = identifier [ "as" identifier ] ;
 export     = "export" ( "const" initialized { "," initialized } ";" | function | macro ) ;
 visual     = statement | element | special | macro | space | setting | timeline | sound ;
 sound      = "!sound" [ value ] value value { attribute | spread } ";" ;
-timeline   = "!timeline" { attribute | spread } block ;
+timeline   = "!timeline" [ value ] { attribute | spread } block ;
 space      = "!space3d" block ;
 setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
              { value } { attribute | spread } ";" ;

@@ -13,7 +13,8 @@ from time import perf_counter
 from types import SimpleNamespace
 from weakref import WeakValueDictionary
 
-from .audio import AudioOptions, emit_sound, mix_audio
+from .audio import AudioOptions, audio_summary, emit_sound, mix_audio
+from .audio_dependencies import AudioDependencies
 from .geometry_api import TransformContext
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
@@ -120,6 +121,7 @@ class Compiler(Runtime):
         self.waveforms = WeakValueDictionary()
         self.waveform_ids = count()
         self.audio_options = audio or AudioOptions()
+        self.audio_dependencies = None
         self.audio = None
         self.audio_events = []
         self.audio_event_count = self.audio_sample_count = 0
@@ -300,6 +302,9 @@ class Compiler(Runtime):
         if self.node_count > self.limits.nodes:
             raise self.exceeded(at, "nodes", self.node_count)
 
+    def render_scene(self, scene):
+        return render(self, scene)
+
     def project(self, stmt, env, sink):
         if sink.canvas is None:
             raise VelaError(stmt.at, "!space3d 必须直接位于根 svg 内", "E_3D")
@@ -324,7 +329,7 @@ class Compiler(Runtime):
             # scheduling, track assembly and strict validation exactly once.
             kernel_before = timings["pack"] + timings["kernel"] + timings["unpack"]
             start = perf_counter()
-        nodes = render(self, scene)
+        nodes = self.render_scene(scene)
         if self.strict_svg:
             nodes = list(nodes)
             validate_tree(self, nodes)
@@ -491,10 +496,10 @@ class Compiler(Runtime):
         finally:
             self.initializing_module = False
 
-    def compile(self):
-        return self._run(check=False)
+    def compile(self, *, svg_only=False):
+        return self._run(check=False, svg_only=svg_only)
 
-    def _run(self, check):
+    def _run(self, *, check, svg_only=False):
         # Computation (expressions and function calls) still uses recursion.
         # Only CPython 3.11+ has heap frames for these nested calls.
         previous = sys.getrecursionlimit()
@@ -502,7 +507,7 @@ class Compiler(Runtime):
             sys.setrecursionlimit(max(previous, 8192))
         try:
             with execution(self):
-                return self._compile(check)
+                return self._compile(check, svg_only and self.on_step is None)
         except VelaError as exc:
             self.locate_error(exc)
             # A failed compile has no output manifest. Retain enough information
@@ -511,10 +516,11 @@ class Compiler(Runtime):
                 exc.seed = self.seed
             raise
         finally:
+            self.audio_dependencies = None
             if previous != sys.getrecursionlimit():
                 sys.setrecursionlimit(previous)
 
-    def _compile(self, check):
+    def _compile(self, check, svg_only):
         self.source_bytes = len(self.source.encode("utf-8", "surrogatepass"))
         if self.source_bytes > self.limits.source_bytes:
             raise self.exceeded(0, "source_bytes", self.source_bytes)
@@ -524,6 +530,8 @@ class Compiler(Runtime):
         self.version = parser.version
         self.features = parser.features
         if "audio" in self.features:
+            if svg_only:
+                self.audio_dependencies = AudioDependencies(program)
             self.globals["mdct"] = Cell(Native("mdct"))
             self.globals["noise"] = Cell(Native("noise"))
             self.globals["sampleRate"] = Cell(float(self.audio_options.sample_rate))
@@ -572,7 +580,9 @@ class Compiler(Runtime):
             output = serialize(self.document)
             if len(output) > self.limits.output:
                 raise self.exceeded(len(self.source), "output", len(output))
-            self.audio = mix_audio(self, self.audio_events)
+            audio_summary(self, self.audio_events)
+            if not svg_only:
+                self.audio = mix_audio(self, self.audio_events)
             self.audio_cache.clear()
             self.numeric_cache.clear()
             self.event("document", "", len(self.source))
@@ -653,7 +663,7 @@ class Compiler(Runtime):
 
 
 def compile_svg(source, **options):
-    return Compiler(source, **options).compile()
+    return Compiler(source, **options).compile(svg_only=True)
 
 
 def parse(source, **options):

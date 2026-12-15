@@ -52,9 +52,30 @@ svg "0 0 80 40" { dot(20); dot(60); }
 svg = compile_svg(source, filename="art/main.vela", modules=files)
 ```
 
+## 增量构建
+
+```bash
+python -m vela build examples/audio/beats.vela -O1 --stats
+python -m vela build examples/audio/beats.vela --release
+python -m vela build examples/audio/beats.vela -O1 --no-cache
+python -m vela clean
+```
+
+`build` 以当前目录为工程根，保留入口的相对路径。上例生成 `build/examples/audio/beats.svg` 和 `build/examples/audio/beats.wav`，中间数据保存在 `build/examples/audio/beats/`。无声作品只生成 SVG。工程外的入口附加路径摘要以区分同名文件。
+
+| 选项 | 行为 |
+| --- | --- |
+| `--release` | 成品写入 `release/`，中间数据仍留在 `build/`。默认使用 `-O2 --optimize-2d`，显式 `-O` 可覆盖优化等级。 |
+| `--no-cache` | 全量计算，跳过增量数据的读取和更新。 |
+| `--stats` | 向标准错误输出 JSON，列出各类命中次数、保存次数和对象读写字节数。 |
+
+每次构建都解析源码，按输入复用函数、宏、循环、图形片段、三维投影、MDCT 解码和音频块。无法安全重放的状态会重新计算。依赖随机数的计算可用 `!seed` 或 `--seed` 固定序列。首次构建或大范围修改可能增加耗时。
+
+`clean` 按 `build/` 内的记录删除中间数据和两个目录中未被手动改动的成品。`compile` 和 `export` 保持全量编译。
+
 ## 选择计算后端
 
-`compile`、`export`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
+`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
 
 ```bash
 python -m pip install ./native
@@ -65,7 +86,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 音画导出
 
-0.4 起支持[声音事件](spec.md#10-声音事件)。`compile` 仍只写 SVG，有声音时给出 `W_AUDIO_OMITTED` 提示。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
+0.4 起支持[声音事件](spec.md#10-声音事件)。`compile` 只写 SVG，有声音时给出 `W_AUDIO_OMITTED` 提示。`compile`、`render`、`diff` 跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
 
 | 命令 | 产物 |
 | --- | --- |
@@ -84,7 +105,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 编译器兼容 0.2、0.3 和 0.4 的文件。[三维空间](spec.md#9-三维空间)需要 0.3 或更高版本。默认安装仅需 Python 标准库即可使用全部三维功能。
 
-可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`export`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
+可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
 
 可以直接在 `!space3d` 中绘制。默认相机从 `(0,0,10)` 看向原点，主点居中，竖直视场角为 60°。修改视角时可单独写 `!camera 4 3 8;`。后续块沿用最近的相机和内参，写 `!camera; !intrinsic;` 可恢复默认配置。
 
@@ -106,7 +127,7 @@ python -m vela compile examples/crane-lantern.vela --projection-digits 2 -O1 -o 
 
 三维圆和椭圆通常可以省略 `segments`。完整轮廓可直接生成 SVG 圆或椭圆，部分可见的描边和动画可生成椭圆弧。需要固定多边形外观时可写 `segments=12`。填充面相互遮挡等情况下的处理见[圆和椭圆的投影](spec.md#圆和椭圆的投影)。
 
-`compile`、`export`、`check`、`steps`、`render` 和 `diff` 接受 `--projection-digits N`，范围为 0 至 6，默认 6。Python 接口可用 `compile_svg(source, projection_digits=3)`。它只对输出的三维投影坐标取舍，不降低裁剪和深度计算精度，也不改写普通二维 SVG、描边宽度或作者指定的关键帧时间。消隐后的轮廓可能因舍入而发生变化，自动补充的切换时刻也可能随之改变。低精度可能让极短线段重合或消失。可从 3 位开始比较，在小范围 `viewBox`、精细线条或高倍放大时保留 6 位。
+`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--projection-digits N`，范围为 0 至 6，默认 6。Python 接口可用 `compile_svg(source, projection_digits=3)`。它只对输出的三维投影坐标取舍，不降低裁剪和深度计算精度，也不改写普通二维 SVG、描边宽度或作者指定的关键帧时间。消隐后的轮廓可能因舍入而发生变化，自动补充的切换时刻也可能随之改变。低精度可能让极短线段重合或消失。可从 3 位开始比较，在小范围 `viewBox`、精细线条或高倍放大时保留 6 位。
 
 ### 检查三维动画
 
@@ -132,7 +153,7 @@ python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 
 ## 压缩 SVG 动画
 
-`compile`、`export`、`check`、`steps`、`render` 和 `diff` 可用 `-O` 选择 SVG 输出优化级别。Python 和 C++ 后端共用这一步。要压缩 VELA 源码的 Token 数，见[精确优化](#精确优化)。
+`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 可用 `-O` 选择 SVG 输出优化级别。Python 和 C++ 后端共用这一步。要压缩 VELA 源码的 Token 数，见[精确优化](#精确优化)。
 
 ```bash
 python -m vela compile examples/west-lake.vela --projection-digits 2 -O1 -o lake-compact.svg
@@ -265,7 +286,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 第一条命令自动选择种子，在 `stars.json` 的 `seed` 字段中记录实际值。若编译在取样后失败，错误诊断会给出种子，`--json-errors` 输出也包含 `seed`。将此值传给 `--seed` 可重现这次编译。后两条命令共用种子 42，便于对照输出和快照。使用相同源码、编译器版本、执行环境及选项复现作品。
 
-`compile`、`export`、`check`、`steps`、`render`、`diff` 和 `optimize` 接受 `--seed`，范围为 0 至 9007199254740991 的整数。`optimize` 用同一种子核对原文与紧凑版，保留源码中的随机调用。单独编译优化结果时仍需传入相同的种子。Python 接口 `Compiler`、`compile_media`、`compile_svg`、`parse`、`optimize` 接受同名关键字，例如 `compile_svg(source, seed=42)`。
+`compile`、`export`、`build`、`check`、`steps`、`render`、`diff` 和 `optimize` 接受 `--seed`，范围为 0 至 9007199254740991 的整数。`optimize` 用同一种子核对原文与紧凑版，保留源码中的随机调用。单独编译优化结果时仍需传入相同的种子。Python 接口 `Compiler`、`compile_media`、`compile_svg`、`parse`、`optimize` 接受同名关键字，例如 `compile_svg(source, seed=42)`。
 
 要让源码自行指定随机序列，可在取样前写 `!seed 42;`。这条指令从执行处开始生效，即使传入其他 `--seed` 也会从 42 重新取样。无参数的 `!seed;` 回到初始种子。详见[随机序列](spec.md#54-随机序列)和[湖面倒影示例](../examples/reflection.vela)。
 
@@ -277,13 +298,13 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 多文件编译中，`syntax` 在完成链接后发出。每个库初始化后发出一次 `module` 事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
 
-`compile`、`export`、`check`、`steps`、`render` 和 `diff` 可用 `--manifest 文件名` 保存 JSON 清单。
+`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 可用 `--manifest 文件名` 保存 JSON 清单。
 
 | 字段 | 含义 |
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和 SVG 的摘要、SVG 字节数 |
 | `sources`、`project_sha256` | 多文件项目按首次读取顺序记录入口和依赖的项目内路径及源码摘要，再计算整份列表的摘要。`source_sha256` 只覆盖入口 |
-| `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数 |
+| `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数。仅编译画面时，`skipped_events` 记录跳过的事件数，`sample_calls` 为实际采样数，未采样事件的声道数和未混音的峰值为 `null` |
 | `strict_svg` | 是否启用全局 SVG 语义检查 |
 | `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
 | `budget_used` | 累计步数、估算分配字节数、节点计数、最终 SVG 字节数和声音事件、采样、混音帧数 |
@@ -302,7 +323,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 ## 执行预算
 
-以下限制适用于 `compile`、`export`、`check`、`steps`、`render` 和 `diff`。导出字节数仅在 `export` 写文件时检查。例如，`python -m vela check dots.vela --max-steps 10000` 会在超出步数预算时报 `E_BUDGET`。
+以下限制适用于 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff`。导出字节数在 `export` 或 `build` 写文件时检查。例如，`python -m vela check dots.vela --max-steps 10000` 会在超出步数预算时报 `E_BUDGET`。
 
 | 参数 | 默认上限 |
 | --- | ---: |
@@ -350,6 +371,7 @@ python -m vela compile small.vela -o small.svg
 
 | 调用 | 含义 |
 | --- | --- |
+| `compile_svg(source)` | 返回 SVG 字节，自动跳过可省略的音频计算。`Compiler(source).compile(svg_only=True)` 可同时保留编译清单。传入 `on_step` 时完整执行 |
 | `media = compile_media(source, audio=AudioOptions())` | 音频默认值为 `sample_rate=48000, channels=2, clip="error", tracks=()`。`AudioOptions(tracks=(1, 2))` 只混合 1、2 轨 |
 | `export_assets(media, path)` | 使用 `path` 作为文件名前缀 |
 | `export_wav(media, path, start=0, duration=None)` | 写入 WAV，可选取片段 |

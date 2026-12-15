@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .model import VelaError
+from .time_marks import time_marks
 from .values import DECIMAL, splitmix64
 
 TRACK_COUNT = 256
@@ -60,8 +61,8 @@ class AudioEvent:
     track: int
     start: int
     frames: int
-    channels: int
-    pcm: array
+    channels: int | None
+    pcm: array | None
     calls: tuple
 
 
@@ -134,8 +135,18 @@ def _track_id(vm, value, at):
 def _parameters(vm, stmt, env, timeline):
     positional = []
     begin = None
-    for key, value, at in vm.fields(stmt.args[1], env):
+    marks = None
+    fields = stmt.args[1]
+    duration_index = sum(kind == "arg" for kind, _, _ in fields) - 2
+    for key, value, at in vm.fields(fields, env):
         if key is None:
+            if len(positional) == duration_index and isinstance(value, list):
+                # Freeze before evaluating the waveform or later fields.
+                try:
+                    marks = time_marks(vm, value, at, "E_AUDIO_TIME")
+                except VelaError as exc:
+                    exc.details.update(parameter="duration", sample_rate=vm.audio_options.sample_rate)
+                    raise
             positional.append((value, at))
         elif key.value == "begin" and begin is None:
             begin = (value, at)
@@ -146,6 +157,10 @@ def _parameters(vm, stmt, env, timeline):
     if len(positional) not in (2, 3):
         raise VelaError(stmt.at, "!sound 需要 [声轨编号] 时长 波形函数", "E_SOUND_SYNTAX")
     track = _track_id(vm, *positional[0]) if len(positional) == 3 else 0
+    if marks is not None:
+        if begin is not None:
+            raise VelaError(begin[1], "声音时间标记不能与 begin 同用", "E_AUDIO_TIMING")
+        begin = marks[0], positional[-2][1]
     start = _frame(vm, *begin, "begin") if begin else 0
     if timeline:
         for attr in timeline.defaults:
@@ -160,6 +175,13 @@ def _parameters(vm, stmt, env, timeline):
     (duration, at), (fn, wave_at) = positional[-2:]
     if not vm.is_callable(fn):
         raise VelaError(wave_at, "!sound 的最后一个位置参数需要波形函数", "E_AUDIO_SAMPLE")
+    if marks is not None:
+        frames = _frame(vm, marks[-1], at, "duration") - start
+        if frames <= 0:
+            exc = VelaError(at, "声音时间标记需覆盖至少一个采样帧", "E_AUDIO_TIME")
+            exc.details.update(parameter="duration", sample_rate=vm.audio_options.sample_rate)
+            raise exc
+        return track, start, frames, fn
     return track, start, _frame(vm, duration, at, "duration"), fn
 
 
@@ -218,14 +240,23 @@ def emit_sound(vm, stmt, env, sink):
             raise vm.exceeded(at, "audio_events", index + 1)
         if start + frames > vm.limits.audio_frames:
             raise vm.exceeded(at, "audio_frames", start + frames)
-        if vm.audio_sample_count + frames > vm.limits.audio_samples:
+        skip = vm.audio_dependencies is not None and vm.audio_dependencies.can_skip(stmt, fn)
+        if not skip and vm.audio_sample_count + frames > vm.limits.audio_samples:
             raise vm.exceeded(at, "audio_samples", vm.audio_sample_count + frames)
-        # Reserve up to two float32 channels before any callback can run. Charge
-        # every logical event equally, even if its samples are retrieved from cache.
-        vm.charge(at, size=192 + len(vm.stack) * 8 + frames * 8)
+        # Keep the declaration in its original batch even without a PCM buffer.
+        vm.charge(at, size=192 + len(vm.stack) * 8 + (0 if skip else frames * 8))
         vm.audio_event_count += 1
-        vm.audio_sample_count += frames
-        channels, pcm = _sample(vm, fn, frames, vm.audio_options.sample_rate, at)
+        channels = pcm = None
+        if not skip:
+            vm.audio_sample_count += frames
+            if getattr(vm, "store", None) is not None and not (vm.cancel or vm.on_step):
+                from .incremental.sound import samples
+
+                channels, pcm = samples(vm, fn, frames, vm.audio_options.sample_rate, at, _sample)
+            else:
+                channels, pcm = _sample(vm, fn, frames, vm.audio_options.sample_rate, at)
+            if vm.audio_dependencies is not None:
+                pcm = None
     except VelaError as exc:
         exc.details["event_index"] = index
         if track is not None:
@@ -237,7 +268,7 @@ def emit_sound(vm, stmt, env, sink):
     sink.events.append(event)
     vm.event(
         "sound", "!sound", at, event_index=index, track=track, start_frame=start,
-        frames=frames, channels=channels, calls=event.calls, status="sampled",
+        frames=frames, channels=channels, calls=event.calls, status="skipped" if skip else "sampled",
     )
 
 
@@ -272,16 +303,23 @@ def _mix_charge(vm, event, steps, size=0):
         raise
 
 
-def mix_audio(vm, events):
-    """Sum source float32s in commit order. Only the final binary64 peak matters."""
+def audio_summary(vm, events):
     options = vm.audio_options
-    stats = vm.audio_stats
-    stats.update(
+    vm.audio_stats.update(
         sample_rate=options.sample_rate, channels=options.channels, clip=options.clip,
         tracks=sorted({e.track for e in events}), selected_tracks=list(options.tracks) or None,
         event_count=len(events), sample_calls=vm.audio_sample_count, frames=0,
         pcm_bytes=0, pcm_sha256=None, peak=0.0, clipped_frames=0,
     )
+    if vm.audio_dependencies is not None and events:
+        vm.audio_stats.update(peak=None, clipped_frames=None,
+                              skipped_events=sum(e.channels is None for e in events))
+
+
+def mix_audio(vm, events):
+    """Sum source float32s in commit order. Only the final binary64 peak matters."""
+    options = vm.audio_options
+    stats = vm.audio_stats
     if not events:
         return None
     # All tracks share the full timeline. Selection affects mixing only, never
@@ -304,11 +342,28 @@ def mix_audio(vm, events):
 
     peak, clipped, position = 0.0, 0, 0
     samples = array("f", [0]) * (2 * frames)
+    store = getattr(vm, "store", None) if not (vm.cancel or vm.on_step) else None
+    if store:
+        from .incremental.sound import mix_key
+
     for index in sorted(blocks):
         first = index * _BLOCK
         stop = min(first + _BLOCK, frames)
         # Charge both the binary64 block and the rounded float32 slice.
         _mix_charge(vm, blocks[index][0], 0, 128 + (stop - first) * 24)
+        if store:
+            key = mix_key(options.clip, first, stop, blocks[index])
+            cached = store.product(key)
+            if cached:
+                for event in blocks[index]:
+                    start = max(first, event.start)
+                    _mix_charge(vm, event, min(stop, event.start + event.frames) - start)
+                data, (block_peak, count) = cached
+                samples[2 * first : 2 * stop] = array("f", data)
+                peak = max(peak, block_peak)
+                clipped += count
+                continue
+            previous = clipped
         block = array("d", [0]) * (2 * (stop - first))
         for event in blocks[index]:
             start = max(event.start, first)
@@ -333,7 +388,10 @@ def mix_audio(vm, events):
                     clipped += 1
                     block[i] = max(-1, min(1, block[i]))
                     block[i + 1] = max(-1, min(1, block[i + 1]))
-        samples[2 * first : 2 * stop] = array("f", block)
+        rounded = array("f", block)
+        samples[2 * first : 2 * stop] = rounded
+        if store:
+            store.put(key, "mix", key, rounded.tobytes(), [block_peak, clipped - previous])
     if peak > 1 and options.clip == "error":
         raise _clip_error(blocks[position // (2 * _BLOCK)], position, peak, options.sample_rate)
     if sys.byteorder == "big":

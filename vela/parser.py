@@ -23,8 +23,8 @@ VERSION = "0.5"
 FEATURES = {
     "0.2": frozenset(),
     "0.3": frozenset({"geometry"}),
-    "0.4": frozenset({"geometry", "audio"}),
-    "0.5": frozenset({"geometry", "audio", "modules"}),
+    "0.4": frozenset({"geometry", "audio", "time_marks"}),
+    "0.5": frozenset({"geometry", "audio", "time_marks", "modules"}),
 }
 
 ASSIGN = {

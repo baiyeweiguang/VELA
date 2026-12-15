@@ -1,6 +1,6 @@
 # VELA 0.5 · Spectral audio
 
-Use `mdct(data)` when you have grouped spectra. Decode once and reuse the returned mono function with `!sound`. It reads local seconds and snapshots its input at construction.
+Use `mdct(data)` when you have grouped spectra. It snapshots the spectra immediately and caches the inverse transform on first use. Reuse the returned mono function with `!sound` or call it with local seconds.
 
 ```vela
 !vela 0.5;
