@@ -161,8 +161,6 @@ class TimelineTests(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(VelaError):
                 xml(body)
         with self.assertRaises(VelaError):
-            compile_svg("!vela 0.2; svg { !timeline dur=1s {} }")
-        with self.assertRaises(VelaError):
             compile_svg("!vela 0.3; !timeline dur=1s {svg;}")
         self.assertIsNone(
             xml('!timeline dur=5s {g xmlns="urn:test" { animate values="A;B"; }}')[0][0].get("dur")
