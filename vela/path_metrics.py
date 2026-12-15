@@ -128,6 +128,7 @@ class Path2D:
     def __init__(self, vm, d: str, at: int):
         if not isinstance(d, str):
             raise VelaError(at, "Path2D 需要 SVG 路径字符串", "E_TYPE")
+        self.source = d
         vm.charge(at, 1 + len(d) // 8, 256)
         self._first = None
         self._lengths = [0.0]

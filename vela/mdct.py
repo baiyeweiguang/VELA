@@ -351,7 +351,12 @@ def prepare(vm, data, at):
         if x < 0 or x >= end:
             return 0.0
         if blocks is None:
-            blocks = decode(runtime, spectra, hop, at)
+            if getattr(runtime, "store", None) is not None and not (runtime.cancel or runtime.on_step):
+                from .incremental.sound import inverse
+
+                blocks = inverse(runtime, spectra, hop, at, decode)
+            else:
+                blocks = decode(runtime, spectra, hop, at)
         i = int(x)
         block, offset = divmod(i, hop)
         row = blocks.get(block)

@@ -87,12 +87,17 @@ def arguments(argv):
     cli = argparse.ArgumentParser(prog="vela", description=f"VELA {VERSION} → SVG / WAV / HTML")
     cli.add_argument("--version", action="version", version=f"VELA {VERSION}")
     commands = cli.add_subparsers(dest="command", required=True)
-    builds = ("compile", "check", "steps", "render", "diff", "export")
+    commands.add_parser("clean", help="清理本工程的 VELA 构建产物")
+    builds = ("build", "compile", "check", "steps", "render", "diff", "export")
     for name in (*builds, "import-svg", "fmt", "optimize"):
         p = commands.add_parser(name)
         p.add_argument("input", nargs="?", default="-")
         p.add_argument("--json-errors", action="store_true")
-        if name not in ("check", "steps"):
+        if name == "build":
+            p.add_argument("--release", action="store_true", help="默认使用 -O2 优化并输出到 release/")
+            p.add_argument("--no-cache", action="store_true", help="全量构建，跳过增量数据的读写")
+            p.add_argument("--stats", action="store_true", help="向标准错误输出增量统计 JSON")
+        if name not in ("check", "steps", "build"):
             p.add_argument("-o", "--output", required=name == "export")
         if name == "export":
             p.add_argument("--format", choices=("assets", "wav", "html"),
@@ -115,7 +120,8 @@ def arguments(argv):
                 "--projection-digits", type=int, choices=range(7), default=6,
                 help="三维投影坐标保留的小数位数，默认 6",
             )
-            p.add_argument("-O", "--optimization", type=int, choices=(0, 1, 2), default=0,
+            p.add_argument("-O", "--optimization", type=int, choices=(0, 1, 2),
+                           default=None if name == "build" else 0,
                            help="0 保留原输出，1 紧凑编码，2 自适应插值。1 和 2 加速纯数值声音")
             p.add_argument("--visual-error", type=float,
                            help="-O2 投影顶点拟合阈值，单位为画布坐标，默认 0.15")
@@ -184,6 +190,20 @@ def arguments(argv):
     if args.command == "diff" and len(args.time) != (1 if args.against else 2):
         cli.error("diff 需要 --time T1 T2，或 --time T --against 参考.png")
     outputs = [getattr(args, "output", None)]
+    if args.command == "build":
+        from .incremental.project import paths
+
+        if args.input == "-":
+            cli.error("build 需要 .vela 文件路径")
+        if args.optimization is None:
+            args.optimization = 2 if args.release else 0
+        if args.release and args.optimization:
+            args.optimize_2d = True
+        try:
+            args.output, args.directory = paths(args.input, args.release)
+        except ValueError as exc:
+            cli.error(str(exc))
+        outputs = [str(args.output) + ext for ext in (".svg", ".wav")]
     if args.command == "export":
         if args.output == "-":
             cli.error("export 需要输出文件路径")
@@ -248,8 +268,17 @@ def build(args, text, filename):
             event["snapshot"] = str(path)
         print(json.dumps(event, ensure_ascii=False), flush=True)
 
-    vm = Compiler(
-        text,
+    compiler, extra = Compiler, {}
+    if args.command == "build":
+        from .incremental.project import check_paths
+
+        check_paths(args.output, args.directory, args.manifest)
+        if not args.no_cache:
+            from .incremental import IncrementalCompiler
+
+            compiler, extra = IncrementalCompiler, {"directory": args.directory}
+    vm = compiler(
+        text, **extra,
         strict_refs=args.strict_refs,
         strict_svg=args.strict_svg,
         projection_digits=args.projection_digits,
@@ -267,7 +296,7 @@ def build(args, text, filename):
     output = vm.compile(svg_only=args.command in ("compile", "render", "diff"))
     for warning in vm.warnings:
         report(warning, text, filename, "warning", args.json_errors)
-    if args.command == "export":
+    if args.command in ("export", "build"):
         from .export import export_files
 
         media = compiled_media(vm, output)
@@ -275,11 +304,21 @@ def build(args, text, filename):
             from .bench import provenance
 
             media.manifest.update({**provenance(), **media.manifest, "source": filename})
-        export_files(
-            media, args.format, args.output, start=args.start, duration=args.duration,
+        store = getattr(vm, "store", None)
+        result = export_files(
+            media, getattr(args, "format", "assets"), args.output, store=store,
+            start=getattr(args, "start", 0), duration=getattr(args, "duration", None),
             manifest_path=None if args.manifest == "-" else args.manifest,
             manifest_stream=sys.stdout.buffer if args.manifest == "-" else None,
         )
+        if args.command == "build":
+            from .incremental.project import record
+
+            record(args.output, args.directory, result)
+            if store:
+                store.commit()
+            if args.stats:
+                print(json.dumps(dict(store.stats) if store else {"disabled": True}), file=sys.stderr)
         return
     elif args.command == "compile" and vm.audio_events:
         warning = VelaError(vm.audio_events[0].at, "SVG 只包含画面，音画作品请使用 vela export",
@@ -342,6 +381,11 @@ def main(argv=None):
     args = arguments(argv)
     filename, text = "<stdin>", ""
     try:
+        if args.command == "clean":
+            from .incremental.project import clean
+
+            clean()
+            return 0
         if args.command == "bench":
             from .bench import run
 
