@@ -67,8 +67,9 @@ public:
 
     [[nodiscard]] std::vector<const Face*> candidates(const Bounds& box) const;
     [[nodiscard]] std::vector<Polygon> surface(const Face& face, SourceId at, Trace* trace) const;
-    struct Segment { Vec a, b; std::int64_t left, right; };
-    [[nodiscard]] std::vector<Segment> edge(const Vec& a, const Vec& b, SourceId at, bool trace) const;
+    struct Segment { Vec a, b; std::int64_t left, right; bool hidden; };
+    [[nodiscard]] std::vector<Segment> edge(const Vec& a, const Vec& b, SourceId at, bool trace,
+                                            bool include_hidden) const;
     [[nodiscard]] bool visible(const Vec& p, SourceId at) const;
 
 private:

@@ -11,7 +11,7 @@ from ..matrix import Matrix
 from ..parser import Block, Expr
 from ..path_metrics import Path2D
 from ..runtime import Closure
-from ..stdlib import Native
+from ..stdlib import Native, is_curve
 from ..values import UNDEFINED, UNSET
 from .store import fingerprint
 
@@ -141,6 +141,10 @@ class Snapshot:
             return ["path", value.source]
         if isinstance(value, Matrix):
             return ["matrix", value.values]
+        if is_curve(self.vm, value):
+            from ..std3d import REVISION
+
+            return ["curve", REVISION, value._snapshot()]
         if isinstance(value, Closure):
             code, positions, names = self.vm.syntax.describe(value.body, value.params)
             for at in positions:

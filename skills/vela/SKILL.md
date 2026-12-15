@@ -12,16 +12,14 @@ Read [Core](references/core.md) once for SVG syntax, compile-time JavaScript and
 | Sharing code across .vela files | [Modules](references/modules.md) |
 | Keyframes, timelines, sampled transforms | [Motion](references/motion.md) |
 | Matrix operations, points along a path | [Geometry](references/geometry.md) |
-| 3D meshes, cameras, lighting, occlusion | [3D](references/space3d.md) |
-| Basic solids, extrusions, lathe, loft, sweep, parametric surfaces, vectors, explicit projection | [3D](references/space3d.md) and [Modeling](references/modeling.md) |
-| Projected SVG artwork, UV mapping, visibility clips | [3D](references/space3d.md) and [Surfaces](references/surfaces.md) |
+| 3D scenes | [3D](references/space3d.md) |
 | Sound synthesis, tracks, audiovisual export | [Audio](references/audio.md) |
 | Decoding grouped spectral data | [Audio](references/audio.md) and [MDCT](references/mdct.md) |
 
 ## Write and verify
 
 1. Start new files with `!vela 0.5;`. Keep existing version declarations when editing. Emit one `svg` root in the entry file.
-2. Choose a `viewBox`, draw back to front in 2D and group mutually occluding objects in one `!space3d` block. Use loops for repeated shapes and macros for reusable components.
+2. Choose a `viewBox` and draw 2D elements from back to front. Use loops for repeated shapes and macros for reusable components.
 3. If the VELA CLI is available and the task permits it, check and compile using the actual filenames. Fix the first diagnostic and recheck. For sound use the export commands in [Audio](references/audio.md).
 
    ```sh

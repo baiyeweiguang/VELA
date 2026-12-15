@@ -25,6 +25,7 @@ from .geometry import (
 )
 from .matrix import Matrix
 from .model import VelaError
+from .render_options import bind_options, lights, require_renderer
 from .rotation import sincos
 from .spatial_motion import (
     ColorTrack,
@@ -49,7 +50,7 @@ HEADER_GROUPS = {
     "!orbit": ("orbit", "dur", "samples", "keyTimes", "repeatCount"),
     "!camera": ("eye", "target", "up", "near", "far"),
     "!intrinsic": ("mode", "fx", "fy", "cx", "cy"),
-    "!light": ("light", "ambient"),
+    "!light": ("light", "ambient", "lights"),
 }
 HEADER_FIELDS = {key: group for group, keys in HEADER_GROUPS.items() for key in keys}
 
@@ -141,6 +142,14 @@ class Shape:
     motion_group: object | None = None
     scopes: tuple = ()
 
+    groups: list[int] | None = None
+    materials: tuple | None = None
+    contours: tuple = ()
+    crease_angle: float = 30.0
+    hidden_style: dict | None = None
+    shadow: bool = False
+    receiver: bool = False
+
     def samples(self, vm):
         """Materialize the fallback perimeter only if some view needs it."""
         if self.oval and not self.vertices:
@@ -220,6 +229,7 @@ class Scene:
         self.default_lens = Lens(focal, focal, x + width / 2, y + height / 2, False)
         self.lens = lens or self.default_lens
         self.light = None
+        self.sources = self.source_tracks = None
         self.orbit = None
         self.timeline = timeline
         self.dynamic = False
@@ -228,6 +238,7 @@ class Scene:
         self.seen = set()
         self.started = False
         self.shapes = []
+        self.mesh_cache = None
 
     def pose(self, i):
         camera = self.cameras[i] if self.cameras else self.camera
@@ -273,6 +284,20 @@ class Scene:
         if name in self.seen:
             raise invalid(at, f"同一 !space3d 重复声明 {name}")
         self.seen.add(name)
+        if name == "!light" and "lights" in attrs:
+            require_renderer(self, at, "lights")
+            value = attrs.pop("lights")
+            if attrs or args:
+                raise invalid(at, "lights 不能与单个方向光或 ambient 同时指定")
+            if vm.is_callable(value):
+                call = self.bind_track(vm, value, at)
+                self.source_tracks = sample_track(
+                    vm, self, at, "lights", lambda i, args: lights(vm, self, call(args), at)
+                )
+                self.sources = self.source_tracks[0]
+            else:
+                self.sources = lights(vm, self, value, at)
+            return
         callbacks = [v for v in (*args, *attrs.values()) if vm.is_callable(v)]
         if callbacks and name == "!orbit":
             raise invalid(at, "!orbit 接受固定角度，任意轨迹请使用 !camera 函数")
@@ -583,12 +608,18 @@ class SpaceContext:
             shape.oval = native.oval_axes(vm, at, values, matrix) if native else oval_axes(values, matrix, at)
             faces, paths = [OVAL_RING], [OVAL_RING + (0,)]
         elif native:
-            vertices, faces, paths = native.geometry(vm, at, kind, values, attrs, matrix)
+            if kind == "mesh" and vm.cancel is None:
+                if self.scene.mesh_cache is None:
+                    self.scene.mesh_cache = native.MeshCache()
+                vertices, faces, paths = self.scene.mesh_cache.collect(vm, at, values, attrs, matrix)
+            else:
+                vertices, faces, paths = native.geometry(vm, at, kind, values, attrs, matrix)
             shape.vertices = vertices
         else:
             vertices, faces, paths = geometry(kind, values, attrs, vm, at)
             vm.charge(at, len(vertices), len(vertices) * 112)
             shape.vertices = [apply(matrix, v, at) for v in vertices]
+        bind_options(vm, self.scene, shape, attrs, faces, textured, mode)
         if textured:
             from .panels import collect, triangles
 
@@ -617,7 +648,7 @@ class SpaceContext:
             style["fill"] = "none"
         if kind in ("line", "polyline") or kind == "mesh" and style.get("fill") == "none":
             style.setdefault("stroke", "currentColor")
-        if style.get("stroke", "none") != "none":
+        if style.get("stroke", "none") != "none" or shape.hidden_style is not None:
             shape.paths = paths
         if faces and mode != "wireframe" and (kind == "mesh" or style.get("fill") != "none"):
             if "opacity" in style and scalar(style["opacity"], at) != 1:

@@ -123,7 +123,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 编译三维图形
 
-纯 Python 环境可以使用[三维空间](spec.md#9-三维空间)的全部基础图元，包括用顶点和面数组定义的 `mesh`，也可以调用 `camera.project`。
+纯 Python 环境可以使用[三维空间](spec.md#9-三维空间)的全部基础图元，包括用顶点和面数组定义的 `mesh`，也可以调用 `camera.project`。使用[多光源、材质、阴影、轮廓或隐藏线样式](spec.md#94-网格消隐和光照)时，请安装 `./native` 并使用 `--3d-backend auto` 或 `--3d-backend cpp`。这些属性无需额外导入。
 
 下面的单文件示例使用 `std:3d` 拉伸一个带孔的轮廓，沿外框、孔边和侧棱描线。将源码保存为 `frame.vela`。
 

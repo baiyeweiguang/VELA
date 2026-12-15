@@ -11,7 +11,7 @@ from time import perf_counter
 from .model import VelaError
 
 MODULE = "_vela_native3d"
-API_VERSION = 6
+API_VERSION = 7
 BACKENDS = ("auto", "python", "cpp")
 
 
@@ -42,7 +42,7 @@ def load_backend(requested, at, *, action="无法加载 C++ 三维后端"):
             )
         info = module.build_info()
         functions = (
-            "render_scene", "model", "geometry", "oval_axes", "painted_faces",
+            "render_scene", "shadow_paths", "Curve", "MeshCache", "model", "geometry", "oval_axes", "painted_faces",
             "transform_value", "compose", "panel_uv", "panel_triangles", "panel_tiles",
             "direction", "check_camera", "mix", "orbit_camera", "assembly_links", "face_islands",
         )
@@ -82,6 +82,11 @@ def pack(scene):
                 any("url(" in shape.style.get(k, "") for k in ("fill", "stroke")),
             )
         )
+        if shape.contours or shape.hidden_style is not None:
+            shapes[-1] += (
+                (shape.contours, shape.crease_angle, shape.groups,
+                 shape.hidden_style is not None, shape.panel is not None),
+            )
     camera, lens, orbit = scene.camera, scene.lens, scene.orbit
     motion = None
     if orbit:
@@ -174,7 +179,14 @@ def sample_native(module, vm, scene, timings):
             key = i, kind, "" if color is None else paints[color]
             frame[key] = value
             if trace:
-                frame.sources[key] = list(map(tuple, trace))
+                if kind == "surface" and scene.shapes[i].receiver:
+                    # A planar receiver has a single face. The order and count
+                    # of temporary pieces after each clip can vary as an edge
+                    # crosses a seam. Keep the actual occluding face identities.
+                    # The scheduler also checks path order and midpoint error.
+                    frame.sources[key] = frozenset((f, tag, src) for f, tag, src, _ in trace)
+                else:
+                    frame.sources[key] = list(map(tuple, trace))
         frames.append(frame)
     if timings:
         timings["pack"] += result["pack"] + (packed - start)

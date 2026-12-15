@@ -115,6 +115,7 @@ STATIC = {
     "Array.from",
     "Array.isArray",
 }
+CURVE_METHODS = {"getLength", "getPointAt", "getTangentAt", "getFrameAt", "getSpacedPoints"}
 METHODS = {
     name: Native(name)
     for name in MATH
@@ -125,6 +126,7 @@ METHODS = {
     | STATIC
     | geometry_api.MATRIX_METHODS
     | geometry_api.PATH_METHODS
+    | CURVE_METHODS
     | {"random", "isFinite", "isInteger", "toFixed", "toString", "next"}
 }
 INDEX = re.compile(r"(?:0|[1-9][0-9]*)")
@@ -138,6 +140,11 @@ def index_of(key):
 
 def nullish(value):
     return value is None or value is UNDEFINED
+
+
+def is_curve(vm, value):
+    module = getattr(getattr(vm, "backend3d", None), "stdlib", None)
+    return module is not None and isinstance(value, module.Curve)
 
 
 def identity(value):
@@ -202,6 +209,8 @@ class Library:
             return METHODS[key]
         if isinstance(value, Matrix) and key in geometry_api.MATRIX_METHODS:
             return METHODS[key]
+        if key in CURVE_METHODS and is_curve(self, value):
+            return METHODS[key]
         if isinstance(value, Path2D) and key in geometry_api.PATH_METHODS:
             return METHODS[key]
         return UNSET
@@ -217,6 +226,10 @@ class Library:
             return geometry_api.current_matrix(self, name == "getLocalMatrix", args, at)
         if isinstance(receiver, Matrix) and name in geometry_api.MATRIX_METHODS:
             return geometry_api.matrix_method(self, receiver, name, args, at)
+        if name in CURVE_METHODS:
+            if not is_curve(self, receiver):
+                raise VelaError(at, f"{name} 需要三维曲线接收者", "E_TYPE")
+            return receiver._evaluate(self, at, name, args)
         if isinstance(receiver, Path2D):
             if name == "getTotalLength":
                 if args:

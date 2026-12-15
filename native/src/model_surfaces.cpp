@@ -1,4 +1,4 @@
-#include "vela3d/model.hpp"
+#include "vela3d/model_frames.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -217,13 +217,6 @@ bool close_ring(Context &ctx, Points &points) {
     return true;
 }
 
-Vec transport(Context &ctx, Vec x, const Vec &a, const Vec &b) {
-    const double denom = 1 + dot(a, b);
-    if (denom < 1e-12) ctx.error("sweep 相邻路径方向不能相反");
-    x = sub(x, mul(add(a, b), dot(x, b) / denom));
-    return ctx.unit(cross(b, cross(x, b)));
-}
-
 // Parallel-transport the profile axes. Distribute residual twist over the
 // length of a closed path so the final ring joins the first without a seam.
 Polygon sweep_points(Context &ctx, const Polygon &path, bool closed, const Profile &profile) {
@@ -249,17 +242,13 @@ Polygon sweep_points(Context &ctx, const Polygon &path, bool closed, const Profi
         }
     }
     const auto &first = tangents.front();
-    const Vec axis = std::min({Vec{1, 0, 0}, Vec{0, 1, 0}, Vec{0, 0, 1}},
-        [&](const Vec &a, const Vec &b) {
-            return std::abs(dot(a, first)) < std::abs(dot(b, first));
-        });
-    axes[0] = ctx.unit(cross(first, cross(axis, first)));
+    axes[0] = first_axis(ctx, first);
     for (size_t i = 1; i < n; ++i) {
-        axes[i] = transport(ctx, axes[i - 1], tangents[i - 1], tangents[i]);
+        axes[i] = transport_axis(ctx, axes[i - 1], tangents[i - 1], tangents[i]);
     }
     double twist = 0, distance = 0;
     if (closed) {
-        const Vec end = transport(ctx, axes.back(), tangents.back(), first);
+        const Vec end = transport_axis(ctx, axes.back(), tangents.back(), first);
         twist = std::atan2(dot(first, cross(end, axes[0])), dot(end, axes[0])) / total.value();
     }
 
@@ -267,11 +256,7 @@ Polygon sweep_points(Context &ctx, const Polygon &path, bool closed, const Profi
     points.reserve(n * profile.size());
     for (size_t i = 0; i < n; ++i) {
         if (i) distance += lengths[i - 1];
-        Vec x = axes[i];
-        if (twist != 0) {
-            const auto [s, c] = trig(twist * distance);
-            x = add(mul(x, c), mul(cross(tangents[i], x), s));
-        }
+        const Vec x = twist_axis(axes[i], tangents[i], twist * distance);
         const Vec y = cross(tangents[i], x);
         for (auto [u, v] : profile) {
             const Vec point = add(path[i], add(mul(x, u), mul(y, v)));
@@ -286,7 +271,8 @@ Polygon sweep_points(Context &ctx, const Polygon &path, bool closed, const Profi
 
 py::dict sweep(Context &ctx, py::list args) {
     ctx.arity(args, "sweep", 2, 3);
-    auto path = read_points<3>(ctx, args[1]);
+    auto samples = curve_path(ctx, args[1]);
+    auto path = samples ? std::move(*samples) : read_points<3>(ctx, args[1]);
     const bool closed = close_ring(ctx, path);
     Profile profile;
     bool flip = false;

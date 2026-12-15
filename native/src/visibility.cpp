@@ -352,7 +352,7 @@ std::vector<Polygon> Visibility::surface(const Face& face, SourceId at, Trace* t
 }
 
 std::vector<Visibility::Segment> Visibility::edge(const Vec& a, const Vec& b, SourceId at,
-                                                   bool trace) const {
+                                                   bool trace, bool include_hidden) const {
     std::unordered_map<double, std::int64_t> owners;
     std::vector<Interval> hidden;
     const bool complete = tree_.visit(bounds(std::array{a, b}), at, [&](std::size_t i) {
@@ -368,14 +368,31 @@ std::vector<Visibility::Segment> Visibility::edge(const Vec& a, const Vec& b, So
         }
         return true;
     });
-    if (!complete) return {};
+    // Compute both channels from one union. Only occluders inside the view
+    // count as hidden; clipping at the frustum never creates a dashed edge.
     std::vector<Segment> result;
-    for (auto [lo, hi] : uncovered(std::move(hidden), 1, &budget, at)) {
-        budget.poll(at);
+    auto emit = [&](double lo, double hi, bool concealed) {
+        if (concealed) budget.charge(at, 1, 96);
         result.push_back({lerp(a, b, lo), lerp(a, b, hi),
                           trace && lo != 0 ? owners.at(lo) : -2,
-                          trace && hi != 1 ? owners.at(hi) : -2});
+                          trace && hi != 1 ? owners.at(hi) : -2, concealed});
+    };
+    double cursor = 0;
+    if (complete) {
+        for (auto [lo, hi] : uncovered(std::move(hidden), 1, &budget, at)) {
+            budget.poll(at);
+            // Adjacent faces can disagree on a shared intersection by a
+            // few ulps. A zero-length visible gap must not restart a dash
+            // pattern or change the number of hidden subpaths every frame.
+            if (include_hidden && lo > 0 && hi < 1 &&
+                (hi - lo) * std::max(std::abs(a[0] - b[0]), std::abs(a[1] - b[1])) <= 1e-10)
+                continue;
+            if (include_hidden && cursor < lo) emit(cursor, lo, true);
+            emit(lo, hi, false);
+            cursor = hi;
+        }
     }
+    if (include_hidden && cursor < 1) emit(cursor, 1, true);
     return result;
 }
 

@@ -75,11 +75,13 @@ def scene_inputs(vm, scene):
         shapes.append([source(shape), shape.kind, shape.style, shape.vertices, faces,
                        shape.paths, shape.label, shape.oval, shape.simple_stroke,
                        track(shape.motion), shape.clip_id, group(shape.motion_group), panel,
-                       [group(x) for x in shape.scopes]])
+                       [group(x) for x in shape.scopes], shape.groups, shape.materials,
+                       shape.contours, shape.crease_angle, shape.hidden_style, shape.shadow,
+                       shape.receiver, vm.panel_count if shape.receiver else None])
     if scene.orbit:
         anchors.add(scene.orbit.at)
     key = [scene.viewport, source(scene.camera), props(scene.camera), props(scene.lens),
-           scene.light, props(scene.orbit), scene.dynamic, scene.lights,
+           scene.light, props(scene.orbit), scene.dynamic, scene.lights, scene.sources, scene.source_tracks,
            [props(c) for c in scene.cameras or ()], [props(l) for l in scene.lenses or ()],
            shapes, tracks, [anchors.index(at) for at in anchors.positions]]
     return fingerprint(key), anchors

@@ -36,6 +36,12 @@ struct Orbit {
 };
 struct Oval { Vec center, a, b; };
 enum class Kind { line, polyline, polygon, mesh, rect, circle, ellipse, point, text };
+struct Contours {
+    bool silhouette{}, crease{}, material{}, border{}, hidden{}, textured{};
+    double crease_cosine{};
+    Strip groups;
+    bool filter() const { return silhouette || crease || material || border; }
+};
 struct Shape {
     SourceId at;
     Kind kind;
@@ -44,6 +50,7 @@ struct Shape {
     std::vector<Strip> paths;
     std::optional<Oval> oval;
     bool simple_stroke, round_cap, paint_server;
+    Contours contours;
 };
 using Matrix = std::array<Vec, 4>;
 struct Motion {
@@ -70,7 +77,7 @@ struct Line { std::string a, b; };
 using Attributes = std::vector<std::pair<std::string, std::string>>;
 struct Anchor { std::string x, y; };
 using Payload = std::variant<std::string, Line, Attributes, Anchor>;
-enum class Channel { surface, stroke, anchor };
+enum class Channel { surface, hidden, stroke, anchor };
 // Stable input face/edge provenance, independent of compacted frame indices.
 using Trace = std::vector<std::array<std::int64_t, 4>>;
 struct Entry {

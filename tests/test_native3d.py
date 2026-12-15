@@ -63,6 +63,7 @@ class BackendSelectionTests(unittest.TestCase):
             {"return_value": SimpleNamespace(API_VERSION=3)},
             {"return_value": SimpleNamespace(API_VERSION=4)},
             {"return_value": SimpleNamespace(API_VERSION=5)},
+            {"return_value": SimpleNamespace(API_VERSION=6)},
         ):
             with (
                 self.subTest(problem=problem),

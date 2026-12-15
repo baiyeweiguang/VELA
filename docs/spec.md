@@ -611,6 +611,7 @@ svg "0 0 400 180" {
 | `eye target up near far` | `!camera` 的同名字段 |
 | `mode fx fy cx cy` | `!intrinsic` 的同名字段 |
 | `light ambient` | `!light direction=… ambient=…`，`light` 为从表面指向光源的向量 |
+| `lights` | `!light lights=…;`，使用第 9.4 节的光源数组，与 `light`、`ambient` 互斥 |
 | `orbit dur samples keyTimes repeatCount` | `!orbit angle=…` 及其计时字段，`orbit` 为角度。只写计时字段时角度为 0 |
 
 块头表达式在外层作用域按书写顺序各求值一次，随后按环绕、相机、内参、光照的顺序应用各组配置。这样先确定采样时刻，再调用各组的动态字段。同组回调按字段出现的顺序求值。未声明的组沿用原有继承和缺省规则。块内的空指令仍可用于重置继承的相机或内参。
@@ -714,12 +715,61 @@ svg "0 0 300 240" {
 | `mesh` 模式 | 可见结果 |
 | --- | --- |
 | `mode=solid`，默认 | 绘制可见填充和显式描边。无贴图时面默认黑色。`fill=none` 时保留遮挡，按消隐线框绘制 |
-| `mode=hidden` | 隐去填色，保留遮挡。只绘制可见边，默认 `stroke=currentColor` |
+| `mode=hidden` | 隐去填色，保留遮挡。默认只绘制可见边，`stroke=currentColor` |
 | `mode=wireframe` | 忽略该网格的面，仅绘制边。边仍可被同一块的其他遮挡面遮住 |
 
-`rect`、`polygon`、`circle` 和 `ellipse` 设 `fill=none` 时只绘制轮廓，不遮挡其他图元。遮挡面按双面不透明处理，不支持半透明混合。样式表、渐变透明度和后续脚本不参与编译期深度计算。方向光仅作用于 `#rgb` 或 `#rrggbb` 填色的面。按变换后的顶点绕序求单位法线 N，光源方向归一化为 L，每个 RGB 分量乘以 `ambient + (1 − ambient)·max(0, N·L)` 后舍入。反向绕序改变亮度，不会剔除该面。
+`rect`、`polygon`、`circle` 和 `ellipse` 设 `fill=none` 时只绘制轮廓，不遮挡其他图元。遮挡面按双面不透明处理，不支持半透明混合。样式表、渐变透明度和后续脚本不参与编译期深度计算。单方向光 `!light` 要求底色为 `#rgb` 或 `#rrggbb`。按变换后的顶点绕序求单位法线 N，光源方向归一化为 L，每个 RGB 分量乘以 `ambient + (1 − ambient)·max(0, N·L)` 后舍入。反向绕序改变亮度，不会剔除该面。
 
-消隐按投影重叠区逐段、逐面计算。透视使用 `1/D`，正交使用 `−D`，数值越大越靠前。两者均可在投影面内线性插值。相交处切分并移除隐藏片段，共面重合区域中后写的面优先。切分产生的辅助边不描线。同一图元的同色填充可合并公共边，贴图三角形保留各自的映射。先输出可见填充，再输出可见线条，最后输出锚点未被遮挡的标记和文字。线条按中心线消隐，文字和标记按锚点整体判断。不同空间块之间仅按二维绘制顺序合成。
+消隐按投影重叠区逐段、逐面计算。透视使用 `1/D`，正交使用 `−D`，数值越大越靠前。两者均可在投影面内线性插值。相交处切分并移除隐藏片段，共面重合区域中后写的面优先。切分产生的辅助边不描线。同一图元的同色填充可合并公共边，贴图三角形保留各自的映射。填充和阴影之后依次绘制隐藏线、可见线、锚点未被遮挡的标记和文字。线条按中心线消隐，文字和标记按锚点整体判断。不同空间块之间仅按二维绘制顺序合成。
+
+#### 轮廓与隐藏线
+
+`contours`、`creaseAngle`、`hiddenStyle` 仅用于 `solid` 或 `hidden` 网格。它们和下文的 `lights`、材质、平面阴影均需 [C++ 三维渲染器](native-3d.md#安装与检查)，无需导入标准库。
+
+`contours` 在可描边范围内取以下类别的并集。接受空白分隔的非空字符串或字符串数组，如 `contours="silhouette crease"`。省略时保留全部候选边。网格贴图允许在接缝两侧复制顶点，分类时位置完全相同的顶点视作同一点，贴图坐标仍各自独立。
+
+| 类别 | 选中的边 |
+| --- | --- |
+| `border` | 只属于一个面的开放边界 |
+| `silhouette` | 开放边界，以及相邻面投影到边的同一侧形成的视轮廓，随视角变化 |
+| `crease` | 相邻面之间的折角达到 `creaseAngle` 的棱边。共面且无折角的边不选。阈值默认 30°，范围为 0 至 180 度，仅可与 `crease` 一起指定 |
+| `material` | 相邻面 `groups` 索引不同的边。光照造成的色差不产生材质边界 |
+
+指定 `hiddenStyle` 时，额外绘制候选边被遮挡的部分。例如 `hiddenStyle=$({stroke:"#678","stroke-dasharray":[3,2],"stroke-opacity":.4})`。对象字段覆盖原描边样式，可用 `stroke`、`stroke-width`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`stroke-linecap`、`stroke-linejoin`、`opacity`、`class`、`color`、`vector-effect`。启用轮廓或隐藏线时，未指定的 `stroke` 默认为 `currentColor`。
+
+#### 光源、材质与阴影
+
+`lights` 接受光源对象数组，也可用函数逐帧返回整个数组。每个对象必须指定 `type`，可选 `color`（默认 `"#fff"`）和非负 `intensity`（默认 1）。光源和材质颜色使用 `#rgb` 或 `#rrggbb`。
+
+| `type` | 专用字段与效果 |
+| --- | --- |
+| `"ambient"` | 均匀照亮所有朝向的面 |
+| `"directional"` | `direction` 为指向光源的非零世界方向 |
+| `"point"` | `position` 为世界坐标。距离为 d 时强度乘以 `max(1,d)` 的 `−decay` 次方。`decay` 非负，默认 0。与面中心重合时跳过该光源 |
+
+有填充的面可指定 `material`。材质可以是颜色字符串或对象。`fill` 默认为图元底色。`specular` 指定高光色，也可用 0 到 1 的白色高光强度，默认 0。`shininess` 是正的高光指数，默认 32。`emissive` 指定自发光色，默认黑色。
+
+逐面按变换后的法线着色，面中心取顶点均值，解析圆和椭圆取圆心。各光源的环境光、漫反射和高光按 RGB 分量累加。受光且朝向相机的面用半角向量 H（指向光源和相机的两个单位向量之和归一化）计算高光，强度因子为 `max(0,N·H)` 的 `shininess` 次方。最后加上自发光并限制到 0 至 255。省略光照时保留底色并加上自发光。显式 `lights=$([])` 时只有自发光。
+
+`mesh` 可用非空数组 `materials` 代替 `material`。单个材质适用于所有面。多个材质按 `groups` 选择，省略 `groups` 时须按面序逐面提供。`groups` 数组与 `faces` 等长，每项是从 0 开始的非负安全整数（最大 2⁵³−1），选择多个材质时不能越界。贴图拆分的三角形继承原面的组号。
+
+`castShadow` 和 `receiveShadow` 接受布尔值，默认均为 `false`。`castShadow=true` 让遮挡面投下阴影。`receiveShadow=true` 的接收面必须是有填充的 `rect`、`polygon`、`plane` 或单面无贴图的 `solid` 网格。有接收面时每个采样时刻都需要方向光或点光源。同一图元不向自身投影。同一接收面上的阴影取并集，裁到接收面的可见区域，用不透明度 0.25 的黑色绘制一次。
+
+```vela
+!vela 0.5;
+import {box,join,transform} from "std:3d";
+const block=box(1.5,2,1);
+const shift=[1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1];
+const pair=join([block,transform(block,shift)]);
+svg "0 0 320 200" {
+  !space3d eye="4 3 8" target="1 0 0"
+    lights=$([{type:"ambient",intensity:.3},{type:"directional",direction:[2,3,4]}]) {
+    rect -4 -3 -1 10 6 fill=#eff3fa receiveShadow=true;
+    mesh ...pair materials=$(["#258ba0",{fill:"#d58b34",specular:.5}])
+      contours="silhouette crease" stroke=#263447 castShadow=true;
+  }
+}
+```
 
 #### 可见路径的整理
 
@@ -794,7 +844,7 @@ svg "0 0 320 180" {
 | 三维 `g` 或图元的 `transform` | 第 9.3 节的变换字符串、16 元数组或三维矩阵对象。相对于原始局部坐标，父子按同一时刻组合，同组子项共享父变换 |
 | `!camera` | `eye`、`target`、`up` 为三分量向量，也可用独立坐标、`near`、`far`。单个位置向量可给出眼点三分量或眼点和目标六分量 |
 | `!intrinsic` | `fx fy cx cy` 为数值，`mode` 为 `ortho` 或 `perspective` |
-| `!light` | `direction` 或单个位置向量表示光源方向，也可分别写 `x y z`。`ambient` 为环境光比例 |
+| `!light` | `direction` 或单个位置向量表示光源方向，也可分别写 `x y z`。`ambient` 为环境光比例。使用 `lights` 时，回调 `(t,i)=>[…]` 返回该时刻的光源数组 |
 
 上述字段都可用常量或函数。向量和对应分量不能重复指定。每帧按变换后的面法线计算光照，反射和非等比缩放会改变法线。所有物体先定位，再在同一空间中重新裁剪、消隐和投影。相机整圈环绕时，独立运动仍按 `t=1` 的结果结束。
 
@@ -890,7 +940,7 @@ svg "0 0 320 200" {
 }
 ```
 
-建模函数返回含 `vertices` 和 `faces` 的新对象。若含 `edges`，应一同展开以保留第 9.4 节的描边范围。返回值不含样式、变换和 UV。输入坐标和向量使用数值数组，各分量为绝对值不超过 `1e24` 的有限数。长度和基本体的半径为正。分段数为整数，上限为 4096，除另有说明外至少为 3。
+几何对象含非空的 `vertices`（XYZ 三元组数组）和 `faces`（索引数组的数组）。可选的 `edges`、`groups` 和 `uv` 分别记录描边范围、逐面分组和逐顶点纹理坐标。将几何对象整体展开可保留这些字段。含 `uv` 时还须提供第 9.8 节的二维子块。输入坐标和向量使用数值数组，各分量为绝对值不超过 `1e24` 的有限数。长度和基本体的半径为正。分段数为整数，上限为 4096，除另有说明外至少为 3。
 
 #### 基本体
 
@@ -905,25 +955,62 @@ svg "0 0 320 200" {
 | `torus(R=1,r=.25,n=36,m=16)` | 主环在 XZ 平面，主半径 `R` 大于管半径 `r`。沿主环分 `n` 段，管截面分 `m` 段 |
 | `icosahedron(edge=2)` | 边长为 `edge` 的正二十面体 |
 
+#### 三维曲线
+
+`bezier(points)` 用 3 或 4 个 XYZ 控制点构造二次或三次贝塞尔曲线。`catmullRom(points,closed=false)` 用至少两个 XYZ 点构造经过各点的向心 Catmull–Rom 样条，相邻点不能重合。`closed` 为布尔值，闭合时可在末尾重复首点，去掉该重复点后至少保留三个点。
+
+曲线对象不可变，在构造时复制控制点，长度须为正。以下 `u` 均为 [0,1] 内的弧长比例，弧长通过数值积分近似。闭合曲线的 `u=1` 和 `u=0` 取相同的点、切线和坐标系。
+
+| 方法 | 返回值 |
+| --- | --- |
+| `c.getLength()` | 曲线总长 |
+| `c.getPointAt(u)`、`c.getTangentAt(u)` | XYZ 位置或单位切向量 |
+| `c.getFrameAt(u)` | 三维矩阵，局部原点在曲线上，正 Z 轴沿切线，X、Y 轴沿曲线平行移动，闭合时校正接缝扭转 |
+| `c.getSpacedPoints(n)` | 按弧长等分为 n 段的 `n+1` 个点，含首尾，`n` 为 1 至 4096 的整数 |
+
+```vela
+!vela 0.5;
+import {bezier,box} from "std:3d";
+const rail=bezier([[-3,-1,0],[0,3,1],[3,-1,0]]);
+svg "0 0 320 180" {
+  !space3d dur=3s samples=24 light="-1 2 3" {
+    polyline $(rail.getSpacedPoints(48)) stroke=#627890;
+    mesh ...(box(.4,.4,.8)) transform=$(t=>rail.getFrameAt(t)) fill=#df8732;
+  }
+}
+```
+
 #### 截面与曲面
 
 - `extrude(profile,depth)` 从 `z=0` 拉伸到 `z=depth`，生成两个端盖和侧面。`profile` 可以是一个 `[x,y]` 点列或多个这样的点列，每环至少三个不同点，Y 向上，自动闭合，允许末尾重复首点。也可传入 SVG 路径字符串或 `Path2D`，每条子路径都须用 `Z` 或 `z` 闭合。转换路径时 Y 取反，每段贝塞尔曲线或非退化圆弧按参数等分为 16 段折线。支持凹轮廓，多环按奇偶规则形成孔洞。轮廓不能自交、相交、相切或折返重叠。
 - `lathe(profile,n=32)` 将至少两个 `[r,y]` 点构成的折线绕 Y 轴旋转一周。每一圈从 `[r,y,0]` 向 Z 正向取样。半径 `r` 非负，相邻点不能重合或都在轴上。端点半径为零时收拢到轴上，非零时端口敞开。末尾重复首点则闭合截面，闭合截面至少三个不同点。
 - `loft(rings)` 依次连接至少两个 XYZ 截面环的对应顶点，不封端盖。各环点数相同且至少为 3，首点和绕序应相互对应，每环自动闭合，不重复首点。
-- `sweep(radius,path,n=16)` 沿 XYZ 折线扫出半径为 `radius` 的圆管，`n` 为圆周分段数。`sweep(profile,path)` 改用面积非零的二维截面，至少三个点，自动闭合。截面垂直于路径切线，沿路径按平行移动确定朝向。路径至少两个点，相邻点不能重合，不能原路折返。开放路径不封端盖。末尾重复首点时路径闭合，至少三个不同点。
+- `sweep(radius,path,n=16)` 沿 XYZ 折线扫出半径为 `radius` 的圆管，`n` 为圆周分段数。`sweep(profile,path)` 改用面积非零的二维截面，至少三个点，自动闭合。截面垂直于路径切线，沿路径按平行移动确定朝向。路径至少两个点，相邻点不能重合，不能原路折返。开放路径不封端盖。末尾重复首点时路径闭合，至少三个不同点。两种写法的 `path` 都可直接传曲线对象，等价于传 `path.getSpacedPoints(64)`。
 - `surface(fn,nu,nv,options={})` 在单位正方形上取样。依次令 `v=j/nv`，每行从左至右令 `u=i/nu`，调用 `fn(u,v)` 并复制其返回的 `[x,y,z]`。正面朝向为 u 方向与 v 方向的叉积。两个方向默认各至少 1 段，采样包含 0 和 1。布尔选项 `closedU`、`closedV` 默认为 `false`。闭合方向至少 3 段，跳过参数 1，将最后一列或行连回首列或首行。
 
 `loft`、`sweep`、`surface` 生成网格时会拆分非平面或凹的四边形，内部对角线不参与描边。避免相邻采样点重合或网格单元退化。
+
+#### 几何变换、合并与贴图
+
+以下函数均返回独立的新几何对象，保留输入的面顺序，不修改原数组。
+
+- `transform(geometry,matrix)` 将第 9.3 节的三维仿射矩阵对象或列主序 16 元数组作用到顶点。索引、`edges`、`groups` 和 `uv` 保持不变。镜像会反转面朝向。
+- `join(geometries)` 按非空数组的顺序拼接几何体，给顶点索引加上前面各几何体的顶点总数，不焊接重合点。每个输入内的组按首次出现顺序分配新的连续组号，从 0 开始，不同输入不共用组号。未分组的输入各占一组。只要一个输入指定 `edges`，其余未指定的输入就按默认描边范围补全边。各输入须全部提供或全部省略 `uv`。
+- `uv(geometry,mode="auto")` 生成或替换逐顶点的 `[u,v]`。`"box"` 沿各面的主法线轴平面投影，`"cylinder"` 和 `"sphere"` 分别使用绕 Y 轴的柱面和球面展开。`"auto"` 识别围绕 Y 轴均匀分段的旋转体，包括球体和圆环，其余使用 `"box"`。接缝和极点按需复制顶点，重映射面和描边索引，保留每条原始边的描边范围。展开退化时改用平面投影，仍退化则报错。可直接写 `mesh ...(uv(box(2))) { circle .5 .5 .3 fill=red; }`。
 
 #### 查询与向量运算
 
 | 函数 | 返回值 |
 | --- | --- |
 | `bounds(geometry)` | 读取 `geometry.vertices` 中非空的 XYZ 点列，返回局部坐标系的轴对齐包围盒 `{min,max,center,size}`，各字段均为三分量数组 |
+| `faceNormal(geometry,faceIndex)` | 从 0 开始按面索引查询，按顶点绕序返回单位法线 |
+| `raycast(geometry,origin,direction)` | 从 `origin` 沿非零 `direction` 查询最近的双面交点，返回 `{point,distance,normal,faceIndex}`，未命中返回 `null` |
 | `dot(a,b)` | 两个三分量向量的点积 |
 | `cross(a,b)` | 按右手定则计算的叉积 |
 | `normalize(v)` | 与三分量向量 `v` 同向的单位向量，零向量报错 |
 | `project(view,point)` | 用显式相机投影世界坐标 `point`，结果与[第 9.6 节](#96-编译期投影查询)的 `camera.project` 格式和裁剪规则相同 |
+
+面查询使用几何对象自身的坐标，要求所查面为共面凸多边形。射线方向自动归一化，`distance` 为实际距离。命中边界或起点也算相交，平行的面跳过。等距时取面序靠前者，`normal` 保持面的绕序。
 
 `project` 不读取或修改当前三维相机，可以单独在二维 SVG 中使用。`view` 是普通对象，接受 `eye`、`target`、`up` 三分量数组和 `near`、`far`、`mode`、`fx`、`fy`、`cx`、`cy`，含义及缺省值见第 9.2 节。用 `viewBox` 数组或字符串指定视口，省略时使用根画布。画布外须提供 `viewBox` 或完整的 `fx fy cx cy`。仅提供完整内参且没有画布时，裁剪只检查近远面。
 
