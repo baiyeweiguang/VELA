@@ -359,7 +359,7 @@ class ExpansionTests(unittest.TestCase):
 
     def test_diagnostics(self):
         cases = {
-            "E_VERSION": ["!vela 0.1;svg;"],
+            "E_VERSION": ["!vela invalid;svg;"],
             "E_PARSE": [
                 "svg {",
                 "svg {rect 1 2 3 4 5;}",

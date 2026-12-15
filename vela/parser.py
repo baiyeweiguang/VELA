@@ -20,12 +20,7 @@ from .model import VelaError
 from .values import decimal, normalize, number
 
 VERSION = "0.5"
-FEATURES = {
-    "0.2": frozenset(),
-    "0.3": frozenset({"geometry"}),
-    "0.4": frozenset({"geometry", "audio", "time_marks"}),
-    "0.5": frozenset({"geometry", "audio", "time_marks", "modules"}),
-}
+VERSION_NUMBER = re.compile(r"[0-9]+\.[0-9]+")
 
 ASSIGN = {
     "=",
@@ -170,10 +165,9 @@ class Parser(Lexer):
                 raise VelaError(self.pos, f"需要版本头 !vela {VERSION};", "E_VERSION")
             self.emit(self.pos + 5, "tag")
             end = self.pos
-            if self.skip() == end or self.peek() not in FEATURES:
-                raise VelaError(self.pos, "支持的 VELA 版本为 " + "、".join(FEATURES), "E_VERSION")
+            if self.skip() == end or not VERSION_NUMBER.fullmatch(self.peek()):
+                raise VelaError(self.pos, f"版本号应为两个用点分隔的整数，如 {VERSION}", "E_VERSION")
             self.version = self.take(role="field")
-            self.features = FEATURES[self.version]
             self.take(";", "end")
             if self.source.startswith("!raw-svg", self.skip()):
                 p = self.pos
@@ -240,8 +234,6 @@ class Parser(Lexer):
         while (word := self.peek()) and (top or word != "}"):
             exporting = False
             if word in ("import", "export") and QNAME.match(self.source, self.pos)[0] == word:
-                if "modules" not in self.features:
-                    raise VelaError(self.pos, f"{word} 需要 !vela 0.5;", "E_VERSION")
                 if not top:
                     raise VelaError(self.pos, f"{word} 只能在文件顶层使用", "E_IMPORT")
                 if word == "import":
@@ -339,10 +331,6 @@ class Parser(Lexer):
             directive = self.xml_token("tag", DIRECTIVE)
             kind = directive.value[1:]
             if kind in ("space3d", "camera", "intrinsic", "light", "orbit", "timeline", "sound"):
-                if kind == "sound" and "audio" not in self.features:
-                    raise directive.error("!sound 需要 !vela 0.4;", "E_VERSION")
-                if "geometry" not in self.features:
-                    raise directive.error(f"{directive.value} 需要 !vela 0.3;", "E_VERSION")
                 if kind == "space3d":
                     body = yield self.block()
                     return Expr("space", at, (body,))
@@ -710,9 +698,7 @@ class Parser(Lexer):
         at = self.pos
         if word == "new":
             self.take()
-            if self.peek() not in ("Map", "Set") and not (
-                "geometry" in self.features and self.peek() == "Path2D"
-            ):
+            if self.peek() not in ("Map", "Set", "Path2D"):
                 raise VelaError(at, f"不支持构造 {self.peek()}", "E_UNSUPPORTED")
             name = self.take()
             return Expr("new", at, (name, self.arguments() if self.peek() == "(" else []))

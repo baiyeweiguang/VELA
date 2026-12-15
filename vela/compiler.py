@@ -23,14 +23,13 @@ from .motion import Timeline, make_element, timeline
 from .native3d import Backend3D
 from .nativevm import execution, select_backend
 from .numeric import try_call
-from .parser import FEATURES, VERSION, Parser
+from .parser import VERSION, Parser
 from .projection import render
 from .references import References
-from .runtime import RANDOM_ALGORITHM, Cell, Jump, Native, Runtime
+from .runtime import RANDOM_ALGORITHM, Cell, Jump, Runtime
 from .serializer import ATTRIBUTE, _markup, serialize
 from .sources import Sources
 from .space import Scene, SpaceContext
-from .stdlib import GEOMETRY_GLOBALS
 from .structure import declaration
 from .svg_checks import validate_tree
 from .svg_output import finish_svg
@@ -121,6 +120,7 @@ class Compiler(Runtime):
         self.waveforms = WeakValueDictionary()
         self.waveform_ids = count()
         self.audio_options = audio or AudioOptions()
+        self.globals["sampleRate"] = Cell(float(self.audio_options.sample_rate))
         self.audio_dependencies = None
         self.audio = None
         self.audio_events = []
@@ -164,7 +164,6 @@ class Compiler(Runtime):
         self.root_count = self.node_count = self.byte_count = 0
         self.opaque = False
         self.version = VERSION
-        self.features = FEATURES[VERSION]
         self.camera = self.lens = None
         self.spatial_context = self.transform_context = self.sample = None
 
@@ -531,18 +530,8 @@ class Compiler(Runtime):
         parser = Parser(self.source)
         program = parser.parse()
         self.version = parser.version
-        self.features = parser.features
-        if "audio" in self.features:
-            if svg_only:
-                self.audio_dependencies = AudioDependencies(program)
-            self.globals["mdct"] = Cell(Native("mdct"))
-            self.globals["noise"] = Cell(Native("noise"))
-            self.globals["sampleRate"] = Cell(float(self.audio_options.sample_rate))
-        if "geometry" in self.features:
-            self.globals["camera"] = Cell(Native("camera"))
-        else:
-            for name in GEOMETRY_GLOBALS:
-                self.globals.pop(name, None)
+        if svg_only:
+            self.audio_dependencies = AudioDependencies(program)
         self.opaque = bool(program.code and program.code[0].kind == "raw")
         library = bool(parser.exports) and all(s.kind in DECLARATIONS for s in program.code)
         if parser.imports:

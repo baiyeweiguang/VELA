@@ -1,4 +1,4 @@
-# VELA 0.5 编译器使用说明
+# VELA 编译器使用说明
 
 ## 安装与首次编译
 
@@ -22,6 +22,8 @@ python -m vela compile dots.vela -o dots.svg
 ```
 
 在浏览器中打开 `dots.svg`，可以看到三个从左到右逐渐变大的圆。
+
+`!vela 0.5;` 声明文件版本。编译器按当前语言规则处理所有输入，不保证兼容旧程序。复现历史作品时，请使用当时的编译器。
 
 ## 编译多文件项目
 
@@ -79,7 +81,7 @@ python -m vela clean
 python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 ```
 
-编译器重新读取入口和所有直接、间接依赖，检查版本、导出名、循环和目录边界。`--module-root` 和 `--no-imports` 与 `compile` 用法相同。`from music` 与 `from "./music.vela"` 指向同一份依赖。仅修改库文件时，清单的 `source_sha256` 保持不变，`project_sha256` 随之变化。链接失败时保留上一次成功的产物和缓存。
+编译器重新读取入口和所有直接、间接依赖，检查语法、导出名、循环依赖和目录边界。`--module-root` 和 `--no-imports` 与 `compile` 用法相同。`from music` 与 `from "./music.vela"` 指向同一份依赖。仅修改库文件时，清单的 `source_sha256` 保持不变，`project_sha256` 随之变化。链接失败时保留上一次成功的产物和缓存。
 
 复用以计算结果为单位。库中的函数和宏按本次源码重新绑定，编译器检查它们使用的变量和传入的参数。上游修改后若计算结果相同，下游仍可命中。具有副作用或依赖共享对象身份的初始化表达式会重新执行。只改铃身颜色时可以复用声音，修改共享音符表时画面和声音都会按新节奏更新。
 
@@ -100,7 +102,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 音画导出
 
-0.4 起支持[声音事件](spec.md#10-声音事件)。`compile` 只写 SVG，有声音时给出 `W_AUDIO_OMITTED` 提示。`compile`、`render`、`diff` 跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
+对包含[声音事件](spec.md#10-声音事件)的作品，`compile` 只写 SVG，并给出 `W_AUDIO_OMITTED` 提示。`compile`、`render`、`diff` 跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
 
 | 命令 | 产物 |
 | --- | --- |
@@ -117,7 +119,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 编译三维图形
 
-编译器兼容 0.2、0.3 和 0.4 的文件。[三维空间](spec.md#9-三维空间)需要 0.3 或更高版本。默认安装仅需 Python 标准库即可使用全部三维功能。
+仅用 Python 标准库即可编译[三维空间](spec.md#9-三维空间)中的全部图元。
 
 可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
 
@@ -215,7 +217,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 
 | 错误码 | 检查项 |
 | --- | --- |
-| `E_VERSION`、`E_PARSE`、`E_UNSUPPORTED` | 版本头、文法、未支持的构造 |
+| `E_VERSION`、`E_PARSE`、`E_UNSUPPORTED` | 版本声明格式、文法、未支持的构造 |
 | `E_IMPORT`、`E_EXPORT`、`E_MODULE` | 导入语法、缺失或无效的导出、库的初始化与输出限制 |
 | `E_IMPORT_PATH`、`E_IMPORT_DISABLED`、`E_IMPORT_NOT_FOUND` | 路径不合法、没有模块访问权限、文件缺失或不可读 |
 | `E_IMPORT_CYCLE` | 依赖图中出现循环 |
@@ -308,7 +310,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 运行 `python -m vela steps examples/filter.vela --snapshot-dir snapshots` 后，可将标准输出中的事件与 `snapshots/` 下的 SVG 对照。前向引用在相应定义出现前会保留在 `pending` 中。
 
-`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`sound` 表示一个声音事件采样完成，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链，`syntax` 记录输入版本。
+`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`sound` 表示一个声音事件采样完成，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链。
 
 多文件编译中，`syntax` 在完成链接后发出。每个库初始化后发出一次 `module` 事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
 
@@ -322,7 +324,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | `strict_svg` | 是否启用全局 SVG 语义检查 |
 | `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
 | `budget_used` | 累计步数、估算分配字节数、节点计数、最终 SVG 字节数和声音事件、采样、混音帧数 |
-| `syntax`、`backend`、`platform`、`serialization` | 语言版本、计算后端、平台和序列化方式 |
+| `syntax`、`backend`、`platform`、`serialization` | 入口文件声明的版本号、计算后端、平台和序列化方式 |
 | `vm` | 计算后端的请求值 `requested` 和实际值 `used`。C++ 模式还记录扩展版本、已编译的语句块数和表达式数 |
 | `backend3d` | 请求和实际使用的三维后端、构建信息与内核计数。纯二维文件的 `used` 为 `null` |
 | `projection_digits` | 三维投影坐标输出的小数位数上限 |
@@ -362,7 +364,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 ## XML 导入与格式化
 
-从编译后的 SVG 导入只能恢复画面，重新调节三维相机或编辑音轨需要保留原始 `.vela`。导入器继续使用兼容的 0.2 二维语法。
+从编译后的 SVG 导入只能恢复画面，重新调节三维相机或编辑音轨需要保留原始 `.vela`。
 
 `import-svg` 保留元素及属性 QName、命名空间声明、属性字符串、所有子节点顺序、混合文本、显式空白、注释、CDATA 和 PI。导入器实际编译并重新解析输出，核对结构。比较忽略属性排列、引号选择、实体写法和空元素写法。XML 声明不作为 PI，XML 换行按解析规则标准化。读取源字节或属性顺序的脚本可能观察到序列化差异。
 

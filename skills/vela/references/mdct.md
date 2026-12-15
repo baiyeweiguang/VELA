@@ -1,4 +1,4 @@
-# VELA 0.5 · Spectral audio
+# VELA · Spectral audio
 
 Use `mdct(data)` when you have grouped spectra. It snapshots the spectra immediately and caches the inverse transform on first use. Reuse the returned mono function with `!sound` or call it with local seconds.
 

@@ -139,7 +139,6 @@ class Project:
         self.entry = Module(path, entry, program, parser.imports, parser.exports)
         self.units = {self.identity(path): self.entry}
         self.order = []
-        self.version = parser.version
 
     def identity(self, path):
         return os.path.normcase(path) if self.files else path
@@ -185,12 +184,6 @@ class Project:
         except VelaError as exc:
             exc.offset += src.base
             raise
-        if parser.version != self.version:
-            raise VelaError(
-                src.base,
-                f"模块版本 {parser.version} 与入口版本 {self.version} 不同",
-                "E_VERSION",
-            )
         block = run_blocks(_shift(block, src.base))
         unit = Module(path, src, block, parser.imports, parser.exports)
         unit.check_library()

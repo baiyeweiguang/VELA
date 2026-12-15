@@ -166,5 +166,5 @@ python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 | 文档 | 用途 |
 | --- | --- |
 | [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
-| [VELA 0.5 语言规范](docs/spec.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec.md#8-javascript-兼容边界) |
+| [VELA 语言规范](docs/spec.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec.md#8-javascript-兼容边界) |
 | [编译器使用说明](docs/usage.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与测试 |

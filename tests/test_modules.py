@@ -194,9 +194,8 @@ class ModuleTests(unittest.TestCase):
         self.failure("E_MODULE", LIB)
         self.failure("E_MODULE", MAIN, {"lib.vela": LIB + "svg;"})
         self.failure("E_MODULE", MAIN, {"lib.vela": LIB + "!seed 1;"})
-        self.failure("E_VERSION", MAIN, {"lib.vela": "!vela 0.4; macro draw(){}"})
-        for version in ("0.2", "0.3", "0.4"):
-            self.failure("E_VERSION", MAIN.replace("0.5", version))
+        err = self.failure("E_VERSION", MAIN, {"lib.vela": "!vela invalid; macro draw(){}"})
+        self.assertEqual((err.file, err.offset), ("lib.vela", len("!vela ")))
         for snippet in ("let x=1;", "default 1;", "svg;", "class A{}"):
             self.failure("E_EXPORT", HEADER + "export " + snippet)
         for snippet in (

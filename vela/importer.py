@@ -10,7 +10,7 @@ from .compiler import compile_svg
 from .formatting import format_source
 from .lexer import ATOM, Token, check_name
 from .model import SVG, XML, Document, Literal, VelaError
-from .parser import RESERVED
+from .parser import RESERVED, VERSION
 from .structure import SIGNATURES, element
 
 
@@ -166,7 +166,7 @@ class Plan:
             return tag + ";"
         return tag + "{" + "".join(self.render(n) for n in node.children) + "}"
 
-    def source(self, doc, version="0.2"):
+    def source(self, doc, version=VERSION):
         return (
             f"!vela {version};"
             + "".join(self.definitions)

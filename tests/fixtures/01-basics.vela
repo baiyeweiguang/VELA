@@ -1,4 +1,4 @@
-!vela 0.2;
+!vela 0.5;
 svg "0 0 320 180" {
   defs {
     linearGradient 0% 0% 100% 0% id=paint {

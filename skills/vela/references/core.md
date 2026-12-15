@@ -1,6 +1,6 @@
-# VELA 0.5 · Core
+# VELA · Core
 
-Write UTF-8 `.vela`. Each file starts with `!vela 0.5;`. The entry emits one `svg` root. Computation runs at compile time. It produces ordered SVG nodes and optional audio. The browser runs the emitted animations, CSS and literal scripts.
+Start each UTF-8 `.vela` file with a version declaration such as `!vela 0.5;`. Current rules apply to every file. The entry emits one `svg` root. Compile-time code produces ordered SVG nodes and optional audio. Browsers run the emitted animations, CSS and literal scripts.
 
 ## Write a document
 

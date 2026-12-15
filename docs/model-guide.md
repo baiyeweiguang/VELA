@@ -1,6 +1,6 @@
 Single-file compile-time SVG/audio. Browsers run animations, CSS, scripts.
 
-`!vela 0.5;` then one svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag key=value { children }`. Quote keywords. Macros capture xmlns:prefix.
+Declare `!vela 0.5;`. One svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag key=value { children }`. Quote keywords. Macros capture xmlns:prefix.
 
 Bare literals, JSON or raw `"""..."""` strings. XML auto-escaped. Spaces via `!text " ";`. !comment, !pi. style/script take !text or !cdata.
 

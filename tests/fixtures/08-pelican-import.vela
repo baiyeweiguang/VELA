@@ -1,4 +1,4 @@
-!vela 0.2;
+!vela 0.5;
 svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=round {
   title {
     !text "鹈鹕的海岸骑行";

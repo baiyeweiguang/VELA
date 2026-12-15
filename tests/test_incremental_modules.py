@@ -52,8 +52,12 @@ class IncrementalModuleTests(unittest.TestCase):
         self.assertTrue(self.build(*options, "--no-cache")["disabled"])
         self.assertEqual(products, self.products())
         full = json.loads(report.read_bytes())
-        for key in ("sources", "project_sha256", "origins", "budget_used", "audio"):
+        for key in ("sources", "project_sha256", "origins", "budget_used"):
             self.assertEqual(actual[key], full[key], key)
+        # Replaying PCM bypasses the audio kernel's per-run sample cache.
+        for key, value in full["audio"].items():
+            if key != "cache_hits":
+                self.assertEqual(actual["audio"][key], value, key)
         return stats, actual
 
     def test_transitive_edit_and_relocated_origins(self):
@@ -85,12 +89,28 @@ class IncrementalModuleTests(unittest.TestCase):
                 self.assertEqual(after["origins"][-1]["line"], 3)
                 self.assertEqual(Path(after["origins"][-1]["file"]).name, "frame.vela")
 
+    def test_header_edit_updates_metadata_and_reuses_imported_macro(self):
+        body = "import {dot} from shapes; svg{dot();}"
+        self.write("src/main.vela", body)
+        self.write("src/shapes.vela", "export macro dot(){circle 2 2 1;}")
+        _, before = self.check("python")
+        Path("src/main.vela").write_text("!vela 12.34;\n" + body, encoding="utf-8")
+        stats, after = self.check("python")
+        self.assertEqual(after["syntax"], "12.34")
+        self.assertNotEqual(after["project_sha256"], before["project_sha256"])
+        self.assertEqual(stats["macro_hits"], 1)
+
     def test_audio_and_visual_edits_are_independent(self):
         self.write(
             "src/main.vela",
             "import {bell} from bells;import {play} from music;svg{bell();play();}",
         )
-        music = "const gain=.1;export macro play(){!sound 3ms $(s=>gain);}"
+        music = """const gain=.1;
+            export macro play(){
+                const tone=s=>gain;
+                !sound 3ms $tone;
+                !sound 3ms $tone begin=.01;
+            }"""
         for backend in BACKENDS:
             with self.subTest(backend=backend):
                 self.write("src/music.vela", music)
@@ -98,8 +118,9 @@ class IncrementalModuleTests(unittest.TestCase):
                 self.check(backend)
                 svg, wav = self.products()
                 self.write("src/bells.vela", "export macro bell(){circle 2 2 2;}")
-                stats, _ = self.check(backend)
-                self.assertEqual(stats["pcm_hits"], 1)
+                stats, report = self.check(backend)
+                self.assertEqual(stats["pcm_hits"], 2)
+                self.assertEqual(report["audio"]["cache_hits"], 0)
                 self.assertNotEqual(svg, self.products()[0])
                 self.assertEqual(wav, self.products()[1])
                 self.write("src/music.vela", music.replace(".1", ".2"))

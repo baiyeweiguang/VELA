@@ -1,4 +1,4 @@
-# VELA 0.5 · Paths and matrices
+# VELA · Paths and matrices
 
 Use `new Path2D(d)` on SVG path data. `getTotalLength()` returns local arc length. `getPointAtLength(s)` takes distance, clamps it to the path, and returns `{x,y}`. Sample nonempty paths only.
 

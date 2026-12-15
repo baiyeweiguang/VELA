@@ -114,10 +114,8 @@ class TimingMarksTests(unittest.TestCase):
                 compile_svg(explicit, optimization=level, strict_svg=True),
             )
 
-    def test_marks_require_version_04(self):
-        with self.assertRaises(VelaError) as exc:
-            compile_svg("!vela 0.3; svg { !timeline $([0,1]) {} }")
-        self.assertEqual(exc.exception.code, "E_VERSION")
+    def test_empty_timeline_emits_no_nodes(self):
+        self.assertEqual(compile_svg(document("!timeline $([0,1]) {}")), compile_svg(document("")))
 
     def test_invalid_and_conflicting_marks(self):
         for value in (

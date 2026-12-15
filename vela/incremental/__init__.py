@@ -30,7 +30,7 @@ class IncrementalCompiler(Compiler):
 
     def query_key(self, kind, context):
         if self.prefix is None:
-            self.prefix = fingerprint([self.version, self.vm, self.optimization,
+            self.prefix = fingerprint([self.vm, self.optimization,
                                        self.strict_svg, astuple(self.limits)])
         return fingerprint((self.prefix, kind, context))
 

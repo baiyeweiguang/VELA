@@ -173,9 +173,10 @@ class StructureTests(unittest.TestCase):
         for case in [
             "",
             "svg;",
-            "!vela 0.1; svg;",
-            "!vela 0.1 svg;",
-            '!vela "0.1"; svg;',
+            "!vela ; svg;",
+            "!vela 1 svg;",
+            "!vela 1.2 svg;",
+            '!vela "1.2"; svg;',
             *[
                 HEADER + body
                 for body in [

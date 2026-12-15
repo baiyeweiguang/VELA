@@ -1,4 +1,4 @@
-# VELA 0.5 · 3D surfaces and clips
+# VELA · 3D surfaces and clips
 
 Use `plane` or a UV mesh to attach SVG artwork to geometry. Use `clipId` to restrict a separate canvas-space overlay to a visible surface.
 

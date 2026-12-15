@@ -55,8 +55,6 @@ def timeline(vm, fields, env):
     marked = False
     for key, value, at in vm.fields(fields, env):
         if key is None:
-            if "time_marks" not in vm.features:
-                raise VelaError(at, "时间标记需要 !vela 0.4;", "E_VERSION")
             if marked:
                 raise VelaError(at, "!timeline 只接受一组时间标记", "E_TIMELINE")
             begin, dur, times = visual_clock(time_marks(vm, value, at, "E_TIMELINE"))
@@ -138,7 +136,7 @@ def make_element(vm, tag, fields, env, sink):
     typed = False
     callback = transform_fn = motion = kernel_shape = None
     for key, value, at in vm.fields(fields, env):
-        if "geometry" in vm.features and (isinstance(value, (list, Matrix)) or vm.is_callable(value)):
+        if isinstance(value, (list, Matrix)) or vm.is_callable(value):
             signature = SIGNATURES.get(local, ())
             name = key.value if key else signature[len(args)] if len(args) < len(signature) else ""
             if (

@@ -1,6 +1,6 @@
-# VELA 0.5 · Modules
+# VELA · Modules
 
-Use matching version headers, then imports. `from lights` means `from "./lights.vela"` beside the importing file. For other directories or hyphens use quoted paths like `from "../lib/night-sky.vela"`. Supply all dependencies.
+Imports follow each file’s version declaration. Versions may differ. `from lights` means `from "./lights.vela"` beside the importing file. For other directories or hyphens use quoted paths like `from "../lib/night-sky.vela"`. Supply all dependencies.
 
 `lights.vela`
 

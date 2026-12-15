@@ -1,4 +1,4 @@
-"""Language version, SVG optimization and public interface contracts for sound."""
+"""SVG optimization and public interface contracts for sound."""
 
 import json
 import unittest
@@ -33,17 +33,15 @@ PROGRAM = f'!vela 0.4; svg "0 0 100 50" {{ {SOUND} }}'
 
 
 class IntegrationTests(unittest.TestCase):
-    def test_language_versions(self):
-        for version in ("0.2", "0.3"):
-            with self.assertRaises(VelaError) as cm:
-                compile_svg(PROGRAM.replace("0.4", version))
-            self.assertEqual(cm.exception.code, "E_VERSION")
-            src = f"!vela {version}; const noise=42; svg x=$noise;"
-            self.assertIn(b'x="42"', compile_svg(src))
-            self.assertIsNone(compile_media(src).audio)
+    def test_noise_shadowing_and_silent_output(self):
+        src = "!vela 0.4; const noise=42; svg x=$noise;"
+        self.assertIn(b'x="42"', compile_svg(src))
+        self.assertIsNone(compile_media(src).audio)
+
+    def test_geometry_and_sound_share_a_timeline(self):
         with self.assertRaises(ValueError):
             Compiler(PROGRAM, audio=44100)
-        newer = """!vela 0.4; const p=new Path2D("M0 0L3 4");
+        source = """!vela 0.4; const p=new Path2D("M0 0L3 4");
         svg $([0,0,40,40]) {
             !timeline dur=1s samples=2 {
                 g transform=$(t=>matrix([1,0,0,1,t*p.getTotalLength(),0])) {
@@ -51,14 +49,14 @@ class IntegrationTests(unittest.TestCase):
                 }
             }
         }"""
-        media = compile_media(newer, audio=AudioOptions(sample_rate=44100))
+        media = compile_media(source, audio=AudioOptions(sample_rate=44100))
         self.assertEqual(media.timing, VisualTiming("finite", 1))
         self.assertEqual(media.audio.frames, 44)
         self.assertIn(b'viewBox="0 0 40 40"', media.svg)
-        self.assertEqual(media.svg, serialize(parse(newer)))
+        self.assertEqual(media.svg, serialize(parse(source)))
 
     def test_sound_in_2d_content_only(self):
-        for code in (f"!vela 0.4; {SOUND} svg;", space(SOUND).replace("0.3", "0.4")):
+        for code in (f"!vela 0.4; {SOUND} svg;", space(SOUND)):
             with self.subTest(code=code), self.assertRaises(VelaError) as cm:
                 compile_media(code)
             self.assertEqual(cm.exception.code, "E_AUDIO_CONTEXT")
@@ -76,7 +74,7 @@ class IntegrationTests(unittest.TestCase):
             }}
         }}
         """
-        source = document(body).replace("0.3", "0.4")
+        source = document(body)
         for level in (0, 1, 2):
             with self.subTest(level=level):
                 media = compile_media(source, optimization=level, strict_svg=True)
@@ -85,7 +83,7 @@ class IntegrationTests(unittest.TestCase):
                 self.assertEqual(media.manifest["audio"]["peak"], .25)
 
     def test_svg_reuse_keeps_event_multiplicity(self):
-        source = TILES.replace("0.3", "0.4").replace("circle 0 0 4", """
+        source = TILES.replace("circle 0 0 4", """
             !sound .05ms $(s=>.001);
             circle 0 0 4""")
         original = compile_media(source)
@@ -120,7 +118,7 @@ class IntegrationTests(unittest.TestCase):
                     }}
                 }}
                 hit();
-                """).replace("0.3", "0.4")
+                """)
                 media = compile_media(source)
                 self.assertEqual(media.audio.frames, 48)
                 self.assertEqual(media.manifest["audio"]["event_count"], 1)
@@ -129,7 +127,7 @@ class IntegrationTests(unittest.TestCase):
                 plane 0 0 0 1 1 {{ {SOUND} }}
                 circle 0 0 0 -1;
             }}
-        """).replace("0.3", "0.4")
+        """)
         vm = Compiler(failed)
         with self.assertRaises(VelaError):
             vm.compile()
@@ -143,8 +141,7 @@ class IntegrationTests(unittest.TestCase):
                 circle 0 0 1 {{animate cx values="0;1";}}
                 !sound {unit} $(s=>0);
             }}"""
-            media = compile_media(document(body).replace("0.3", "0.4"),
-                                  audio=AudioOptions(44100), optimization=1)
+            media = compile_media(document(body), audio=AudioOptions(44100), optimization=1)
             self.assertEqual(media.timing.end, .175)
             self.assertEqual(media.audio.frames, 7718)
         for rate, channels in [(0, 2), (48000, 1), (44100, 3)]:

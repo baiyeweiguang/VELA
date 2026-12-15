@@ -1,4 +1,4 @@
-# VELA 0.5 · 3D
+# VELA · 3D
 
 Place `!space3d` at the root SVG child level, optionally inside a timeline. Put objects that must occlude each other in the same block. Separate blocks draw in document order. Spaces cannot nest.
 

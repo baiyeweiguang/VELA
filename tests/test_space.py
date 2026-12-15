@@ -86,16 +86,11 @@ def check_path_cuts(case, track):
 
 
 class SpaceTests(unittest.TestCase):
-    def test_version_and_flat_svg(self):
-        for version in ("0.2", "0.3"):
-            src = f"!vela {version};svg {{ line 1 2 3 4; mesh custom=tag; }}"
-            vm = Compiler(src)
-            out = vm.compile()
-            self.assertEqual(vm.manifest(out)["syntax"], version)
-            self.assertEqual(coords(ET.fromstring(out)[0]), (1, 2, 3, 4))
-        with self.assertRaises(VelaError) as err:
-            compile_svg(space(SEG).replace("0.3", "0.2"))
-        self.assertEqual(err.exception.code, "E_VERSION")
+    def test_flat_svg_outside_space(self):
+        root = xml(document("line 1 2 3 4; mesh custom=tag;"))
+        self.assertEqual(coords(root[0]), (1, 2, 3, 4))
+        self.assertEqual(root[1].tag, f"{{{SVG}}}mesh")
+        self.assertEqual(root[1].get("custom"), "tag")
 
     def test_inherit_and_override_independently(self):
         src = document("""

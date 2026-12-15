@@ -3,7 +3,7 @@ name: vela
 description: Write, edit, check and compile VELA (.vela) programs for SVG illustrations, animation, 3D scenes and synchronized audio. Use when the user requests VELA code, supplies a .vela file or asks to convert a design into VELA.
 ---
 
-# VELA 0.5
+# VELA
 
 Read [Core](references/core.md) once for SVG syntax, compile-time JavaScript and macros. Then read only the bundled references needed for the task. Default to a self-contained program unless the task calls for multiple files.
 
@@ -19,7 +19,7 @@ Read [Core](references/core.md) once for SVG syntax, compile-time JavaScript and
 
 ## Write and verify
 
-1. Start each file with `!vela 0.5;`. Emit one `svg` root in the entry file. When editing, preserve the source version unless a requested feature requires an upgrade.
+1. Start new files with `!vela 0.5;`. Keep existing version declarations when editing. Emit one `svg` root in the entry file.
 2. Choose a `viewBox`, draw back to front in 2D and group mutually occluding objects in one `!space3d` block. Use loops for repeated shapes and macros for reusable components.
 3. If the VELA CLI is available and the task permits it, check and compile using the actual filenames. Fix the first diagnostic and recheck. For sound use the export commands in [Audio](references/audio.md).
 

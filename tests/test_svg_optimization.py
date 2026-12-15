@@ -121,9 +121,7 @@ class EncodingTests(unittest.TestCase):
         authored = document(
             'path "M600 350L620 350L620 370L600 370Z" { animate d values="M0 0;M0 0;M4 5"; }'
         )
-        for version in ("0.2", "0.3"):
-            plain = authored.replace("0.3;", version + ";")
-            self.assertEqual(compile_svg(plain), compile_svg(plain, optimization=2))
+        self.assertEqual(compile_svg(authored), compile_svg(authored, optimization=2))
         opaque = '!vela 0.3;!raw-svg "<svg/>";'
         self.assertEqual(compile_svg(opaque, optimization=2), b"<svg/>")
 

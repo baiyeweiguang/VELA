@@ -36,7 +36,6 @@ class Native:
     name: str
 
 
-GEOMETRY_GLOBALS = {"matrix", "Path2D", *geometry_api.QUERIES}
 GLOBALS = {
     name: Native(name)
     for name in (
@@ -50,7 +49,12 @@ GLOBALS = {
         "JSON",
         "parseFloat",
         "parseInt",
-        *GEOMETRY_GLOBALS,
+        "matrix",
+        "Path2D",
+        "camera",
+        *geometry_api.QUERIES,
+        "mdct",
+        "noise",
     )
 }
 GLOBALS.update({"undefined": UNDEFINED, "Infinity": INF, "NaN": NAN})
