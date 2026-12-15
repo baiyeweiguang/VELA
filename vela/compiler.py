@@ -309,14 +309,20 @@ class Compiler(Runtime):
             raise VelaError(stmt.at, "!space3d 必须直接位于根 svg 内", "E_3D")
         timings = self.backend3d.timings
         start = perf_counter() if timings else 0
-        scene = Scene(self.camera, self.lens, sink.canvas, stmt.at, sink.timeline)
+        scene = Scene(
+            self.camera, self.lens, sink.canvas, stmt.at, sink.timeline,
+            native=self.backend3d.ensure(stmt.at),
+        )
         batch = sink.batch()
         batch.space = SpaceContext(scene)
         control = None
         self.active_scene = scene
         self.spatial_context = batch.space
         try:
-            self.execute(stmt.args[0], env, batch)
+            fields, body = stmt.args
+            if fields:
+                scene.configure_header(self, fields, env)
+            self.execute(body, env, batch)
         except Jump as jump:
             control = jump
         finally:
@@ -470,6 +476,8 @@ class Compiler(Runtime):
         if not isinstance(parent, Module):
             return super().scope(block, parent)
         env = super().scope(block, self.globals)
+        for alias, builtin in parent.builtins.items():
+            env[alias] = Cell(builtin)
         for alias, (dep, name) in parent.bindings.items():
             env[alias] = Cell(dep.env[name].value)
         parent.env = env

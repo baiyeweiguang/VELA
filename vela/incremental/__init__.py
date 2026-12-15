@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from dataclasses import astuple
 
 from ..compiler import Compiler
-from ..native3d import load_backend
 from ..parser import binding_names, run_blocks
 from ..runtime import Closure
 from . import tree
@@ -221,9 +220,7 @@ class IncrementalCompiler(Compiler):
         except DECLINE:
             return super().render_scene(scene)
         backend = self.backend3d
-        if backend.used is None:
-            backend.module, backend.build_info = load_backend(backend.requested, scene.at)
-            backend.used = "cpp" if backend.module else "python"
+        backend.ensure(scene.at)
         key = self.query_key("projection", [backend.used, backend.build_info, inputs,
                                             self.projection_digits, self.visual_error])
         meter = Meter(self)

@@ -18,8 +18,16 @@ def project(vm, args, at):
             vm.last_scene = Scene(vm.camera, vm.lens, vm.canvas, at)
         scene = vm.last_scene
     index = getattr(scene, "sample_index", None)
-    camera, lens = scene.pose(index) if index is not None else (scene.camera, scene.lens)
+    camera, lens = (
+        scene.pose(index) if index is not None else (scene.camera, scene.lens)
+    )
     view = View(camera.orbit(angle) if angle else camera, lens, scene.viewport)
+    return project_point(vm, view, point, at)
+
+
+def project_point(vm, view, point, at):
+    """Apply the same clipping and scale conventions to live and explicit cameras."""
+    camera, lens = view.camera, view.lens
     local = view.local(point)
     depth = local[2]
     if not camera.near <= depth <= camera.far:

@@ -1,6 +1,6 @@
 # VELA 编译加速
 
-`vela-svg-native` 提供编译期计算虚拟机和三维内核。两个模块可独立使用，均支持原有的 `.vela` 程序。二维文档不会加载三维内核。
+`vela-svg-native` 提供编译期计算虚拟机和三维内核。两者可独立选择。导入 `std:3d` 需要 C++ 三维内核。基础三维图元和 `camera.project` 可以直接在纯 Python 环境运行。
 
 ## 安装与检查
 
@@ -12,7 +12,7 @@ python -m pip install ./native
 python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
-第二条命令从源代码构建扩展。当前源码对应 `vela-svg-native` 0.3.1，三维接口版本为 5，计算虚拟机接口版本为 2。升级时请在同一环境重新安装 `./native`。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
+第二条命令从源代码构建扩展。当前源码对应 `vela-svg-native` 0.4.0，三维接口版本为 6，计算虚拟机接口版本为 2。升级时请在同一环境重新安装 `./native`。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
 
 源码构建需要 Python 开发头文件、CMake 3.18 以上版本和支持 C++20 的编译器与标准库。pip 的隔离构建会安装 scikit-build-core 和 pybind11，并按需安装 CMake 与 Ninja。
 
@@ -22,18 +22,18 @@ python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orb
 | Linux x86-64 | 可用 GCC 14 或具备同等 C++20 标准库支持的 Clang。Debian 系统可安装 `build-essential` 和对应版本的 Python 开发包。 |
 | macOS Apple Silicon / Intel | 安装近期的 Xcode Command Line Tools。确保 Python 与编译目标架构一致。 |
 
-查看 `orbit.json` 中的 `vm.used` 和 `backend3d.used`。两者都为 `cpp` 时，这次编译使用了两个原生模块。纯二维程序的 `backend3d.used` 为 `null`。
+上述命令生成的 `orbit.json` 中，`vm.used`、`backend3d.used` 和 `backend3d.stdlib` 应均为 `cpp`，分别对应虚拟机、基础三维后端和建模标准库。
 
-使用 C++ 计算后端时，`vm.version` 给出已加载的扩展版本。`vm.capabilities.numeric_call` 表示普通函数调用能否进入数值引擎，`vm.capabilities.sincos` 表示是否提供原生正弦和余弦计算。旧扩展仍可运行，升级到 0.3.1 可获得这两项加速。能力标记在 `-O0` 下也会显示，实际命中情况见[数值计算优化](usage.md#数值计算优化)。
+使用 C++ 计算后端时，`vm.version` 给出已加载的扩展版本。`vm.capabilities.numeric_call` 表示普通函数调用能否进入数值引擎，`vm.capabilities.sincos` 表示是否提供原生正弦和余弦计算。能力标记在 `-O0` 下也会显示，实际命中情况见[数值计算优化](usage.md#数值计算优化)。
 
 ## 选择后端
 
 | 执行阶段 | 命令行选项 | Python 参数 | 环境变量 | 默认值 |
 | --- | --- | --- | --- | --- |
 | 编译期计算 | `--backend` | `backend` | `VELA_BACKEND` | `python` |
-| 三维采样与投影 | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
+| `!space3d` 与 `camera.project` | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
 
-`compile`、`check`、`steps`、`render`、`diff` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
+`compile`、`export`、`build`、`check`、`steps`、`render`、`diff` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
 
 已安装的扩展如果缺少动态库、接口版本不匹配或初始化失败，`auto` 和 `cpp` 都会报错。原生执行失败后不会切换到 Python 重算。出现加载问题时，可用 `python -m pip show vela-svg-native` 检查安装位置，并在同一解释器里重新安装匹配的版本。
 
@@ -49,7 +49,9 @@ assert info["used"] == "cpp"
 print(info["counters"], info["timings"])
 ```
 
-清单中的 `backend3d` 记录请求值 `requested`、实际选择 `used`、`build_info` 和 `counters`。没有执行三维场景时 `used` 为 `null`。`counters` 统计场景数、原始采样帧数 `frames`、遮挡细化的额外帧数 `refinement_frames`（仅在补采样时出现），以及采样阶段消耗的步数和逻辑分配字节数。整周动画最后一个时间点复用首帧，不重复计入帧数。只有显式开启 `profile3d=True` 才记录分阶段耗时，单位为秒。
+清单中的 `backend3d.requested` 和 `backend3d.used` 分别记录基础三维后端的请求值与实际选择，尚未选择时 `used` 为 `null`。导入 `std:3d` 时，`backend3d.stdlib` 为 `cpp`。构建信息和计数见 `build_info` 与 `counters`。
+
+`counters` 统计场景数、原始采样帧数 `frames`、遮挡细化的额外帧数 `refinement_frames`（仅在补采样时出现），以及采样阶段消耗的步数和逻辑分配字节数。执行过 `std:3d` 或 `camera.project` 时，`model_calls` 记录调用次数。增量编译复用结果时也会恢复该计数。整周动画最后一个时间点复用首帧，不重复计入帧数。只有显式开启 `profile3d=True` 才记录分阶段耗时，单位为秒。
 
 ## 编译期计算
 
@@ -61,21 +63,27 @@ Python 解析器生成同一棵语法树。参考解释器直接执行语法树�
 
 ## 三维执行与诊断
 
+入口或任一依赖文件导入 `std:3d` 时，链接器立即加载三维扩展。未调用导入的函数或使用空导入 `import {} from "std:3d";` 时也会检查。扩展不可用时在导入处报 `E_BACKEND`。
+
+- `std:3d` 的全部 16 个函数固定使用 C++。例如，用 `--backend python --3d-backend python` 编译 Orbit 时，Python 执行 VELA 代码并渲染 `!space3d`，C++ 执行 `icosahedron(2)`。
+- 两个内核共用 VELA 数据对象、源码位置、预算、取消和 SVG 路径解析。网格仍返回可读写的普通数组。传给 `surface` 等函数的回调按原顺序交给 `--backend` 选定的虚拟机执行。
+- 增量缓存记录实际使用的三维后端及其构建信息。切换后端时，依赖这些计算的缓存条目会重新求值。
+
 | 阶段 | 工作内容 |
 | --- | --- |
-| `collect` | 按声明顺序生成局部几何、样式、变换、相机和光照轨迹。函数按 `(t,i)` 取样，宏和网格拓扑只收集一次。 |
-| `pack` | 每个空间块先批量调用一次 `render_scene`。需要细化遮挡边界时，使用已采集的姿态分批补算，无需再次执行用户代码。相机环绕最多传入 2,048 组正弦和余弦系数。动态场景另传相机、内参及每组变换的绝对矩阵序列，子图元按索引共享。绑定检查类型、索引、范围和复制上限，把数值与拓扑复制到 C++ 自有缓冲区。 |
+| `collect` | 按声明顺序收集图元，计算变换与网格拓扑、面法线、光照与相机轨迹。函数按 `(t,i)` 取样，宏和网格拓扑只收集一次。 |
+| `pack` | 每个空间块先批量调用一次 `render_scene`。需要细化遮挡边界时，使用已采集的姿态分批补算，无需再次执行用户代码。每批最多传入 2,048 个相机环绕角度。动态场景另传相机、内参及每组变换的绝对矩阵序列，子图元按索引共享。绑定检查类型、索引、范围和复制上限，把数值与拓扑复制到 C++ 自有缓冲区。 |
 | `kernel` | 逐帧从局部顶点应用变换，计算相机姿态、透视或正交投影、裁剪、BVH 遮挡候选、线段与面片可见性、解析椭圆与可见弧、边界连接、简化和坐标格式化。 |
 | `unpack` | 将路径、锚点、解析图元属性与帧索引转为输出通道。动画通道还携带原始面编号、线段端点和遮挡来源，供两个后端共用的插值逻辑核对。 |
-| `assemble` | Python 识别相接的图元，验证中间姿态，确定各组的连续区间与切换边界，再按声明顺序生成元素和 ID、处理样式与引用、提交整个空间块。 |
+| `assemble` | 三维内核识别相接构件、插值姿态并细分矢量贴图。Python 协调补采样，核对投影后的 SVG 通道，确定关键帧与切换边界，按声明顺序组装并提交元素。 |
 
 插值检查比较实际补采样的投影与 SVG 线性插值的位置，默认容差为 0.25 个画布单位。`-O2` 的 `--visual-error` 更小时采用较小值。检查只约束测过的位置。独立的同色网格区域可以分别核对，在采样时刻和切换方式相同时合并输出。补采样受计算量上限约束，无法验证的构件区间会同步切换。显式 `keyTimes` 保留原值及同一时刻的先后顺序。
 
-Python 后端复用相同的收集和装配逻辑，`pack`、`unpack` 均为零。五个阶段的和是三维耗时。解析源码、空间块外的 VELA 计算以及最终 XML 序列化等也计入端到端耗时。
+Python 后端复用相同的收集和装配逻辑，`pack`、`unpack` 均为零。五个阶段统计空间块内的耗时。解析源码、空间块外的 VELA 计算以及最终 XML 序列化等也计入端到端耗时。
 
-`Math.sin`、`Math.cos`、三维旋转和环绕相机共用定点角度约简和统一的舍入顺序。相机系数随每批姿态一起传入，C++ 在内核中构造各帧的相机和投影。其他超越函数仍可能受平台数学库的末位舍入影响。
+`Math.sin`、`Math.cos`、三维旋转和环绕相机共用定点角度约简和统一的舍入顺序。C++ 根据每批角度构造各帧的相机和投影。其他超越函数仍可能受平台数学库的末位舍入影响。
 
-原生内核串行运行，计算期间释放 GIL。长循环定期短暂获取 GIL 检查 Python 信号和取消回调，单个静态帧内也能取消。取消返回 `E_BUDGET`，回调主动抛出的异常原样传播。步数、累计分配和字符串限制沿用原有计费规则。成功和失败都会回写已消费的计数。逻辑分配预算与进程实际内存峰值分开统计。
+原生渲染循环串行运行，逐帧投影、裁剪与消隐期间释放 GIL。建模与查询需要访问虚拟机对象，在持有 GIL 时执行。长循环定期短暂获取 GIL 检查 Python 信号和取消回调，单个静态帧内也能取消。取消返回 `E_BUDGET`，回调主动抛出的异常原样传播。步数、累计分配和字符串限制沿用原有计费规则。成功和失败都会回写已消费的计数。逻辑分配预算与进程实际内存峰值分开统计。
 
 几何错误沿用 `E_3D`。原生错误通过来源编号还原场景、相机或图元的位置及宏调用栈，诊断可附带从零开始的帧号 `frame`。如果补采样失败，`frame` 与 `interval_end_frame` 是源码所给区间的左右帧号，`refinement_time` 是周期内归一化的补采样时刻。原生内核不修改文档。所有帧计算并组装成功后才一次提交空间块，失败时不会留下部分节点、引用或完成事件。
 

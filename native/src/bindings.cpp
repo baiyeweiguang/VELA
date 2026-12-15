@@ -1,6 +1,7 @@
 // Python ownership ends at decode(). The render loop holds no borrowed buffers.
 #include "vela3d/render.hpp"
 #include "vela3d/geometry.hpp"
+#include "vela3d/model.hpp"
 #include "vela3d/paths.hpp"
 
 #include <pybind11/pybind11.h>
@@ -10,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <string_view>
 #include <unordered_map>
 
@@ -172,16 +174,16 @@ Scene decode(const py::dict& data, int digits, Count storage) {
     Input input{storage};
     if (!data["orbit"].is_none()) {
         auto o = sequence(data["orbit"], 2);
-        auto rotations = sequence(o[1]);
-        const auto samples = py::len(rotations);
+        auto degrees = sequence(o[1]);
+        const auto samples = py::len(degrees);
         const bool timeline = data.contains("timeline") && boolean(data["timeline"]);
         require(samples >= (timeline ? 1u : 2u) && samples <= 2048, "invalid orbit samples");
         input.reserve(samples, sizeof(Rotation));
         Orbit motion{scalar(o[0]), {}};
         motion.rotations.reserve(samples);
-        for (auto pair : rotations) {
-            auto sc = sequence(pair, 2);
-            motion.rotations.push_back({scalar(sc[0], 1.0), scalar(sc[1], 1.0)});
+        for (auto angle : degrees) {
+            const auto radians = positive_mod(scalar(angle, 2e24), 360.0) * (std::numbers::pi / 180.0);
+            motion.rotations.push_back(model::trig(radians));
         }
         scene.orbit = std::move(motion);
     }
@@ -320,7 +322,8 @@ py::dict run(const py::dict& data, const py::dict& options,
 } // namespace
 
 PYBIND11_MODULE(_vela_native3d, m) {
-    m.attr("API_VERSION") = 5;
+    m.attr("API_VERSION") = 6;
+    model::bind_model(m);
     m.def("build_info", &build_info);
     m.def("render_scene", &run, py::arg("scene"), py::arg("options"),
           py::arg("state"), py::arg("cancel") = py::none());

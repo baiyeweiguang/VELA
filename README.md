@@ -13,7 +13,7 @@
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。用[编译期模块](docs/spec.md#11-模块)跨文件复用函数、图形组件和音色。
-- **3D Graphics**　原生支持三维建模、网格（Mesh）、光照、相机和[矢量纹理](docs/spec.md#98-网格贴图)。
+- **3D Graphics**　原生支持三维网格、光照、相机和[矢量纹理](docs/spec.md#98-网格贴图)。按需导入 [`std:3d`](docs/spec.md#99-三维建模标准库)，用轮廓拉伸、旋转、放样、扫掠和参数曲面建模。
 - **Animation**　用[时间轴](docs/spec.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
 - **Audio**　原生支持[多轨音频合成](examples/audio/)，可[按轨导出 WAV](docs/usage.md#音画导出)。
 - **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
@@ -109,9 +109,9 @@ svg "-120 -165 240 180" {
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 海风顺行 | 8,353 | [6,860](examples/pelican.vela) | -1,493 | **-17.87%** | 6,042 |
 | 星轨花盘 | 3,821 | [903](examples/astrolabe.vela) | -2,918 | **-76.37%** | 802 |
-| Orbit | 6,124 | [637](examples/orbit.vela) | -5,487 | **-89.60%** | 593 |
+| Orbit | 6,124 | [426](examples/orbit.vela) | -5,698 | **-93.04%** | 393 |
 
-用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释和空白。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
+用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释、空白和导入语句。Orbit 用内置的 `icosahedron(2)` 生成正二十面体，计数不含标准库实现。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
 
 两种实现的画面和运动细节有差异。例如，Orbit 的直写 SVG 用二维关键帧近似多面体的旋转和轨道遮挡，VELA 则直接描述三维模型和相机运动。这组数字只比较三对源码的长度，不能据此推算同等画质下的普遍节省比例。
 
@@ -119,7 +119,7 @@ svg "-120 -165 240 180" {
 
 把完整的 [VELA Skill 目录](skills/vela/) 交给 Agent，就可以直接说「用 VELA 画一艘随波起伏的小船，给我 `.vela` 源码和 SVG 动画。」
 
-需要 Python 3.10 或更高版本，仅依赖标准库。
+在项目根目录运行以下命令，只需 Python 3.10 或更高版本。
 
 ```bash
 python -m vela check examples/pelican.vela --strict-refs --strict-svg
@@ -134,7 +134,7 @@ python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 
 绘制静态二维图案时，使用 `-O1 --optimize-2d` 可让编译器自动[复用重复的图形、路径和样式](docs/usage.md#复用静态二维图形)。
 
-对于计算密集的绘图程序和多帧相机动画，可用 `python -m pip install ./native` 安装[可选的 C++20 扩展](docs/native-3d.md)。默认保留 Python 解释器，并自动启用已安装的三维内核。添加 `--backend cpp` 即可用 C++ 执行编译期计算。
+基础三维图元、`!space3d` 和 `camera.project` 都可以用纯 Python 运行。编译 [Orbit](examples/orbit.vela) 和[甜甜圈](examples/visibility.vela) 等导入 `std:3d` 的程序前，请运行 `python -m pip install ./native` 安装 [C++20 扩展](docs/native-3d.md)。安装后，基础三维计算也会默认使用 C++。添加 `--backend cpp` 可启用 C++ 虚拟机。
 
 ## 示例与文档
 

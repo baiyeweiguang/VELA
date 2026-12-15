@@ -33,6 +33,8 @@ struct Budget;
 
 [[nodiscard]] double positive_mod(double x, double modulus);
 [[nodiscard]] double norm(double x, double y, double z = 0.0);
+[[nodiscard]] Vec unit_direction(const Vec&, SourceId);
+[[nodiscard]] std::array<Vec, 3> camera_axes(const Camera&);
 [[nodiscard]] Camera orbit(const Camera& camera, Rotation rotation);
 
 [[nodiscard]] std::optional<Interval> interval(

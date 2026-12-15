@@ -16,7 +16,13 @@ from vela import compile_media, compile_svg, format_source, optimize
 from vela.importer import equivalent
 from vela.token_count import asset
 
-from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES
+from .examples import (
+    EXAMPLE_OPTIONS,
+    EXAMPLES,
+    FIXTURES,
+    compiling_sample,
+    missing_modeling_import,
+)
 
 # Timeline seconds, click target at the last sample, optional viewport size.
 IMPORT_CASES = {
@@ -259,6 +265,11 @@ class RenderTest(unittest.TestCase):
         evidence = {"browser": "Chromium " + self.browser.version, "cases": {}}
         for name, schedule in CASES.items():
             with self.subTest(pair=name):
+                pretty = sources[name].read_bytes().decode()
+                if missing_modeling_import(pretty):
+                    with compiling_sample(self, pretty):
+                        compile_svg(pretty, strict_refs=True)
+                    continue
                 reference = sources[name].with_suffix(".svg").read_bytes()
                 expected = self.capture(reference, *schedule)
                 if name in ORIGINALS:
@@ -270,7 +281,6 @@ class RenderTest(unittest.TestCase):
                         )
                 elif name in ORIGINALS.values():
                     originals[name] = expected
-                pretty = sources[name].read_bytes().decode()
                 variants = {"pretty": pretty, "compact": format_source(pretty, True)}
                 if asset("o200k_base").is_file() and (
                     name in IMPORT_CASES or name in ("pelican", "astrolabe", "orbit", "visibility")

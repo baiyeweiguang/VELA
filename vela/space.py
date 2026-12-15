@@ -36,10 +36,22 @@ from .spatial_motion import (
 )
 
 DEFAULT_DISTANCE = 10.0
+# Fix tan(30°) at the nearest binary64 value, as in model_queries.cpp.
+# Host libm implementations differ by one ulp for tan(radians(30)).
+TAN_HALF_FOV = float.fromhex("0x1.279a74590331cp-1")
 DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9
 DEFAULT_EYE = (0.0, 0.0, DEFAULT_DISTANCE)
 ORIGIN = (0.0, 0.0, 0.0)
 OVAL_RING = tuple(range(64))
+
+# Establish the clock before sampling any dynamic camera, lens or light.
+HEADER_GROUPS = {
+    "!orbit": ("orbit", "dur", "samples", "keyTimes", "repeatCount"),
+    "!camera": ("eye", "target", "up", "near", "far"),
+    "!intrinsic": ("mode", "fx", "fy", "cx", "cy"),
+    "!light": ("light", "ambient"),
+}
+HEADER_FIELDS = {key: group for group, keys in HEADER_GROUPS.items() for key in keys}
 
 SIGNATURES = {
     "line": "x1 y1 z1 x2 y2 z2",
@@ -183,10 +195,13 @@ def canvas_size(value, at):
 
 
 class Scene:
-    def __init__(self, camera, lens, canvas, at, timeline=None):
+    def __init__(self, camera, lens, canvas, at, timeline=None, *, view_box=None, native=None):
+        self.native = native
         self.at = at
         self.camera = camera or Camera(DEFAULT_EYE, ORIGIN, Y, DEFAULT_NEAR, DEFAULT_FAR, at)
-        attrs = {a.name: a.value for a in canvas.attributes}
+        attrs = {a.name: a.value for a in canvas.attributes} if canvas is not None else {}
+        if view_box is not None:
+            attrs["viewBox"] = view_box
         self.inherited_dash = attrs.get("stroke-dasharray", "none")
         self.inherited_join = attrs.get("stroke-linejoin", "round")
         self.styled = "class" in attrs or "style" in attrs
@@ -201,7 +216,7 @@ class Scene:
             height = 150.0 if height is None else height
         if min(width, height) <= 0:
             raise invalid(at, "三维画布宽高必须为正")
-        focal = height / (2 * math.tan(math.radians(30)))
+        focal = height / (2 * TAN_HALF_FOV)
         self.default_lens = Lens(focal, focal, x + width / 2, y + height / 2, False)
         self.lens = lens or self.default_lens
         self.light = None
@@ -218,12 +233,39 @@ class Scene:
         camera = self.cameras[i] if self.cameras else self.camera
         lens = self.lenses[i] if self.lenses else self.lens
         if i and self.orbit and self.orbit.angle:
-            camera = camera.orbit(self.orbit.degrees(i))
+            angle = self.orbit.degrees(i)
+            camera = self.native.orbit_camera(camera, angle) if self.native else camera.orbit(angle)
         return camera, lens
 
     def bind_track(self, vm, fn, at):
         clock = self.orbit or self.timeline
         return vm.bind_callback(fn, at, clock.samples + 1 if clock else 0)
+
+    def configure_header(self, vm, fields, env):
+        """Evaluate the header once, then apply the usual scene declarations."""
+        groups = {}
+        for key, value, pos in vm.fields(fields, env):
+            if key is None:
+                raise invalid(pos, "!space3d 只接受具名属性和属性展开")
+            group = HEADER_FIELDS.get(key.value)
+            if group is None:
+                raise key.error(f"!space3d 不支持属性 {key.value}", "E_3D")
+            _, attrs = groups.setdefault(group, (key.offset, {}))
+            name = {"orbit": "angle", "light": "direction"}.get(key.value, key.value)
+            if name in attrs:
+                raise key.error(f"重复属性 {key.value}", "E_DUP_ATTR")
+            if name == "keyTimes":
+                from .motion import key_times
+
+                value = key_times(vm, value, pos)
+            attrs[name] = value
+        for group in HEADER_GROUPS:
+            if group in groups:
+                at, attrs = groups[group]
+                if group == "!orbit":
+                    # Timing fields alone animate the scene with a stationary eye.
+                    attrs.setdefault("angle", 0.0)
+                self.configure(vm, group, [], attrs, at)
 
     def configure(self, vm, name, args, attrs, at):
         if self.started:
@@ -270,6 +312,10 @@ class Scene:
         setattr(self, {"camera": "cameras", "lens": "lenses", "light": "lights"}[field], poses)
 
     def set_values(self, name, args, attrs, at):
+        def direction(values):
+            p = vector(values, at)
+            return self.native.direction(at, p) if self.native else unit(p, at)
+
         def expand(key, keys):
             if key in attrs:
                 data = vector(attrs.pop(key), at)
@@ -285,13 +331,16 @@ class Scene:
             expand("target", ("tx", "ty", "tz"))
             values = bind(name, "ex ey ez tx ty tz", args, attrs, at, DEFAULT_EYE + ORIGIN)
             eye, target = values[:3], values[3:]
-            up = unit(vector(attrs.pop("up", Y), at), at)
+            up = direction(attrs.pop("up", Y))
             near = scalar(attrs.pop("near", DEFAULT_NEAR), at)
             far = scalar(attrs.pop("far", DEFAULT_FAR), at)
             if not 1e-15 <= near < far:
                 raise invalid(at, "需要 1e-15 ≤ near < far")
             self.camera = Camera(eye, target, up, near, far, at)
-            self.camera.basis()
+            if self.native:
+                self.native.check_camera(at, eye, target, up)
+            else:
+                self.camera.basis()
         elif name == "!intrinsic":
             if args and args[0] in ("ortho", "perspective"):
                 if "mode" in attrs:
@@ -313,11 +362,11 @@ class Scene:
             if len(args) == 1 and isinstance(args[0], (list, tuple)):
                 args = list(vector(args[0], at))
             expand("direction", ("x", "y", "z"))
-            direction = unit(vector(bind(name, "x y z", args, attrs, at), at), at)
+            axis = direction(bind(name, "x y z", args, attrs, at))
             ambient = scalar(attrs.pop("ambient", 0.25), at)
             if not 0 <= ambient <= 1:
                 raise invalid(at, "ambient 需要在 0 到 1 之间")
-            self.light = (direction, ambient)
+            self.light = (axis, ambient)
         elif name == "!orbit":
             angle = (
                 scalar(bind(name, "angle", args, attrs, at)[0], at)
@@ -365,6 +414,23 @@ def geometry(kind, values, attrs, vm, at):
             faces.append(face)
             for i, j in zip(face, face[1:] + face[:1]):
                 edges.setdefault((min(i, j), max(i, j)), (i, j))
+        if "edges" in attrs:
+            # Generated geometry can triangulate a face for visibility while
+            # keeping only the model's original edges for stroking.
+            selected = attrs.pop("edges")
+            if not isinstance(selected, list):
+                raise invalid(at, "mesh edges 需要索引对数组")
+            vm.charge(at, 2 * len(selected), 160 * len(selected))
+            visible = {}
+            for edge in selected:
+                if not isinstance(edge, list) or len(edge) != 2:
+                    raise invalid(at, "mesh edges 每条边需要两个顶点索引")
+                i, j = (count(v, 0, len(vertices) - 1, at) for v in edge)
+                key = min(i, j), max(i, j)
+                if key not in edges:
+                    raise invalid(at, "mesh edges 必须是 faces 中的边")
+                visible.setdefault(key, (i, j))
+            edges = visible
         return vertices, faces, list(edges.values())
     if kind in ("polygon", "polyline"):
         vertices = points(values[0], vm, at)
@@ -512,9 +578,13 @@ class SpaceContext:
             and style.get("stroke-linejoin", self.scene.inherited_join) != "round"
         ):
             shape.simple_stroke = False
+        native = self.scene.native
         if kind in ("circle", "ellipse") and "segments" not in attrs:
-            shape.oval = oval_axes(values, matrix, at)
+            shape.oval = native.oval_axes(vm, at, values, matrix) if native else oval_axes(values, matrix, at)
             faces, paths = [OVAL_RING], [OVAL_RING + (0,)]
+        elif native:
+            vertices, faces, paths = native.geometry(vm, at, kind, values, attrs, matrix)
+            shape.vertices = vertices
         else:
             vertices, faces, paths = geometry(kind, values, attrs, vm, at)
             vm.charge(at, len(vertices), len(vertices) * 112)
@@ -552,24 +622,33 @@ class SpaceContext:
         if faces and mode != "wireframe" and (kind == "mesh" or style.get("fill") != "none"):
             if "opacity" in style and scalar(style["opacity"], at) != 1:
                 raise invalid(at, "三维遮挡面要求不透明")
-            tracks = {}
-            for indices in faces:
-                if shape.oval:
-                    n = unit(cross(*shape.oval[1:]), at)
-                else:
-                    vm.charge(at, len(indices), 128)
-                    n = normal([shape.vertices[i] for i in indices], at)
-                color = face_key(vm, self.scene, shape, n, paint)
-                if textured:
-                    # Visibility merges equal paints. Distinct UV triangles need
-                    # their own clip even when all faces have the same colour.
-                    if isinstance(color, ColorTrack):
-                        color = ColorTrack(color.values)
-                    else:
-                        if color not in tracks:
-                            count = self.scene.orbit.samples + 1 if self.scene.orbit else 1
-                            vm.charge(at, count, count * 8)
-                            tracks[color] = (color,) * count
-                        color = ColorTrack(tracks[color])
-                shape.faces.append((indices, color))
+            if native:
+                shape.faces = native.painted_faces(vm, at, self.scene, shape, faces)
+            else:
+                collect_faces(vm, self.scene, shape, faces, textured)
         self.scene.shapes.append(shape)
+
+
+def collect_faces(vm, scene, shape, faces, textured):
+    """Reference path. Consume UV triangles in order so budget errors keep their source."""
+    at = shape.at
+    tracks = {}
+    for indices in faces:
+        if shape.oval:
+            n = unit(cross(*shape.oval[1:]), at)
+        else:
+            vm.charge(at, len(indices), 128)
+            n = normal([shape.vertices[i] for i in indices], at)
+        color = face_key(vm, scene, shape, n, paint)
+        if textured:
+            # Visibility merges equal paints. Distinct UV triangles need
+            # their own clip even when all faces have the same colour.
+            if isinstance(color, ColorTrack):
+                color = ColorTrack(color.values)
+            else:
+                if color not in tracks:
+                    count = scene.orbit.samples + 1 if scene.orbit else 1
+                    vm.charge(at, count, count * 8)
+                    tracks[color] = (color,) * count
+                color = ColorTrack(tracks[color])
+        shape.faces.append((indices, color))

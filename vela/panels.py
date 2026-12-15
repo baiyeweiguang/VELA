@@ -28,6 +28,8 @@ def uv_points(vm, data, count, box, at):
     if isinstance(data, str):
         vm.charge(at, len(data), len(data) * 32)
         data = re.split(r"[\s,]+", data.strip())
+    if native := vm.backend3d.ensure(at):
+        return native.panel_uv(vm, at, data, count, box)
     vm.charge(at, count * 2, count * 160)
     if isinstance(data, list) and data and not isinstance(data[0], list):
         if len(data) != count * 2:
@@ -47,6 +49,9 @@ def uv_points(vm, data, count, box, at):
 
 def triangles(vm, faces, uv, at):
     """Fan-triangulate the fill only. Strokes still use the authored edges."""
+    if native := vm.backend3d.ensure(at):
+        yield from native.panel_triangles(vm, at, faces, uv)
+        return
     for face in faces:
         for i in range(1, len(face) - 1):
             vm.charge(at, 3, 224)
@@ -124,6 +129,10 @@ def affine(triangle, at):
     coeff = (a, b, c, d, x - a * u - c * v, y - b * u - d * v)
     if not all(math.isfinite(q) for q in coeff):
         raise invalid(at, "贴图投影矩阵超出范围")
+    return matrix_text(coeff)
+
+
+def matrix_text(coeff):
     return "matrix(" + " ".join(map(num, coeff)) + ")"
 
 
@@ -258,11 +267,18 @@ def project_face(vm, scene, shape, surface, values, make, prefix, defs, source, 
         # between authored samples. Its visible clip carries that event.
         poses[(*scene.pose(0), None)] = [0]
     contents = []
+    native = vm.backend3d.ensure(at)
     for (cam, lens, m), steps in poses.items():
         try:
-            view = View(cam, lens, scene.viewport)
-            pairs = [(view.local(apply(m, p, at) if m else p), uv) for p, uv in corners]
-            parts = [stamp(matrix, part) for matrix, part in tiles(vm, shape, view, pairs)]
+            if native:
+                samples = native.panel_tiles(
+                    vm, at, cam, lens, scene.viewport, m, corners, shape.panel.tolerance
+                )
+                parts = [stamp(matrix_text(coeff), part) for coeff, part in samples]
+            else:
+                view = View(cam, lens, scene.viewport)
+                pairs = [(view.local(apply(m, p, at) if m else p), uv) for p, uv in corners]
+                parts = [stamp(matrix, part) for matrix, part in tiles(vm, shape, view, pairs)]
             if len(poses) == 1:
                 contents.extend(parts)
                 continue

@@ -2,21 +2,20 @@
 
 Place `!space3d` at the root SVG child level, optionally inside a timeline. Put objects that must occlude each other in the same block. Separate blocks draw in document order. Spaces cannot nest.
 
+With the VELA C++ extension, use [Modeling](modeling.md) for generated meshes such as `import {box} from "std:3d";` and `mesh ...(box(2)) fill=#168197;`. For pure Python, use vertex and face arrays directly.
+
 ```vela
 !vela 0.5;
 const V=[[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]];
 const F=[[0,1,3],[1,2,3],[2,0,3],[0,2,1]];
 svg "0 0 240 180" {
-  !space3d {
-    !camera 4 3 8 0 0 0;
-    !light 1 2 3 ambient=.3;
-    !orbit 360 dur=6s samples=36 repeatCount=indefinite;
+  !space3d eye="4 3 8" light="1 2 3" ambient=.3 orbit=360 dur=6s samples=36 {
     mesh $V $F fill=#168197 stroke=#13465c;
   }
 }
 ```
 
-Coordinates are unitless, right-handed, Y up. Declare settings once each before geometry and groups.
+Coordinates are unitless, right-handed, Y up. Set camera (eye, target, up, near, far), lens (mode, fx, fy, cx, cy), light (light, ambient) and orbit (orbit in degrees, dur, samples or keyTimes, repeatCount) on the block. Timing alone gives zero rotation. Spread shared options with `!space3d ...view { ... }`. Each group can also use a directive before geometry. Never configure the same group twice.
 
 - Optional `!camera ex ey ez tx ty tz;` defaults to eye (0,0,10) looking at the origin. Keep the eye distinct from the target and the up vector off the view axis.
 - Optional `!intrinsic fx fy cx cy;` defaults to centered perspective with 60° vertical field of view. Insert `ortho` before the fields for orthographic projection. Later blocks inherit camera and intrinsics. Use `!camera;` and `!intrinsic;` to reset.

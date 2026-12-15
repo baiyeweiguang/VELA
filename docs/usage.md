@@ -2,7 +2,7 @@
 
 ## 安装与首次编译
 
-编译、检查、导入、导出和格式化只需要 Python 3.10 或更高版本。以下命令从项目根目录运行。运行 `python -m pip install .` 后也可将 `python -m vela` 替换为 `vela`。
+主包需要 Python 3.10 或更高版本。程序导入 `std:3d` 时，另需[安装 C++ 扩展](native-3d.md#安装与检查)。以下命令从项目根目录运行。运行 `python -m pip install .` 后也可将 `python -m vela` 替换为 `vela`。
 
 将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec.md)。
 
@@ -38,6 +38,10 @@ python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest c
 ```
 
 文件输入默认以入口所在目录为模块根。项目跨目录时，使用 `--module-root .` 允许访问当前目录内的文件。编译器会检查实际路径，拒绝越界的符号链接、绝对导入路径、网络地址与输出文件冲突。标准输入默认关闭文件导入，显式指定 `--module-root` 时从该目录解析入口的相对路径。`--no-imports` 可用于单文件测评。
+
+[三维建模标准库](spec.md#99-三维建模标准库)由 C++ 扩展提供。`--no-imports` 只禁止文件导入。安装扩展后，`import {box} from "std:3d";` 在标准输入、`--no-imports` 和未传 `modules` 的 Python 调用中都可用。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
+
+链接时会检查入口及所有依赖中的标准库导入。即使没有调用导入的函数，或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
 
 `check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
 
@@ -98,7 +102,7 @@ python -m pip install ./native
 python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --manifest pelican.json
 ```
 
-`--backend` 控制表达式与程序执行，`--3d-backend` 单独控制三维投影。复现随机程序时，请对每次编译使用相同的 `--seed`。
+`--backend` 选择执行 VELA 程序的虚拟机，`--3d-backend` 选择基础三维图元和 `camera.project` 的计算后端。复现随机程序时，请对每次编译使用相同的 `--seed`。
 
 ## 音画导出
 
@@ -119,11 +123,35 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 编译三维图形
 
-仅用 Python 标准库即可编译[三维空间](spec.md#9-三维空间)中的全部图元。
+纯 Python 环境可以使用[三维空间](spec.md#9-三维空间)的全部基础图元，包括用顶点和面数组定义的 `mesh`，也可以调用 `camera.project`。
 
-可选的 C++20 三维内核用于加速三维变换、相机动画、投影和网格消隐。`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。默认的 `auto` 在扩展未安装时使用 Python。强制指定 `cpp` 后，三维场景必须通过原生内核编译。
+下面的单文件示例使用 `std:3d` 拉伸一个带孔的轮廓，沿外框、孔边和侧棱描线。将源码保存为 `frame.vela`。
 
-可以直接在 `!space3d` 中绘制。默认相机从 `(0,0,10)` 看向原点，主点居中，竖直视场角为 60°。修改视角时可单独写 `!camera 4 3 8;`。后续块沿用最近的相机和内参，写 `!camera; !intrinsic;` 可恢复默认配置。
+```vela
+!vela 0.5;
+import {extrude} from "std:3d";
+const frame=extrude("M-2 -2H2V2H-2Z M-1 -1H1V1H-1Z",.6);
+svg "0 0 320 240" {
+  !space3d {
+    !camera 4 3 7;
+    !light 2 4 3;
+    mesh ...frame fill=#4ab6b2 stroke=#174555;
+  }
+}
+```
+
+在仓库根目录安装扩展并编译示例。
+
+```bash
+python -m pip install ./native
+python -m vela compile frame.vela --no-imports -o frame.svg
+```
+
+`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。对 `!space3d` 和 `camera.project`，默认的 `auto` 在未安装扩展时使用 Python，`cpp` 则要求原生内核。即使指定 `--3d-backend python`，`std:3d` 函数仍使用 C++。传给 `surface` 等函数的回调由 `--backend` 选定的虚拟机执行。
+
+`!space3d` 的默认相机从 `(0,0,10)` 看向原点，主点居中，竖直视场角为 60°。修改视角时可单独写 `!camera 4 3 8;`。后续块沿用最近的相机和内参，写 `!camera; !intrinsic;` 可恢复默认配置。
+
+以下示例中，`visibility.vela` 和 `orbit.vela` 使用 `std:3d`，其余示例可直接在纯 Python 环境中编译。
 
 ```bash
 python -m vela check examples/visibility.vela --strict-refs
@@ -312,7 +340,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 
 `steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`sound` 表示一个声音事件采样完成，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链。
 
-多文件编译中，`syntax` 在完成链接后发出。每个库初始化后发出一次 `module` 事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
+多文件编译中，`syntax` 在完成链接后发出。每个库文件初始化后发出一次 `module` 事件，内置标准库不产生此事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
 
 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 可用 `--manifest 文件名` 保存 JSON 清单。
 
@@ -326,7 +354,7 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | `budget_used` | 累计步数、估算分配字节数、节点计数、最终 SVG 字节数和声音事件、采样、混音帧数 |
 | `syntax`、`backend`、`platform`、`serialization` | 入口文件声明的版本号、计算后端、平台和序列化方式 |
 | `vm` | 计算后端的请求值 `requested` 和实际值 `used`。C++ 模式还记录扩展版本、已编译的语句块数和表达式数 |
-| `backend3d` | 请求和实际使用的三维后端、构建信息与内核计数。纯二维文件的 `used` 为 `null` |
+| `backend3d` | `requested` 和 `used` 记录基础三维后端的请求值与实际选择。导入 `std:3d` 时，`stdlib` 为 `cpp`。另含构建信息与内核计数 |
 | `projection_digits` | 三维投影坐标输出的小数位数上限 |
 | `limits`、`steps`、`step_version` | 本次限制、执行步数和计数规则版本 |
 | `seed`、`random_algorithm`、`random_calls` | 初始种子、算法版本（`splitmix64-v1`）和累计取样次数。未指定种子且没有取样时 `seed` 为 `null` |
@@ -416,7 +444,7 @@ except VelaError as error:
     print(error.diagnostic(short, "short.vela"))
 ```
 
-`Compiler`、`compile_media`、`compile_svg` 和 `parse` 分别用 `backend` 选择计算后端、`backend3d` 选择三维后端。两个参数都接受 `"python"`、`"cpp"` 和 `"auto"`，省略时遵循上述环境变量和默认值。`Compiler(source, profile3d=True)` 会在清单的 `backend3d.timings` 里记录各阶段的秒数。
+`Compiler`、`compile_media`、`compile_svg` 和 `parse` 分别用 `backend` 选择虚拟机、`backend3d` 选择基础三维后端。`std:3d` 始终需要 C++ 扩展。两个参数都接受 `"python"`、`"cpp"` 和 `"auto"`，省略时遵循上述环境变量和默认值。`Compiler(source, profile3d=True)` 会在清单的 `backend3d.timings` 里记录各阶段的秒数。
 
 安装渲染依赖后，可调用 `from vela.preview import inspect_frames`，再用 `png, report = inspect_frames(vm, output, [0, 0.25], threshold=12)` 获取 PNG 字节和报告字典。`output` 应为同一实例编译出的 SVG 字节。传入单个时间的列表可截取单帧。另传 `reference=Path("frame.png").read_bytes()` 可与参考 PNG 对比。
 

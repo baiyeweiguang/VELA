@@ -12,7 +12,8 @@ Read [Core](references/core.md) once for SVG syntax, compile-time JavaScript and
 | Sharing code across .vela files | [Modules](references/modules.md) |
 | Keyframes, timelines, sampled transforms | [Motion](references/motion.md) |
 | Matrix operations, points along a path | [Geometry](references/geometry.md) |
-| 3D shapes, meshes, cameras, lighting, occlusion | [3D](references/space3d.md) |
+| 3D meshes, cameras, lighting, occlusion | [3D](references/space3d.md) |
+| Basic solids, extrusions, lathe, loft, sweep, parametric surfaces, vectors, explicit projection | [3D](references/space3d.md) and [Modeling](references/modeling.md) |
 | Projected SVG artwork, UV mapping, visibility clips | [3D](references/space3d.md) and [Surfaces](references/surfaces.md) |
 | Sound synthesis, tracks, audiovisual export | [Audio](references/audio.md) |
 | Decoding grouped spectral data | [Audio](references/audio.md) and [MDCT](references/mdct.md) |

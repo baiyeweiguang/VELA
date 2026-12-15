@@ -40,14 +40,15 @@ double norm(double x, double y, double z) {
 namespace {
 constexpr Vec X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
 
-Vec unit(const Vec& v, SourceId at) {
+}  // namespace
+
+Vec unit_direction(const Vec& v, SourceId at) {
     const double length = norm(v[0], v[1], v[2]);
     if (length < 1e-30 || !std::isfinite(length)) {
         throw Failure(ErrorCode::geometry, at, "方向向量退化，请检查视线、up、光向量或面顶点");
     }
     return mul(v, 1.0 / length);
 }
-}  // namespace
 
 Camera orbit(const Camera& camera, Rotation rotation) {
     const auto [s, c] = rotation;
@@ -102,15 +103,18 @@ std::pair<Polygon, Polygon> split(std::span<const Vec> points, std::span<const d
     return out;
 }
 
-View::View(const Camera& cam, const Lens& optics, const std::optional<Bounds>& rect)
-    : camera(cam), lens(optics), viewport(rect) {
-    const Vec forward = unit(sub(cam.target, cam.eye), cam.at);
+std::array<Vec, 3> camera_axes(const Camera& cam) {
+    const Vec forward = unit_direction(sub(cam.target, cam.eye), cam.at);
     const Vec side = cross(forward, cam.up);
     if (norm(side[0], side[1], side[2]) < 1e-12) {
         throw Failure(ErrorCode::geometry, cam.at, "相机 up 不能与视线平行");
     }
-    const Vec right = unit(side, cam.at);
-    axes = {right, cross(right, forward), forward};
+    const Vec right = unit_direction(side, cam.at);
+    return {right, cross(right, forward), forward};
+}
+
+View::View(const Camera& cam, const Lens& optics, const std::optional<Bounds>& rect)
+    : camera(cam), lens(optics), viewport(rect), axes(camera_axes(cam)) {
     planes.reserve(viewport ? 6 : 2);
     planes.emplace_back(Z, -cam.near);
     planes.emplace_back(mul(Z, -1), cam.far);

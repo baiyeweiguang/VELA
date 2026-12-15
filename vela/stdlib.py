@@ -228,10 +228,8 @@ class Library:
                 self.charge(at, 32, 256)
                 self.capacity(2, at, 2)
                 return receiver.getPointAtLength(v, at)
-        if name == "camera.project":
-            from .camera import project
-
-            return project(self, args, at)
+        if name == "camera.project" or name.startswith("std:3d."):
+            return self.backend3d.model(self, name, args, at)
         if name == "Number":
             return self.numeric(v, at) if args else 0.0
         if name == "String":

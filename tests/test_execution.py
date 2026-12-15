@@ -7,7 +7,7 @@ from xml.dom import minidom
 from vela import Compiler, Limits, VelaError, compile_svg, format_source, serialize
 from vela.model import SVG
 
-from .examples import EXAMPLE_OPTIONS, EXAMPLES
+from .examples import EXAMPLE_OPTIONS, EXAMPLES, compiling_sample
 from .test_compiler import HEADER, xml
 
 # Every case runs the submitted computation as source, including in the Node oracle.
@@ -252,10 +252,13 @@ class ExpansionTests(unittest.TestCase):
             with self.subTest(path=path):
                 expected = path.with_suffix(".svg").read_bytes()
                 options = EXAMPLE_OPTIONS.get(path.stem, {})
-                self.assertEqual(compile_svg(path.read_text(), strict_refs=True, **options), expected)
+                source = path.read_text()
+                with compiling_sample(self, source):
+                    self.assertEqual(compile_svg(source, strict_refs=True, **options), expected)
                 for compact in (True, False):
-                    formatted = format_source(path.read_text(), compact)
-                    self.assertEqual(compile_svg(formatted, strict_refs=True, **options), expected)
+                    formatted = format_source(source, compact)
+                    with compiling_sample(self, formatted):
+                        self.assertEqual(compile_svg(formatted, strict_refs=True, **options), expected)
                     self.assertEqual(format_source(formatted, compact), formatted)
 
     def test_ticks(self):

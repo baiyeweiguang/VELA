@@ -12,6 +12,7 @@ from .lexer import Token
 from .model import VelaError
 from .parser import Block, Expr, Import, Parser, run_blocks
 from .sources import Source
+from .stdlib import Native
 
 DECLARATIONS = {"function", "macro", "const"}
 
@@ -102,6 +103,7 @@ class Module:
     imports: list[Import]
     exports: set[str]
     bindings: dict[str, tuple[Module, str]] = field(default_factory=dict)
+    builtins: dict[str, Native] = field(default_factory=dict)
     env: dict | None = None
     depth: int = 0
 
@@ -200,6 +202,22 @@ class Project:
             for ref in unit.imports:
                 at = unit.source.base + ref.at
                 vm.charge(at, 1 + len(ref.names), 96 * len(ref.names))
+                # Built-ins are immutable bindings, never files, source units
+                # or extra levels of user-defined module initialization.
+                if ref.path.startswith("std:"):
+                    if ref.path != "std:3d":
+                        raise VelaError(at, f"未知标准模块 {ref.path!r}", "E_IMPORT_NOT_FOUND")
+                    # Resolve even empty imports before any initializer or cache hit.
+                    vm.backend3d.require_stdlib(at)
+                    from .std3d import EXPORTS
+
+                    for name, local, pos in ref.names:
+                        if name not in EXPORTS:
+                            raise VelaError(
+                                unit.source.base + pos, f"{ref.path} 未导出 {name}", "E_EXPORT"
+                            )
+                        unit.builtins[local] = EXPORTS[name]
+                    continue
                 if depth + 1 > vm.limits.module_depth:
                     raise vm.exceeded(at, "module_depth", depth + 1)
                 dep = self.load(vm, unit, ref, at)
