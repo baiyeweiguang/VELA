@@ -264,7 +264,7 @@ def build(args, text, filename):
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
         on_step=step if args.command == "steps" else None,
     )
-    output = vm.compile()
+    output = vm.compile(svg_only=args.command in ("compile", "render", "diff"))
     for warning in vm.warnings:
         report(warning, text, filename, "warning", args.json_errors)
     if args.command == "export":
@@ -281,7 +281,7 @@ def build(args, text, filename):
             manifest_stream=sys.stdout.buffer if args.manifest == "-" else None,
         )
         return
-    elif args.command == "compile" and vm.audio is not None:
+    elif args.command == "compile" and vm.audio_events:
         warning = VelaError(vm.audio_events[0].at, "SVG 只包含画面，音画作品请使用 vela export",
                             "W_AUDIO_OMITTED")
         report(warning, text, filename, "warning", args.json_errors)

@@ -2,6 +2,7 @@
 
 import math
 from array import array
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -291,8 +292,24 @@ class _Transform:
                 dest[j] += (values[r] * self.post[r]).real
 
 
-def decode(vm, data, at):
-    """Snapshot the data. Only allocate PCM blocks touched by nonzero spectra."""
+def decode(vm, spectra, hop, at):
+    """Consume the frozen spectra once, releasing each row as PCM replaces it."""
+    blocks = {}
+    transform = None
+    while spectra:
+        m, weights = spectra.popleft()
+        try:
+            if transform is None:
+                transform = _Transform(vm, hop, at)
+            transform.add(vm, m, weights, blocks, at)
+        except VelaError as exc:
+            exc.details["mdct_absolute_frame"] = m
+            raise
+    return blocks
+
+
+def prepare(vm, data, at):
+    """Validate and snapshot spectral values now. Defer the IMDCT until playback."""
     _require(isinstance(data, list) and data, at, "需要 [[rate,hop,quant],...groups]")
     header = data[0]
     _require(isinstance(header, list) and len(header) == 3 and all(_integer(x, 1) for x in header),
@@ -310,30 +327,31 @@ def decode(vm, data, at):
             exc.details["mdct_group"] = index
             raise
 
-    blocks = {}
-    transform = None
+    spectra = deque()
     by_frame = itemgetter(0)
-    # Consume each row before advancing its group. Only the current frame's
-    # bins need to be decoded, even for widely separated or unsorted groups.
+    # Consume all iterators here: they still refer to mutable source arrays.
+    # Sparse coefficient maps are owned by this wave and charged by _combine.
     for m, rows in groupby(merge(*groups, key=by_frame), by_frame):
         try:
             weights = _combine(vm, rows, hop, quant, at)
-            if not weights:
-                continue
-            if transform is None:
-                transform = _Transform(vm, hop, at)
-            transform.add(vm, m, weights, blocks, at)
+            if weights:
+                vm.charge(at, 0, 80)
+                spectra.append((m, weights))
         except VelaError as exc:
             exc.details["mdct_absolute_frame"] = m
             raise
 
-    end = (max(blocks, default=-1) + 1) * hop
+    end = (spectra[-1][0] + 1) * hop if spectra else 0
+    blocks = None
 
-    def sample(seconds, call_at):
+    def sample(runtime, seconds, call_at):
+        nonlocal blocks
         _require(_finite(seconds), call_at, "波形需要有限的局部秒数")
         x = seconds * rate
         if x < 0 or x >= end:
             return 0.0
+        if blocks is None:
+            blocks = decode(runtime, spectra, hop, at)
         i = int(x)
         block, offset = divmod(i, hop)
         row = blocks.get(block)

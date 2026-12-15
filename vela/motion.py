@@ -16,6 +16,7 @@ from .svg_checks import (
     timing_attribute,
     validate,
 )
+from .time_marks import time_marks, visual_clock
 from .transform_motion import sample_transform
 
 SEQUENCES = {"values", "keyTimes", "keySplines", "keyPoints"}
@@ -51,10 +52,23 @@ def timeline(vm, fields, env):
     times = None
     defaults = []
     seen = set()
+    marked = False
     for key, value, at in vm.fields(fields, env):
-        if key is None or key.value not in TIMING | {"samples", "keyTimes"}:
+        if key is None:
+            if "time_marks" not in vm.features:
+                raise VelaError(at, "时间标记需要 !vela 0.4;", "E_VERSION")
+            if marked:
+                raise VelaError(at, "!timeline 只接受一组时间标记", "E_TIMELINE")
+            begin, dur, times = visual_clock(time_marks(vm, value, at, "E_TIMELINE"))
+            for name, text in (("begin", begin), ("dur", dur)):
+                defaults.append(Attribute(name, vm.svg_value(text, at).value, at))
+            marked = True
+            continue
+        if key.value not in TIMING | {"samples", "keyTimes"}:
             raise VelaError(at, "!timeline 需要具名时间参数、samples 或 keyTimes", "E_TIMELINE")
         name = key.value
+        if marked and name in ("begin", "dur", "samples", "keyTimes"):
+            raise VelaError(at, f"时间标记不能与 {name} 同用", "E_TIMELINE")
         if name in seen:
             raise VelaError(at, f"!timeline 重复参数 {name}", "E_DUP_ATTR")
         seen.add(name)

@@ -13,7 +13,8 @@ from time import perf_counter
 from types import SimpleNamespace
 from weakref import WeakValueDictionary
 
-from .audio import AudioOptions, emit_sound, mix_audio
+from .audio import AudioOptions, audio_summary, emit_sound, mix_audio
+from .audio_dependencies import AudioDependencies
 from .geometry_api import TransformContext
 from .lexer import Token, check_name
 from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
@@ -118,6 +119,7 @@ class Compiler(Runtime):
         self.waveforms = WeakValueDictionary()
         self.waveform_ids = count()
         self.audio_options = audio or AudioOptions()
+        self.audio_dependencies = None
         self.audio = None
         self.audio_events = []
         self.audio_event_count = self.audio_sample_count = 0
@@ -446,7 +448,7 @@ class Compiler(Runtime):
             results.append(error)
         return results
 
-    def compile(self):
+    def compile(self, *, svg_only=False):
         # Computation (expressions and function calls) still uses recursion.
         # Only CPython 3.11+ has heap frames for these nested calls.
         previous = sys.getrecursionlimit()
@@ -454,7 +456,7 @@ class Compiler(Runtime):
             sys.setrecursionlimit(max(previous, 8192))
         try:
             with execution(self):
-                return self._compile()
+                return self._compile(svg_only and self.on_step is None)
         except VelaError as exc:
             # A failed compile has no output manifest. Retain enough information
             # to reproduce the failing execution, even with an automatic seed.
@@ -462,16 +464,19 @@ class Compiler(Runtime):
                 exc.seed = self.seed
             raise
         finally:
+            self.audio_dependencies = None
             if previous != sys.getrecursionlimit():
                 sys.setrecursionlimit(previous)
 
-    def _compile(self):
+    def _compile(self, svg_only):
         self.charge(0, 0, len(self.source) * 4)
         parser = Parser(self.source)
         program = parser.parse()
         self.version = parser.version
         self.features = parser.features
         if "audio" in self.features:
+            if svg_only:
+                self.audio_dependencies = AudioDependencies(program)
             self.globals["mdct"] = Cell(Native("mdct"))
             self.globals["noise"] = Cell(Native("noise"))
             self.globals["sampleRate"] = Cell(float(self.audio_options.sample_rate))
@@ -509,7 +514,9 @@ class Compiler(Runtime):
             output = serialize(self.document)
             if len(output) > self.limits.output:
                 raise self.exceeded(len(self.source), "output", len(output))
-            self.audio = mix_audio(self, self.audio_events)
+            audio_summary(self, self.audio_events)
+            if not svg_only:
+                self.audio = mix_audio(self, self.audio_events)
             self.audio_cache.clear()
             self.numeric_cache.clear()
             self.event("document", "", len(self.source))
@@ -578,7 +585,7 @@ class Compiler(Runtime):
 
 
 def compile_svg(source, **options):
-    return Compiler(source, **options).compile()
+    return Compiler(source, **options).compile(svg_only=True)
 
 
 def parse(source, **options):
