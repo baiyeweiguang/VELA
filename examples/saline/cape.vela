@@ -1,0 +1,112 @@
+!vela 0.5;
+const {sin,cos,PI,exp}=Math;
+const tau=2*PI;
+const n=x=>Number(x.toFixed(3));
+const p=(x,y)=>n(x)+" "+n(y);
+const rand=(a,b)=>a+(b-a)*Math.random();
+const smooth=x=>x*x*(3-2*x);
+// Framing and zoom on a 24 fps grid. Cuts at frames 80, 120 and 162.
+export function camera(t){
+  const i=Math.round(t*240), s=i/24;
+  let x,y,z;
+  if(i<80){
+    const u=i/80;
+    x=1066-136*u;y=533-32*smooth(u);z=.923+.185*smooth(u);
+  }else if(i<120){
+    const u=(i-80)/40;
+    x=771+146*u;y=693+38*u;z=1.98+.23*u;
+  }else if(i<162){
+    const u=(i-120)/42;
+    x=1135-42*u;y=231+34*u;z=2.36-.36*u;
+  }else{
+    const u=(i-162)/78;
+    x=1063-271*u;y=505+64*smooth(u);z=1.045-.225*smooth(u);
+  }
+  return [n(x+4*sin(2.2*s)),n(y+2.25*sin(3.4*s)+1.3*cos(5.8*s)),n(z*1000)];
+}
+macro cape(){
+  g opacity=.81 {
+    animateTransform transform translate values=$(t=>p(359-198*t,430));
+    path "M-166 2L-136-12 -121-8 -95-25 -72-28 -64-39 -28-48 7-44 27-39 42-36 45-26 65-22 72-11 116-3 128 1Z" fill=#5b5158;
+    path "M-164 1L-136-12 -121-8 -95-25 -72-28 -64-39 -28-48 7-44 27-39 42-36 45-26 65-22 72-11 116-3 128 1L67-6 46-17 21-19 3-31-17-29-31-41-52-37-74-24-93-24-119-7Z" fill=#a87e5c;
+    for(let i=0;i<74;i++){
+      const x=rand(-113,96), y=-rand(0,30)*(1-Math.abs(x)/139);
+      path $("M"+p(x,y)+"l-6 4 18 5Z") fill=$(i%3?"#564e59":"#be9364") opacity=.42;
+    }
+    g fill=#544451 {
+      path "M-71-35V-59H-19V-38Z" fill=#ad8972;
+      path "M-77-58L-65-69H-26L-11-57Z" fill=#79352a;
+      path "M-20-39V-56L-30-67L-41-56V-39Z" fill=#ffdcaa;
+      rect -34 -53 5 8;
+      rect -63 -54 7 9;
+      rect -52 -54 7 9;
+      path "M-20-40L-11-142H10L18-40Z" fill="url(#wall)";
+      path "M-11-124L-14-99H14L11-124Z" fill="url(#stripe)";
+      path "M-15-85L-17-60H16L14-85Z" fill="url(#stripe)";
+      for(let j=0;j<4;j++){ rect -6 $(-134+22*j) 4.2 8 rx=1; }
+      path "M-12-139L-20-145V-148H19V-145L11-139Z";
+      rect -10 -168 20 21;
+      rect -8 -165 16 15 fill=#ffd77e;
+      rect -4 -166 1.8 17;
+      rect 2 -166 1.8 17;
+      path "M-15-166L0-180 15-166Z";
+      path "M-1-178V-189L1-187V-178Z";
+      path "M-19-148V-155H19V-148M-17-151H18M-13-148V-155M-6-148V-155M6-148V-155M13-148V-155" stroke=#302728 stroke-width=1 fill=none;
+      circle 1 -158 39 fill="url(#lamp)" { animate opacity values=$(t=>.21+.78*exp(-90*(sin(2*PI*t+.5)**2))); }
+    }
+    path "M-179 2L-128 1 -78-2 -94 1 -47-1 0 1 44-2 40 1 120 1 145 3 124 5 85 3 61 5 3 3 -39 4 -131 3Z" fill=#fff2cd opacity=.7;
+  }
+}
+macro sail(x,y,k){
+  g opacity=.78 {
+    animateTransform transform translate values=$(t=>p(x-143*t,y+1.83*sin(17*tau*t)));
+    g transform=$("scale("+k+")") {
+      g {
+        animateTransform transform rotate values=$(t=>n(3*sin(5*tau*t)));
+        path "M-3-113L-3-15L-56-15Q-13-60-3-113Z" fill=#fff0c2;
+        path "M2-101L40-12L4-15Z" fill=#ffd094;
+        path "M-6-88L-7-23L-43-23Z" fill=#e8b689 opacity=.51;
+        path "M-59-11L49-8L35 0H-39Z" fill=#4d4649;
+        path "M-1-122V-9" stroke=#675452 stroke-width=2;
+      }
+      path "M-76 1Q-35-3-16 2L33 1L71-3L52 2Z" fill=#ffecbe;
+    }
+  }
+}
+function wing(i,t){
+  const v=.45+(.59+.41*sin(t*19+i*4))*sin(92*t+i*5.1);
+  return "M-14 0Q"+p(-9,-8*v-1)+" "+p(-4,-5*v)+"L0-1Q"+p(6,-10*v)+" "+p(15,-5*v-2)+"Q"+p(7,-6*v)+" 1 1L0 3L-2 1Q"+p(-9,-5*v)+" -14 0Z";
+}
+macro flock(x,y,k,v,alpha){
+ for(let i=0;i<5;i++){
+   const ox=rand(-30,30)+i*76,oy=rand(-59,70);
+   g fill=#3d3c46 opacity=$alpha {
+     animateTransform transform translate values=$(t=>p(x+ox*k-t*v,y+oy*k-55*sin(4*t+i*.61)+14*sin(13*t+i)));
+     g transform=$("scale("+n(k*rand(.57,1.25))+")") {
+       path $(wing(i,0)) { animate d values=$(t=>wing(i,t)); }
+     }
+   }
+ }
+}
+export macro landmarks(){
+  !seed 8092;
+  defs {
+    linearGradient 0 0 1 0 id=wall {
+      stop 0 #6f6563; stop .45 #b69c89;stop .88 #ffdda2;stop 1 #ffe7b0;
+    }
+    linearGradient 0 0 1 0 id=stripe {
+      stop 0 #482c31;stop .42 #863825;stop .92 #ce612e;stop 1 #ffab56;
+    }
+    radialGradient id=lamp {
+      stop 0 #fffde7;stop .11 #fff8cc stop-opacity=.86;stop 1 #ffbc63 stop-opacity=0;
+    }
+  }
+  !timeline dur=10s samples=240 fill=freeze {
+    cape();
+    sail(1790,442,.84);
+    sail(1884,429,.51);
+    flock(1420,173,1.11,1930,.7);
+    flock(2710,231,1.51,1550,.84);
+    flock(829,285,.48,560,.62);
+  }
+}

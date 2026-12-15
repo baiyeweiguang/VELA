@@ -1,0 +1,472 @@
+!vela 0.5;
+// Saline — the ten-second ride. All distances in image pixels.
+const pi=Math.PI, tau=pi*2, sin=Math.sin, cos=Math.cos, sqrt=Math.sqrt;
+const rand=(a,b)=>a+(b-a)*Math.random();
+const N=x=>Number(x.toFixed(2));
+const p=(x,y)=>`${N(x)} ${N(y)}`;
+const T=(x,y)=>`translate(${p(x,y)})`;
+const R=(a)=>`rotate(${N(a)})`;
+const F=(x,y,a,s=1,v=s)=>`${T(x,y)} ${R(a)} scale(${p(s,v)})`;
+const ref=id=>`url(#${id})`;
+const phase=t=>tau*(9*t+.08);
+const lift=t=>3.1*sin(2*phase(t))+.9*sin(23*t*tau)+.62*sin(7*t*tau);
+const notice=t=>Math.exp(-((t-.317)**2)/.004)+.72*Math.exp(-((t-.828)**2)/.0022);
+const glance=t=>-8*notice(t)+1.03*sin(phase(t)+.55)+.65*sin(4*t*tau);
+macro ramp(id,colors,x1=0,y1=0,x2=0,y2=1) {
+  linearGradient $x1 $y1 $x2 $y2 id=$id {
+    for(let i=0;i<colors.length;i++){ stop $(i/(colors.length-1)) $(colors[i]); }
+  }
+}
+macro halo(id,colors,x=.5,y=.5,r=.5) {
+  radialGradient $x $y $r id=$id {
+    for(let i=0;i<colors.length;i++){ stop $(i/(colors.length-1)) $(colors[i]); }
+  }
+}
+macro palette() {
+  ramp("neck",["#54717e","#8196a2","#b6c5ca","#d8dedd","#ede8d8","#fff6de","#ffc574"],0,.5,1,.44);
+  ramp("edge",["#b3bab7","#d1d5d3","#eae9dd","#f5ebd2","#fffbe1","#ceb7a2"],0,1,0,.1);
+  ramp("coverts",["#aebabb","#c4d1d0","#d6d9d4","#efe7d4","#ebe8dc","#b3c3c4"],0,1,.12,0);
+  ramp("shadow",["#516270","#637e87","#8599a0","#92a4aa","#91a3a4","#778b93"],0,1,0,0);
+  ramp("mantle",["#becac7","#d3d7d2","#f3e6d4","#e8dbc6","#fceecf","#fff9df"],0,1,.24,.1);
+  halo("coat",["#fff7dd","#e6e6d9","#c6d0cd","#b0c4c6","#879fa9","#6b8490","#596f7c"],.56,.12,.85);
+  halo("shoulder",["#fff1cf","#efdfc8","#dddbd3","#b7c9ca","#a6b8b6","#6b828d"],.6,.21,.83);
+  halo("leg",["#d9d6c8","#adbbc0","#96a9b0","#728b94","#4f646d","#283845"],.21,.58,.65);
+  halo("bird",["#fff6e0","#ddded7","#d1d7d5","#a2b8bd","#829aa2","#4e6876","#2f4656"],.56,.25,.79);
+  ramp("steel",["#261d22","#a28166","#fff8d9","#ffde9f","#9c7d60","#496265","#172d32","#668080"]);
+  ramp("brass",["#72371a","#ffc373","#fff7b5","#bc7232","#6f3519","#482a20","#b97440"]);
+  ramp("enamel",["#05181c","#446b64","#a3cabc","#258788","#065963","#123640","#0a2228","#173538"]);
+  ramp("leather",["#ffc58d","#ae5426","#76331c","#4d2016","#291716"]);
+  ramp("shoe",["#ffd173","#e58437","#d05c19","#962f1b","#622417"]);
+  ramp("shank",["#a64b27","#e07a30","#fbb049","#ffd881"],0,0,1,0);
+  ramp("web",["#ffb93f","#ea7226","#ca5211","#ff9a29"],.1,.2,.4,1);
+  ramp("white",["#fff2d3","#f4ebdb","#c2d0d0","#a0afb4","#728692"]);
+  ramp("down",["#ffe3ae","#f6ead5","#cfdbdc","#9caeb5","#779195","#9fb4ba"]);
+  ramp("silver",["#fadfb9","#b2c8cb","#7699a1","#405766","#283b49"]);
+  ramp("primary",["#998174","#575957","#33444c","#1b2832","#111924","#182734"]);
+  ramp("throat",["#b53617","#de5620","#ff9617","#ffaf2b","#ffcd58","#ffb72c","#da4a13","#8b2416"]);
+  ramp("bill",["#ffffbf","#ffd679","#ffae47","#ff8538","#b95324","#ffab4d","#ffdd78"],.5,0,.42,.46);
+  halo("metal",["#fff8d8","#eac28e","#52615f","#142326","#bf9260","#4b2a1b"],.66,.27,.79);
+  halo("bell",["#ffffff","#ffecab","#e18c40","#6b3021","#2d1a15","#995727"],.67,.26,.78);
+  halo("body",["#fffef2","#fff5dc","#e7e8e2","#bfd1d4","#7a99a5","#56717d","#1f3440"],.63,.23,.8);
+  halo("rump",["#fff7d9","#d5dfe0","#a4bac1","#58717e","#2c404e"],.62,.2,.83);
+  halo("crown",["#fff8c6","#ffeec3","#f8e8c5","#eee0c8","#d1d5cb","#9caeaf","#738b95"],.73,.16,.98);
+  halo("wing",["#fff5d3","#eff0e9","#d3d9d6","#84999c","#435f67","#25414e"],.6,.16,.92);
+  halo("eye",["#1c1e1a","#a87132","#fee99a","#fffac5","#9e562d","#352620"],.5,.48,.56);
+}
+macro bolt(x,y,r) {
+  circle $x $y $r fill="url(#metal)" stroke=#1b1a19 stroke-width=.9;
+  circle $x $y $(r*.42) fill=#222021;
+  path $(`M${p(x-r*.8,y-r*.55)}l${p(r*.75,-r*.29)}`) stroke=#ffe6ad stroke-width=1;
+}
+// Local coordinate tubes keep the reflected strip normal to each metal surface.
+macro tube(x,y,u,v,w,paint="enamel",bands=false) {
+  const d=Math.hypot(u-x,v-y);
+  g transform=$(F(x,y,Math.atan2(v-y,u-x)*180/pi)) {
+    rect $(-w*.39) $(-w/2) $(d+w*.78) $w rx=$(w*.42) fill=$(ref(paint));
+    if(bands){
+      for(const f of [d-13,d-8,10,14]){
+        rect $f $(-w/2-.35) 2 $(w+.7) fill="url(#brass)";
+      }
+      rect 18 $(-w*.11) $(d-34) 1.1 fill=#ffcb7d opacity=.62;
+    }
+  }
+}
+macro wheel(x) {
+  g transform=$(T(x,762)) {
+    circle 0 0 142 stroke=#171719 stroke-width=16 fill=none;
+    circle 0 0 145 stroke=#42342a stroke-width=7 fill=none;
+    circle 0 0 142 stroke=#ab734d stroke-width=6 fill=none;
+    circle 0 0 141 stroke=#e4b780 stroke-width=2 fill=none;
+    circle 0 0 136 stroke=#1e2325 stroke-width=6 fill=none;
+    circle 0 0 136 stroke=#d1c4a1 stroke-width=3.2 fill=none;
+    circle 0 0 134 stroke=#585958 stroke-width=1.3 fill=none;
+    path "M-136 -62 A149 149 0 0 1 143 -42" fill=none stroke=#d0a476 stroke-width=1.6;
+    path "M23 -134 A136 136 0 0 1 132 32 M-33 132 A136 136 0 0 1 -129 -42" fill=none stroke=#ffedc2 stroke-width=2;
+    g id=$(x===620?"spokesRear":"spokesFront") {
+      animateTransform transform rotate from=0 to=$(10600*180/(150*pi)) dur=10s fill=freeze;
+      // Eleven shutter samples over the spoke arc swept during one exposure.
+      for(let j=0;j<11;j++){
+        use #spokes transform=$(R(-2.85+.57*j)) opacity=.132;
+      }
+    }
+  }
+}
+macro fender(x,rear) {
+  g transform=$(T(x,762)) {
+    const a=rear?-193:-164,b=rear?-21:-42;
+    const arc=r=>`M${p(r*cos(a*pi/180),r*sin(a*pi/180))}A${r} ${r} 0 0 1 ${p(r*cos(b*pi/180),r*sin(b*pi/180))}`;
+    for(const [r,w,col] of [[159,11,"#0b1b22"],[160,8,"#17535a"],[161,2,"#4f9690"],[163,1.3,"#ffd097"],[157,1,"#ae8248"]]){
+      path $(arc(r)) fill=none stroke=$col stroke-width=$w;
+    }
+    const s=rear?-1:1;
+    tube(0,0,s*99,-122,3,"steel");
+    if(rear){tube(0,0,-155,26,3.8,"steel");}
+  }
+}
+macro gear() {
+  g transform="translate(822 750)" {
+    circle 0 0 43 fill=none stroke=#16171b stroke-width=8;
+    circle 0 0 43 fill=none stroke=#846046 stroke-width=4.6;
+    g {
+      animateTransform transform rotate from=28.8 to=3268.8 dur=10s fill=freeze;
+      circle 0 0 40 fill=none stroke=#c6b396 stroke-width=4;
+      circle 0 0 45 fill=none stroke=#d9b37f stroke-width=3 stroke-dasharray="2 4";
+      for(let i=0;i<5;i++){
+        g transform=$(R(i*72)) {
+          path "M-12 -1Q-3 -26 -13 -40L10 -40Q3 -25 11 0" fill="url(#metal)";
+          circle 0 -32 3 fill=#162229 stroke=#e6c69c;
+        }
+      }
+    }
+    circle 0 0 15 fill="url(#metal)";
+    bolt(0,0,10);
+  }
+}
+macro bike() {
+  wheel(620); wheel(1100);
+  fender(620,true); fender(1100,false);
+  // rear stays, fork, steering column and brake wire
+  tube(620,762,768,553,10,"enamel",true);
+  tube(620,762,822,750,14,"enamel",true);
+  tube(1100,762,1047,596,16,"enamel",true);
+  tube(1045,596,1013,486,12,"steel");
+  tube(768,553,755,508,17,"steel");
+  tube(822,750,766,548,22,"enamel",true);
+  tube(822,750,1044,585,24,"enamel",true);
+  tube(770,553,1033,544,20,"enamel",true);
+  tube(1034,544,1048,597,29,"enamel",true);
+  tube(1046,591,1050,603,26,"brass");
+  tube(1030,530,1035,544,24,"brass");
+  tube(763,548,767,562,24,"brass");
+  bolt(620,762,10);
+  bolt(1100,762,11);
+  path "M964 454C1163 484 995 525 1053 615" stroke=#1b1b1d stroke-width=4 fill=none;
+  path "M966 453C1165 483 997 524 1055 614" stroke=#bf9167 stroke-width=.95 fill=none;
+  path "M619 742L822 705M618 782L825 795" fill=none stroke=#181818 stroke-width=5;
+  path "M619 742L822 705M825 795L618 782" fill=none stroke=#cab08f stroke-width=2 stroke-dasharray="2 4" {
+    animate stroke-dashoffset from=0 to=-2544 dur=10s fill=freeze;
+  }
+  gear();
+  // Saddle
+  tube(717,513,763,535,4,"steel");
+  tube(763,535,823,511,4,"steel");
+  path "M704 499Q730 497 756 502L833 503C863 503 857 518 840 518L794 517C758 519 709 545 698 513Q694 504 704 499Z" fill="url(#leather)";
+  path "M710 524Q731 528 780 517" fill=none stroke=#d99557 stroke-width=1 stroke-dasharray="2 3";
+  for(let j=0;j<3;j++){circle $(708+13*j) 518 2.5 fill="url(#bell)";}
+  // brass dynamo lamp
+  tube(1050,553,1088,541,6,"steel");
+  path "M1054 536Q1058 514 1094 516V556Q1058 559 1054 536Z" fill="url(#steel)";
+  ellipse 1094 536 11 20 fill="url(#bell)";
+  ellipse 1098 536 9 16 fill=#ffd678;
+  ellipse 1101 532 5 11 fill=#fff6bf;
+  ellipse 1104 528 2.6 4 fill=#fff;
+  // handlebar and bell
+  tube(1013,486,1041,460,11,"steel");
+  tube(1041,460,964,449,13,"steel");
+  tube(966,449,953,453,18,"leather");
+  tube(1010,457,1016,444,6,"steel");
+  path "M999 443A17 16 0 0 1 1033 443Z" fill="url(#bell)";
+  tube(999,443,1032,443,3,"brass");
+  bolt(1016,428,3);
+  tube(1034,443,1041,437,3,"steel");
+  circle 1043 435 4 fill=#3b2119;
+}
+
+
+// Analytic two-link leg and level pedals. The ankle trails the crank pin.
+function leg(t,far) {
+  const phi=phase(t)+(far?pi:0);
+  const x=822+59*cos(phi), y=750+59*sin(phi);
+  const hipX=779,hipY=472+lift(t);
+  const ax=x-29,ay=y-22;
+  const dx=ax-hipX,dy=ay-hipY;
+  const d=Math.hypot(dx,dy), h=sqrt(165*165-d*d*.25)/d;
+  const u=dx*.5+h*dy,v=dy*.5-h*dx;
+  return {x,y,kx:hipX+u,ky:hipY+v,
+    thigh:[N(Math.atan2(v,u)*180/pi-90),hipX,N(hipY)],
+    ankle:[N(Math.atan2(dy-v,dx-u)*180/pi-90)],
+    toe:5*cos(phi)-1};
+}
+macro legLayer(far) {
+  const c=t=>leg(t,far);
+  const shadow=far?"#552723":"#ad542c";
+  g {
+    animateTransform transform rotate values=$(t=>N(360*(9*t+.08+(far?.5:0)))+" 822 750");
+    tube(822,750,881,750,13,far?"steel":"brass");
+  }
+  g {
+    animateTransform transform translate values=$(t=>p(c(t).kx,c(t).ky));
+    g {
+      animateTransform transform rotate values=$(t=>c(t).ankle[0]);
+      path "M-18 -1Q-19 -24 2 -21C26 -17 21 10 13 48Q7 110 14 161L-13 160Q-6 115 -15 59Z" fill=$(far?"#85442a":"url(#shank)");
+      path "M-9 6Q-1 107 -8 147" stroke=$shadow stroke-width=4 fill=none opacity=.53;
+      for(let i=0;i<24;i++){
+        path $(`M-9 ${i*4+58}q10 3 18 0`) stroke=$shadow fill=none stroke-width=1.1 opacity=.65;
+      }
+      path "M-14 14Q0 36 18 15L12 43Q6 47 -12 46Z" opacity=.49 fill=#763621;
+      path "M7 56Q5 109 10 144" stroke=#ffc882 stroke-width=1.3 fill=none opacity=.69;
+    }
+  }
+  g {
+    animateTransform transform translate values=$(t=>p(c(t).x,c(t).y));
+    tube(-29,0,31,0,15,"steel");
+    rect -29 -5 56 10 fill=#282122 rx=2;
+    rect -21 -4 40 7 fill="url(#brass)" rx=1;
+    g {
+      animateTransform transform rotate values=$(t=>N(c(t).toe));
+      path "M-39 -36L-16 -36Q-13 -21 19 -30L43 -31Q53 -32 58 -27Q46 -25 50 -18L54 -18Q49 -14 51 -9L29 -9L-3 -8Q-36 -4 -42 -16Z" fill=$(far?"#93411f":"url(#shoe)");
+      path "M-24 -19Q8 -26 45 -30Q34 -22 50 -18Q34 -16 47 -9Q-10 -2 -24 -19Z" fill=$(far?"#bc5d28":"url(#web)");
+      for(let i=0;i<3;i++){
+        const u=i*10;
+        const y=-9-u;
+        const x=44+i*1.7;
+        path $(`M-29 -24Q-8 ${-5-u*.7} ${x} ${y}q5 -2 11 4`) stroke=$(far?"#76301e":"#b74814") stroke-width=5 fill=none;
+        path $(`M-22 -22Q-8 ${-8-u*.7} ${x} ${y-2}q6 -1 10 4`) stroke=$(far?"#d48135":"#ffc35e") stroke-width=1.9 fill=none;
+        path $(`M${x+2} ${y}q4 -4 12 7q-7 -3 -11 -4`) fill=#572d21;
+      }
+      path "M-36 -30Q-38 -7 -23 -9L-35 -7Q-49 -8 -36 -30Z" fill=#862c15 opacity=.8;
+    }
+  }
+  g {
+    animateTransform transform translate values=$(t=>p(779,472+lift(t)));
+    g {
+      animateTransform transform rotate values=$(t=>c(t).thigh[0]);
+      path "M-52 5C-45 -29 39 -28 48 13C63 63 24 163 15 171Q5 181 -20 169C-53 144 -71 67 -52 5Z" fill=$(far?"url(#silver)":"url(#leg)");
+      for(let j=0;j<148;j++){
+        const x=rand(-38,31),y=rand(61,149)-x*x*.017;
+        path $(`M${p(x,y)}q4 18 ${p(-x*.23,rand(14,37))}q1 -18 ${p(x*.23,-28)}Z`) fill=$(j%3?"#fff5d6":"#242c36") opacity=$(N(rand(.06,.22)));
+      }
+    }
+  }
+}
+macro plumage(x,y,angle,length,w,color,bright=false) {
+  g transform=$(F(x,y,angle,length*.01,w*.01)) {
+    path "M0 0C11 -61 54 -68 92 -15Q107 5 88 18C50 45 6 36 0 0Z" fill=$(ref(color));
+    path "M10 -5Q38 -26 94 3" stroke=$(bright?"#ffefb8":"#fff5e2") opacity=.64 stroke-width=1.8 fill=none;
+    path "M15 23Q40 45 98 7Q71 41 15 23Z" fill=#11242b opacity=.25;
+    path "M13 -27Q47 -67 93 -14Q51 -60 13 -27" fill=#ffedc7 opacity=.68;
+    path "M34 -9L58 -33M50 -8L68 -28M57 -6L78 -24M68 -5L84 -18M44 -6L61 25M72 -1L84 14" fill=none stroke=#fff0ce stroke-width=1.5 opacity=.27;
+  }
+}
+macro fibers(x,y,w,h,angle,len,count,op=.3) {
+  for(let i=0;i<count;i++){
+    const r=sqrt(Math.random()),a=rand(-pi,pi),z=rand(.25,1.26)*len;
+    path $(`M0 0q${p(z*.5,-2)} ${p(z,rand(-3,3))}Q${p(z*.56,1)} 0 0Z`)
+      transform=$(F(x+w*r*cos(a),y+h*r*sin(a),angle+rand(-13,13)))
+      fill=$(i%4?"#fff9df":"#3b5264") opacity=$(N(rand(.05,op)));
+  }
+}
+// Tapered banks of down following a curved surface.
+macro down(x,y,w,h,dir,len,n,alpha=.32) {
+  for(let i=0;i<n;i++){
+    const r=sqrt(Math.random()),a=rand(-pi,pi),z=rand(.35,1.24)*len;
+    const f=rand(1,5);
+    const u=x+w*r*cos(a),v=y+h*r*sin(a);
+    path $(`M0 0Q${p(z*.4,-f*.5)} ${p(z,rand(-4,4))}Q${p(z*.7,f)} 0 0Z`)
+      fill=$(i%5?"#fff6d7":"#3a5360") opacity=$(N(rand(.05,alpha)*(i%5?1:.41)))
+      transform=$(F(u,v,dir+rand(-12,12)));
+  }
+}
+macro rump() {
+  g {
+    animateTransform transform rotate values=$(t=>`${N(2*sin(phase(t)*2)+.6*sin(t*39*tau))} 657 412`);
+    for(let i=0;i<10;i++){
+      plumage(684,418,176+i*1.77,rand(182,227),42,i<5?"primary":"silver");
+    }
+    for(let i=0;i<7;i++){
+      plumage(699,406,183+i*1.3,rand(173,215),43,"coverts");
+    }
+  }
+  path "M516 387C605 338 640 328 716 335C814 326 825 333 851 305Q879 269 842 231C790 176 841 139 912 139Q971 165 945 233C920 297 1012 351 966 440C918 543 753 533 648 489C601 474 579 429 516 387Z" fill="url(#bird)";
+  path "M812 330C900 312 818 265 825 196Q836 139 910 139Q961 160 945 233C920 297 1012 351 966 440Q912 372 812 330Z" fill="url(#neck)";
+  path "M851 224Q922 259 837 338Q884 299 910 246Z" fill=#405169 opacity=.16;
+  path "M942 220C929 298 1011 345 963 447C1002 348 913 286 942 220Z" fill=#ffeaad;
+  down(870,252,21,32,73,29,118,.19);
+  down(883,307,28,17,119,32,88,.23);
+  down(931,327,26,42,69,30,120,.29);
+  down(960,373,11,39,77,23,80,.54);
+  down(822,493,81,14,176,29,140,.15);
+  down(663,456,39,15,212,43,130,.24);
+  path "M539 398C619 450 802 524 939 462Q906 499 815 502Q634 484 539 398" fill=#112533 opacity=.23;
+  path "M645 485Q711 520 835 520Q687 515 645 485" fill=#ecbe89 opacity=.44;
+}
+// A leading wing wraps its flight feathers over the leather grip.
+macro wing() {
+  path "M615 369C775 290 910 370 974 447C912 478 837 504 737 476Q643 450 615 369Z" fill=#132a39 opacity=.51;
+  g {
+    animateTransform transform rotate values=$(t=>`${N(lift(t)*-.268)} 763 392`);
+    path "M517 389C588 349 722 304 822 342C882 366 929 409 970 438Q899 484 808 475C656 460 609 422 517 389Z" fill="url(#coat)";
+    for(let i=0;i<7;i++) {
+      const dx=i*6,dy=-i*8;
+      const col=i<4?"primary":"silver";
+      path $(`M${p(811+dx,418+dy)}Q${p(937+dx*.49,430+dy)} ${p(968+dx*.43,441+dy*.13)}C${p(985+dx*.23,447+dy*.12)} ${p(985+dx*.2,467+dy*.16)} ${p(967+dx*.12,476+dy*.29)}Q${p(974+dx*.18,463+dy*.24)} ${p(956+dx*.19,455+dy*.15)}Q${p(867+dx,466+dy)} ${p(811+dx,418+dy)}Z`) fill=$(ref(col));
+      path $(`M${p(865+dx,433+dy)}Q${p(961+dx*.34,427+dy*.36)} ${p(977+dx*.28,450+dy*.17)}`) fill=none stroke=#ecc78f opacity=.35 stroke-width=1.1;
+    }
+    path "M944 417Q995 438 983 454Q975 428 944 417" fill=#b3b9ae;
+    path "M952 431Q991 445 969 474Q977 445 952 431" fill=#5e6970;
+    path "M946 438Q978 448 966 480Q963 454 946 438" fill="url(#primary)";
+    path "M928 449Q966 447 964 475Q957 456 928 449" fill="url(#primary)";
+    // Elbow and primary coverts
+    for(let i=0;i<8;i++) {
+      const dx=i*3,dy=-i*9;
+      path $(`M${p(770+dx,409+dy)}Q${p(876+dx,422+dy)} ${p(939+dx,451+dy*.46)}Q${p(951+dx,461+dy*.39)} ${p(925+dx,464+dy*.49)}Q${p(851+dx,469+dy)} ${p(770+dx,409+dy)}Z`) fill=$(ref(i<4?"shadow":"coverts"));
+    }
+    path "M722 332C824 300 910 394 956 422Q879 390 808 423Z" fill="url(#mantle)";
+    down(884,393,33,10,36,37,92);
+    down(868,417,40,22,22,47,126,.32);
+    path "M806 334Q900 361 965 429Q891 363 806 334" fill=#ffde9c;
+    // Secondary coverts sweep back from the shoulder.
+    for(let i=0;i<11;i++){
+      const dx=i*6,dy=i*6.5;
+      path $(`M${p(806-dx,411-dy)}Q${p(682-dx*.8,445-dy)} ${p(602-dx*1.6,419-dy*.74)}Q${p(581-dx*1.6,417-dy*.73)} ${p(607-dx*1.6,434-dy*.78)}Q${p(731-dx*.7,489-dy)} ${p(806-dx,411-dy)}Z`) fill=$(ref(i<3?"shadow":i<8?"coverts":"edge"));
+    }
+    path "M567 363C657 320 775 303 839 355C884 396 866 439 812 452Q729 457 646 418Q696 415 742 398Q635 401 578 384Q657 378 688 365Q607 375 567 363Z" fill="url(#shoulder)";
+    path "M592 354Q729 299 817 339Q695 311 592 354" fill=#ffeaba;
+    down(667,363,57,18,168,73,137,.37);
+    down(701,398,63,26,177,63,178,.28);
+    down(798,396,44,31,160,59,139,.25);
+    down(808,358,28,12,192,56,103,.41);
+    down(763,344,62,15,181,62,166,.48);
+    down(844,397,16,20,74,38,62,.32);
+    path "M834 344Q918 372 971 429Q911 375 834 344" fill=#ffedba;
+  }
+}
+macro head() {
+  g {
+    animateTransform transform rotate values=$(t=>`${N(glance(t))} 889 219`);
+    // Crest
+    g {
+      animateTransform transform rotate values=$(t=>`${N(sin(phase(t)*3)*3+sin(22*t*tau)*1.4)} 901 156`);
+      for(let i=0;i<18;i++){
+        const u=rand(-21,21);
+        path $(`M945 156Q891 ${115+i*2.5} ${787+u} ${148+i*3+u*.38}Q883 ${146+i*3} 925 194Z`) fill=$(i<3?"#ffefbc":"url(#white)");
+      }
+    }
+    path "M826 202C818 146 891 105 953 118C981 121 1009 143 1015 176C1021 215 974 257 920 256C880 257 835 230 826 202Z" fill="url(#crown)";
+    path "M822 184C854 110 965 93 1004 150C947 110 884 122 822 184Z" fill=#fff6d1;
+    for(let j=0;j<38;j++){
+      const x=rand(874,943),y=rand(114,137);
+      path $(`M${p(x+22,y+7)}q-34 -18 -78 ${N(6+rand(-5,8))}q40 -12 56 4Z`) fill=$(j%3?"#fff3c8":"#ffe4a6") opacity=.59;
+    }
+    down(884,140,55,10,164,58,106,.53);
+    down(940,127,22,6,184,28,93,.7);
+    down(950,152,31,11,172,24,135,.45);
+    fibers(901,166,46,22,160,43,119);
+    fibers(910,206,54,28,164,47,149);
+    down(907,233,40,19,81,28,104,.22);
+    down(902,188,28,18,154,34,95,.19);
+    down(880,208,33,12,189,43,94,.24);
+    path "M925 192Q951 161 963 156C978 148 996 155 1015 164L1038 203Q1008 207 976 212L933 203Z" fill=#eda458;
+    path "M927 192L957 173C975 146 994 164 1002 179L960 209Z" fill=#b15128;
+    // Vascular, translucent lower pouch
+    const pouch="M948 198C1011 180 1255 219 1344 247C1306 261 1245 284 1199 305C1112 348 1011 342 968 268C950 232 956 215 948 198Z";
+    path $pouch fill="url(#throat)";
+    clipPath id=skin { path $pouch; }
+    g clip-path="url(#skin)" {
+      for(let i=0;i<108;i++){
+        const t=i/108;
+        const x=946+366*t,y=190+t*45;
+        path $(`M${p(x,y)}q${p(rand(2,20)-22*t,(1-t)*rand(86,138))} ${p(rand(91,180)*(1-t),144*(1-t))}`) fill=none stroke=$(i%4?"#ffe778":"#8e2014") stroke-width=$(N(rand(.65,2.4))) opacity=$(N(rand(.05,.17)));
+      }
+      for(let j=0;j<14;j++){
+        const dots=Array.from({length:72},()=>`M${p(rand(950,1330),rand(190,345))}l${p(rand(.1,1.65),rand(.1,1.6))}`).join("");
+        path $dots stroke=$(j%3?"#983214":"#ffe3a2") stroke-width=$(N(rand(.5,1.6))) opacity=$(N(rand(.1,.29)));
+      }
+      path "M1325 254C1256 279 1208 307 1137 331C1213 319 1273 278 1325 254" fill=#ffc44b;
+    }
+    path "M970 270C1013 341 1112 346 1199 305Q1046 381 970 270" fill=#ffae34 opacity=.72;
+    // upper mandible and terminal hook
+    path "M948 196L994 164C1041 155 1064 179 1142 194L1321 230Q1357 235 1346 260L1333 248Q1168 232 1074 217Q983 196 948 196Z" fill="url(#bill)";
+    path "M996 166C1038 154 1089 184 1143 193L1324 231Q1338 233 1344 238L1138 199Q1050 180 996 166Z" fill=#ffefba;
+    path "M961 196L1333 247" fill=none stroke=#641d15 stroke-width=3;
+    path "M969 202L1334 250" fill=none stroke=#ffe89f stroke-width=1.6;
+    path "M995 171L1308 234L1162 211Z" fill=#e07325 opacity=.86;
+    path "M1325 232Q1362 234 1344 265L1337 248L1320 245Z" fill=#a63418;
+    path "M1328 232Q1346 234 1348 244" fill=none stroke=#ffb346 stroke-width=3;
+    path "M1009 175Q1041 170 1053 188Q1029 174 1009 175Z" fill=#a13c24;
+    // Bare orbital skin, ring, iris and catchlights.
+    path "M929 188C958 176 948 163 964 154Q987 146 1004 167Q994 188 974 191Q948 189 929 188Z" fill=#ec7b29;
+    circle 974 171 17 fill=#ffc869;
+    circle 974 172 14 fill=#cc7332;
+    path "M960 172Q974 154 988 172Q974 183 960 172" fill=#59371b;
+    g transform="translate(974 172)" {
+      g {
+        animateTransform transform scale values=$(t=>{
+          const blink=Math.min(Math.abs(t-.148),Math.abs(t-.477),Math.abs(t-.685),Math.abs(t-.928));
+          return p(1,Math.max(.06,Math.min(1,(blink-.002)*130)));
+        });
+        circle 0 0 12 fill="url(#eye)";
+        for(let j=0;j<25;j++){
+          line 0 6 0 11 stroke=#825528 stroke-width=.8 opacity=.5 transform=$(R(j*14.4));
+        }
+        circle 1 0 7.8 fill=#151419;
+        path "M-6 -3Q2 -11 9 -4Q3 -1 -4 -2" fill=#c5dcf8 opacity=.47;
+        path "M-6 1Q1 -2 9 2Q3 3 -6 1" fill=#ffa857 opacity=.24;
+        circle 3 -3 2.55 fill=#ffffef;
+        circle 5 2 1.1 fill=#a6ced4;
+      }
+    }
+    path "M952 172Q970 143 991 167" fill=none stroke=#7c3516 stroke-width=2.4;
+  }
+}
+// Low ballistic arcs of spray behind the tyres and a brief sun glint on brass.
+macro salt() {
+  for(let i=0;i<52;i++) {
+    const x=i<35?620:1100, y=rand(908,915);
+    const speed=rand(770,1120), d=rand(.084,.265);
+    const angle=rand(-9,8), distance=d*speed, h=2110*d*d;
+    const r=rand(.35,1.41), delay=rand(.01,.85);
+    g transform=$(T(x-17,y)) {
+      ellipse 0 0 $(r*1.86) $r fill=$(i%4?"#fff3ce":"#784331") opacity=0 transform=$(R(angle)) {
+        animateMotion path=$("M0 0Q"+p(-distance*.5,-h*.5)+" "+p(-distance,0)) dur=$(d+"s") begin=$(-delay+"s") repeatCount=indefinite;
+        animate opacity values="0;.62;.52;.21;0" dur=$(d+"s") begin=$(-delay+"s") repeatCount=indefinite;
+      }
+    }
+  }
+}
+macro glints() {
+  for(const [x,y,k,a] of [[1021,432,.81,2.42],[1104,526,1.25,1.42],[1098,759,.73,4.51],[1019,432,.61,5.88],[1103,527,.86,8.62]]){
+    g transform=$(F(x,y,-9,k)) fill=#fffdd7 {
+      animate opacity values=$(t=>N(.84*Math.exp(-(((t*10-a)/.098)**2))));
+      circle 0 0 51 fill="url(#brilliance)";
+      path "M-53 0L-5 -1L0-12L3-1L49 0L4 1L0 10L-3 1Z";
+    }
+  }
+}
+export macro rider(){
+  !seed 1228;
+  defs {
+    palette();
+    g id=spokes {
+      circle 0 0 147 stroke=#131113 stroke-width=3.5 stroke-dasharray="1.6 2.8" fill=none opacity=.64;
+      for(let i=0;i<32;i++){
+        g transform=$(R(i*11.25)) {
+          line $(i%2?10:-10) 0 0 -134 stroke=#202630 stroke-width=1.35 opacity=.74;
+          line $(i%2?10.55:-9.45) 0 .55 -134 stroke=#fff7de stroke-width=.64 opacity=.84;
+          line 0 -129 0 -135 stroke=#323437 stroke-width=2.2;
+          if(i%8===0){path "M-10 -143H11" stroke=#fffacc stroke-width=2 opacity=.58;}
+        }
+      }
+      path "M0 132V121" stroke=#181619 stroke-width=4;
+      path "M1 132V122" stroke=#ffaa5d stroke-width=1;
+      circle 0 0 15 fill="url(#metal)";
+      circle 0 0 12 fill=#423b31 stroke=#b69169 stroke-width=2 stroke-dasharray="3 3";
+    }
+    radialGradient id=brilliance {
+      stop 0 #fffdec;stop .2 #ffdf9d stop-opacity=.65;stop 1 #ffcb7c stop-opacity=0;
+    }
+  }
+  salt();
+  !timeline dur=10s samples=240 fill=freeze {
+    legLayer(true);
+    bike();
+    legLayer(false);
+    g {
+      animateTransform transform translate values=$(t=>p(1.6*sin(phase(t)),lift(t)));
+      rump();
+      wing();
+      head();
+    }
+    glints();
+  }
+}

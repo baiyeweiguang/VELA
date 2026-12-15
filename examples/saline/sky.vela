@@ -1,0 +1,223 @@
+!vela 0.5;
+// The low sun illuminates a broken bank of Altocumulus and the headlands.
+// The indexed brush marks do not depend on the random stream of the main shot.
+const n=x=>Math.round(x*10)/10;
+const p=(x,y)=>`${n(x)} ${n(y)}`;
+const ink=id=>`url(#sk${id})`;
+function hash(i){
+  const x=Math.sin(i*12.9898+4.593)*41538.728;
+  return x-Math.floor(x);
+}
+function noise(x){
+  const j=Math.floor(x),a=x-j;
+  return (hash(j)-.5)*(1-a)+(hash(j+1)-.5)*a;
+}
+macro brush(id,color) {
+  radialGradient .5 .5 .5 id=$("sk"+id) {
+    stop 0 $color;
+    stop .41 $color stop-opacity=.81;
+    stop .74 $color stop-opacity=.37;
+    stop 1 $color stop-opacity=0;
+  }
+}
+macro cast(x,y,w,h,id,a) {
+  ellipse $(n(x)) $(n(y)) $(n(w)) $(n(h)) fill=$(ink(id)) opacity=$(n(a*10)/10);
+}
+macro atmosphere() {
+  defs {
+    linearGradient 0 0 0 1 id=skDusk {
+      stop 0 #214d68;
+      stop .32 #39758e;
+      stop .49 #5095ab;
+      stop .68 #83bdc8;
+      stop .80 #bbbfc0;
+      stop .89 #ffc395;
+      stop .98 #ffc492;
+      stop 1 #ffd2a3;
+    }
+    radialGradient .5 .5 .5 id=skLight {
+      stop 0 #ffedac stop-opacity=.95;
+      stop .32 #ffdb9e stop-opacity=.84;
+      stop .67 #ffd2a0 stop-opacity=.37;
+      stop 1 #ffcf98 stop-opacity=0;
+    }
+    radialGradient .5 .5 .5 id=skHalo {
+      stop 0 #fffff6;
+      stop .073 #fffbd8;
+      stop .097 #fffaba stop-opacity=.99;
+      stop .155 #fff899 stop-opacity=.94;
+      stop .24 #ffec95 stop-opacity=.84;
+      stop .41 #ffdc87 stop-opacity=.56;
+      stop .74 #ffce8d stop-opacity=.22;
+      stop 1 #ffdc98 stop-opacity=0;
+    }
+    brush("Snow","#fff7d5");
+    brush("Apricot","#ffbc90");
+    brush("Amber","#ffdc93");
+    brush("Gilt","#ffebb3");
+    brush("Pink","#ed987b");
+    brush("Warm","#ba6455");
+    brush("Smoke","#765568");
+    brush("Violet","#646179");
+    brush("Flame","#ffcb91");
+    // A single displacement pass binds the small wet-on-wet marks together.
+    filter id=skRuffle filterUnits=userSpaceOnUse x=-630 y=-320 width=3370 height=747 color-interpolation-filters=sRGB {
+      feTurbulence type=fractalNoise baseFrequency=".023 .063" numOctaves=2 seed=228 result=wind;
+      feDisplacementMap in=SourceGraphic in2=wind scale=23 xChannelSelector=R yChannelSelector=G;
+    }
+  }
+  rect -615 -320 3260 723 fill="url(#skDusk)";
+  cast(1578,208,1257,853,"Light",.96);
+  cast(908,145,1576,56,"Snow",.048);
+  cast(655,258,1180,33,"Snow",.114);
+  cast(897,301,751,31,"Apricot",.23);
+}
+// A bank is made of wisps, overlapping lobes and a sun-facing rim.
+// Signed slope places the underside in perspective along the coast.
+macro bank(i,x,y,w,h,slope,alpha) {
+  const warm=x>1270, cold=x<570;
+  const shade=warm?"Warm":cold?"Violet":"Smoke";
+  const gold=warm?"Gilt":cold?"Apricot":"Flame";
+  const sign=x<1578?1:-1;
+  const key=i*679+328;
+  const count=Math.round(4+w*.069);
+  g opacity=$alpha transform=$(`translate(${p(x,y)}) rotate(${slope})`) {
+    cast(0,0,w*.6,h*.42,gold,.48);
+    cast(0,h*.14,w*.57,h*.32,shade,.43);
+    for(let j=0;j<count;j++) {
+      const m=key+j*13;
+      const a=hash(m)-.5;
+      const d=.43+.61*(1-4*a*a);
+      const u=a*w,v=(hash(m+1)-.42)*h*.59*d-.09*h*d;
+      const rw=(.095+hash(m+2)*.165)*w*d;
+      const rh=(.19+hash(m+3)*.29)*h*d;
+      cast(u,v,rw,rh,gold,.7);
+      cast(u-sign*rw*.12,v+rh*.27,rw*.92,rh*.83,j%3?shade:"Pink",.32+.37*hash(m+4));
+      cast(u+sign*rw*.27,v-rh*.36,rw*.73,rh*.64,gold,.6);
+      cast(u+sign*rw*.68,v-rh*.32,rw*.35,rh*.37,warm?"Snow":gold,.82);
+    }
+    for(let j=0;j<count*2;j++){
+      const m=key+329+j*11;
+      const a=hash(m)-.5;
+      cast(a*w*1.37,(hash(m+1)-.5)*h*(1.5-2*Math.abs(a)),(.041+.119*hash(m+3))*w,.64+hash(m+4)*h*.18,j%5?gold:shade,.13+.34*hash(m+6));
+    }
+  }
+}
+export macro sky(){
+  atmosphere();
+  g {
+    animateTransform transform translate from="0 0" to="-40 -1" dur=10s fill=freeze;
+    g filter="url(#skRuffle)" {
+      const banks=[
+        [-252,-112,266,79,-6,.54],[70,-120,186,56,5,.52],
+        [390,-82,189,47,8,.37],[554,-122,171,64,3,.36],[943,-93,231,41,-7,.37],
+        [1913,-146,141,74,-6,.54],[2240,-82,323,70,-11,.71],
+        [-276,78,240,78,7,.59],[-13,128,133,50,9,.75],[85,149,178,34,12,.94],
+        [206,58,153,47,2,.79],[116,41,79,22,12,.46],
+        [384,92,81,39,4,.58],[461,54,151,55,-7,.7],[463,94,66,36,13,.55],
+        [609,18,92,40,11,.42],[339,209,168,17,8,.85],
+        [384,210,57,9,8,.41],[447,151,97,27,0,.46],[526,176,75,15,-4,.54],
+        [742,41,91,42,4,.55],[666,147,132,51,11,.67],[723,178,92,21,-1,.69],
+        [586,94,68,38,10,.77],[679,-31,282,50,-2,.41],
+        [894,16,92,46,-6,.29],[1027,48,213,79,5,.65],
+        [1052,85,74,41,8,.66],[1174,23,247,72,2,.74],[1135,124,230,69,9,.95],
+        [1098,98,131,47,7,.66],[1249,158,117,31,11,.58],[1281,99,183,61,-3,.49],
+        [1806,197,179,35,-11,.58],[1936,126,301,74,-12,.87],
+        [1876,155,116,53,-11,.65],[1869,266,143,25,-8,.7],[1991,291,77,13,-4,.59],
+        [2111,138,136,41,-10,.66],[2253,55,305,86,-9,.61],
+        [2336,191,242,48,-6,.72],[2181,229,119,28,-3,.7]
+      ];
+      for(let j=0;j<banks.length;j++) { bank(j,...banks[j]); }
+    }
+  }
+  cast(1578,371,712,135,"Amber",.47);
+  cast(1578,217,551,551,"Halo",1);
+  cast(1578,217,143,143,"Snow",.24);
+  cast(1578,217,715,14,"Gilt",.09);
+  cast(1578,216,56,55,"Snow",.32);
+  circle 1578 217 41 fill=#fffffb;
+}
+
+
+// Distant headlands. Each profile combines large precomposed breaks with
+// progressively smaller wind-eroded ridges. The lit face always looks seaward.
+function profile(points,x) {
+  for(let j=1;j<points.length;j++){
+    const [ax,ay]=points[j-1],[bx,by]=points[j];
+    if(x<=bx){return ay+(by-ay)*(x-ax)/(bx-ax);}
+  }
+  return 0;
+}
+function ridge(points,k,x){
+  const h=profile(points,x);
+  const u=x+238.2*k;
+  const a=noise(u/29)*47+noise(u/16)*24+noise(u/5.3)*14+noise(u/2.7)*7+noise(u/1.6)*4;
+  return Math.max(0,h+Math.min(1,h*.024)*a);
+}
+macro crag(k,points,base,speed,colors) {
+  const xmin=points[0][0],xmax=points.at(-1)[0],w=xmax-xmin;
+  const top=x=>base-ridge(points,k,x);
+  const outline=Array.from({length:Math.round(w/2)+1},(_,j)=>p(xmin+j*2,top(xmin+j*2))).join(" ");
+  const pathData=`M${outline}L${p(xmax,base)}H${xmin}Z`;
+  const clip="Shape"+k,body="Rock"+k,haze="Salt"+k,sun="Face"+k;
+  defs {
+    clipPath id=$("sk"+clip) {
+      path $pathData;
+    }
+    linearGradient .76 .22 .15 .86 id=$("sk"+body) {
+      stop 0 $(colors[0]);stop 1 $(colors[1]);
+    }
+    linearGradient 0 1 0 0 id=$("sk"+haze) {
+      stop 0 #ffd5b2 stop-opacity=.43;
+      stop .25 #ffbfa5 stop-opacity=.22;
+      stop .68 #f6a47e stop-opacity=0;
+    }
+    linearGradient .08 .25 .8 .08 id=$("sk"+sun) {
+      stop 0 #db8c6e stop-opacity=0;
+      stop .67 #ffaf7d stop-opacity=.68;
+      stop 1 #fff1bf;
+    }
+  }
+  g {
+    animateTransform transform translate from="0 0" to=$(p(-speed,0)) dur=10s fill=freeze;
+    g transform=$(k===0?"translate(2460 0) scale(-1 1)":"translate(0 0)") {
+      path $pathData fill=$(ink(body));
+      g clip-path=$(ink(clip)) {
+        for(let i=0;i<156;i++) {
+          const seed=k*7341+i*7;
+          const x=Math.min(xmax-1,xmin+w*hash(seed));
+          const y=top(x)-7;
+          const z=hash(seed+1);
+          const l=24+hash(seed+2)*139;
+          const breadth=4+hash(seed+3)*64;
+          const dx=l*(.19+hash(seed+4)*.31);
+          path $(`M${p(x,y)}l${p(-breadth,-27)}q${p(dx*.56,l*.48)} ${p(dx+breadth*.8,l)}l${p(-dx*.27,-l*.64)}L${p(x+dx*.27,y+l*.39)}Z`)
+            fill=$(z<.44?"#263b51":ink(sun)) opacity=$(n(10*(z<.44?.105-z*.17:.013+z*.079))/10);
+          g transform=$(`translate(${p(x,y)}) rotate(${n(-9-hash(seed+6)*21)})`){
+            const fade=k===0?.58:k===1?.74:1;
+            cast(0,l*.41,2+breadth*.45,l*.87,z<.48?"Shade":"Copper",.192*fade);
+            cast(2,l*.16,1+breadth*.22,l*.32,z<.48?"Shade":"Ochre",.18*fade);
+            cast(12-breadth*.35,l*.6,2+breadth*.28,l*.25,z<.52?"Copper":"Shade",.15*fade);
+          }
+          if(i%2===1) {
+            path $(`M${p(x,y)}q${p(dx*.31,l*.21)} ${p(dx*.67,l*.72)}q${p(-dx*.43,-l*.29)} ${p(-dx*.67,-l*.72)}Z`)
+              fill=$(z<.44?"#2c4157":"#ffca96") opacity=$(n(.5+hash(seed+6)*.67)/10);
+          }
+        }
+        path $pathData fill=$(ink(haze));
+      }
+      path $(`M${outline}`) fill=none stroke=#ffc291 stroke-width=1.6 opacity=.27;
+      path $(`M${p(xmin,base-1)}H${n(xmax)}`) stroke=#ffd697 stroke-width=2.1 opacity=.51;
+    }
+  }
+}
+export macro cliffs(){
+  defs {
+    brush("Copper","#ff9d67");
+    brush("Shade","#1c324b");
+    brush("Ochre","#ffd297");
+  }
+  crag(0,[[-270,140],[55,99],[213,87],[298,64],[353,83],[449,42],[504,79],[563,31],[625,24],[726,0]],404,39,["#df9c82","#ab8380"]);
+  crag(1,[[-600,253],[-325,185],[-84,175],[19,139],[115,166],[167,202],[201,170],[236,205],[296,123],[340,112],[430,92],[489,68],[579,31],[696,0]],412,75,["#947d87","#706f84"]);
+  crag(2,[[-600,176],[-174,107],[-74,152],[22,143],[65,151],[102,108],[198,62],[247,49],[312,27],[386,18],[446,0]],430,116,["#536171","#263d4d"]);
+}

@@ -1,0 +1,124 @@
+!vela 0.5;
+// 盐风 · Saline. Four shots, ten seconds, one self-contained composition.
+import {sky,cliffs} from sky;
+import {sand} from sand;
+import {ocean} from ocean;
+import {landmarks,camera} from cape;
+import {rider} from rider;
+import {soundtrack} from tide;
+
+macro optics(){
+  radialGradient .5 .5 .72 id=lensEdge {
+    stop 0 #192233 stop-opacity=0; stop .57 #192233 stop-opacity=0;
+    stop .82 #1c1f31 stop-opacity=.097; stop 1 #170f1b stop-opacity=.37;
+  }
+  radialGradient id=lensFlare {
+    stop 0 #fffeda stop-opacity=.82; stop .21 #ffffa8 stop-opacity=.34;
+    stop .54 #ffdf94 stop-opacity=.12; stop 1 #ffcf7c stop-opacity=0;
+  }
+  filter id=focus x="-4%" y="-5%" width="108%" height="110%" color-interpolation-filters=sRGB {
+    feGaussianBlur stdDeviation=1.58 {
+      animate stdDeviation dur=10s fill=freeze calcMode=discrete
+        values=$([1.58,2.35,3.42,1.58]) keyTimes=$([0,.3332,.4999,.6749]);
+    }
+  }
+  filter id=backlight color-interpolation-filters=sRGB {
+    feOffset in=SourceAlpha dx=-4 dy=4 result=off;
+    feGaussianBlur in=off stdDeviation=6 result=falloff;
+    feComposite in=SourceAlpha in2=falloff operator=out result=lit;
+    feFlood flood-color=#ffdf9c flood-opacity=.28 result=sun;
+    feComposite in=sun in2=lit operator=in result=rim;
+    feMerge { feMergeNode in=SourceGraphic; feMergeNode in=rim; }
+  }
+  filter id=grade x=0 y=0 width="100%" height="100%" color-interpolation-filters=sRGB {
+    // Soft amber highlights and cooler shadows.
+    feColorMatrix values=$([1.085,0,0,0,-.021, 0,1.062,0,0,-.012, 0,0,1.018,0,.005, 0,0,0,1,0]);
+  }
+  filter id=filmNoise x=0 y=0 width="100%" height="100%" color-interpolation-filters=sRGB {
+    feTurbulence type=fractalNoise baseFrequency=.72 numOctaves=2 stitchTiles=stitch seed=12;
+    feColorMatrix values=$([2,0,0,0,-.5, 2,0,0,0,-.5, 2,0,0,0,-.5, 0,0,0,0,1]);
+  }
+  pattern id=grain width=283 height=157 patternUnits=userSpaceOnUse {
+    rect 0 0 283 157 filter="url(#filmNoise)";
+  }
+}
+macro ground(){
+  defs {
+    filter id=umbra x=-600 y=885 width=2120 height=447 filterUnits=userSpaceOnUse color-interpolation-filters=sRGB {
+      feColorMatrix values=$([0,0,0,0,.05, 0,0,0,0,.075, 0,0,0,0,.13, 0,0,0,1,0]);
+      feGaussianBlur stdDeviation=4.3;
+    }
+    radialGradient id=contact {
+      stop 0 #0b101d; stop .28 #121423 stop-opacity=.78;
+      stop 1 #201421 stop-opacity=0;
+    }
+    linearGradient 0 912 0 1205 id=fadeOut gradientUnits=userSpaceOnUse {
+      stop 0 #ffffff stop-opacity=.54; stop .24 #ffffff stop-opacity=.35;
+      stop 1 #ffffff stop-opacity=0;
+    }
+    mask id=wet maskUnits=userSpaceOnUse x=250 y=912 width=1350 height=300 {
+      rect 250 912 1350 300 fill="url(#fadeOut)";
+    }
+    filter id=ripple x=250 y=886 width=1350 height=354 filterUnits=userSpaceOnUse color-interpolation-filters=sRGB {
+      feTurbulence type=fractalNoise baseFrequency=".026 .34" numOctaves=2 seed=70 result=sea;
+      feOffset in=sea result=wind {
+        animate dx from=64 to=-66 dur=.16s repeatCount=indefinite;
+      }
+      feDisplacementMap in=SourceGraphic in2=wind scale=16 xChannelSelector=R yChannelSelector=G;
+      feGaussianBlur stdDeviation="3 2";
+    }
+  }
+  // The tyre contact line at y=912 stays fixed under both projections.
+  g filter="url(#ripple)" mask="url(#wet)" {
+    use #salineRider transform="translate(0 1824) scale(1 -1)";
+  }
+  g filter="url(#umbra)" opacity=.53 {
+    use #salineRider transform="translate(0 912) matrix(1 0 .98 -.39 0 0) translate(0 -912)";
+  }
+  for(const x of [620,1100]){
+    ellipse $(x-21) 915 150 17 fill="url(#contact)" opacity=.65;
+    ellipse $x 912 68 6 fill="url(#contact)" opacity=.94;
+  }
+}
+svg "0 0 1920 1080" width=1920 height=1080 stroke-linecap=round stroke-linejoin=round {
+  defs {
+    optics();
+    g id=salineRider { rider(); }
+  }
+  // Add a hold just before each cut, so seeking to a fractional time cannot
+  // interpolate an entire camera move over the last frame of the shot.
+  let times=[],offsets=[],scales=[];
+  for(let i=0;i<=240;i++){
+    if(i===80||i===120||i===162){
+      times.push((i-.04)/240);
+      offsets.push(offsets[offsets.length-1]);
+      scales.push(scales[scales.length-1]);
+    }
+    const [x,y,f]=camera(i/240), z=f/1000;
+    times.push(i/240);
+    offsets.push([960-z*x,540-z*y]);
+    scales.push(z);
+  }
+  g filter="url(#grade)" {
+    animateTransform transform translate values=$offsets keyTimes=$times dur=10s fill=freeze;
+    g {
+      animateTransform transform scale values=$scales keyTimes=$times dur=10s fill=freeze;
+      g filter="url(#focus)" {
+        sky();
+        sand();
+        ocean();
+        cliffs();
+        landmarks();
+      }
+      ground();
+      use #salineRider filter="url(#backlight)";
+      circle 1578 217 467 fill="url(#lensFlare)" opacity=.54;
+    }
+  }
+  rect 0 0 1920 1080 fill="url(#lensEdge)";
+  rect 0 0 2110 1240 fill="url(#grain)" opacity=.046 {
+    animateTransform transform translate calcMode=discrete dur=.5s repeatCount=20
+      values=$(Array.from({length:12},(_,i)=>[-((i*59)%185),-((i*43)%157)]));
+  }
+  soundtrack();
+}
