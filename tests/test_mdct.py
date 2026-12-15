@@ -1,4 +1,4 @@
-"""Check the audio builtin against the windowed cosine sum, independently of the FFT."""
+"""Check std:audio mdct against the windowed cosine sum, independently of the FFT."""
 
 import json
 import math
@@ -10,6 +10,8 @@ from vela.audio import noise
 from vela.mdct import decode
 
 from .test_audio import BACKENDS, samples
+
+HEADER = '!vela 0.4; import {mdct} from "std:audio";'
 
 
 def inverse(hop, spectra):
@@ -34,7 +36,7 @@ class MDCTTests(unittest.TestCase):
     def check_wave(self, data, spectra, length, rate=48000):
         source_rate, hop, _ = data[0]
         pcm = inverse(hop, spectra)
-        source = f"""!vela 0.4;
+        source = HEADER + f"""
             const voice=mdct({json.dumps(data)});
             svg {{ !sound 7 $({length}/sampleRate) $voice begin=$(2/sampleRate); }}"""
         media = compile_media(source, audio=AudioOptions(rate, tracks=(7,)))
@@ -95,7 +97,7 @@ class MDCTTests(unittest.TestCase):
         self.check_wave(data, [(1, {2: value})], 8)
 
     def test_unrepresentable_bin_sum_reports_absolute_frame(self):
-        src = """!vela 0.4;
+        src = HEADER + """
             const g=[7,6160,[[0,[2,1]]]];
             const f=mdct([[48000,4,1],g,g]);
             svg;"""
@@ -107,7 +109,7 @@ class MDCTTests(unittest.TestCase):
 
     def test_absolute_frame_and_combined_db_limits(self):
         maximum = 2**53 - 1
-        src = f"!vela 0.4; const f=mdct([[1,1,1],[{maximum - 1},0,[[0],[0,[0,1]]]]]);"
+        src = HEADER + f" const f=mdct([[1,1,1],[{maximum - 1},0,[[0],[0,[0,1]]]]]);"
         self.assertIn(b'x="-0.707', compile_svg(src + f"svg x=$(f({maximum}));"))
         for group in (
             f"[{maximum},0,[[0],[0]]]",
@@ -117,7 +119,7 @@ class MDCTTests(unittest.TestCase):
         ):
             with self.subTest(group=group):
                 with self.assertRaises(VelaError) as exc:
-                    compile_svg(f"!vela 0.4; const f=mdct([[1,1,1],[0,0,[]],{group}]); svg;")
+                    compile_svg(HEADER + f" const f=mdct([[1,1,1],[0,0,[]],{group}]); svg;")
                 self.assertEqual(exc.exception.code, "E_TYPE")
                 self.assertEqual(exc.exception.details["mdct_group"], 1)
 
@@ -137,7 +139,7 @@ class MDCTTests(unittest.TestCase):
         self.check_wave(data, spectra, 160)
 
     def test_snapshot_reuse_and_callbacks(self):
-        src = """!vela 0.4;
+        src = HEADER + """
         const run=[0,4], data=[[48000,4,4],[1,-18,[[0,run]]]];
         const f=mdct(data);
         run[1]=-4;
@@ -160,7 +162,7 @@ class MDCTTests(unittest.TestCase):
                 self.assertEqual(media.audio, baseline)
 
     def test_sparse_groups_and_independent_noise(self):
-        src = """!vela 0.4;
+        src = HEADER + """
         const bands=[[0,3,[0,-6]],[4,8,[100000000,-12]]];
         const f=mdct([[48000,8,9],[0,-16,[],bands],[200000000,0,[[0,[0,9]]]]]);
         svg { !sound .5ms $f; }"""
@@ -176,7 +178,7 @@ class MDCTTests(unittest.TestCase):
             result = vm.audio
 
     def test_wave_time_and_duration(self):
-        prefix = """!vela 0.4;
+        prefix = HEADER + """
             const f=mdct([[48000,8,9],[1,-12,[[0,[3,9,-3]]]]]); """
         for backend in BACKENDS:
             media = compile_media(prefix + """
@@ -195,7 +197,7 @@ class MDCTTests(unittest.TestCase):
                 self.assertEqual(exc.exception.code, "E_TYPE")
 
     def test_no_implicit_peak_normalization(self):
-        src = """!vela 0.4;
+        src = HEADER + """
             const f=mdct([[48000,8,9],[1,24,[[0,[3,9]]]]]);
             svg { !sound 3 1ms $f; }"""
         with self.assertRaises(VelaError) as exc:
@@ -205,9 +207,9 @@ class MDCTTests(unittest.TestCase):
         self.assertEqual(compile_media(src, audio=AudioOptions(tracks=(1,))).audio.pcm, bytes(48 * 8))
 
     def test_shadowing_and_read_only_binding(self):
-        prefix = "!vela 0.4;"
+        prefix = HEADER
         self.assertIn(b'kind="function"', compile_svg(prefix + "svg kind=$(typeof mdct);"))
-        self.assertIn(b'x="3"', compile_svg(prefix + "const mdct=3;svg x=$mdct;"))
+        self.assertIn(b'x="3"', compile_svg(prefix + "svg {const mdct=3; rect $mdct 0 1 1;}"))
         with self.assertRaises(VelaError) as exc:
             compile_svg(prefix + "mdct=42; svg;")
         self.assertEqual(exc.exception.code, "E_TYPE")
@@ -228,7 +230,7 @@ class MDCTTests(unittest.TestCase):
         )]
         for args in invalid:
             with self.subTest(args=args), self.assertRaises(VelaError) as exc:
-                compile_svg(f"!vela 0.4; const f=mdct({args}); svg;")
+                compile_svg(HEADER + f" const f=mdct({args}); svg;")
             self.assertEqual(exc.exception.code, "E_TYPE")
             self.assertEqual(exc.exception.stack[-1][0], "mdct")
 
@@ -238,12 +240,12 @@ class MDCTTests(unittest.TestCase):
             ("[[1,8,1],[0,0,[],[[0,8,[0,0],[100000000,0]]]]]", Limits(), "steps"),
         ):
             with self.subTest(metric=metric), self.assertRaises(VelaError) as exc:
-                compile_svg(f"!vela 0.4; const wave=mdct({data}); svg;", limits=limits)
+                compile_svg(HEADER + f" const wave=mdct({data}); svg;", limits=limits)
             self.assertEqual(exc.exception.code, "E_BUDGET")
             self.assertEqual(exc.exception.details["budget"]["metric"], metric)
 
     def test_lazy_transform_is_charged_only_when_used(self):
-        src = "!vela 0.4; const wave=mdct([[1,512,1],[0,0,[[0,[0,1]]]]]);"
+        src = HEADER + " const wave=mdct([[1,512,1],[0,0,[[0,[0,1]]]]]);"
         limits = Limits(allocation=50000)
         compile_svg(src + "svg { !sound 1s $wave; }", limits=limits)
         for body in ("svg x=$(wave(0));", "svg { !sound 1ms $wave; }"):
@@ -253,7 +255,7 @@ class MDCTTests(unittest.TestCase):
             self.assertEqual(exc.exception.details["mdct_absolute_frame"], 0)
 
     def test_lazy_transform_is_cached_and_visual_reads_get_real_data(self):
-        prefix = """!vela 0.4;
+        prefix = HEADER + """
             const a=[0,4], bands=[[1,4,[0,-15]]];
             const f=mdct([[48000,4,4],[1,-18,[[0,a]],bands]]);
         """

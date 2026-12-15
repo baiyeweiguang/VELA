@@ -371,7 +371,8 @@ class ModuleTests(unittest.TestCase):
     def test_mdct_decode_once(self):
         from vela import mdct
 
-        lib = HEADER + "export const voice=mdct([[16000,512,9],[1,-16,[[0,[27,9]]]]]);"
+        lib = HEADER + 'import {mdct} from "std:audio";'
+        lib += "export const voice=mdct([[16000,512,9],[1,-16,[[0,[27,9]]]]]);"
         src = HEADER + 'import {voice} from lib;import {voice as v} from "./lib.vela";'
         for backend in BACKENDS:
             with patch.object(mdct, "decode", wraps=mdct.decode) as decoder:

@@ -76,6 +76,8 @@ class Env(dict):
         if allow_missing:
             return None
         code = "E_UNSUPPORTED" if name in ("Date", "eval", "Function", "Promise") else "E_NAME"
+        if name in ("noise", "mdct"):
+            raise VelaError(at, f'请先使用 import {{{name}}} from "std:audio"; 导入 {name}', code)
         raise VelaError(at, f"未定义的名称 {name}", code)
 
 

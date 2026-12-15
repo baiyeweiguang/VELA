@@ -1,0 +1,379 @@
+"""Public std:audio contracts, reference samples and optimized graph execution."""
+
+import importlib.util
+import math
+import struct
+import unittest
+from unittest.mock import patch
+
+from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg, format_source
+from vela.audio import noise
+
+from .test_audio import BACKENDS, samples
+from .test_modules import HEADER
+
+IMPORT = """import {
+    sine, saw, square, triangle, noise, white, pink,
+    fade, adsr, envelope, gain, mix, pan, stereo,
+    lowpass, highpass, bandpass, notch, delay, reverb,
+    compress, limit, distort, sample, mdct, hz, amp, db
+} from "std:audio";
+"""
+
+
+def scene(body):
+    return HEADER + IMPORT + "svg {" + body + "}"
+
+
+class StandardAudioTests(unittest.TestCase):
+    def render(self, body, rate=48000):
+        """VM choice and numeric optimizations must preserve effects, PCM and budgets."""
+        expected = None
+        for backend in BACKENDS:
+            for level in (0, 1):
+                result = compile_media(
+                    scene(body), backend=backend, optimization=level, audio=AudioOptions(rate), seed=42
+                )
+                actual = result.svg, result.audio, result.manifest["budget_used"]
+                if expected is None:
+                    expected = actual
+                self.assertEqual(expected, actual, (backend, level, rate))
+        return samples(result.audio)
+
+    def test_import_alias_and_transitive_initialization(self):
+        main = HEADER + 'import {ping} from tones; svg{!sound .125ms $ping;}'
+        lib = HEADER + """import {sine as tone, gain, amp, db, hz} from 'std:audio';
+            export const ping=gain(tone(hz(69)),amp(db(.25)));"""
+        for backend in BACKENDS:
+            media = compile_media(main, modules={"tones.vela": format_source(lib, compact=True)},
+                                  backend=backend)
+            for n, (l, r) in enumerate(samples(media.audio)):
+                self.assertEqual(l, r)
+                self.assertAlmostEqual(l, .25 * math.sin(math.tau * 440 * n / 48000))
+        vm = Compiler(HEADER + 'import {} from "std:audio";svg;', limits=Limits(modules=0))
+        vm.compile()
+        self.assertEqual(len(vm.sources.files), 1)
+        for body, code in (
+            ('import {unknown} from "std:audio"; svg;', "E_EXPORT"),
+            ('import {sine} from "std:audio"; sine=1; svg;', "E_TYPE"),
+            ('svg data-x=$(noise(0));', "E_NAME"),
+            ('svg data-x=$(mdct([[48000,4,1]]));', "E_NAME"),
+        ):
+            with self.subTest(body=body), self.assertRaises(VelaError) as caught:
+                compile_svg(HEADER + body)
+            self.assertEqual(caught.exception.code, code)
+
+    def test_frequency_integration_at_both_rates(self):
+        # Switching to zero Hz freezes the accumulated phase at a quarter cycle.
+        for rate in (44100, 48000):
+            pcm = self.render("""
+                const tone=sine((s,n)=>n<2?sampleRate/8:0);
+                !sound $(6/sampleRate) $tone;
+            """, rate)
+            self.assertEqual(pcm[0], (0, 0))
+            self.assertAlmostEqual(pcm[1][0], math.sqrt(.5))
+            self.assertEqual(pcm[2:], [(1, 1)] * 4)
+
+    def test_oscillator_discontinuities_and_corner_smoothing(self):
+        pcm = self.render("""
+            const f=sampleRate/8;
+            !sound $(8/sampleRate) $(stereo(saw(f),square(f)));
+            !sound $(8/sampleRate) $(triangle(f)) begin=$(8/sampleRate);
+        """)
+        self.assertEqual([x for x, _ in pcm[:8]], [0, -.75, -.5, -.25, 0, .25, .5, .75])
+        self.assertEqual([y for _, y in pcm[:8]], [0, 1, 1, 1, 0, -1, -1, -1])
+        for (x, _), expected in zip(pcm[8:], [-5 / 6, -.5, 0, .5, 5 / 6, .5, 0, -.5]):
+            self.assertAlmostEqual(x, expected)
+
+    def test_indexed_noise_is_independent_of_random_stream(self):
+        body = "!sound 1ms $(white(7)); !sound 1ms $(pink(7)) begin=1ms;"
+        pcm = self.render(body)
+        expected = b"".join(struct.pack("<ff", noise(n, 7), noise(n, 7)) for n in range(48))
+        self.assertEqual(pcm[:48], list(struct.iter_unpack("<ff", expected)))
+        self.assertNotEqual(pcm[:48], pcm[48:])
+        media = compile_media(scene(body), seed=103)
+        self.assertEqual(media.manifest["random_calls"], 0)
+        self.assertEqual(samples(media.audio), pcm)
+
+    def test_envelopes_and_pcm_snapshot_inputs(self):
+        pcm = self.render("""
+            const dt=1/sampleRate, points=[[dt,-1],[3*dt,1]];
+            const data=[[.5,-.5],[0,.5]];
+            const p=envelope(points), wave=sample(data,24000);
+            points[0][1]=0; data[0][0]=0;
+            !sound $(5*dt) $p;
+            !sound $(5*dt) $wave begin=$(5*dt);
+        """)
+        for (l, r), expected in zip(pcm, [-1, -1, 0, 1, 1]):
+            self.assertEqual(l, r)
+            self.assertAlmostEqual(l, expected)
+        self.assertEqual(pcm[5:], [(.5, -.5), (.25, 0), (0, .5), (0, .25), (0, 0)])
+        pcm = self.render("""
+            const h=2/sampleRate, d=4*h, env=adsr(d,h,h,.5,h);
+            !sound $(5*h) $(stereo(env,fade(s=>1,d,h,h)));
+        """)
+        adsr = [0, .5, 1, .75, .5, .5, .5, .25, 0, 0]
+        fade = [0, .5, 1, 1, 1, 1, 1, .5, 0, 0]
+        for (l, r), a, b in zip(pcm, adsr, fade):
+            self.assertAlmostEqual(l, a)
+            self.assertAlmostEqual(r, b)
+
+    def test_identity_sample_rate_avoids_spurious_interpolation(self):
+        # n / rate * rate can differ from n. A zero after a one must remain zero.
+        for rate in (44100, 48000):
+            pcm = self.render("""
+                const data=Array.from({length:512},(_,n)=>n%2);
+                !sound $(data.length/sampleRate) $(sample(data));
+            """, rate)
+            self.assertEqual(pcm, [(0, 0), (1, 1)] * 256)
+
+    def test_pan_and_mix_share_absolute_timing_with_visuals(self):
+        pcm = self.render("""
+            const dt=1/sampleRate, ts=[dt,2*dt,4*dt];
+            !timeline $ts {circle 1 2 3{animate r values=$([1,2,3]);}}
+            const p=envelope([[0,-1],[2*dt,1]]);
+            !sound 3 $ts $(mix(pan(sample([.5,.5,.5]),p),sample([.25,.25,.25])));
+        """)
+        self.assertEqual(pcm[:2], [(0, 0), (.75, .25)])
+        self.assertEqual(pcm[3], (.25, .75))
+        self.assertAlmostEqual(pcm[2][0], .25 + .5 * math.sqrt(.5))
+        self.assertEqual(pcm[2][0], pcm[2][1])
+
+    def test_impulse_filter_complements_and_independent_channels(self):
+        # For matching cutoff and Q, low + high = notch and notch + band = input.
+        pcm = self.render("""
+            const x=sample([[.5,0]]), f=envelope([[0,1000],[.002,5000]]);
+            !sound 2ms $(mix(lowpass(x,f,1),highpass(x,f,1),bandpass(x,f)));
+            !sound 2ms $(mix(notch(x,f),bandpass(x,f))) begin=2ms;
+        """)
+        for n, (l, r) in enumerate(pcm):
+            self.assertEqual(r, 0)
+            self.assertAlmostEqual(l, .5 if n in (0, 96) else 0)
+
+    def test_filter_passes_dc_and_rejects_nyquist(self):
+        pcm = self.render("""
+            const input=sample(Array.from({length:256},(_,n)=>[.5,n%2-.5]));
+            !sound $(256/sampleRate) $(lowpass(input,2400));
+        """)
+        for l, r in pcm[-16:]:
+            self.assertAlmostEqual(l, .5)
+            self.assertAlmostEqual(r, 0)
+
+    def test_feedback_state_is_local_to_each_event(self):
+        pcm = self.render("""
+            const echo=delay(sample([.5]),2/sampleRate,.5,1);
+            !sound $(7/sampleRate) $echo;
+            !sound $(7/sampleRate) $echo begin=$(7/sampleRate);
+        """)
+        self.assertEqual([x for x, _ in pcm], [0, 0, .5, 0, .25, 0, .125] * 2)
+
+    def test_wet_reverb_has_an_audible_tail_until_event_end(self):
+        pcm = self.render("!sound 50ms $(reverb(sample([[.5,0]]),.5,1));")
+        self.assertEqual(len(pcm), 2400)
+        self.assertEqual(pcm[0], (0, 0))
+        self.assertGreater(max(l for l, _ in pcm), 0)
+        self.assertFalse(any(r for _, r in pcm))
+
+    def test_dynamics_and_final_mix_clipping(self):
+        pcm = self.render("""
+            const loud=stereo(sample([2,-2]),sample([1,-1]));
+            !sound $(2/sampleRate) $(limit(loud,.5));
+            !sound 2ms $(compress(distort(sample([1,-1])), -18,4,.001,.1)) begin=$(2/sampleRate);
+        """)
+        self.assertEqual([x for x, _ in pcm[:2]], [.5, -.5])
+        self.assertGreater(pcm[2][0], 0)
+        self.assertLess(pcm[2][0], 1)
+        self.assertLess(pcm[3][0], 0)
+        src = scene("!sound 1ms $(mix(sample([.75]),sample([.5])));")
+        with self.assertRaises(VelaError) as caught:
+            compile_media(src)
+        self.assertEqual(caught.exception.code, "E_AUDIO_CLIP")
+        self.assertEqual(samples(compile_media(src, audio=AudioOptions(clip="hard")).audio)[0], (1, 1))
+
+    def test_shared_node_calls_effectful_input_once_even_in_svg_builds(self):
+        src = scene("""
+            let hits=0;
+            const node=gain((s,n)=>++hits/8,.5);
+            !sound 4 $(4/sampleRate) $(stereo(node,node));
+            circle $hits 2 3;
+        """)
+        for backend in BACKENDS:
+            full = compile_media(src, backend=backend)
+            self.assertIn(b'cx="4"', full.svg)
+            self.assertEqual(samples(full.audio), [(i / 16, i / 16) for i in range(1, 5)])
+            self.assertEqual(full.svg, compile_svg(src, backend=backend))
+            quiet = compile_media(src, audio=AudioOptions(tracks=(1,)), backend=backend)
+            self.assertEqual(quiet.svg, full.svg)
+            self.assertEqual(samples(quiet.audio), [(0, 0)] * 4)
+
+    def test_ordinary_callbacks_still_run_in_argument_order_for_each_use(self):
+        pcm = self.render("""
+            let count=0;
+            const f=(s,n)=>++count/16;
+            !sound $(2/sampleRate) $(stereo(f,f));
+        """)
+        self.assertEqual(pcm, [(1 / 16, 2 / 16), (3 / 16, 4 / 16)])
+
+    def test_deep_graph_fanout_has_linear_cost(self):
+        src = scene("""
+            let w=sample([.5]);
+            for(let i=0;i<600;i++){w=gain(mix(w,w),.5);}
+            !sound $(1/sampleRate) $w;
+        """)
+        media = compile_media(src, limits=Limits(steps=50000))
+        self.assertEqual(samples(media.audio), [(.5, .5)])
+
+    def test_pure_graph_is_skipped_but_constructors_are_checked(self):
+        src = scene("!sound 1s $(pan(lowpass(white(7),900),.4));circle $(2+2) 2 3;")
+        vm = Compiler(src, limits=Limits(audio_samples=0))
+        vm.compile(svg_only=True)
+        self.assertEqual(vm.audio_sample_count, 0)
+        for expr in (
+            "sine()", "sine(-1)", "square(220,1)", "saw(24001)", "triangle(NaN)",
+            "white(.1)", "pink(-1)", "gain(5,.1)", "fade(sine(0),0)", "mix()",
+            "adsr(1,.5,.4,.2,.2)", "adsr(1,0,0,2,0)", "envelope([[1,1],[1,2]])",
+            "pan(white(),1.2)", "lowpass(sine(0),24000)", "notch(sine(0),1000,0)",
+            "delay(white(),.2,1)", "reverb(white(),0)", "compress(white(),-12,.5)",
+            "limit(white(),0)", "distort(white(),-1)", "db(0)", "sample([1,[0,0]])",
+            "sample([],44100)", "sample([1],0)", "amp(Infinity)", "hz(false)",
+        ):
+            with self.subTest(expr=expr), self.assertRaises(VelaError) as caught:
+                compile_svg(scene(f"!sound 1ms $({expr});"))
+            self.assertEqual(caught.exception.code, "E_TYPE")
+
+    def test_invalid_control_reports_absolute_and_local_sample(self):
+        for wave, i in (
+            ("pan(white(),envelope([[0,0],[2/sampleRate,2]]))", 2),
+            ("sine((s,n)=>n===2?NaN:440)", 2),
+            ("gain(white(),(s,n)=>n===2?[1,1]:1)", 2),
+            ("stereo((s,n)=>n===2?[0,1]:0,white())", 2),
+            ("lowpass(white(),envelope([[0,-1]]),envelope([[0,-1]]))", 0),
+            ("limit(delay(sample([1.7e308,1.7e308]),1/sampleRate,.9,1))", 1),
+            ("limit(lowpass(sample([1.7e308]),sampleRate*.49))", 0),
+        ):
+            for level in (0, 1):
+                with self.subTest(wave=wave, level=level):
+                    src = scene(f"!sound 7 1ms $({wave}) begin=1ms;")
+                    with self.assertRaises(VelaError) as caught:
+                        compile_media(src, optimization=level)
+                    err = caught.exception
+                    self.assertEqual(err.code, "E_AUDIO_SAMPLE")
+                    self.assertEqual(err.details["track"], 7)
+                    self.assertEqual(err.details["sample_index"], i)
+                    self.assertEqual(err.details["global_frame"], 48 + i)
+
+    def test_callback_failures_keep_original_diagnostics(self):
+        for callback, code in (
+            ("s=>missingName", "E_NAME"),
+            ("s=>{for(let i=0;i<5000;i++){} return 1;}", "E_BUDGET"),
+        ):
+            for backend in BACKENDS:
+                with self.subTest(callback=callback, backend=backend):
+                    src = scene(f"!sound 1ms $(gain({callback},.5));")
+                    with self.assertRaises(VelaError) as caught:
+                        compile_media(src, backend=backend, limits=Limits(steps=2000))
+                    self.assertEqual(caught.exception.code, code)
+                    self.assertEqual(caught.exception.details["sample_index"], 0)
+
+    def test_resource_limits_include_delay_storage_and_graph_work(self):
+        for metric, bound, body in (
+            ("allocation", 100000, "!sound 1ms $(delay(white(),2));"),
+            ("steps", 1000, "!sound 1s $(pan(lowpass(white(),3000),.5));"),
+            ("audio_samples", 47, "!sound 1ms $(sine(220));"),
+        ):
+            for level in (0, 1):
+                with self.subTest(metric=metric, level=level), self.assertRaises(VelaError) as caught:
+                    compile_media(scene(body), limits=Limits(**{metric: bound}), optimization=level)
+                self.assertEqual(caught.exception.code, "E_BUDGET")
+                self.assertEqual(caught.exception.details["budget"]["metric"], metric)
+
+    def test_direct_calls_and_stateful_restart(self):
+        source = scene("""
+            const echo=delay(sample([.5]),1/sampleRate,0,1);
+            const a=echo(0), b=echo(1/sampleRate,1), c=echo(0);
+            const ctrl=envelope([[0,.25],[1,.75]]);
+            circle $a $b $c;
+            circle $(ctrl(.5)) $(sine(1)(.25)) $(ctrl(0));
+        """)
+        svg = compile_svg(source)
+        self.assertIn(b'cx="0" cy="0.5" r="0"', svg)
+        self.assertIn(b'cx="0.5" cy="1" r="0.25"', svg)
+        with self.assertRaises(VelaError) as caught:
+            compile_svg(scene("const f=lowpass(white(),800); f(0); f(3/sampleRate);"))
+        self.assertEqual(caught.exception.code, "E_TYPE")
+
+    def test_mdct_as_signal_source(self):
+        pcm = self.render("""
+            const w=mdct([[48000,4,2],[1,-24,[[0,[0,2]]]]]);
+            !sound $(8/sampleRate) $(stereo(w,gain(w,.5)));
+        """)
+        self.assertTrue(any(l for l, _ in pcm))
+        for l, r in pcm:
+            self.assertAlmostEqual(r, l / 2)
+
+    @unittest.skipUnless(importlib.util.find_spec("_vela_nativeaudio"), "native audio required")
+    def test_native_graph_is_one_render_and_matches_reference_loop(self):
+        import _vela_nativeaudio as native
+
+        source = scene("""
+            const pitch=envelope([[0,110],[.05,550]]), sig=sine(pitch);
+            const chord=mix(sig,saw(pitch),square(440,.4),triangle(330),pink(17),white(2));
+            const env=adsr(.05,.003,.01,.6,.015);
+            const dry=lowpass(gain(chord,env),1200);
+            const wet=reverb(delay(distort(dry),.002,.3),1,.5);
+            !sound 50ms $(pan(limit(compress(wet),.8),.35));
+        """)
+        # A cancellation callback selects the interruptible Python path.
+        ref = compile_media(source, backend="python", cancel=lambda: False)
+        with patch.object(native, "render", wraps=native.render) as render:
+            actual = compile_media(source, backend="python", optimization=1)
+            render.assert_called_once()
+        self.assertEqual(actual.manifest["audio"]["optimized_events"], 1)
+        self.assertEqual(ref.audio, actual.audio)
+        self.assertEqual(ref.manifest["budget_used"], actual.manifest["budget_used"])
+
+    @unittest.skipUnless(importlib.util.find_spec("_vela_nativeaudio"), "native audio required")
+    def test_fused_controls_and_wave_callbacks(self):
+        src = scene("""
+            const f=s=>440+8*Math.sin(32*s);
+            const w=mix(sine(f),(s,n)=>.1*noise(n,7));
+            !sound 10ms $(pan(gain(w,s=>.4*Math.exp(-s*3)),s=>s-.5));
+        """)
+        for backend in BACKENDS:
+            ref = compile_media(src, backend=backend)
+            fast = compile_media(src, backend=backend, optimization=1)
+            self.assertEqual(fast.manifest["audio"]["optimized_events"], 1)
+            self.assertEqual(fast.manifest["budget_used"], ref.manifest["budget_used"])
+            self.assertEqual(fast.audio.pcm, ref.audio.pcm)
+
+    def test_late_numeric_decline_preserves_vm_sample_and_diagnostics(self):
+        # The huge angle at sample 1 is evaluated by VELA's wide range reducer.
+        src = scene("!sound 1ms $(lowpass((s,n)=>.1*Math.sin(n*1e9),1000));")
+        for backend in BACKENDS:
+            ref = compile_media(src, backend=backend)
+            actual = compile_media(src, backend=backend, optimization=1)
+            self.assertEqual(actual.audio.pcm, ref.audio.pcm)
+            self.assertEqual(actual.manifest["budget_used"], ref.manifest["budget_used"])
+            with self.assertRaises(VelaError) as error:
+                compile_media(scene("!sound 1ms $(gain(sine(42),(s,n)=>1/(n-7)));"),
+                              backend=backend, optimization=1)
+            self.assertEqual(error.exception.details["sample_index"], 7)
+
+    @unittest.skipUnless(importlib.util.find_spec("_vela_nativeaudio"), "native audio required")
+    def test_dense_mdct_uses_positive_sign_fft(self):
+        from vela import mdct
+
+        src = scene("""
+            const q=Array.from({length:512},(x,k)=>k%7-3);
+            const w=mdct([[44100,512,3],[1,-60,[[0,[0,...q]]]]]);
+            !sound 25ms $w;
+        """)
+        with patch.object(mdct, "_fft", wraps=mdct._fft) as fft:
+            actual = compile_media(src)
+            fft.assert_called_once()
+        with patch.object(mdct, "_fft", None):
+            ref = compile_media(src)
+        self.assertEqual(actual.manifest["budget_used"], ref.manifest["budget_used"])
+        self.assertEqual(actual.audio.frames, ref.audio.frames)
+        for (x, _), (y, _) in zip(samples(actual.audio), samples(ref.audio)):
+            self.assertAlmostEqual(x, y, delta=1e-7)

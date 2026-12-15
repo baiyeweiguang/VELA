@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field, replace
 from itertools import count
 from time import perf_counter
 from types import SimpleNamespace
-from weakref import WeakValueDictionary
+from weakref import WeakKeyDictionary, WeakValueDictionary
 
 from .audio import AudioOptions, audio_summary, emit_sound, mix_audio
 from .audio_dependencies import AudioDependencies
@@ -119,6 +119,7 @@ class Compiler(Runtime):
             raise ValueError("audio 需要 AudioOptions")
         self.waveforms = WeakValueDictionary()
         self.waveform_ids = count()
+        self.audio_readers = WeakKeyDictionary()
         self.audio_options = audio or AudioOptions()
         self.globals["sampleRate"] = Cell(float(self.audio_options.sample_rate))
         self.audio_dependencies = None

@@ -6,6 +6,7 @@ from functools import cached_property
 from .model import VelaError
 from .parser import Block, Expr, binding_names
 from .runtime import Closure
+from .stdaudio import Wave
 from .stdlib import Native
 from .values import MATH
 
@@ -73,7 +74,8 @@ def _capture(fn, name, locals_):
 
 def _pure_native(fn):
     return isinstance(fn, Native) and (
-        fn.name in MATH or fn.name == "noise" or fn.name.startswith("mdct[")
+        fn.name in MATH or fn.name in ("noise", "std:audio.hz", "std:audio.amp", "std:audio.db")
+        or fn.name.startswith("mdct[")
     )
 
 
@@ -163,6 +165,10 @@ class AudioDependencies:
         while pending:
             target = pending.pop()
             if _pure_native(target) or target in seen:
+                continue
+            if isinstance(target, Wave):
+                seen.add(target)
+                pending.extend(x for x in target.args if not isinstance(x, float))
                 continue
             if not isinstance(target, Closure) or len(seen) >= 64:
                 return False

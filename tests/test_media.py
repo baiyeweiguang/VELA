@@ -34,14 +34,14 @@ PROGRAM = f'!vela 0.4; svg "0 0 100 50" {{ {SOUND} }}'
 
 class IntegrationTests(unittest.TestCase):
     def test_noise_shadowing_and_silent_output(self):
-        src = "!vela 0.4; const noise=42; svg x=$noise;"
+        src = '!vela 0.4; import {noise} from "std:audio"; svg {const noise=42; rect $noise 0 1 1;}'
         self.assertIn(b'x="42"', compile_svg(src))
         self.assertIsNone(compile_media(src).audio)
 
     def test_geometry_and_sound_share_a_timeline(self):
         with self.assertRaises(ValueError):
             Compiler(PROGRAM, audio=44100)
-        source = """!vela 0.4; const p=new Path2D("M0 0L3 4");
+        source = """!vela 0.4; import {noise} from "std:audio"; const p=new Path2D("M0 0L3 4");
         svg $([0,0,40,40]) {
             !timeline dur=1s samples=2 {
                 g transform=$(t=>matrix([1,0,0,1,t*p.getTotalLength(),0])) {

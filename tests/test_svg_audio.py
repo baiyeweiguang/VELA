@@ -23,7 +23,7 @@ class VisualBuildTests(unittest.TestCase):
             circle 2 2 1;
             const tail=[];
             !timeline begin=1s { !sound 2s $(s=>tail.push(s)); }
-        """)
+        """, imports="noise")
         for level in range(3):
             for backend in BACKENDS:
                 with (
@@ -47,7 +47,8 @@ class VisualBuildTests(unittest.TestCase):
                     self.assertEqual(info["event_count"], 5)
                     self.assertEqual(info["skipped_events"], 5)
                     self.assertEqual(info["events"][-1]["start_frame"], 48000)
-                    self.assertEqual(info["events"][2]["calls"][0][0], "note")
+                    call = info["events"][2]["calls"][0]
+                    self.assertEqual((call["name"], call["file"]), ("note", "main.vela"))
                     self.assertEqual(vm.audio_sample_count, 0)
                     self.assertTrue(all(e.pcm is None for e in vm.audio_events))
 

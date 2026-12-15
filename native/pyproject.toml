@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "vela-svg-native"
 version = "0.5.0"
-description = "Optional C++20 computation VM and 3D kernel for the VELA SVG compiler"
+description = "Optional C++20 computation VM, audio and 3D kernels for the VELA SVG compiler"
 requires-python = ">=3.10"
 
 [tool.scikit-build]
@@ -13,9 +13,12 @@ minimum-version = "build-system.requires"
 cmake.version = ">=3.18"
 cmake.build-type = "Release"
 wheel.packages = []
+wheel.license-files = ["third_party/pocketfft/LICENSE.txt"]
 sdist.include = [
     "CMakeLists.txt",
     "include/vela3d/**/*.hpp",
     "include/velavm/*.hpp",
+    "include/velaaudio/*.hpp",
+    "third_party/pocketfft/*",
     "src/**/*.cpp",
 ]

@@ -11,6 +11,7 @@ from ..matrix import Matrix
 from ..parser import Block, Expr
 from ..path_metrics import Path2D
 from ..runtime import Closure
+from ..stdaudio import Wave
 from ..stdlib import Native, is_curve
 from ..values import UNDEFINED, UNSET
 from .store import fingerprint
@@ -151,6 +152,18 @@ class Snapshot:
                 self.anchors.add(at)
             return ["fn", value.name, value.macro, value.scope, code,
                     [(name, self.cell(value.env, name)) for name in names]]
+        if isinstance(value, Wave) or (type(value) is Native and value.name.startswith("std:audio.")):
+            from ..stdaudio import REVISION
+
+            # Event-local state is recreated. Direct calls outside an event
+            # may have advanced a reader whose history cannot be replayed.
+            rate = self.vm.audio_options.sample_rate
+            if isinstance(value, Wave):
+                if value in self.vm.audio_readers:
+                    raise Uncacheable
+                return ["audio", REVISION, rate, value.op, value.data,
+                        [self.value(arg) for arg in value.args]]
+            return ["native", value.name, REVISION, rate]
         if type(value) is Native and value.name.startswith("std:3d."):
             from ..std3d import REVISION
 

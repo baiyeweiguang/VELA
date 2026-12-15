@@ -8,8 +8,10 @@ import sys
 from array import array
 from dataclasses import dataclass
 from fractions import Fraction
+from weakref import WeakKeyDictionary
 
 from .model import VelaError
+from .stdaudio import Wave
 from .time_marks import time_marks
 from .values import DECIMAL, splitmix64
 
@@ -196,6 +198,20 @@ def _append(pcm, value, at, channel):
 
 
 def _sample(vm, fn, frames, rate, at):
+    # Calls to a library wave nested inside a VELA callback share a reader
+    # only within this event. The next event starts with fresh DSP state.
+    previous, vm.audio_readers = vm.audio_readers, WeakKeyDictionary()
+    try:
+        if isinstance(fn, Wave):
+            from .audio_plan import render
+
+            return render(vm, fn, frames, rate, at)
+        return _sample_callback(vm, fn, frames, rate, at)
+    finally:
+        vm.audio_readers = previous
+
+
+def _sample_callback(vm, fn, frames, rate, at):
     plan = None
     if vm.optimization:
         from . import audio_kernel

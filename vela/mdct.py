@@ -15,6 +15,11 @@ from .model import VelaError
 from .rotation import sincos
 from .stdlib import Native
 
+try:
+    from _vela_nativeaudio import inverse as _fft
+except ImportError:
+    _fft = None
+
 
 @dataclass(frozen=True)
 class Waveform(Native):
@@ -248,9 +253,12 @@ class _Transform:
             return values
 
         vm.charge(at, n * (1 + self.cost), n * (80 + 32 * len(self.radices)))
-        values, scratch = [0j] * n, [0j] * n
+        values = [0j] * n
         for k, value in weights.items():
             values[k] = value * self.pre[k]
+        if _fft is not None:
+            return _fft(values)
+        scratch = [0j] * n
         # Stockham FFT. Use butterflies for the common radix-2 case and
         # small DFTs for the remaining factors (e.g. hop=160 or 441).
         size = 1

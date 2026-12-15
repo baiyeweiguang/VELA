@@ -53,8 +53,6 @@ GLOBALS = {
         "Path2D",
         "camera",
         *geometry_api.QUERIES,
-        "mdct",
-        "noise",
     )
 }
 GLOBALS.update({"undefined": UNDEFINED, "Infinity": INF, "NaN": NAN})
@@ -253,6 +251,14 @@ class Library:
             return isinstance(v, float) and v.is_integer()
         if name == "random":
             return self.random_number()
+        if name.startswith("std:audio."):
+            from .stdaudio import construct
+
+            return construct(self, name.removeprefix("std:audio."), args, at)
+        if name.startswith("audio["):
+            from .audio_plan import read
+
+            return read(self, self.waveforms[name], args, at)
         if name == "mdct":
             from .mdct import Waveform, prepare
 

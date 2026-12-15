@@ -1,17 +1,16 @@
 """Differential tests against the unoptimized audio VM on both backends."""
 
-import importlib.util
 import unittest
 from unittest.mock import patch
 
 from vela import Compiler, Limits, VelaError
 
-BACKENDS = ("python", "cpp") if importlib.util.find_spec("_vela_nativevm") else ("python",)
+from .test_audio import BACKENDS, document
 
 
 class AudioKernelTests(unittest.TestCase):
-    def compare(self, body, optimized, hits=0):
-        src = "!vela 0.4; svg {" + body + "}"
+    def compare(self, body, optimized, hits=0, *, imports=""):
+        src = document(body, imports=imports)
         reference = None
         for backend in BACKENDS:
             for level in (0, 1, 2):
@@ -37,7 +36,7 @@ class AudioKernelTests(unittest.TestCase):
                     return [a+b,.05*Math.cos(n%9)-b];
                 }) begin=$(i*.01);
             }
-        """, 3, 1)
+        """, 3, 1, imports="noise")
 
     def test_cache_uses_current_transitive_captures_and_length(self):
         events = self.compare("""
@@ -112,8 +111,8 @@ class AudioKernelTests(unittest.TestCase):
             declarations += f'const f{n}=s=>f{n-1}(s)+f{n-1}(s);'
         self.compare(declarations + '!sound .025ms $f8;', 0)
 
-    def compare_error(self, body, limits=None, cancel_at=None):
-        src = "!vela 0.4; svg {" + body + "}"
+    def compare_error(self, body, limits=None, cancel_at=None, *, imports=""):
+        src = document(body, imports=imports)
         reference = None
         for backend in BACKENDS:
             for level in (0, 1):
@@ -140,7 +139,7 @@ class AudioKernelTests(unittest.TestCase):
     def test_late_errors_keep_exact_frame_and_accounting(self):
         for wave, index in [("n/(n-7)", 7), ("[0,n*1e38]", 4), ("noise(n,2-n)", 3)]:
             with self.subTest(wave=wave):
-                error = self.compare_error(f'!sound 1ms $((s,n)=>{wave}) begin=.01;')
+                error = self.compare_error(f'!sound 1ms $((s,n)=>{wave}) begin=.01;', imports="noise")
                 self.assertEqual(error["sample_index"], index)
                 self.assertEqual(error["global_frame"], 480 + index)
 

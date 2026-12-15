@@ -30,6 +30,6 @@ svg "0 0 100 40" {
 ```
 
 - Libraries allow only imports, `const`, `function` and `macro` at top level. Mark public declarations `export`. Imports are static, named and read-only. No cycles.
-- Libraries initialize once. Put randomness, camera queries, drawing and `!sound` inside calls. Share waveforms or `mdct(data)` via constants. Schedule notes with macros.
+- Libraries initialize once. Put `Math.random()`, camera queries, drawing and `!sound` inside calls. Import waveform builders from [`"std:audio"`](audio.md) and share waveforms via constants. Schedule notes with macros.
 - Macros capture module variables and use the caller's timeline and drawing context. Keep SVG IDs unique.
 - For incremental builds, rerun `python -m vela build main.vela --stats` on the entry after editing any dependency.

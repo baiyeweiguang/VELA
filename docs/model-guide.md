@@ -18,10 +18,10 @@ macro hit(x,ts){
 svg{hit(10,[0,.05,.2]);}
 ```
 
-`!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Inherit timeline begin or use 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz, deterministic noise(index,seed=0).
+`!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Inherit timeline begin or use 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz.
 `!timeline $ts` takes nondecreasing absolute seconds [start,...,end], replacing duration and begin.
 
-`mdct([[rate,hop,Q],...groups])` → mono fn. Group `[startFrame,dB,frames,noiseBands?]`, frame `[ΔdB,...runs]` every hop/rate seconds. Run `[k,...q]` from bin k ((k+.5)*rate/(2*hop) Hz), integer |q|≤Q.
+`import {sine,gain,fade,noise,mdct} from "std:audio";` after header. `!sound .2s $(fade(gain(sine(440),.15),.2));` Pass seconds to fade, Hz to sine. Frequency and gain accept numbers or mono callbacks. noise(index,seed=0) is deterministic. mdct(data) returns a mono wave.
 
 JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No prototypes, regex or host APIs.
 

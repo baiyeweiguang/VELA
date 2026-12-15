@@ -12,8 +12,9 @@ from vela.audio import noise
 BACKENDS = ["python", "cpp"] if importlib.util.find_spec("_vela_nativevm") else ["python"]
 
 
-def document(body):
-    return "!vela 0.4; svg {" + body + "}"
+def document(body, *, imports=""):
+    use = f'import {{{imports}}} from "std:audio"; ' if imports else ""
+    return "!vela 0.4; " + use + "svg {" + body + "}"
 
 
 def samples(audio):
@@ -21,9 +22,9 @@ def samples(audio):
 
 
 class AudioTests(unittest.TestCase):
-    def error(self, body, code, **options):
+    def error(self, body, code, *, imports="", **options):
         with self.assertRaises(VelaError) as raised:
-            compile_media(document(body), **options)
+            compile_media(document(body, imports=imports), **options)
         self.assertEqual(raised.exception.code, code)
         return raised.exception
 
@@ -287,14 +288,14 @@ class AudioTests(unittest.TestCase):
             result = compile_media(document("""
                 !seed 42;
                 !sound .125ms $((s,n)=>[noise(n,42),2*Math.random()-1]);
-            """), backend=backend)
+            """, imports="noise"), backend=backend)
             self.assertEqual(result.manifest["random_calls"], 6)
             self.assertEqual(result.manifest["random_position"], 6)
             expected = b"".join(struct.pack("<ff", x, x) for x in (noise(i, 42) for i in range(6)))
             self.assertEqual(result.audio.pcm, expected)
         for args in ("", "1,2,3", "1.2", "-1", "1,-1", "false", "0,2**53", "0/0"):
             with self.subTest(args=args):
-                self.error(f"noise({args});", "E_TYPE")
+                self.error(f"noise({args});", "E_TYPE", imports="noise")
 
     def test_audio_budgets_cover_overlaps_and_sparse_events(self):
         for body, metric, limit in (

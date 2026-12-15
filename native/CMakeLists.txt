@@ -33,6 +33,9 @@ pybind11_add_module(_vela_nativevm MODULE NO_EXTRAS
     src/vm_call.cpp
 )
 target_include_directories(_vela_nativevm PRIVATE include)
+pybind11_add_module(_vela_nativeaudio MODULE NO_EXTRAS src/audio.cpp src/audio_fft.cpp src/vm_sincos.cpp)
+target_include_directories(_vela_nativeaudio PRIVATE include third_party)
+
 pybind11_add_module(_vela_native3d MODULE NO_EXTRAS
     src/bindings.cpp
     src/model/assemblies.cpp
@@ -63,7 +66,7 @@ target_compile_definitions(_vela_native3d PRIVATE
     VELA3D_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
 )
 
-set_target_properties(vela3d_core _vela_native3d _vela_nativevm PROPERTIES
+set_target_properties(vela3d_core _vela_native3d _vela_nativevm _vela_nativeaudio PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
@@ -74,7 +77,7 @@ if(MSVC)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     set(fp_options -fno-fast-math -ffp-contract=off)
 endif()
-foreach(target IN ITEMS vela3d_core _vela_native3d _vela_nativevm)
+foreach(target IN ITEMS vela3d_core _vela_native3d _vela_nativevm _vela_nativeaudio)
     target_compile_options(${target} PRIVATE ${fp_options})
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8 /Zc:__cplusplus /bigobj)
@@ -96,4 +99,4 @@ target_compile_definitions(_vela_native3d PRIVATE VELA3D_FLAGS="${optimizer} ${f
 
 target_compile_definitions(_vela_nativevm PRIVATE VELA3D_VERSION="${SKBUILD_PROJECT_VERSION}")
 
-install(TARGETS _vela_native3d _vela_nativevm LIBRARY DESTINATION . RUNTIME DESTINATION .)
+install(TARGETS _vela_native3d _vela_nativevm _vela_nativeaudio LIBRARY DESTINATION . RUNTIME DESTINATION .)

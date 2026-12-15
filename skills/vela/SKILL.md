@@ -13,7 +13,7 @@ Read [Core](references/core.md) once for SVG syntax, compile-time JavaScript and
 | Keyframes, timelines, sampled transforms | [Motion](references/motion.md) |
 | Matrix operations, points along a path | [Geometry](references/geometry.md) |
 | 3D scenes | [3D](references/space3d.md) |
-| Sound synthesis, tracks, audiovisual export | [Audio](references/audio.md) |
+| Sound synthesis, filtering, effects, tracks, audiovisual export | [Audio](references/audio.md) |
 | Decoding grouped spectral data | [Audio](references/audio.md) and [MDCT](references/mdct.md) |
 
 ## Write and verify
