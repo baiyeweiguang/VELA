@@ -353,3 +353,16 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(main(["clean"]), 0)
         self.assertFalse(Path("build").exists())
         self.assertTrue(Path("x.svg").exists())
+
+    def test_alternate_spelling_of_project_root(self):
+        # Model a working directory with a different spelling (e.g. a Windows
+        # short name) without requiring symlink privileges on the runner.
+        Path("src").mkdir()
+        self.src = self.src.rename("src/test.vela")
+        alias = Path.cwd() / "src" / ".."
+        with patch.object(Path, "cwd", return_value=alias):
+            self.build()
+            self.build("--release")
+        self.assertTrue(Path("build/src/test.svg").is_file())
+        self.assertTrue(Path("build/src/test/dep-graph.bin").is_file())
+        self.assertTrue(Path("release/src/test.wav").is_file())

@@ -17,7 +17,8 @@ def paths(source, release):
     if path.stem in ("", ".", ".."):
         raise ValueError("入口文件名需要有效的工程名称")
     try:
-        relative = path.relative_to(Path.cwd()).with_suffix("")
+        # Resolving the source can expand a Windows 8.3 name in the project root.
+        relative = path.relative_to(Path.cwd().resolve()).with_suffix("")
     except ValueError:
         relative = Path(path.stem + "-" + digest(str(path).encode())[:12])
     # Both profiles share the entry's build directory, even on release-only runs.
