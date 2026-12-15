@@ -37,7 +37,7 @@ from .spatial_motion import (
 )
 
 DEFAULT_DISTANCE = 10.0
-# Fix tan(30°) at the nearest binary64 value, as in model_queries.cpp.
+# Fix tan(30°) at the nearest binary64 value, as in native/src/model/queries.cpp.
 # Host libm implementations differ by one ulp for tan(radians(30)).
 TAN_HALF_FOV = float.fromhex("0x1.279a74590331cp-1")
 DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9

@@ -13,4 +13,9 @@ minimum-version = "build-system.requires"
 cmake.version = ">=3.18"
 cmake.build-type = "Release"
 wheel.packages = []
-sdist.include = ["CMakeLists.txt", "include/vela3d/*.hpp", "include/velavm/*.hpp", "src/*.cpp"]
+sdist.include = [
+    "CMakeLists.txt",
+    "include/vela3d/**/*.hpp",
+    "include/velavm/*.hpp",
+    "src/**/*.cpp",
+]
