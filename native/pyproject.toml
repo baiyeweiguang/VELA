@@ -16,9 +16,7 @@ wheel.packages = []
 wheel.license-files = ["third_party/pocketfft/LICENSE.txt"]
 sdist.include = [
     "CMakeLists.txt",
-    "include/vela3d/**/*.hpp",
-    "include/velavm/*.hpp",
-    "include/velaaudio/*.hpp",
+    "include/**/*.hpp",
     "third_party/pocketfft/*",
     "src/**/*.cpp",
 ]
