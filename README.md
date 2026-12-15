@@ -138,7 +138,7 @@ python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 
 ## 示例与文档
 
-[examples/](examples/) 顶层收录 18 组 `.vela` 源码和同名的 `.svg` 编译结果。
+[examples/](examples/) 顶层收录 18 组 `.vela` 源码和同名的 `.svg` 编译结果。[三维示例](examples/3d/)展示了如何用 `std:3d` 描绘水母的触须和暮色中的海岛灯塔。
 
 | 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |
