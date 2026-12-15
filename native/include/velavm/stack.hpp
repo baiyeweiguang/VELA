@@ -6,6 +6,9 @@
 
 #if defined(_WIN32)
 #  include <windows.h>
+// The SDK's legacy pointer macros collide with Camera::near and Camera::far.
+#  undef near
+#  undef far
 #elif defined(__APPLE__) || defined(__linux__)
 #  include <pthread.h>
 #endif
