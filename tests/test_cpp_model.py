@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from itertools import product
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -45,15 +46,20 @@ class ModelTests(unittest.TestCase):
         extra = {"bezier", "catmullRom", "transform", "join", "raycast", "faceNormal", "uv"}
         self.assertEqual(set(EXPORTS), set(names) | extra)
         results = []
-        for vm in BACKENDS:
+        for vm, numeric in product(BACKENDS, (False, True)):
             for renderer in ("python", "cpp"):
-                with self.subTest(vm=vm, renderer=renderer):
-                    c = Compiler(SOURCE, backend=vm, backend3d=renderer)
+                with self.subTest(vm=vm, renderer=renderer, numeric=numeric):
+                    c = Compiler(SOURCE, backend=vm, backend3d=renderer, numeric=numeric)
                     with patch.object(native, "model", wraps=native.model) as model:
                         out = c.compile()
                     calls = [call.args[2] for call in model.call_args_list]
-                    self.assertEqual(calls, names + (["camera.project"] if renderer == "cpp" else []))
+                    # The numeric VM handles three vector calls directly. All
+                    # other calls still have to reach the native model adapter.
+                    direct = vm == "cpp" and numeric and hasattr(native, "VectorBlock")
+                    expected = names[:-3] if direct else names
+                    self.assertEqual(calls, expected + (["camera.project"] if renderer == "cpp" else []))
                     report = c.manifest(out)
+                    self.assertEqual(report["numeric"]["vector_calls"], 3 if direct else 0)
                     info = report["backend3d"]
                     self.assertEqual((info["used"], info["stdlib"]), (renderer, "cpp"))
                     self.assertEqual(info["counters"]["scenes"], 0)

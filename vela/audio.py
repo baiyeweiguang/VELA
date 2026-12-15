@@ -197,7 +197,7 @@ def _append(pcm, value, at, channel):
 
 def _sample(vm, fn, frames, rate, at):
     plan = None
-    if vm.optimization:
+    if vm.numeric_enabled:
         from . import audio_kernel
 
         plan = audio_kernel.prepare(vm, fn)

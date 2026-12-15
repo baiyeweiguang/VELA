@@ -75,7 +75,7 @@ def execution(compiler):
         "execute": machine.execute,
         "execute_block": _child,
     }
-    if compiler.optimization and callable(sincos):
+    if compiler.numeric_enabled and callable(sincos):
         routes["native_sincos"] = lru_cache(maxsize=32768)(sincos)
     saved = {key: vars(compiler)[key] for key in routes if key in vars(compiler)}
     vars(compiler).update(routes)

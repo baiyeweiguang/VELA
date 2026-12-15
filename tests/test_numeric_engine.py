@@ -13,9 +13,10 @@ class NumericEngineTests(unittest.TestCase):
         src = "!vela 0.4; svg {" + body + "}"
         reference = None
         for backend in BACKENDS:
-            for level in (0, 1, 2):
-                with self.subTest(backend=backend, level=level):
-                    vm = Compiler(src, backend=backend, optimization=level, seed=42, limits=limits)
+            for level, numeric in ((0, False), (0, True), (1, True), (2, True)):
+                with self.subTest(backend=backend, level=level, numeric=numeric):
+                    vm = Compiler(src, backend=backend, optimization=level, numeric=numeric,
+                                  seed=42, limits=limits)
                     if error:
                         with self.assertRaises(VelaError) as raised:
                             vm.compile()
@@ -31,7 +32,7 @@ class NumericEngineTests(unittest.TestCase):
                     # Older native extensions lack the ordinary call hook.
                     if not error and (backend == "python" or events
                                       or vm.vm["capabilities"]["numeric_call"]):
-                        self.assertEqual(vm.numeric_stats["calls"] > 0, bool(level and accelerated))
+                        self.assertEqual(vm.numeric_stats["calls"] > 0, numeric and accelerated)
         return reference[0]
 
     def test_counted_loop_with_indexed_coefficients(self):

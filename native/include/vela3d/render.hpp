@@ -3,5 +3,6 @@
 #include "types.hpp"
 
 namespace vela3d {
-[[nodiscard]] Result render_scene(Scene& scene, Budget& budget);
+class WorkerPool;
+[[nodiscard]] Result render_scene(const Scene& scene, Budget& budget, WorkerPool* pool = nullptr);
 }

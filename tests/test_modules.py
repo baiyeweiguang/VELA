@@ -363,7 +363,7 @@ class ModuleTests(unittest.TestCase):
                 self.assertEqual(
                     result["audio"]["events"][1]["calls"][0]["file"], "main.vela"
                 )
-                self.assertEqual(result["audio"]["cache_hits"], int(level > 0))
+                self.assertEqual(result["audio"]["cache_hits"], 1)
                 self.assertEqual(
                     [e["file"] for e in steps if e["kind"] == "sound"], ["lib.vela"] * 2
                 )

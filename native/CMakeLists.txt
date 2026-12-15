@@ -3,6 +3,7 @@ project(vela_native3d LANGUAGES CXX)
 
 find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module)
 find_package(pybind11 CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 
 add_library(vela3d_core STATIC
     src/geometry.cpp
@@ -12,6 +13,7 @@ add_library(vela3d_core STATIC
     src/render.cpp
 )
 target_include_directories(vela3d_core PUBLIC include)
+target_link_libraries(vela3d_core PUBLIC Threads::Threads)
 target_compile_features(vela3d_core PUBLIC cxx_std_20)
 set_target_properties(vela3d_core PROPERTIES
     POSITION_INDEPENDENT_CODE ON
@@ -33,6 +35,7 @@ pybind11_add_module(_vela_nativevm MODULE NO_EXTRAS
     src/vm_call.cpp
 )
 target_include_directories(_vela_nativevm PRIVATE include)
+target_link_libraries(_vela_nativevm PRIVATE vela3d_core)
 pybind11_add_module(_vela_native3d MODULE NO_EXTRAS
     src/bindings.cpp
     src/model/assemblies.cpp
@@ -45,6 +48,7 @@ pybind11_add_module(_vela_native3d MODULE NO_EXTRAS
     src/model/panels.cpp
     src/model/pose.cpp
     src/model/queries.cpp
+    src/model/vectors.cpp
     src/model/shadows.cpp
     src/model/solids.cpp
     src/model/surfaces.cpp

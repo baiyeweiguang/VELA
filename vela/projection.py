@@ -241,6 +241,7 @@ def animation(vm, shape, orbit, attr, values, continuous):
             values,
             continuous,
             times=orbit.times,
+            aligned_uniform=orbit.aligned_uniform,
             allow_fit=continuous or not orbit.preserve_cuts,
         )
         attrs = {"attributeName": attr, **orbit.attributes(optimized=True)}

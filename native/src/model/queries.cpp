@@ -1,4 +1,5 @@
 #include "vela3d/model.hpp"
+#include "vela3d/vectors.hpp"
 #include "vela3d/budget.hpp"
 
 #include <pybind11/stl.h>
@@ -222,16 +223,11 @@ py::object queries(Context &ctx, std::string_view name, py::list args) {
         if (name == "bounds") return bounds(ctx, args);
         if (name == "project") return project(ctx, args);
         if (name == "camera.project") return live_project(ctx, args);
-        if (name == "normalize") {
-            ctx.arity(args, name, 1);
-            ctx.capacity(3, 3);
-            ctx.charge(8, 192);
-            return xyz(ctx.unit(ctx.point(args[0])));
-        }
-        if (name != "dot" && name != "cross") ctx.error("不支持的三维查询");
-        ctx.arity(args, name, 2);
-        if (name == "cross") ctx.capacity(3, 3);
-        ctx.charge(name == "dot" ? 6 : 9, 192);
+        if (name != "dot" && name != "cross" && name != "normalize") ctx.error("不支持的三维查询");
+        ctx.arity(args, name, name == "normalize" ? 1 : 2);
+        vector_cost(name, [&](Count n) { ctx.capacity(n, n); },
+                    [&](Count work, Count size) { ctx.charge(work, size); });
+        if (name == "normalize") return xyz(ctx.unit(ctx.point(args[0])));
         const Vec a = ctx.point(args[0]), b = ctx.point(args[1]);
         if (name == "dot") return py::float_(dot(a, b));
         return xyz(cross(a, b));

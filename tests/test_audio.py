@@ -76,7 +76,7 @@ class AudioTests(unittest.TestCase):
                         self.assertIn(f'data-hz="{rate}"'.encode(), media.svg)
                         expected = b"".join(struct.pack("<ff", i / rate, i / rate) for i in range(3))
                         self.assertEqual(media.audio.pcm, expected)
-                        self.assertEqual(media.manifest["audio"]["optimized_events"], int(level > 0))
+                        self.assertEqual(media.manifest["audio"]["optimized_events"], 1)
 
     def test_sample_rate_is_read_only_and_can_be_shadowed(self):
         for backend in BACKENDS:

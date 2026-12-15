@@ -1,4 +1,5 @@
 #include "vela3d/render.hpp"
+#include "vela3d/workers.hpp"
 #include "vela3d/conics.hpp"
 #include "vela3d/paths.hpp"
 #include "vela3d/visibility.hpp"
@@ -9,6 +10,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
 #include <unordered_map>
 
 namespace vela3d {
@@ -20,8 +22,36 @@ struct Item {
     std::size_t first = 0, end = 0;
 };
 
-Polygon local_vertices(Shape& shape, const View& view, Budget& budget) {
-    const auto& vertices = samples(shape, budget);
+// Static ovals are billed once, at their first non-analytic projection. If a
+// worker discovers one, retry that frame in order before publishing its cache.
+struct FirstUse {};
+using OvalCache = std::unordered_map<SourceId, Polygon>;
+
+struct Pose {
+    std::vector<Geometry> moved;
+    OvalCache ovals;
+    const OvalCache* shared = nullptr;
+
+    const Geometry& get(const Shape& shape) const {
+        return shape.motion ? moved[*shape.motion] : static_cast<const Geometry&>(shape);
+    }
+
+    const Polygon& vertices(const Shape& shape, Budget& budget) {
+        const auto& geometry = get(shape);
+        if (!geometry.oval) return geometry.vertices;
+        if (shape.motion)
+            return samples(moved[*shape.motion].vertices, *geometry.oval, shape.at, budget);
+        if (shared) {
+            auto it = shared->find(shape.at);
+            if (it == shared->end()) throw FirstUse{};
+            return it->second;
+        }
+        return samples(ovals[shape.at], *geometry.oval, shape.at, budget);
+    }
+};
+
+Polygon local_vertices(const Shape& shape, Pose& pose, const View& view, Budget& budget) {
+    const auto& vertices = pose.vertices(shape, budget);
     budget.charge(shape.at, vertices.size(), vertices.size() * 120);
     Polygon result;
     result.reserve(vertices.size());
@@ -32,7 +62,7 @@ Polygon local_vertices(Shape& shape, const View& view, Budget& budget) {
     return result;
 }
 
-std::vector<Item> project_items(Scene& scene, const View& view, Budget& budget) {
+std::vector<Item> project_items(const Scene& scene, Pose& pose, const View& view, Budget& budget) {
     std::vector<Item> items;
     items.reserve(scene.shapes.size());
     std::vector<std::size_t> disks;
@@ -40,7 +70,7 @@ std::vector<Item> project_items(Scene& scene, const View& view, Budget& budget) 
         budget.charge(shape.at, 1, 256);
         auto& item = items.emplace_back();
         if (shape.oval && shape.simple_stroke)
-            item.oval = project(view, *shape.oval, scene.digits);
+            item.oval = project(view, *pose.get(shape).oval, scene.digits);
         if (item.oval) {
             item.clipped = item.oval->clipped(view);
             if (!shape.faces.empty()) {
@@ -48,7 +78,7 @@ std::vector<Item> project_items(Scene& scene, const View& view, Budget& budget) 
                 else disks.push_back(items.size() - 1);
             }
         }
-        if (!item.oval) item.vertices = local_vertices(shape, view, budget);
+        if (!item.oval) item.vertices = local_vertices(shape, pose, view, budget);
     }
 
     // Only isolated disks may use an analytic fill. If a disk can occlude
@@ -84,7 +114,7 @@ std::vector<Item> project_items(Scene& scene, const View& view, Budget& budget) 
     for (auto i : disks) {
         if (tree.overlaps_other(boxes[i], i)) {
             items[i].oval.reset();
-            items[i].vertices = local_vertices(scene.shapes[i], view, budget);
+            items[i].vertices = local_vertices(scene.shapes[i], pose, view, budget);
         }
     }
     return items;
@@ -127,25 +157,27 @@ Vec apply_pose(const Matrix& m, const Vec& p, SourceId at) {
 
 // Keep topology and local vertices fixed. All objects move before building
 // visibility for this frame, including objects sharing the same group track.
-void update(Scene& scene, std::size_t i, Budget& budget) {
+void update(const Scene& scene, Pose& pose, std::size_t i, Budget& budget) {
+    pose.moved.resize(scene.motions.size());
     for (const auto& motion : scene.motions) {
-        auto& shape = scene.shapes[motion.shape];
+        const auto& shape = scene.shapes[motion.shape];
+        auto& geometry = pose.moved[*shape.motion];
         const auto& m = scene.transforms[motion.track][i];
         const auto count = motion.oval ? 3 : motion.rest.size();
         budget.charge(shape.at, count, count * 112);
-        shape.vertices.clear();
+        geometry.vertices.clear();
         if (motion.oval) {
             const auto& src = *motion.oval;
             Oval oval{apply_pose(m,src.center,shape.at),linear(m,src.a),linear(m,src.b)};
             for (int j=0; j<3; ++j)
                 if (!(std::abs(oval.center[j])+norm(oval.a[j],oval.b[j]) <= 1e24))
                     throw Failure(ErrorCode::geometry, shape.at, "变换结果超出三维坐标范围");
-            shape.oval = oval;
+            geometry.oval = oval;
         } else {
-            shape.vertices.reserve(count);
+            geometry.vertices.reserve(count);
             for (const auto& point : motion.rest) {
                 budget.poll(shape.at);
-                shape.vertices.push_back(apply_pose(m, point, shape.at));
+                geometry.vertices.push_back(apply_pose(m, point, shape.at));
             }
         }
     }
@@ -158,7 +190,8 @@ struct ContourCache {
         std::size_t face;
         bool forward;
     };
-    std::vector<std::vector<Side>> neighbors;
+    using Neighbors = std::vector<std::vector<Side>>;
+    std::shared_ptr<const Neighbors> neighbors;
     std::vector<unsigned char> selected;
     std::vector<Vec> normals;
     bool moving = false;
@@ -167,7 +200,8 @@ struct ContourCache {
     void prepare(const Shape& shape, Budget& budget) {
         const auto n = shape.paths.size();
         budget.charge(shape.at, n, n * 144);
-        neighbors.resize(n);
+        auto topology = std::make_shared<Neighbors>(n);
+        neighbors = topology;
         selected.resize(n);
         // UV charts split one model vertex into multiple texture vertices.
         // Restore incidence only for edge classification. Never change the
@@ -197,7 +231,7 @@ struct ContourCache {
                 budget.poll(shape.at);
                 const auto i = id(face[k]), j = id(face[(k+1) % face.size()]);
                 const auto it = edges.find(std::minmax(i, j));
-                if (it != edges.end()) neighbors[it->second].push_back({f, i < j});
+                if (it != edges.end()) (*topology)[it->second].push_back({f, i < j});
             }
         }
         if (shape.contours.crease || shape.contours.silhouette) {
@@ -206,17 +240,17 @@ struct ContourCache {
         }
     }
 
-    void update_normals(const Shape& shape, Budget& budget) {
+    void update_normals(const Shape& shape, const Polygon& vertices, Budget& budget) {
         for (std::size_t f = 0; f < normals.size(); ++f) {
             const auto& face = shape.faces[f].first;
-            const auto& origin = shape.vertices[face[0]];
+            const auto& origin = vertices[face[0]];
             Vec best{};
             double length = 0;
             budget.charge(shape.at, face.size());
             for (std::size_t j = 2; j < face.size(); ++j) {
                 budget.poll(shape.at);
-                const auto v = cross(sub(shape.vertices[face[j-1]], origin),
-                                     sub(shape.vertices[face[j]], origin));
+                const auto v = cross(sub(vertices[face[j-1]], origin),
+                                     sub(vertices[face[j]], origin));
                 const auto d = norm(v[0], v[1], v[2]);
                 if (d > length) {
                     best = v;
@@ -227,8 +261,9 @@ struct ContourCache {
         }
     }
 
-    bool matches(const Shape& shape, const View& view, std::size_t edge, Budget& budget) const {
-        const auto& sides = neighbors[edge];
+    bool matches(const Shape& shape, const Polygon& vertices, const View& view,
+                 std::size_t edge, Budget& budget) const {
+        const auto& sides = (*neighbors)[edge];
         const auto& c = shape.contours;
         if (sides.size() < 2) return sides.size() == 1 && (c.border || c.silhouette);
         const auto first = sides.front().face;
@@ -243,7 +278,7 @@ struct ContourCache {
         // adjacent faces have been wound consistently.
         if (c.silhouette) {
             const auto ray = view.lens.ortho ? view.axes[2]
-                : sub(shape.vertices[shape.paths[edge][0]], view.camera.eye);
+                : sub(vertices[shape.paths[edge][0]], view.camera.eye);
             const double eps = 1e-12 * norm(ray[0], ray[1], ray[2]);
             bool left = false, right = false;
             for (const auto& side : sides) {
@@ -270,14 +305,15 @@ struct ContourCache {
         return false;
     }
 
-    std::span<const unsigned char> select(const Shape& shape, const View& view, Budget& budget) {
+    std::span<const unsigned char> select(const Shape& shape, const Polygon& vertices,
+                                          const View& view, Budget& budget) {
         if (ready && !shape.contours.silhouette && !(moving && shape.contours.crease))
             return selected;
-        if (!ready || moving) update_normals(shape, budget);
+        if (!ready || moving) update_normals(shape, vertices, budget);
         budget.charge(shape.at, selected.size());
         for (std::size_t i = 0; i < selected.size(); ++i) {
             budget.poll(shape.at);
-            selected[i] = matches(shape, view, i, budget);
+            selected[i] = matches(shape, vertices, view, i, budget);
         }
         ready = true;
         return selected;
@@ -286,10 +322,20 @@ struct ContourCache {
 
 using ContourCaches = std::map<std::size_t, ContourCache>;
 
-Frame render_frame(Scene& scene, const Camera& camera, Budget& budget, ContourCaches& contours) {
-    const auto& lens = scene.lenses.empty() ? scene.lens : scene.lenses[budget.frame];
+struct Workspace {
+    Pose pose;
+    ContourCaches contours;
+};
+
+Frame render_frame(const Scene& scene, std::size_t i, Budget& budget, Workspace& work) {
+    budget.frame = i;
+    const auto& base = scene.cameras.empty() ? scene.camera : scene.cameras[i];
+    const auto camera = i && scene.orbit->angle != 0.0
+        ? orbit(base, scene.orbit->rotations[i - 1]) : base;
+    update(scene, work.pose, i, budget);
+    const auto& lens = scene.lenses.empty() ? scene.lens : scene.lenses[i];
     const View view(camera, lens, scene.viewport);
-    auto items = project_items(scene, view, budget);
+    auto items = project_items(scene, work.pose, view, budget);
     Frame frame;
     std::vector<Face> faces;
     std::int64_t source = 0;
@@ -370,7 +416,8 @@ Frame render_frame(Scene& scene, const Camera& camera, Budget& budget, ContourCa
         }
         if (shape.paths.empty()) continue;
         std::span<const unsigned char> selected;
-        if (shape.contours.filter()) selected = contours.at(i).select(shape, view, budget);
+        if (shape.contours.filter())
+            selected = work.contours.at(i).select(shape, work.pose.get(shape).vertices, view, budget);
         Trace trace, hidden_trace;
         std::string hidden;
         Payload payload = outlines(shape, item.vertices, view, vis, scene.digits,
@@ -392,11 +439,68 @@ Frame render_frame(Scene& scene, const Camera& camera, Budget& budget, ContourCa
     }
     return frame;
 }
+
+// Every successful worker result is independent of the current VM balance.
+// Retrying on the caller preserves the first error, source and exact failing
+// charge, even when a later frame finished first or two limits are close.
+struct Cost {
+    Count steps = 0, allocated = 0;
+    bool retry = false;
+};
+
+void render_tail(const Scene& scene, Budget& budget, WorkerPool& pool, Workspace& first,
+                 Result& result, std::size_t end) {
+    std::vector<Workspace> workers(pool.width);
+    for (auto& w : workers) {
+        w.contours = first.contours;
+        w.pose.shared = &first.pose.ovals;
+    }
+    const auto poll = [&] {
+        if (budget.cancelled && budget.cancelled())
+            throw Failure(ErrorCode::budget, scene.at, "已取消编译");
+    };
+    // Bound both speculative work and memory. Unusually expensive individual
+    // frames may exceed this slice even though the scene as a whole fits.
+    for (std::size_t start = 1; start < end;) {
+        const auto count = std::min(end - start, pool.width * 4);
+        const Limits slice{(budget.limits.steps - budget.steps) / count,
+                           (budget.limits.allocation - budget.allocated) / count,
+                           budget.limits.string};
+        std::vector<Cost> costs(count);
+        const auto draw = [&](std::size_t worker, std::size_t j, const std::atomic_bool& stop) {
+            Budget local{slice, 0, 0, [&] { return stop.load(std::memory_order_relaxed); }};
+            try {
+                result.frames[start + j] = render_frame(scene, start + j, local, workers[worker]);
+                costs[j] = {local.steps, local.allocated};
+            } catch (const FirstUse&) {
+                costs[j].retry = true;
+            } catch (const Failure&) {
+                costs[j].retry = true;
+            }
+        };
+        poll();
+        const bool ran = pool.run(count, draw, poll);
+        for (std::size_t j = 0; j < count; ++j) {
+            budget.frame = start + j;
+            const auto& c = costs[j];
+            if (!ran || c.retry || c.steps > budget.limits.steps - budget.steps
+                    || c.allocated > budget.limits.allocation - budget.allocated) {
+                result.frames[start + j] = render_frame(scene, start + j, budget, first);
+            } else {
+                budget.steps += c.steps;
+                budget.allocated += c.allocated;
+                ++result.parallel_frames;
+            }
+        }
+        start += count;
+    }
+}
 } // namespace
 
-Result render_scene(Scene& scene, Budget& budget) {
+Result render_scene(const Scene& scene, Budget& budget, WorkerPool* pool) {
     Result result;
-    ContourCaches contours;
+    Workspace first;
+    auto& contours = first.contours;
     for (std::size_t i = 0; i < scene.shapes.size(); ++i) {
         const auto& shape = scene.shapes[i];
         if (shape.contours.filter() && !shape.paths.empty())
@@ -405,19 +509,23 @@ Result render_scene(Scene& scene, Budget& budget) {
     for (const auto& motion : scene.motions)
         if (auto it = contours.find(motion.shape); it != contours.end()) it->second.moving = true;
     const auto n = scene.orbit ? scene.orbit->rotations.size() : 0;
-    for (std::size_t i = 0; i <= n; ++i) {
-        budget.frame = i;
-        if (!scene.dynamic && i && i == n && std::fmod(scene.orbit->angle, 360.0) == 0.0) {
-            result.frame_refs.push_back(0);
-            break;
-        }
-        const auto& base = scene.cameras.empty() ? scene.camera : scene.cameras[i];
-        const auto camera = i && scene.orbit->angle != 0.0
-            ? orbit(base, scene.orbit->rotations[i - 1]) : base;
-        update(scene, i, budget);
-        result.frame_refs.push_back(result.frames.size());
-        result.frames.push_back(render_frame(scene, camera, budget, contours));
+    const bool closed = n && !scene.dynamic && std::fmod(scene.orbit->angle, 360.0) == 0.0;
+    const auto end = n + 1 - closed;
+    result.frames.resize(end);
+    for (std::size_t i = 0; i < end; ++i) result.frame_refs.push_back(i);
+    if (closed) result.frame_refs.push_back(0);
+
+    // Warm lazy contours once, and use actual work to avoid starting threads
+    // for a handful of cheap points. No estimates affect the logical budget.
+    const auto steps = budget.steps;
+    result.frames[0] = render_frame(scene, 0, budget, first);
+    if (pool && pool->width > 1 && end >= 3 && budget.steps - steps >= 32000 / (end - 1)) {
+        render_tail(scene, budget, *pool, first, result, end);
+    } else {
+        for (std::size_t i = 1; i < end; ++i)
+            result.frames[i] = render_frame(scene, i, budget, first);
     }
+    budget.frame = n;
     return result;
 }
 } // namespace vela3d

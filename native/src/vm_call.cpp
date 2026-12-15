@@ -1,5 +1,6 @@
 #include "velavm/machine.hpp"
 #include "velavm/stack.hpp"
+#include "vela3d/vectors.hpp"
 
 #include <utility>
 #include <vector>
@@ -36,6 +37,41 @@ struct ParamCode {
 };
 
 namespace {
+// Mixed callbacks (paint strings, control flow) cannot be specialized as a
+// whole. Inline the pure vector calls individually after ordinary stack and
+// depth checks. Decline *before* charging on any nonstandard input so that
+// the model adapter still owns the precise validation diagnostic.
+bool point(py::handle value, vela3d::Vec& v) {
+    if (!PyList_CheckExact(value.ptr()) || PyList_GET_SIZE(value.ptr()) != 3) return false;
+    for (int i = 0; i < 3; ++i) {
+        auto x = PyList_GET_ITEM(value.ptr(), i);
+        if (!PyFloat_CheckExact(x) || !(std::abs(PyFloat_AS_DOUBLE(x)) <= 1e24)) return false;
+        v[i] = PyFloat_AS_DOUBLE(x);
+    }
+    return true;
+}
+
+py::object vector_call(Machine& m, py::handle name, py::handle args, Py_ssize_t at) {
+    auto op = name.cast<std::string_view>();
+    if (!op.starts_with("std:3d.") || !PyList_CheckExact(args.ptr())) return {};
+    op.remove_prefix(7);
+    if (op != "dot" && op != "cross" && op != "normalize") return {};
+    const bool unit = op == "normalize";
+    vela3d::Vec a{}, b{};
+    if (PyList_GET_SIZE(args.ptr()) != (unit ? 1 : 2) ||
+        !point(PyList_GET_ITEM(args.ptr(), 0), a) ||
+        (!unit && !point(PyList_GET_ITEM(args.ptr(), 1), b))) return {};
+    const auto normal = unit ? vela3d::normalized(a) : std::nullopt;
+    if (unit && !normal) return {};
+    vela3d::vector_cost(op, [&](auto n) { m.charge(at, n, 32 * n); },
+                       [&](auto work, auto size) { m.charge(at, work, size); });
+    if (op == "dot") return py::float_(vela3d::dot(a, b));
+    const auto v = unit ? *normal : vela3d::cross(a, b);
+    py::list result(3);
+    for (int i = 0; i < 3; ++i) result[i] = py::float_(v[i]);
+    return result;
+}
+
 struct Frame {
     py::list stack;
     Py_ssize_t depth;
@@ -102,7 +138,16 @@ py::object Machine::call(py::handle fn, py::handle args, Py_ssize_t at, py::hand
     stack.append(py::make_tuple(py::len(name) ? name : py::str("<lambda>"), at));
     Frame frame{std::move(stack), depth};
     try {
-        if (native) return vm.attr("native")(name, args, receiver, at);
+        if (native) {
+            if (fast_vectors && PyUnicode_Check(name.ptr()) && PyUnicode_GET_LENGTH(name.ptr()) >= 10) {
+                if (auto value = vector_call(*this, name, args, at)) {
+                    model_counts["model_calls"] = model_counts.attr("get")("model_calls", 0) + py::int_(1);
+                    numeric_counts["vector_calls"] = py::object(numeric_counts["vector_calls"]) + py::int_(1);
+                    return value;
+                }
+            }
+            return vm.attr("native")(name, args, receiver, at);
+        }
 
         auto local = bind_parameters(*this, fn, args, at);
         if (fn.attr("macro").cast<bool>()) {

@@ -79,14 +79,6 @@ std::array<double, 2> Context::point2(py::handle value) const {
     return {number(PyList_GET_ITEM(value.ptr(), 0)), number(PyList_GET_ITEM(value.ptr(), 1))};
 }
 
-Vec Context::unit(const Vec &v) const {
-    double scale = std::max({std::abs(v[0]), std::abs(v[1]), std::abs(v[2])});
-    if (!scale || !std::isfinite(scale)) error("零向量或非有限向量无法归一化");
-    Vec scaled{v[0] / scale, v[1] / scale, v[2] / scale};
-    double length = norm(scaled[0], scaled[1], scaled[2]);
-    return {scaled[0] / length, scaled[1] / length, scaled[2] / length};
-}
-
 py::list xyz(const Vec &v) {
     py::list result(3);
     for (int i = 0; i < 3; ++i) result[i] = v[i];
@@ -98,7 +90,10 @@ Rotation trig(double angle) {
     return {s, c};
 }
 
+void bind_vectors(py::module_&);
+
 void bind_model(py::module_ &m) {
+    bind_vectors(m);
     m.def("model", [](py::object vm, Py_ssize_t at, std::string_view name,
                       py::list args) -> py::object {
         Context ctx{vm, at};

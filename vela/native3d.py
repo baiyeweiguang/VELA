@@ -148,9 +148,14 @@ def sample_native(module, vm, scene, timings):
     state = {"steps": vm.steps, "allocated": vm.allocated, "limits": limits}
     packed = perf_counter() if timings else 0
     try:
-        result = module.render_scene(
-            payload, {"projection_digits": vm.projection_digits}, state, vm.cancel
-        )
+        options = {"projection_digits": vm.projection_digits}
+        backend = vm.backend3d
+        if (scene.orbit and backend.jobs > 1 and vm.cancel is None and vm.on_step is None
+                and hasattr(module, "FramePool")):
+            if backend.pool is None:
+                backend.pool = module.FramePool(backend.jobs)
+            options["pool"] = backend.pool
+        result = module.render_scene(payload, options, state, vm.cancel)
     except MemoryError as exc:
         raise VelaError(scene.at, "三维内核内存不足", "E_BUDGET") from exc
     except Exception as exc:
@@ -189,6 +194,7 @@ def sample_native(module, vm, scene, timings):
                     frame.sources[key] = list(map(tuple, trace))
         frames.append(frame)
     if timings:
+        backend.parallel_frames += result.get("parallel_frames", 0)
         timings["pack"] += result["pack"] + (packed - start)
         timings["kernel"] += result["kernel"]
         timings["unpack"] += perf_counter() - packed - result["pack"] - result["kernel"]
@@ -196,7 +202,12 @@ def sample_native(module, vm, scene, timings):
 
 
 class Backend3D:
-    def __init__(self, backend, profile):
+    def __init__(self, backend, profile, jobs=None):
+        if jobs is not None and (type(jobs) is not int or not 1 <= jobs <= 64):
+            raise ValueError("jobs 需要 1 到 64 的整数")
+        self.jobs = jobs or min(4, getattr(os, "process_cpu_count", os.cpu_count)() or 1)
+        self.pool = None
+        self.parallel_frames = 0
         self.requested = select_backend(backend)
         self.used = self.module = self.stdlib = self.build_info = None
         self.counters = {"scenes": 0, "frames": 0, "steps": 0, "allocated": 0}
@@ -213,7 +224,7 @@ class Backend3D:
             "build_info": self.build_info,
             **({"stdlib": "cpp"} if self.stdlib is not None else {}),
             "counters": self.counters.copy(),
-            **({"timings": self.timings.copy()} if self.timings else {}),
+            **({"timings": self.timings.copy(), "parallel_frames": self.parallel_frames} if self.timings else {}),
         }
 
     def ensure(self, at):

@@ -1,5 +1,8 @@
 // Python ownership ends at decode(). The render loop holds no borrowed buffers.
 #include "vela3d/render.hpp"
+#include "vela3d/workers.hpp"
+
+#include <memory>
 #include "vela3d/geometry.hpp"
 #include "vela3d/model.hpp"
 #include "vela3d/paths.hpp"
@@ -255,6 +258,7 @@ Scene decode(const py::dict& data, int digits, Count storage) {
                 const auto track = integer(index, scene.transforms.size() - 1);
                 auto& shape = scene.shapes[i];
                 input.reserve(shape.vertices.size(), sizeof(Vec));
+                shape.motion = scene.motions.size();
                 scene.motions.push_back({i, static_cast<std::size_t>(track),
                                          std::move(shape.vertices), shape.oval});
             }
@@ -318,15 +322,19 @@ py::dict run(const py::dict& data, const py::dict& options,
         const auto limit = std::min<Count>(budget.limits.allocation,
                                             std::numeric_limits<Count>::max() / 4);
         auto scene = decode(data, digits, std::max<Count>(4 * limit, 1u << 20));
+        std::shared_ptr<WorkerPool> pool;
+        if (!callback && options.contains("pool"))
+            pool = options["pool"].cast<std::shared_ptr<WorkerPool>>();
         const auto packed = Clock::now();
         Result result;
         running = true;
         {
             py::gil_scoped_release release;
-            result = render_scene(scene, budget);
+            result = render_scene(scene, budget, pool.get());
         }
         running = false;
         const auto computed = Clock::now();
+        out["parallel_frames"] = result.parallel_frames;
         out["frames"] = encode(result);
         out["frame_refs"] = result.frame_refs;
         out["build_info"] = build_info();
@@ -357,6 +365,8 @@ py::dict run(const py::dict& data, const py::dict& options,
 
 PYBIND11_MODULE(_vela_native3d, m) {
     m.attr("API_VERSION") = 7;
+    py::class_<WorkerPool, std::shared_ptr<WorkerPool>>(m, "FramePool")
+        .def(py::init<std::size_t>());
     model::bind_model(m);
     m.def("build_info", &build_info);
     m.def("render_scene", &run, py::arg("scene"), py::arg("options"),

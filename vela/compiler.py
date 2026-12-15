@@ -97,7 +97,7 @@ class Compiler(Runtime):
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
         optimization=0, visual_error=None, optimize_2d=False, strict_svg=False, svg_target="portable",
-        audio=None, filename=None, modules=None,
+        audio=None, filename=None, modules=None, numeric=True, jobs=None,
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
@@ -126,8 +126,11 @@ class Compiler(Runtime):
         self.audio_events = []
         self.audio_event_count = self.audio_sample_count = 0
         self.numeric_cache = {}
-        self.numeric_stats = {"batches": 0, "calls": 0}
-        if optimization and cancel is None and on_step is None:
+        self.numeric_stats = {"batches": 0, "calls": 0, "vector_calls": 0}
+        if type(numeric) is not bool:
+            raise ValueError("numeric 需要布尔值")
+        self.numeric_enabled = numeric and cancel is None
+        if self.numeric_enabled and on_step is None:
             self.numeric_call = try_call
         self.audio_cache = {}
         self.audio_stats = {"cache_hits": 0, "optimized_events": 0}
@@ -146,7 +149,7 @@ class Compiler(Runtime):
         }
         self.projection_digits = projection_digits
         self.vm = {"requested": select_backend(backend), "used": None}
-        self.backend3d = Backend3D(backend3d, profile3d)
+        self.backend3d = Backend3D(backend3d, profile3d, jobs)
         self.source = source
         self.sources = Sources(str(filename or "main.vela"), source)
         self.modules = modules
@@ -531,6 +534,7 @@ class Compiler(Runtime):
             raise
         finally:
             self.audio_dependencies = None
+            self.backend3d.pool = None
             if previous != sys.getrecursionlimit():
                 sys.setrecursionlimit(previous)
 
@@ -612,7 +616,7 @@ class Compiler(Runtime):
                 stack.extend(reversed(node.children))
         return {
             "syntax": self.version,
-            "numeric": self.numeric_stats.copy(),
+            "numeric": {"enabled": self.numeric_enabled, **self.numeric_stats},
             "audio": {
                 **self.audio_stats,
                 "events": [

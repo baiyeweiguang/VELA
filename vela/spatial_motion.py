@@ -34,6 +34,9 @@ class Orbit:
     timing: tuple | None = None
     preserve_cuts: bool = False
     times: tuple[float, ...] | None = None
+    # Only a generated, uniform schedule with timer alignment may lose holds.
+    # Explicit keys and clocks with inserted visibility events remain exact.
+    aligned_uniform: bool = False
 
     def time(self, i):
         return self.times[i] if self.times is not None else i / self.samples
@@ -52,7 +55,7 @@ class Orbit:
         # Never quantize hand-authored keys, including closely spaced cuts.
         if self.times is None:
             times = [round(t, 6) for t in times]
-        return replace(self, times=tuple(times), samples=len(times) - 1)
+        return replace(self, times=tuple(times), samples=len(times) - 1, aligned_uniform=False)
 
     def aligned(self, times):
         """Keep repeated, uniform camera cuts on the same physical tick.
@@ -74,7 +77,10 @@ class Orbit:
             if not tick.is_integer() and 0 < t < 1:
                 t -= guard
             stamps.append(round(t, 9))
-        return replace(self, samples=len(times) - 1, times=tuple(stamps))
+        uniform = len(times) == self.samples + 1 and all(
+            t == i / self.samples for i, t in enumerate(times)
+        )
+        return replace(self, samples=len(times) - 1, times=tuple(stamps), aligned_uniform=uniform)
 
     def attributes(self, optimized=False):
         if self.timing is not None:

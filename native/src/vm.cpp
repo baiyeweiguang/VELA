@@ -52,6 +52,12 @@ Machine::Machine(py::object compiler) : vm(std::move(compiler)) {
         && vm.attr("on_step").is_none()
         && count(limits.attr("steps"), step_limit)
         && count(limits.attr("allocation"), allocation_limit);
+    fast_vectors = fast_charge && !numeric_call.is_none()
+                   && py::int_(3) <= py::object(limits.attr("array"));
+    if (fast_vectors) {
+        model_counts = vm.attr("backend3d").attr("counters");
+        numeric_counts = vm.attr("numeric_stats");
+    }
 }
 
 void Machine::fail(Py_ssize_t at, const char* message, const char* code) {

@@ -131,13 +131,17 @@ def arguments(argv):
             p.add_argument("--strict-svg", action="store_true", help="校验 SVG 几何、路径与动画数据")
             p.add_argument("--backend", choices=BACKENDS, help="编译期计算后端")
             p.add_argument("--3d-backend", dest="backend3d", choices=BACKENDS)
+            p.add_argument("--jobs", type=int, choices=range(1, 65), metavar="N",
+                           help="C++ 三维采样的最大线程数（1–64），默认自动选择")
+            p.add_argument("--no-numeric", dest="numeric", action="store_false",
+                           help="关闭数值加速，使用普通虚拟机执行")
             p.add_argument(
                 "--projection-digits", type=int, choices=range(7), default=6,
                 help="三维投影坐标保留的小数位数，默认 6",
             )
             p.add_argument("-O", "--optimization", type=int, choices=(0, 1, 2),
                            default=None if name == "build" else 0,
-                           help="0 保留原输出，1 紧凑编码，2 自适应插值。1 和 2 加速纯数值声音")
+                           help="SVG 编码：0 保留原输出，1 紧凑编码，2 自适应插值")
             p.add_argument("--visual-error", type=float,
                            help="-O2 投影顶点拟合阈值，单位为画布坐标，默认 0.15")
             p.add_argument("--optimize-2d", action="store_true",
@@ -311,6 +315,8 @@ def build(args, text, filename):
         strict_svg=args.strict_svg,
         projection_digits=args.projection_digits,
         optimization=args.optimization,
+        numeric=args.numeric,
+        jobs=args.jobs,
         visual_error=args.visual_error,
         optimize_2d=args.optimize_2d,
         svg_target=args.svg_target,
