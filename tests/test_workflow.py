@@ -186,7 +186,7 @@ class ConversionTests(unittest.TestCase):
             cells = re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.DOTALL)
             self.assertEqual(len(cells), 2)
             for cell in cells:
-                (name,) = re.findall(r'<img src="examples/([\w-]+)\.svg"', cell)
+                (name,) = re.findall(r'<img src="examples/((?:[\w-]+/)*[\w-]+)\.svg"', cell)
                 self.assertIn(f'href="examples/{name}.vela"', cell)
                 self.assertIn(f'href="examples/{name}.svg"', cell)
                 tree = ElementTree.parse(EXAMPLES / f"{name}.svg")

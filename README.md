@@ -77,6 +77,18 @@ svg "-120 -165 240 180" {
   </tr>
   <tr>
     <td width="43%" align="center" valign="top">
+      <a href="examples/3d/twilight-beacon.svg"><img src="examples/3d/twilight-beacon.svg" width="100%" alt="暮色中，灯塔的光束扫过海面，帆船随波起伏"></a><br>
+      <strong>暮色灯塔</strong>　<a href="examples/3d/twilight-beacon.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/3d/twilight-beacon.svg">SVG</a><br>
+      三维点光源与光束同步旋转，照亮塔顶的栏杆。
+    </td>
+    <td width="57%" align="center" valign="top">
+      <a href="examples/3d/moon-jelly.svg"><img src="examples/3d/moon-jelly.svg" width="100%" alt="蓝紫色的发光水母舒展伞盖，半透明的口腕在身后飘动"></a><br>
+      <strong>月光水母</strong>　<a href="examples/3d/moon-jelly.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/3d/moon-jelly.svg">SVG</a><br>
+      触须沿空间曲线摆动，四条半透明的口腕像丝带一样扭转。
+    </td>
+  </tr>
+  <tr>
+    <td width="43%" align="center" valign="top">
       <a href="examples/astrolabe.svg"><img src="examples/astrolabe.svg" width="100%" alt="青绿、蓝紫和金色曲线交织成三层花瓣，在刻度环内旋转"></a><br>
       <strong>星轨花盘</strong>　<a href="examples/astrolabe.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/astrolabe.svg">SVG</a><br>
       三层花瓣共用一个宏，各自旋转。
