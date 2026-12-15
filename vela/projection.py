@@ -320,6 +320,8 @@ def channel(vm, shape, key, values, orbit, continuous, events, shared):
                 attrs.update(fill=color, stroke="none")
         else:
             attrs["fill"] = "none"
+            if kind == "hidden":
+                attrs.update(shape.hidden_style)
             if (
                 shape.kind == "mesh"
                 and shape.simple_stroke
@@ -461,6 +463,41 @@ def render(vm, scene):
     return assemble(vm, scene, frames, extra, pinned, plan)
 
 
+def shadow_tracks(vm, scene, orbit):
+    """An opaque union per receiver is painted once through its final visibility clip."""
+    if not any(s.receiver for s in scene.shapes):
+        return {}
+    tracks = {}
+    count = orbit.samples + 1 if orbit else 1
+    for i in range(count):
+        try:
+            paths = scene.native.shadow_paths(vm, scene, i, *scene.pose(i))
+        except VelaError as exc:
+            exc.frame = i
+            raise
+        for index, path in paths.items():
+            if not path:
+                continue
+            if index not in tracks:
+                vm.charge(scene.at, count, 16 * count)
+                tracks[index] = ["M0 0"] * count
+            tracks[index][i] = path
+    return tracks
+
+
+def shadow_node(vm, shape, orbit, values):
+    attrs = {"d": values[0], "fill": "#000", "fill-opacity": "0.25",
+             "clip-path": f"url(#{shape.clip_id})", "stroke": "none", "fill-rule": "nonzero"}
+    children = []
+    if orbit and any(v != values[0] for v in values):
+        clock, paths, linear = path_motion(vm, shape, orbit, values)
+        children.append(animation(vm, shape, clock, "d", paths, linear))
+    node = make_node(vm, shape, "path", attrs, children)
+    if vm.optimization:
+        vm.projected.append(node)
+    return node
+
+
 def assemble(vm, scene, frames, extra, pinned, plan):
     orbit = scene.orbit
     if orbit:
@@ -477,12 +514,15 @@ def assemble(vm, scene, frames, extra, pinned, plan):
     # A visible line in front of a later surface must stay in front, even
     # when authored first. Only the surviving part of each stroke is emitted.
     definitions = []
-    layers = {"surface": [], "stroke": [], "anchor": []}
+    layers = {"surface": [], "hidden": [], "stroke": [], "anchor": []}
+    shadows = shadow_tracks(vm, scene, orbit)
     for index, shape in enumerate(scene.shapes):
         try:
             channels = defaultdict(list)
             surfaces = []
             for key in keys[index]:
+                if key[1] == "stroke" and shape.style.get("stroke") == "none":
+                    continue
                 if plan.owner(key) is not None and key not in shared:
                     continue
                 vm.charge(shape.at, len(frames), len(frames) * 24)
@@ -494,12 +534,18 @@ def assemble(vm, scene, frames, extra, pinned, plan):
                 channels[key[1]].append(node)
                 if shape.panel and key[1] == "surface":
                     surfaces.append((key[2], node, values))
+            shadow = shadows.get(index)
+            if shadow is not None and channels.get("surface") and not shape.clip_id:
+                shape = replace(shape, clip_id=f"__vela_plane_{vm.panel_count}_shadow")
+                vm.panel_count += 1
             if shape.clip_id is not None:
                 definitions.append(visible_clip(vm, shape, channels.get("surface", ()), make_node))
             if shape.panel:
                 from .panels import draw
 
                 channels["surface"] = draw(vm, scene, shape, surfaces, make_node)
+            if shadow is not None and channels.get("surface") and shape.clip_id:
+                channels["surface"].append(shadow_node(vm, shape, orbit, shadow))
             if "id" in shape.style:
                 primary = next((kind for kind in layers if kind in channels), "surface")
                 channels[primary] = [

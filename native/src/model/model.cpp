@@ -102,6 +102,10 @@ void bind_model(py::module_ &m) {
     m.def("model", [](py::object vm, Py_ssize_t at, std::string_view name,
                       py::list args) -> py::object {
         Context ctx{vm, at};
+        if (name == "bezier" || name == "catmullRom") return curves(ctx, name, args);
+        if (name == "transform" || name == "join" || name == "raycast" || name == "faceNormal")
+            return operations(ctx, name, args);
+        if (name == "uv") return uv(ctx, args);
         if (name == "extrude") return extrude(ctx, args);
         if (name == "sweep" || name == "surface" || name == "loft")
             return surfaces(ctx, name, args);
@@ -125,6 +129,9 @@ void bind_model(py::module_ &m) {
             Context{py::none(), at}.error(e.what(), "E_3D");
         }
     });
+    bind_mesh_cache(m);
+    bind_curves(m);
+    bind_shadows(m);
     bind_pose(m);
     bind_assemblies(m);
     bind_panels(m);

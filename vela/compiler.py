@@ -334,6 +334,10 @@ class Compiler(Runtime):
             # scheduling, track assembly and strict validation exactly once.
             kernel_before = timings["pack"] + timings["kernel"] + timings["unpack"]
             start = perf_counter()
+        if scene.mesh_cache is not None and scene.mesh_cache.hits:
+            stats = self.backend3d.counters
+            stats["topology_hits"] = stats.get("topology_hits", 0) + scene.mesh_cache.hits
+            stats["vertex_hits"] = stats.get("vertex_hits", 0) + scene.mesh_cache.shared
         nodes = self.render_scene(scene)
         if self.strict_svg:
             nodes = list(nodes)

@@ -375,12 +375,16 @@ bool coincident(const Vec& a, const Vec& b) {
 } // namespace
 
 Payload outlines(const Shape& shape, std::span<const Vec> vertices, const View& view,
-                 const Visibility& vis, int digits, bool interpolate, Budget& budget, Trace* trace) {
+                 const Visibility& vis, int digits, bool interpolate, Budget& budget, Trace* trace,
+                 std::span<const unsigned char> selected, std::string& hidden, Trace* hidden_trace) {
     const bool join = shape.kind == Kind::mesh && shape.simple_stroke && !interpolate;
     StrokeWriter writer{shape, digits, interpolate, budget, {}, {}};
+    StrokeWriter concealed{shape, digits, false, budget, {}, {}};
     MeshGraph graph{{}, {}, {}, shape.round_cap};
-    Polygon path;
-    for (const auto& strip : shape.paths) {
+    Polygon path, fragment;
+    for (size_t k = 0; k < shape.paths.size(); ++k) {
+        if (!selected.empty() && !selected[k]) continue;
+        const auto& strip = shape.paths[k];
         path.clear();
         Endpoint last;
         for (Index n = 1; n < strip.size(); ++n) {
@@ -389,7 +393,8 @@ Payload outlines(const Shape& shape, std::span<const Vec> vertices, const View& 
             const auto edge = view.segment(vertices[i], vertices[j]);
             if (!edge) continue;
             const auto& [first, second] = *edge;
-            for (auto [a, b, left, right] : vis.edge(first, second, shape.at, trace != nullptr)) {
+            for (auto [a, b, left, right, covered] :
+                 vis.edge(first, second, shape.at, trace != nullptr, shape.contours.hidden)) {
                 budget.poll(shape.at);
                 Endpoint start, end;
                 if (coincident(a, first) && view.contains(vertices[i])) {
@@ -400,13 +405,18 @@ Payload outlines(const Shape& shape, std::span<const Vec> vertices, const View& 
                     end = j;
                     b = second;
                 }
-                if (trace && std::max(std::abs(a[0] - b[0]), std::abs(a[1] - b[1])) > 1e-7) {
+                auto* provenance = covered ? hidden_trace : trace;
+                if (provenance && std::max(std::abs(a[0] - b[0]), std::abs(a[1] - b[1])) > 1e-7) {
                     budget.charge(shape.at, 1, 128);
-                    trace->push_back({static_cast<std::int64_t>(i), static_cast<std::int64_t>(j),
+                    provenance->push_back({static_cast<std::int64_t>(i), static_cast<std::int64_t>(j),
                                       start ? -1 : left, end ? -1 : right});
                 }
                 a[2] = b[2] = 0;
-                if (join) {
+                if (covered) {
+                    // Hidden strokes keep independent subpaths for dash phases.
+                    fragment = {a, b};
+                    concealed.emit(fragment);
+                } else if (join) {
                     if (coincident(a, b)) continue;
                     budget.charge(shape.at, 2, 640);
                     graph.add(start, a, end, b);
@@ -424,6 +434,7 @@ Payload outlines(const Shape& shape, std::span<const Vec> vertices, const View& 
         if (!path.empty()) writer.emit(path);
     }
     if (join) graph.walk(writer);
+    if (shape.contours.hidden) hidden = std::get<std::string>(concealed.finish());
     return writer.finish();
 }
 

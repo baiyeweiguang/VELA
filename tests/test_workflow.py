@@ -62,10 +62,27 @@ class ConversionTests(unittest.TestCase):
     def test_vela_skill(self):
         skill = ROOT / "skills" / "vela"
         entry = (skill / "SKILL.md").read_text(encoding="utf-8")
-        links = set(re.findall(r"\]\((references/[^)#]+\.md)\)", entry))
         references = {p.relative_to(skill).as_posix() for p in skill.glob("references/*.md")}
-        self.assertTrue(references)
-        self.assertEqual(links, references)
+        self.assertNotIn("std:3d", entry)
+        self.assertIn("references/space3d.md", entry)
+        advanced = {"references/modeling.md", "references/shading.md", "references/surfaces.md"}
+        visited = set()
+        pending = ["SKILL.md"]
+        while pending:
+            page = pending.pop()
+            if page in visited:
+                continue
+            visited.add(page)
+            text = (skill / page).read_text(encoding="utf-8")
+            links = {(Path(page).parent / href).as_posix()
+                     for href in re.findall(r"\]\(([^):#]+\.md)(?:#[^)]*)?\)", text)}
+            self.assertFalse(links - references, page)
+            if page == "references/space3d.md":
+                self.assertTrue(advanced <= links)
+            elif page not in advanced:
+                self.assertFalse(advanced & links, page)
+            pending.extend(links - visited)
+        self.assertEqual(visited, references | {"SKILL.md"})
         for name in sorted(references):
             text = (skill / name).read_text(encoding="utf-8")
             samples = documented_programs(text)

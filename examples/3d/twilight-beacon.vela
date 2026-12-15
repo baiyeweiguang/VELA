@@ -1,0 +1,491 @@
+!vela 0.5;
+import {box, cylinder, cone, sphere, lathe, loft, extrude, surface, sweep, project, icosahedron} from "std:3d";
+// Twilight beacon · Twelve seconds off the headland
+!seed 371;
+const tau=2*Math.PI, sin=Math.sin, cos=Math.cos, rand=Math.random;
+const seq=n=>Array.from({length:n},(_,i)=>i);
+const move=(x,y,z)=>`translate(${x} ${y} ${z})`;
+const loop={dur:"12s",repeatCount:"indefinite"};
+const view={mode:"ortho",eye:[0,8,24],fx:46,fy:46,cx:770,cy:589};
+const sunset=[
+  {type:"ambient",color:"#a5bafc",intensity:.66},
+  {type:"directional",direction:[-5,3.2,1.7],color:"#ffab64",intensity:1.12}
+];
+
+const ink="#272b4b", coral="#fd4939", chalk="#fff3d9";
+const copper={fill:"#983f32",specular:"#ffad6a",shininess:14};
+const iron={fill:"#233451",specular:"#ffd783",shininess:22};
+const amber={fill:"#371905",emissive:"#ffa524"};
+
+macro block(x,y,z,w,h,d,color){
+  mesh ...(box(w,h,d)) transform=$(move(x,y,z)) fill=$color;
+}
+macro rod(p,q,color,width){
+  line $(p[0]) $(p[1]) $(p[2]) $(q[0]) $(q[1]) $(q[2])
+    stroke=$color stroke-width=$width stroke-linecap=round;
+}
+macro sash(x,y,z,w,h){
+  block(x,y,z,w,h,.11,ink);
+  mesh ...(box(w-.092,h-.1,.036)) transform=$(move(x,y,z+.064)) material=$amber;
+  block(x,y,z+.084,w-.06,.035,.02,ink);
+  block(x,y,z+.084,.032,h-.06,.02,ink);
+  block(x,y-h/2,z+.02,w+.11,.065,.18,chalk);
+}
+
+// One tapered profile. Sample its radius to seat the windows on the wall.
+const radius=y=>1.33-.087*(y-2.8);
+macro tower(){
+  mesh ...(lathe([[1.56,2.64],[1.56,2.92],[1.45,3.04],[1.45,3.21],[1.32,3.28]],20)) fill=#797599;
+  const courses=[3.23,4.72,5.86,7.12,8.19];
+  const wall=lathe(courses.map(y=>[radius(y),y]),20);
+  mesh ...wall materials=$([chalk,coral]) groups=$(wall.faces.map((f,i)=>i%2)) castShadow=true;
+  for(const [i,y] of [5.26,6.5,7.65].entries()){
+    g transform=$(`rotateY(${-27+18*i})`){
+      sash(0,y,radius(y),.34,.62);
+    }
+  }
+  g transform="rotateY(-24) translate(0 3.23 1.26)"{
+    block(0,.55,0,.62,1.1,.18,ink);
+    block(0,.53,.1,.48,1.04,.08,"#864638");
+    sash(0,.81,.13,.33,.37);
+    block(0,1.14,.02,.77,.13,.46,ink);
+    block(0,-.04,.25,.9,.14,.61,"#aca9bd");
+    block(0,-.22,.42,1,.21,.94,"#8685a3");
+    block(0,-.46,.56,1.08,.28,1.17,"#797999");
+  }
+}
+macro lantern(){
+  // Brackets, flared gallery and open rail.
+  mesh ...(lathe([[.85,8.19],[.92,8.41],[1.4,8.63],[1.4,8.8],[0,8.8]],20)) material=$iron;
+  mesh ...(lathe([[1.41,8.69],[1.41,8.74]],20)) material=$copper;
+  for(let i=0;i<16;i++){
+    g transform=$(`rotateY(${22.5*i})`){
+      rod([0,8.08,.847],[0,8.63,1.32],ink,3);
+      rod([0,8.77,1.36],[0,9.34,1.36],ink,2.3);
+    }
+  }
+  for(const y of [9.06,9.34]){
+    const rail=seq(17).map(i=>[1.36*cos(tau*i/16),y,1.36*sin(tau*i/16)]);
+    polyline $rail fill=none stroke=$ink stroke-width=$(y===9.34?2.65:1.25) stroke-linejoin=round;
+  }
+
+  // Lantern and copper ventilator.
+  mesh ...(lathe([[.92,8.8],[.92,9.03],[.83,9.09],[.83,9.2],[0,9.2]],12)) material=$iron;
+  mesh ...(lathe([[.71,9.2],[.71,10.24]],12))
+    material=$({fill:"#6c401b",emissive:"#d36813",specular:.62,shininess:6});
+  for(let i=0;i<8;i++){
+    g transform=$(`rotateY(${22.5+i*45})`){
+      mesh ...(box(.076,1.1,.076)) transform="translate(0 9.71 .774)" material=$iron;
+    }
+  }
+  mesh ...(lathe([[0,10.22],[1.02,10.22],[1.02,10.32]],16)) material=$iron;
+  mesh ...(lathe([[1.04,10.32],[.74,10.47],[.54,10.74],[.24,10.9],[.18,11.04],[0,11.04]],16)) material=$copper;
+  mesh ...(cylinder(.035,.64,6)) transform="translate(0 11.32 0)" fill=$ink;
+  mesh ...(sphere(.13,8,4)) transform="translate(0 11.15 0)" material=$copper;
+}
+
+macro cottage(){
+  const gable=[[-1,0],[1,0],[1,1.46],[0,2.27],[-1,1.46]];
+  mesh ...(extrude(gable,2.9)) transform="translate(0 0 -1.45)" fill=$chalk castShadow=true;
+  block(0,.08,0,2.09,.25,3,"#7f7494");
+  for(const side of [-1,1]){
+    g transform=$(`translate(${.59*side} 1.84 0) rotateZ(${-39*side})`){
+      block(0,-.092,0,1.53,.089,3.37,ink);
+      block(0,0,0,1.52,.14,3.39,coral);
+      for(let i=-5;i<=5;i++){
+        block(0,.073,i*.31,1.51,.029,.032,"#dc4132");
+      }
+    }
+  }
+  block(0,2.33,0,.15,.12,3.46,"#ac422e");
+  block(-.52,2.12,-.78,.4,1.28,.41,"#b56246");
+  block(-.52,2.72,-.78,.49,.13,.5,ink);
+  sash(-.45,.89,1.45,.49,.62);
+  block(.39,.69,1.46,.64,1.16,.12,ink);
+  block(.39,.67,1.53,.53,1.09,.065,"#922f2c");
+  sash(.39,.92,1.56,.37,.4);
+  sash(0,1.76,1.45,.35,.35);
+  g transform="rotateY(-90)"{
+    for(const x of [-.73,.68]){
+      sash(x,.84,1,.63,.7);
+    }
+  }
+}
+
+// Angular granite ribs share a flat grassy shelf.
+const shore=[[4.9,1.78],[3.79,3.03],[1.18,3.54],[-2.42,3.25],[-4.18,2.01],
+             [-4.79,-.73],[-3.41,-2.81],[-1.2,-3.68],[2.7,-3.32],[4.78,-1.37]];
+const rim=(y,s)=>shore.map(([x,z])=>[s*x,y,s*z]);
+const stone=icosahedron(1);
+macro rock(x,y,z,w,h,d,color){
+  mesh ...stone transform=$(`${move(x,y,z)} scale(${w} ${h} ${d}) rotateY(${360*rand()})`) fill=$color;
+}
+macro ground(){
+  const base=shore.map(([x,z])=>[x*(1.16+.2*rand()),0,z*(1.16+.2*rand())]);
+  const middle=shore.map(([x,z])=>[x*(.98+.2*rand()),.45+1.4*rand(),z*(1.06+.17*rand())]);
+  mesh ...(loft([base,middle,rim(2.44,1)])) fill=#48436b;
+  mesh ...(loft([rim(2.44,1),rim(2.63,1.012),rim(2.72,.97)])) fill=#659464;
+  polygon $(rim(2.72,.97).toReversed()) fill=#9aa454 receiveShadow=true;
+  for(const [x,y,z,w,h,d] of [
+    [-5.84,.35,.8,1.6,.78,1.34],[-4.83,.78,1.06,1.09,1.47,2.39],
+    [-4.6,.52,2.72,1.03,1.04,1.2],[-2.89,.61,3.36,1,1.7,1],
+    [-1.44,.6,3.92,1.31,1.19,1.14],[-.33,.82,3.66,.61,1.62,.89],
+    [1.38,.97,3.6,1.65,1.35,1.08],[2.6,.4,4.14,1.36,.73,1.5],
+    [3.9,.48,3.61,1.24,.89,1.59],[4.42,.92,2.38,1.42,1.51,1.51],
+    [5.48,.4,1.94,1.51,.85,1.33],[5.49,.58,.52,1.3,1.21,1.57],
+    [6.42,.26,1.34,.87,.67,.84],[.64,.22,5.35,.81,.52,.83],
+    [1.08,.12,5.92,.45,.24,.47],[-6.91,.19,1.33,.63,.49,.73]
+  ]){
+    rock(x,y,z,w,h,d,"#495077");
+  }
+}
+macro spruce(x,z,h){
+  g transform=$(`${move(x,2.72,z)} scale(${h})`){
+    block(0,.21,0,.055,.45,.055,"#633934");
+    for(let j=0;j<3;j++){
+      mesh ...(cone(.253-.043*j,.52-.046*j,7)) transform=$(move(0,.43+.171*j,0))
+        fill=$(["#125464","#187470","#309471"][j]) castShadow=true;
+    }
+  }
+}
+
+// A stair follows local +Z down to the landing. Its rails are swept in
+// the same frame so changing the pitch also changes the handrails.
+macro stair(){
+  const tread=.22, drop=.122, count=18;
+  const point=(x,y,i)=>[x,2.72+y-i*drop,tread*i];
+  for(let i=0;i<count;i++){
+    block(0,2.64-i*drop,i*tread,1.34,.149,tread-.012,"#df9060");
+  }
+  for(const x of [-.57,.57]){
+    for(let i=0;i<=count;i+=3){
+      const y=2.72-i*drop;
+      block(x,y+.15,i*tread,.1,.88,.1,"#8e5447");
+      if(i%6===0){block(x,(y-.2)/2,i*tread,.14,y-.2,.14,"#594263");}
+    }
+    for(const y of [-.18,.57]){
+      mesh ...(sweep([[-.07,-.06],[.07,-.06],[.07,.06],[-.07,.06]],
+        [point(x,y,-.4),point(x,y,count+.45)])) fill=$(y<0?"#713f41":"#d28054");
+    }
+  }
+}
+macro jetty(){
+  g transform="translate(-1.73 0 3.27) rotateY(-54)"{ stair(); }
+  g transform="translate(-4.92 0 5.58) rotateY(-64)"{
+    for(const x of [-.63,.63]){
+      block(x,.33,1.94,.18,.18,4.86,"#6a4343");
+      for(let i=0;i<=3;i++){
+        const z=i*1.45-.14;
+        mesh ...(cylinder(.12,1.03,8)) transform=$(move(x,.48,z)) fill=#72403b;
+        mesh ...(cylinder(.125,.097,8)) transform=$(move(x,.91,z)) fill=#ffc889;
+        if(i<3 && x>0){
+          polyline $(seq(9).map(k=>[x,.8-.21*sin(tau*k/16),z+k*1.45/8]))
+            fill=none stroke=#502f46 stroke-width=2.25;
+        }
+      }
+    }
+    for(let i=0;i<20;i++){
+      block(0,.47,i*.25-.4,1.62,.108,.235,i%3===0?"#ca8862":"#e9a96b");
+    }
+    for(const z of [1.7,2.28]){ rod([-.84,-.16,z],[-.84,.76,z],ink,3); }
+    for(const y of [.02,.24,.46,.68]){ rod([-.84,y,1.69],[-.84,y,2.29],"#d89268",3); }
+  }
+}
+macro garden(){
+  for(const [x,z] of [[-.98,1.92],[-1.51,2.17],[-1.13,2.58],[-.56,2.48],
+         [.12,2.38],[.7,2.25],[1.27,2],[1.75,2.34],[2.34,2.54],[2.92,2.61],[3.45,2.56]]){
+    mesh ...(cylinder(.287,.055,6)) transform=$(`${move(x,2.73,z)} scale(1 1 .75) rotateY(${90*rand()})`) fill=#eeb37c;
+  }
+  for(const [x,z,r] of [[-3.63,1.43,.33],[-3.05,1.86,.44],[-2.91,.9,.55],[-2.1,.34,.32],
+         [-1.63,.48,.32],[.59,1.32,.44],[.94,1.38,.24],[.04,1.27,.24],
+         [-.7,2.97,.29],[.13,3.15,.27],[.68,3,.4],[1.24,2.88,.24],[2.23,2.94,.19],[4.39,1.37,.39]]){
+    rock(x,2.75,z,r,r,r,"#518a46");
+    rock(x-.73*r,2.74,z+.4*r,.57*r,.63*r,.62*r,"#aabb4f");
+  }
+  for(const [x,z] of [[-.82,2.88],[.09,2.94],[1.15,2.94],[-2.71,1.82],[.11,1.61]]){
+    for(let i=0;i<5;i++){
+      const h=.16+.33*rand(), u=x+.5*rand();
+      rod([u,2.73,z],[u,2.73+h,z],"#616636",1.45);
+      point $u $(2.73+h) $z r=$(1.4+rand()) fill=$(i%2===0?"#ff8864":"#ffdc75");
+    }
+  }
+}
+
+macro dusk(){
+  rect 0 0 1200 400 fill="url(#sky)";
+  ellipse 310 339 567 362 fill="url(#afterglow)";
+  g fill=#fff5dc {
+    for(let i=0;i<99;i++){
+      const r=.4+rand()*1.02;
+      circle $(1200*rand()) $(184*rand()) $r opacity=$(.3+.56*rand());
+    }
+    for(const [x,y,s] of [[97,121,.89],[233,46,1],[361,155,.68],[483,89,1.25],[596,51,.74],[909,125,.78],[1089,65,1]]){
+      path "M0-7 1-1 5 0 1 1 0 7 -1 1 -5 0 -1-1Z" transform=$(`translate(${x} ${y}) scale(${s})`){
+        animate opacity values="1;.18;1" dur=4s begin=$(`-${x%4}s`) repeatCount=indefinite;
+      }
+    }
+  }
+  circle 306 318 78 fill="url(#evening)";
+  g fill="url(#cloudTint)" opacity=.81 {
+    for(const [x,y,s,h] of [[-70,217,1.4,1.25],[354,248,.83,.63],[89,284,.75,.47],
+         [534,291,.87,.77],[890,204,1.43,1.18],[1025,150,1.1,.57]]){
+      g transform=$(`translate(${x} ${y}) scale(${s} ${h})`){
+        path "M0 0 43-4 65-12 87-10 117-28 134-28 153-16 181-19 214-5 248-5 288 0 154 3Z";
+        path "M98 10 179 6 234 9 145 12Z M-16-8 13-12 39-9Z";
+        animateTransform transform translate values="0 0;16 0;0 0" calcMode=spline
+          keySplines=".4 0 .6 1;.4 0 .6 1" additive=sum ...loop;
+      }
+    }
+  }
+  g fill=#ffb46f opacity=.67 {
+    path "M115 323 254 316 293 318 339 318 254 324Z M313 335 392 329 458 332 366 336Z";
+    path "M220 352 281 346 396 349 288 352Z M199 360 293 357 323 360Z";
+  }
+  path "M0 283 51 315 112 324 146 345 191 353 236 373 273 380 332 381 402 365 448 344 492 352 536 331 567 339 630 305 694 327 712 319 799 360 912 370 1034 341 1134 278 1200 287V400H0Z" fill=#cc6781 opacity=.64;
+  path "M0 303 40 323 66 315 104 350 170 363 196 377 278 395H0Z M349 395 422 380 463 361 484 369 518 357 544 364 595 343 647 359 829 395Z M887 395 995 366 1054 338 1096 345 1124 327 1200 302V395Z" fill=#985982;
+  path "M0 343 37 347 81 368 127 375 162 389 226 395H0Z M467 395 521 380 564 383 614 365 683 372 768 395Z M950 395 1034 383 1065 362 1094 357 1114 365 1165 341 1200 337V395Z" fill=#55457d;
+}
+macro ocean(){
+  rect 0 395 1200 366 fill="url(#water)";
+  rect -56 395 724 360 fill="url(#fire)" opacity=.7;
+  for(let i=0;i<285;i++){
+    const k=rand(), x=1200*rand(), y=397+366*k*k, w=(.3+rand())*(30+145*k*k), h=.7+rand()*(2+16*k*k);
+    path $(`M${x-w*.5} ${y} l${w*.38} ${-h*.45} ${w*.16} ${h*.2} ${w*.21} ${-.21*h} ${w*.25} ${h*.46} ${-.39*w} ${h*.54}Z`)
+      fill=$(["#212656","#455fa4","#64bcd7","#ffafae"][i%4]) opacity=$(.05+.31*rand());
+  }
+  for(let i=0;i<126;i++){
+    const t=i/126, w=(.19+rand())*(45+130*t), y=395+358*t*t;
+    const x=306+(rand()-.5)*(132+209*t*t);
+    const h=1+rand()*(1.5+5*t);
+    path $(`M${x-w*.5} ${y} l${w*.32} ${-h*.6} ${w*.68} ${h*.6} ${-.61*w} ${h*.4}Z`)
+       fill=$(t<.4?"#fff5ac":i%3===0?"#ffce7d":"#ff8275") opacity=$(.88-.67*t){
+      animate opacity values=$([.8-.58*t,.06,.8-.58*t]) dur=$(i%2===0?"4s":"3s")
+        begin=$(`-${(i*7%23)/5}s`) repeatCount=indefinite;
+    }
+  }
+  g fill=#132754 {
+    ellipse 792 626 324 58 opacity=.58;
+    path "M460 596 674 559 1019 576 1172 622 1091 641 1142 647 947 670 981 683 728 703 672 686 551 681 411 625Z" opacity=.61;
+    path "M361 698 557 625 582 657 442 720Z" opacity=.75;
+  }
+}
+
+// Split the reflected sky into short wave crests, then let the foam
+// at the waterline catch the light as the swell passes.
+macro surf(){
+  for(const [x,y,w] of [[426,608,89],[475,627,65],[619,667,58],[745,672,84],[802,678,68],
+      [889,666,80],[946,674,38],[1018,656,64],[1074,638,64],[1100,619,57],[1116,610,65],
+      [484,687,64],[412,703,70],[768,712,71],[979,695,84]]){
+    g transform=$(`translate(${x} ${y})`){
+      path $(`M${-w/2} 0l${w*.33} -2 ${w*.19} .5 ${w*.13} -1 ${w*.35} 2.5 ${-w*.43} .5 ${-w*.21} 2Z`)
+        fill=$(x<570?"#ffccbb":"#7cdddf") {
+        animate opacity values=".11;.77;.11" dur=4s begin=$(`-${x%33/9}s`) repeatCount=indefinite;
+        animateTransform transform translate values="-4 -2;5 3;-4 -2" dur=4s begin=$(`-${x%33/9}s`) repeatCount=indefinite;
+      }
+    }
+  }
+}
+
+// A point lamp and its visible beam share a single bearing. Project
+// the far end into the sky, then widen the light across that axis.
+const bearing=t=>tau*(t+.025);
+function rotatingLight(t){
+  const a=bearing(t);
+  return [...sunset,{type:"point",position:[-1.55*cos(a),9.72,1.55*sin(a)-.6],
+          color:"#ffd47d",intensity:3.2,decay:2}];
+}
+const source=project(view,[0,9.72,.1]);
+function beam(t){
+  const a=bearing(t);
+  const tip=project(view,[-22*cos(a),8.4,.1+22*sin(a)]);
+  const dx=tip[0]-source[0], dy=tip[1]-source[1];
+  const angle=Math.atan2(dy,dx)*360/tau;
+  // Unwrap atan2 where the projected ray crosses the negative X axis.
+  return [angle+(a>tau*.75&&angle>0?-360:0),Math.hypot(dx,dy)/1000];
+}
+macro haze(){
+  g transform=$(`translate(${source[0]} ${source[1]})`){
+    !timeline ...loop samples=64 {
+      g {
+        animateTransform transform rotate values=$(t=>beam(t)[0]);
+        animate opacity values=$(t=>.55+.44*sin(bearing(t)));
+        g {
+          animateTransform transform scale values=$(t=>[beam(t)[1],1]);
+          path "M0-10 1000-108V108L0 10Z" fill="url(#beam)";
+          path "M0-7 1000-67V67L0 7Z" fill="url(#beam)" opacity=.42;
+        }
+      }
+      circle 0 0 135 fill="url(#halo)" {
+        animate opacity values=$(t=>.62+.37*sin(bearing(t)));
+      }
+      circle 0 0 59 fill="url(#halo)" {
+        animate cx values=$(t=>-23*cos(bearing(t)));
+        animate opacity values=$(t=>.42+.56*Math.max(0,sin(bearing(t))));
+      }
+    }
+  }
+}
+
+// The sloop has three strakes and two curved sails. Keep the upper edge
+// of each sail narrow but nonzero so the last surface cells stay valid.
+const boatView={...view,fx:38,fy:38,cx:207,cy:597};
+const hull=[[2.46,0],[1.24,.53],[0,.68],[-1.37,.57],[-2.14,.36],
+            [-2.14,-.36],[-1.37,-.57],[0,-.68],[1.24,-.53]];
+const plank=(s,y)=>hull.map(([x,z])=>[s*x,y,s*z]);
+function sail(jib){
+  return surface((u,v)=>{
+    const rise=jib?3.03:3.67;
+    const width=(jib?1.69:1.86)*(1-.976*v);
+    const x=jib ? .25+u*width : -.014-(1-u)*width;
+    const y=1.03+rise*v-(jib ? .29*u*(1-v) : 0);
+    const z=.31*sin(u*tau/2)*(1-v);
+    return [x,y,z];
+  },4,2);
+}
+macro sloop(){
+  const deck=plank(1,.57);
+  mesh ...(loft([plank(.77,0),plank(.92,.32)])) fill=#21365d;
+  mesh ...(loft([plank(.92,.32),plank(.95,.41)])) fill=#ff6636;
+  mesh ...(loft([plank(.95,.41),deck])) fill=#fff1c4;
+  polygon $(deck.toReversed()) fill=#c57946;
+  polyline $(deck.concat([deck[0]])) fill=none stroke=$ink stroke-width=2.1 stroke-linejoin=round;
+  block(-.41,.705,0,1.27,.26,.83,"#ffdd9b");
+  block(-.41,.86,0,1.41,.077,.94,coral);
+  block(-.41,.719,.43,1.03,.132,.032,ink);
+  for(const x of [-.65,-.18]){ block(x,.719,.45,.06,.15,.02,chalk); }
+  rod([.12,.54,0],[.12,5.14,0],ink,3.6);
+  rod([.12,1,0],[-2,1,0],ink,3.8);
+  rod([.12,4.95,0],[2.43,.57,0],ink,1.2);
+  rod([.12,4.95,0],[-2.12,.57,0],ink,1);
+  mesh ...(sail(false)) material=$({fill:"#fff2cd",emissive:"#3a1900"});
+  mesh ...(sail(true)) fill=#ff794a;
+  polygon "0.11 5.14 0  -0.64 5.05 .08  .11 4.85 0" fill=$coral;
+}
+function roll(t){
+  const a=t*tau;
+  return `${move(.31*sin(a),.06+.082*sin(2*a),0)} rotateY(${-15+5*cos(a)}) rotateZ(${2.6*sin(2*a-.6)}) rotateX(${3.2*cos(2*a)})`;
+}
+macro boat(){
+  g fill=#211c4c {
+    animateTransform transform translate values="0 0;12 -1;0 0;-12 1;0 0" dur=6s repeatCount=indefinite;
+    path "M103 598 141 592 225 588 309 601 289 606 242 607 276 611 230 612 175 606 110 603 151 600Z" opacity=.74;
+    path "M85 602 140 597 186 599 169 605 110 607Z M224 603 303 603 323 605 280 607Z" opacity=.34;
+  }
+  for(let j=0;j<17;j++){
+    const w=28+98*rand();
+    const x=202+(rand()-.5)*84;
+    const y=607+5.5*j;
+    path $(`M${x-w*.5} ${y} l${w*.38} -2.8 ${w*.62} 2.8 ${-.64*w} 2Z`)
+      fill=$(j<4?"#211a49":j%3===0?"#ff795c":"#ffc994") opacity=$(.45-.023*j){
+      animateTransform transform translate values="-9 0;11 2;-9 0" dur=3s
+        begin=$(`-${j*.23}s`) repeatCount=indefinite;
+    }
+  }
+  !space3d ...boatView lights=$sunset dur=6s repeatCount=indefinite samples=24 {
+    g transform=$roll { sloop(); }
+  }
+}
+macro smoke(){
+  for(let i=0;i<15;i++){
+    circle 859 355 1 fill="url(#mist)" {
+      const timing={dur:"6s",begin:`-${.4*i}s`,repeatCount:"indefinite"};
+      animate r values="5;14;22;24" ...timing;
+      animate opacity values="0;.22;.13;0" ...timing;
+      animateMotion "M0 0Q-3-20 18-30T48-53Q57-69 94-75" ...timing;
+    }
+  }
+}
+macro gulls(){
+  const glide="M-19-6 Q-9-8 0-2Q8-11 19-10Q9-8 0 2Q-10-6-19-6Z";
+  const flap="M-15 6 Q-10-3 0-2Q10-5 17 3Q8-1 0 2Q-9 1-15 6Z";
+  for(const [x,y,s,i] of [[426,198,1.04,0],[474,182,.78,1],[449,226,.59,2],[380,216,.53,3],[308,276,.43,4]]){
+    g transform=$(`translate(${x} ${y}) scale(${s})`){
+      g {
+        animateMotion "M0 0 C78-20 99-44 0-30 S-78 20 0 0" begin=$(`-${i*.39}s`) ...loop;
+        path $glide fill=#452b53 {
+          animate d values=$([glide,flap,glide])
+            keyTimes="0;.29;1" dur=2s repeatCount=indefinite begin=$(`-${i*.39}s`);
+        }
+      }
+    }
+  }
+}
+svg "0 0 1200 760" width=1200 height=760 {
+  title { !text "Twilight Beacon"; }
+  defs {
+    linearGradient 0 0 0 1 id=sky {
+      stop 0 #182450;
+      stop .34 #765596;
+      stop .64 #db7390;
+      stop .87 #ff9b71;
+      stop 1 #ffda92;
+    }
+    radialGradient id=afterglow {
+      stop 0 #fff192;
+      stop .23 #ffbc59 stop-opacity=.78;
+      stop .56 #ff9841 stop-opacity=.31;
+      stop 1 #ff7b5a stop-opacity=0;
+    }
+    linearGradient 0 0 0 1 id=evening {
+      stop 0 #fffdd4;
+      stop 1 #ffdb78;
+    }
+    linearGradient 0 0 0 1 id=water {
+      stop 0 #ff9981;
+      stop .125 #ae6891;
+      stop .35 #57508f;
+      stop .67 #265284;
+      stop 1 #122e58;
+    }
+    linearGradient 0 0 1 0 id=beam {
+      stop 0 #fffdcd stop-opacity=.93;
+      stop .32 #ffed98 stop-opacity=.44;
+      stop 1 #ffddb9 stop-opacity=0;
+    }
+    radialGradient id=mist {
+      stop 0 #ffe7d4;
+      stop .54 #ffdabf stop-opacity=.61;
+      stop 1 #ffb4ac stop-opacity=0;
+    }
+    radialGradient id=halo {
+      stop 0 #fffde2;
+      stop .11 #fffb98 stop-opacity=.81;
+      stop .36 #ffb22e stop-opacity=.37;
+      stop 1 #ff6b37 stop-opacity=0;
+    }
+    radialGradient id=fire cx=.5 cy=0 r=.5 gradientTransform="translate(.25 0) scale(.5 2)" {
+      stop 0 #fffda2;
+      stop .25 #ffbd59 stop-opacity=.81;
+      stop .71 #ff783e stop-opacity=.24;
+      stop 1 #ff3182 stop-opacity=0;
+    }
+    linearGradient 0 0 0 1 id=cloudTint {
+      stop 0 #ab699a;
+      stop .73 #e1798d;
+      stop 1 #ffcd85;
+    }
+  }
+  dusk();
+  ocean();
+  gulls();
+  boat();
+  !space3d ...view lights=$sunset {
+    !seed 371;
+    ground();
+    garden();
+    jetty();
+    g transform="translate(0 0 -.6)"{ tower(); }
+    g transform="translate(2.83 2.72 .73) rotateY(37)"{ cottage(); }
+    for(const [x,z,h] of [[-3.48,-1.16,2.36],[-2.82,-.38,3.12],[-3.68,.58,1.67],
+         [-2.04,-1.64,2.09],[1.82,-2.46,2.22],[3.25,-1.75,2.54],[4.23,-.76,3.21],[4.45,.68,1.81]]){
+      spruce(x,z,h);
+    }
+  }
+  // Only the lantern needs the full sequence of lighting samples.
+  !space3d ...view lights=$rotatingLight ...loop samples=24 {
+    g transform="translate(0 0 -.6)"{ lantern(); }
+  }
+  smoke();
+  haze();
+  surf();
+}

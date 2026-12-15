@@ -4,6 +4,7 @@
 #include <pybind11/pybind11.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -43,5 +44,14 @@ py::tuple compose(Context &ctx, py::tuple parent, py::tuple local);
 void bind_pose(py::module_ &m);
 void bind_assemblies(py::module_ &m);
 void bind_panels(py::module_ &m);
+Vec face_normal(const Context &ctx, const Polygon &points, Polygon &edges);
+py::dict copy_geometry(const Context &ctx, py::handle input);
+py::object operations(const Context &ctx, std::string_view name, py::list args);
+py::object uv(const Context &ctx, py::list args);
+py::object curves(const Context &ctx, std::string_view name, py::list args);
+std::optional<Polygon> curve_path(const Context &ctx, py::handle value);
+void bind_mesh_cache(py::module_ &m);
+void bind_curves(py::module_ &m);
+void bind_shadows(py::module_ &m);
 void bind_model(py::module_ &m);
 }  // namespace vela3d::model

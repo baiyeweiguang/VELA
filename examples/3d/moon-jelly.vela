@@ -1,0 +1,186 @@
+!vela 0.5;
+import {bezier,catmullRom,project} from "std:3d";
+
+// Look slightly up into the bell. Project the curves ourselves so the
+// translucent membranes can share SVG gradients and a soft halo.
+const view={mode:"ortho",eye:[0,-400,1080],fx:1,fy:1,cx:0,cy:0};
+const tau=2*Math.PI;
+const range=n=>Array.from({length:n},(_,i)=>i);
+const {sin,cos}=Math;
+const round=x=>Math.round(x*10)/10;
+const screen=p=>project(view,p).slice(0,2).map(round);
+const xy=p=>screen(p).join(" ");
+const polar=(r,h,a)=>[r*cos(a),h,r*sin(a)];
+const pulse=t=>cos(2*tau*t);
+const expand=t=>1+.075*pulse(t);
+const height=t=>1-.07*pulse(t);
+const breathe=t=>`scale(${expand(t)} ${height(t)})`;
+
+// The bell's meridians share an apex. Tilt each first handle to keep
+// the crown flat in projection, then join the rim with scalloped arcs.
+const ribs=24;
+const meridian=a=>[[0,208,0],polar(141,208-52*sin(a),a),polar(223,125,a),polar(211,0,a)];
+const rib=i=>meridian(i*tau/ribs);
+const edge=controls=>controls.slice(1).map(xy).join(" ");
+const halfRing=front=>range(ribs/2).map(j=>front?j:j+ribs/2);
+
+macro bell(front) {
+  g transform=$breathe {
+    for(const i of halfRing(front)) {
+      const a=(i+.5)*tau/ribs;
+      const arc=`Q${xy(polar(218,-23,a))} ${xy(rib(i+1)[3])}`;
+      const lobe=`M${xy(rib(i)[0])}C${edge(rib(i))}${arc}C${edge(rib(i+1).toReversed())}Z`;
+      path $lobe fill=$(front?"url(#glass)":"url(#iris)") stroke=#acdfff stroke-width=.85 stroke-opacity=.42;
+      path $(`M${xy(rib(i)[3])}${arc}`) fill=none stroke=$(front?"#fff0d1":"#91d1ff") stroke-width=$(front?3:1.5);
+      if(front) {
+        const canal=bezier(rib(i));
+        const [x,y]=screen(canal.getPointAt(1));
+        circle $x $y 3.2 fill=#fff3c3;
+        for(const j of range(9)) {
+          const [u,v]=screen(canal.getPointAt(.33+.077*j));
+          circle $u $v $(.65+.14*j) fill=#eaffff opacity=.82;
+        }
+        const filament=bezier(meridian(a));
+        for(const j of range(16)) {
+          const [u,v]=screen(filament.getPointAt(.34+.042*j));
+          circle $u $v $(round(.52+2.4*Math.pow(sin(j*1.84+i),6))) fill=#fff9e8 opacity=.64;
+        }
+      }
+    }
+  }
+}
+
+// A wave travels from the bell towards the ends. Offsetting the common
+// spine in X and Z lets the tendrils cross in projection as they drift.
+const spine=catmullRom([[0,0,0],[-25,-163,-8],[-152,-319,15],[-343,-424,38],[-426,-580,5]]);
+function trail(i,r,length,t,origin=0) {
+  const a=i*tau/ribs;
+  const x0=r*expand(t)*cos(a),z0=r*height(t)*sin(a);
+  return catmullRom(range(13).map(j=>{
+    // Keep the first tangent vertical so the frame never flips between poses.
+    if(j<2) { return [x0,origin-j*50*length,z0]; }
+    const s=j/12;
+    const [x,y,z]=spine.getPointAt(s*length);
+    const phase=tau*(1.45*s-t)+a*3;
+    return [x+x0*(1-.25*s)+36*s*sin(phase),
+            y+origin+15*s*cos(phase),
+            z+z0*(1-.25*s)+42*s*cos(phase)];
+  }));
+}
+
+// Smooth a row of projected points with quadratic arcs through midpoints.
+function smooth(row) {
+  const mid=([x,y],[u,v])=>[round((x+u)/2),round((y+v)/2)];
+  const parts=row.slice(1,-1).map((p,i)=>p.concat(mid(p,row[i+2])).join(" "));
+  return `${row[0].join(" ")}Q${parts.join(" ")}L${row.at(-1).join(" ")}`;
+}
+
+// The local XY plane of each frame is normal to its curve. Twist a
+// tapering cross-section in that plane to make the ruffled oral arms.
+function ribbon(i,length,t) {
+  const curve=trail(i,65,length,t,96);
+  const left=[],right=[];
+  for(const j of range(57)) {
+    const s=j/56;
+    const frame=curve.getFrameAt(s);
+    const twist=i+tau*(2.35*s-t);
+    const w=44*(1-s)*Math.min(1,13*s)*(.88+.23*sin(5*twist));
+    const u=w*cos(twist),v=w*sin(twist);
+    left.push(screen(frame*[u,v,0]));
+    right.push(screen(frame*[-u,-v,0]));
+  }
+  return `M${smooth(left)}L${smooth(right.reverse())}Z`;
+}
+
+macro threads(front) {
+  for(const i of halfRing(front)) {
+    const length=.65+.31*(i*7%11)/10;
+    const strand=t=>"M"+smooth(trail(i,211,length,t).getSpacedPoints(28).map(screen));
+    g stroke=$(i%4===1?"url(#flame)":"url(#mist)") stroke-width=$(i%3===0?2.3:1.4) opacity=$(front ? .92 : .62) {
+      path $(strand(0)) id=$("strand"+i) fill=none {
+        animate d values=$strand;
+      }
+    }
+    if(i%4===1) {
+      use $("#strand"+i) stroke="url(#flame)" stroke-width=4.3 stroke-dasharray="0.1 16.9" stroke-linecap=round {
+        animate stroke-dashoffset from=0 to=-136;
+      }
+    }
+  }
+}
+
+svg "0 0 1280 720" width=1280 height=720 {
+  title { !text "月光水母 · Moon jelly"; }
+  defs {
+    radialGradient .68 .33 .77 id=ocean {
+      stop 0 #164977; stop .34 #0d305a; stop .7 #081a37; stop 1 #040b20;
+    }
+    radialGradient .5 .5 .50 id=halo {
+      stop 0 #4eeeff stop-opacity=.43; stop 1 #3eabed stop-opacity=0;
+    }
+    radialGradient 0 -12 229 id=glass gradientUnits=userSpaceOnUse gradientTransform="scale(1 .89)" {
+      stop 0 #552486 stop-opacity=.52;
+      stop .48 #7e6fe5 stop-opacity=.47;
+      stop .79 #68d2ff stop-opacity=.64;
+      stop .94 #a9faff stop-opacity=.91;
+      stop 1 #ecffff;
+    }
+    radialGradient 0 0 213 id=iris gradientUnits=userSpaceOnUse {
+      stop 0 #ffdeaf; stop .26 #ff8f97; stop .54 #c150c4; stop .84 #392da9; stop 1 #62caff;
+    }
+    linearGradient 0 0 -400 590 id=silk gradientUnits=userSpaceOnUse {
+      stop 0 #ffefbf; stop .2 #ffada1; stop .44 #c780f9; stop .74 #83cbfa; stop 1 #58e6ff stop-opacity=.05;
+    }
+    for(const [name,ink] of [["flame","#ffdaaf"],["mist","#7bedff"]]) {
+      linearGradient 0 0 -400 555 id=$name gradientUnits=userSpaceOnUse {
+        stop 0 $ink; stop .38 $ink stop-opacity=.85; stop .89 $ink stop-opacity=0;
+      }
+    }
+    linearGradient 0 0 0 1 id=ray {
+      stop 0 #5edaff stop-opacity=.08; stop 1 #2585d8 stop-opacity=0;
+    }
+    filter id=glow x=-30% y=-50% width=160% height=200% { feGaussianBlur stdDeviation=9; }
+  }
+
+  rect 0 0 1280 720 fill="url(#ocean)";
+  ellipse 900 263 510 478 fill="url(#halo)";
+  !seed 917;
+  for(const i of range(24)) {
+    const x=round(315+Math.random()*900);
+    const w=round(12+Math.random()*86);
+    path $(`M${x} 0h${w}l${-460+x*.26} 680h${-w*1.5}Z`) fill="url(#ray)" opacity=.39;
+  }
+  for(const i of range(65)) {
+    const x=round(Math.random()*1280),y=round(Math.random()*720);
+    const r=round(4+44*Math.pow(Math.random(),3));
+    circle $x $y $r fill="url(#halo)" opacity=$(round(.13+.52*Math.random()));
+  }
+  !timeline dur=8s samples=24 repeatCount=indefinite {
+    for(const k of range(4)) {
+      g transform=$(t=>`translate(${18*sin(k+tau*t)} ${12*cos(k+tau*t)})`) {
+        for(const i of range(62)) {
+          const x=round(Math.random()*1280),y=round(Math.random()*720);
+          const r=round(.4+2.1*Math.pow(Math.random(),4));
+          circle $x $y $r fill=#b4f4ff opacity=$(round(.1+.56*Math.random()));
+        }
+      }
+    }
+    g transform=$(t=>`translate(${860+13*sin(tau*t)} ${310-17*sin(tau*t*2)}) rotate(${39+2.5*cos(tau*t)})`) {
+      use #jelly filter="url(#glow)" opacity=.55 {
+        animate opacity values=$(t=>.54-.16*pulse(t));
+      }
+      g id=jelly {
+        threads(false);
+        bell(false);
+        for(const [i,length] of [[19,.75],[12,.84],[0,.95],[6,.9]]) {
+          const arm=t=>ribbon(i,length,t);
+          path $(arm(0)) fill="url(#silk)" fill-opacity=.71 stroke="url(#flame)" stroke-width=1.5 stroke-opacity=.78 {
+            animate d values=$arm;
+          }
+        }
+        threads(true);
+        bell(true);
+      }
+    }
+  }
+}

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <numbers>
 #include <unordered_map>
 #include <vector>
@@ -108,12 +109,78 @@ py::list transformed(Context &ctx, const Matrix &m, const Polygon &vertices) {
     return result;
 }
 
-py::tuple mesh(Context &ctx, py::list values, py::dict attrs, py::tuple matrix) {
+// Repeated instances may be built by a loop or share a mutable VELA object.
+// Compare actual numeric buffers to internal snapshots. No object addresses or
+// hashes are trusted, and cached arrays are never returned to the VELA program.
+bool same_rows(py::handle input, const py::list &frozen) {
+    if (!PyList_Check(input.ptr()) || py::len(input) != frozen.size()) return false;
+    for (size_t i = 0; i < frozen.size(); ++i) {
+        PyObject *row = PyList_GET_ITEM(input.ptr(), i);
+        PyObject *record = PyList_GET_ITEM(frozen.ptr(), i);
+        if (!PyList_Check(row) || !PyTuple_CheckExact(record) ||
+            PyList_GET_SIZE(row) != PyTuple_GET_SIZE(record)) return false;
+        for (Py_ssize_t j = 0; j < PyList_GET_SIZE(row); ++j) {
+            PyObject *x = PyList_GET_ITEM(row, j);
+            PyObject *y = PyTuple_GET_ITEM(record, j);
+            if (!PyFloat_CheckExact(x) || !PyLong_CheckExact(y)
+                || PyFloat_AS_DOUBLE(x) != PyLong_AsDouble(y)) return false;
+        }
+    }
+    return true;
+}
+
+struct Instance {
+    Polygon local;
+    Matrix matrix;
+    py::list world, faces, paths;
+    bool logical;
+};
+
+struct MeshCache {
+    // Bounded per !space3d. Older shapes own their already-collected output.
+    std::deque<Instance> entries;
+    size_t hits = 0, shared = 0;
+
+    Instance *find(size_t n, const py::object &rows, const py::dict &attrs) {
+        const bool logical = attrs.contains("edges");
+        for (auto &entry : entries) {
+            if (entry.local.size() == n && logical == entry.logical &&
+                same_rows(rows, entry.faces) && (!logical || same_rows(attrs["edges"], entry.paths)))
+                return &entry;
+        }
+        return nullptr;
+    }
+};
+
+py::tuple mesh(Context &ctx, py::list values, py::dict attrs, py::tuple matrix,
+               MeshCache *cache = nullptr) {
     Input input{ctx, {}};
-    const auto vertices = input.points(values[0]);
+    auto vertices = input.points(values[0]);
     py::object rows = values[1];
     if (!py::isinstance<py::list>(rows) || !py::len(rows))
         ctx.error("mesh faces 需要非空索引面数组", "E_3D");
+
+    const Matrix m = matrix.cast<Matrix>();
+    if (cache) {
+        if (auto *hit = cache->find(vertices.size(), rows, attrs)) {
+            // Replay collection charges in the same order as an uncached draw.
+            for (auto row : hit->faces) ctx.charge(py::len(row), 224 * py::len(row));
+            if (hit->logical) {
+                attrs.attr("pop")("edges");
+                ctx.charge(2 * hit->paths.size(), 160 * hit->paths.size());
+            }
+            ++cache->hits;
+            if (vertices == hit->local && m == hit->matrix) {
+                ++cache->shared;
+                ctx.charge(vertices.size(), Count(vertices.size()) * 112);
+            } else {
+                hit->world = transformed(ctx, m, vertices);
+                hit->local = std::move(vertices);
+                hit->matrix = m;
+            }
+            return py::make_tuple(hit->world, hit->faces, hit->paths);
+        }
+    }
 
     // Never iterate the hash table for output. Each path takes the order and
     // orientation of its first appearance in faces or in the logical edges.
@@ -174,10 +241,28 @@ py::tuple mesh(Context &ctx, py::list values, py::dict attrs, py::tuple matrix) 
             }
         }
     }
-    return py::make_tuple(transformed(ctx, matrix.cast<Matrix>(), vertices), faces, paths);
+    auto world = transformed(ctx, m, vertices);
+    if (cache) {
+        if (cache->entries.size() == 16) cache->entries.pop_back();
+        cache->entries.push_front({std::move(vertices), m, world, faces, paths, logical});
+    }
+    return py::make_tuple(world, faces, paths);
 }
 
 }  // namespace
+
+void bind_mesh_cache(py::module_ &m) {
+    py::class_<MeshCache>(m, "MeshCache")
+        .def(py::init<>())
+        .def_readonly("hits", &MeshCache::hits)
+        .def_readonly("shared", &MeshCache::shared)
+        .def("collect", [](MeshCache &cache, py::object vm, Py_ssize_t at,
+                           py::list values, py::dict attrs, py::tuple matrix) {
+            Context ctx{vm, at};
+            if (values.size() != 2) ctx.error("mesh 需要顶点和面", "E_3D");
+            return mesh(ctx, values, attrs, matrix, &cache);
+        });
+}
 
 py::tuple oval_axes(Context &ctx, py::list values, py::tuple matrix) {
     Input input{ctx, {}};

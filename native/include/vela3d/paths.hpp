@@ -18,5 +18,7 @@ struct Visibility;
                                    Budget& budget, SourceId at);
 [[nodiscard]] Payload outlines(const Shape& shape, std::span<const Vec> vertices,
                                const View& view, const Visibility& vis, int digits,
-                               bool interpolate, Budget& budget, Trace* trace);
+                               bool interpolate, Budget& budget, Trace* trace,
+                               std::span<const unsigned char> selected, std::string& hidden,
+                               Trace* hidden_trace);
 } // namespace vela3d

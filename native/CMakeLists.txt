@@ -35,17 +35,21 @@ pybind11_add_module(_vela_nativevm MODULE NO_EXTRAS
 target_include_directories(_vela_nativevm PRIVATE include)
 pybind11_add_module(_vela_native3d MODULE NO_EXTRAS
     src/bindings.cpp
-    src/model.cpp
-    src/model_solids.cpp
-    src/model_surfaces.cpp
-    src/model_extrude.cpp
-    src/model_queries.cpp
-    src/model_mesh.cpp
-    src/model_faces.cpp
-    src/model_transform.cpp
-    src/model_panels.cpp
-    src/model_pose.cpp
-    src/model_assemblies.cpp
+    src/model/assemblies.cpp
+    src/model/curves.cpp
+    src/model/extrude.cpp
+    src/model/faces.cpp
+    src/model/mesh.cpp
+    src/model/model.cpp
+    src/model/operations.cpp
+    src/model/panels.cpp
+    src/model/pose.cpp
+    src/model/queries.cpp
+    src/model/shadows.cpp
+    src/model/solids.cpp
+    src/model/surfaces.cpp
+    src/model/transform.cpp
+    src/model/uv.cpp
     src/vm_sincos.cpp
 )
 target_link_libraries(_vela_native3d PRIVATE vela3d_core)

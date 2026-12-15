@@ -42,7 +42,8 @@ class ModelTests(unittest.TestCase):
             "box", "sphere", "cone", "cylinder", "icosahedron", "torus", "lathe", "loft",
             "sweep", "surface", "extrude", "project", "bounds", "dot", "cross", "normalize",
         ]
-        self.assertEqual(set(EXPORTS), set(names))
+        extra = {"bezier", "catmullRom", "transform", "join", "raycast", "faceNormal", "uv"}
+        self.assertEqual(set(EXPORTS), set(names) | extra)
         results = []
         for vm in BACKENDS:
             for renderer in ("python", "cpp"):

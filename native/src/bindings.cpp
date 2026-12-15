@@ -92,7 +92,8 @@ struct Input {
     }
 
     Shape shape(py::handle data, SourceId at, Count paints) {
-        auto t = sequence(data, 8);
+        auto t = sequence(data);
+        require(py::len(t) == 8 || py::len(t) == 9, "invalid shape dimensions");
         static const std::unordered_map<std::string, Kind> kinds = {
             {"point",Kind::point}, {"text",Kind::text}, {"mesh",Kind::mesh},
             {"rect",Kind::rect}, {"line",Kind::line}, {"polyline",Kind::polyline},
@@ -142,6 +143,38 @@ struct Input {
         s.simple_stroke = boolean(t[5]);
         s.round_cap = boolean(t[6]);
         s.paint_server = boolean(t[7]);
+        if (py::len(t) == 9) {
+            require(s.kind == Kind::mesh && !s.faces.empty(), "contours require mesh faces");
+            const auto options = sequence(t[8]);
+            require(py::len(options) == 5, "invalid contour options");
+            auto& c = s.contours;
+            const auto flags = sequence(options[0]);
+            require(py::len(flags) <= 4, "too many contour filters");
+            for (auto flag : flags) {
+                require(PyUnicode_CheckExact(flag.ptr()), "invalid contour filter");
+                const auto name = flag.cast<std::string>();
+                if (name == "silhouette") c.silhouette = true;
+                else if (name == "crease") c.crease = true;
+                else if (name == "material") c.material = true;
+                else if (name == "border") c.border = true;
+                else require(false, "unknown contour filter");
+            }
+            const double angle = scalar(options[1], 180);
+            require(angle >= 0, "invalid crease angle");
+            c.crease_cosine = std::cos(angle * std::numbers::pi / 180.0);
+            if (!options[2].is_none()) {
+                const auto groups = sequence(options[2]);
+                require(py::len(groups) == s.faces.size(), "invalid material group count");
+                reserve(s.faces.size(), sizeof(std::size_t));
+                c.groups.reserve(s.faces.size());
+                for (auto g : groups)
+                    c.groups.push_back(integer(g, std::numeric_limits<std::size_t>::max()));
+            }
+            c.hidden = boolean(options[3]);
+            c.textured = boolean(options[4]);
+            for (const auto& path : s.paths)
+                require(path.size() == 2, "mesh contours require edge pairs");
+        }
         return s;
     }
 };
@@ -246,6 +279,7 @@ py::list encode(const Result& result) {
         py::list entries;
         for (auto& e : frame.entries) {
             const char* channel = e.kind == Channel::surface ? "surface" :
+                                  e.kind == Channel::hidden ? "hidden" :
                                   e.kind == Channel::stroke ? "stroke" : "anchor";
             entries.append(py::make_tuple(e.shape, channel, e.paint, encode(e.payload), e.trace));
         }
@@ -322,7 +356,7 @@ py::dict run(const py::dict& data, const py::dict& options,
 } // namespace
 
 PYBIND11_MODULE(_vela_native3d, m) {
-    m.attr("API_VERSION") = 6;
+    m.attr("API_VERSION") = 7;
     model::bind_model(m);
     m.def("build_info", &build_info);
     m.def("render_scene", &run, py::arg("scene"), py::arg("options"),
