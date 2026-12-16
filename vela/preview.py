@@ -7,6 +7,7 @@ import math
 import re
 import shutil
 from collections import defaultdict
+from contextlib import contextmanager
 from io import BytesIO
 from urllib.parse import unquote
 
@@ -24,7 +25,7 @@ MOTION = {"animate", "set", "animateMotion", "animateTransform"}
 
 # Keep the document unchanged when mapping the parsed XML tree to Chromium's
 # light DOM. A data attribute on every node would affect CSS and <use> instances.
-_INIT = """async ([w,h]) => {
+_INIT = """async ([w,h,trace = true]) => {
     const s = document.documentElement;
     s.setAttribute("width",w);
     s.setAttribute("height",h);
@@ -33,7 +34,7 @@ _INIT = """async ([w,h]) => {
     const animations = document.getAnimations();
     for (const a of animations) a.pause();
     await Promise.all(animations.map(a=>a.ready));
-    return [...document.querySelectorAll("*")].map(n=>n.nodeName);
+    if (trace) return [...document.querySelectorAll("*")].map(n=>n.nodeName);
 }"""
 _SEEK = """t => {
     const s = document.documentElement;
@@ -176,6 +177,10 @@ def png(image):
 
 
 def viewport(root, width, height):
+    return viewport_size({a.name: a.value for a in root.attributes}, width, height)
+
+
+def viewport_size(attrs, width, height):
     def px(s):
         return (
             float(s.removesuffix("px"))
@@ -183,7 +188,6 @@ def viewport(root, width, height):
             else None
         )
 
-    attrs = {a.name: a.value for a in root.attributes}
     view = re.split(r"[\s,]+", attrs.get("viewBox", "").strip())
     vw, vh = (float(view[2]), float(view[3])) if len(view) == 4 else (300, 150)
     w, h = px(attrs.get("width", "")), px(attrs.get("height", ""))
@@ -307,13 +311,21 @@ def _count(mask):
     return mask.histogram()[255]
 
 
-def _capture(page, seconds, playheads=None):
-    from PIL import Image
-
+def _screenshot(page, seconds, playheads):
     actual = page.evaluate(_SEEK, seconds)
     if playheads is not None:
         playheads.append(actual)
-    return Image.open(BytesIO(page.screenshot(type="png", omit_background=True))).convert("RGBA")
+    return page.screenshot(type="png", omit_background=True)
+
+
+def _rgba(data):
+    from PIL import Image
+
+    return Image.open(BytesIO(data)).convert("RGBA")
+
+
+def _capture(page, seconds, playheads=None):
+    return _rgba(_screenshot(page, seconds, playheads))
 
 
 def _candidates(frames, mask, limit, nodes):
@@ -378,8 +390,34 @@ def _candidates(frames, mask, limit, nodes):
     return found
 
 
+def _difference(left, right, area, lut):
+    from PIL import ImageChops
+
+    delta = ImageChops.multiply(_delta(left, right), area)
+    mask = delta.point(lut)
+    stats = dict(changed_pixels=_count(mask), bbox=mask.getbbox(), max_delta=delta.getextrema()[1])
+    return delta, mask, stats
+
+
+def _highlight(left, delta, mask):
+    from PIL import Image, ImageOps
+
+    # Gray background retains context. Brighter red/yellow indicates larger changes.
+    ramp = ImageOps.colorize(delta, "#ff3022", "#ffed75")
+    base = ImageOps.grayscale(left).point(lambda i: i * 0.42).convert("RGB")
+    return Image.composite(ramp, base, mask)
+
+
+def _mask(size, region, threshold):
+    from PIL import Image
+
+    area = Image.new("L", size)
+    area.paste(255, region)
+    return area, [255 if i > threshold else 0 for i in range(256)]
+
+
 def _analyze(page, mapping, times, size, region, threshold, probe, baseline):
-    from PIL import Image, ImageChops, ImageOps
+    from PIL import ImageChops
 
     frames, boxes, playheads = [], [], []
     projections, content = {}, defaultdict(dict)
@@ -396,29 +434,14 @@ def _analyze(page, mapping, times, size, region, threshold, probe, baseline):
                     mapping.css[target].add(name)
     if baseline is not None:
         frames.append(baseline)
-    area = Image.new("L", size)
-    area.paste(255, region)
-    mask = area
+    mask, lut = _mask(size, region, threshold)
     diff = len(frames) == 2
-    lut = [255 if i > threshold else 0 for i in range(256)]
+    report = dict(times=times, actual_times=playheads, region=region, width=size[0], height=size[1], nodes=[])
+    result = frames[0]
     if diff:
-        delta = ImageChops.multiply(_delta(*frames), area)
-        mask = delta.point(lut)
-        # Gray background retains context. Brighter red/yellow indicates larger changes.
-        ramp = ImageOps.colorize(delta, "#ff3022", "#ffed75")
-        base = ImageOps.grayscale(frames[0]).point(lambda i: i * 0.42).convert("RGB")
-        result = Image.composite(ramp, base, mask)
-    else:
-        result = frames[0]
-    report = {"times": times, "region": region, "width": size[0], "height": size[1], "nodes": []}
-    report["actual_times"] = playheads
-    if diff:
-        report.update(
-            threshold=threshold,
-            changed_pixels=_count(mask),
-            bbox=mask.getbbox(),
-            max_delta=delta.getextrema()[1],
-        )
+        delta, mask, stats = _difference(*frames, mask, lut)
+        result = _highlight(frames[0], delta, mask)
+        report.update(threshold=threshold, **stats)
     for indices, overlap in _candidates(boxes, mask, probe, mapping.nodes):
         index = indices[0]
         old = page.evaluate(_HIDE, indices)
@@ -449,43 +472,50 @@ def _analyze(page, mapping, times, size, region, threshold, probe, baseline):
     return result, report
 
 
-def inspect_frames(
-    vm, svg, times, *, width=None, height=None, threshold=0, region=None, probe=8, reference=None
-):
-    """Capture one pose, compare two poses or compare a pose to PNG bytes."""
-    if vm.opaque:
-        raise VelaError(0, "Rendering requires structured VELA source", "E_RENDER")
-    if len(times) not in (1, 2) or any(not math.isfinite(t) or t < 0 or t > 3.4e38 for t in times):
-        raise ValueError("Expected one or two finite nonnegative times in seconds")
-    if reference is not None and len(times) != 1:
-        raise ValueError("Specify one time when comparing against a reference image")
-    if not 0 <= threshold <= 255 or not 0 <= probe <= 64:
-        raise ValueError("threshold must be between 0 and 255 and probe between 0 and 64")
-    mapping = SourceMap(vm)
-    size = viewport(mapping.nodes[0], width, height)
+def _region(size, region):
     if region is None:
-        if len(times) == 1 and reference is None:
-            probe = 0
-        region = (0, 0, *size)
-    else:
-        x, y, w, h = region
-        if min(x, y) < 0 or min(w, h) <= 0 or x + w > size[0] or y + h > size[1]:
-            raise ValueError("The region must lie inside the screenshot. Specify x y width height")
-        region = (x, y, x + w, y + h)
+        return (0, 0, *size)
+    x, y, w, h = region
+    if min(x, y) < 0 or min(w, h) <= 0 or x + w > size[0] or y + h > size[1]:
+        raise ValueError("The region must lie inside the screenshot. Specify x y width height")
+    return (x, y, x + w, y + h)
+
+
+def _open_page(browser, svg, size, log, mapping):
+    page = browser.new_page(
+        viewport={"width": size[0], "height": size[1]},
+        service_workers="block",
+        java_script_enabled=False,
+        accept_downloads=False,
+    )
+    page.set_default_timeout(15000)
+    page.on("pageerror", log)
+    page.on("console", lambda m: log(m.text) if m.type == "error" else None)
+
+    def serve(route):
+        if route.request.url == URL and route.request.is_navigation_request() and route.request.frame == page.main_frame:
+            route.fulfill(
+                body=svg, content_type="image/svg+xml", headers={"Content-Security-Policy": CSP}
+            )
+        else:
+            route.abort()
+
+    page.route("**/*", serve)
+    page.goto(URL, wait_until="load")
+    names = page.evaluate(_INIT, [*size, mapping is not None])
+    if mapping is not None and names != [node.name for node in mapping.nodes]:
+        raise VelaError(0, "The browser DOM differs from the compiled tree. Source lookup stopped", "E_RENDER")
+    return page
+
+
+@contextmanager
+def _playback(documents, size, mapping=None):
+    """One browser per operation, one isolated page per document for all seeks."""
     try:
         from PIL import Image
         from playwright.sync_api import Error, sync_playwright
     except ImportError as exc:
         raise VelaError(0, "Rendering requires vela-svg[render] and Chromium", "E_RENDER") from exc
-    baseline = None
-    if reference is not None:
-        try:
-            with Image.open(BytesIO(reference), formats=("PNG",)) as img:
-                if img.size != size:
-                    raise ValueError(f"The reference PNG must match the output size ({size[0]} x {size[1]})")
-                baseline = img.convert("RGBA")
-        except (OSError, Image.DecompressionBombError) as exc:
-            raise VelaError(0, "Cannot read the reference PNG", "E_RENDER") from exc
     messages = []
 
     def log(line):
@@ -496,55 +526,86 @@ def inspect_frames(
         with sync_playwright() as runner:
             browser = runner.chromium.launch(
                 executable_path=shutil.which("chromium") or shutil.which("chromium-browser"),
-                args=[
-                    "--disable-partial-raster",
-                    "--force-color-profile=srgb",
-                    "--hide-scrollbars",
-                ],
+                args=["--disable-partial-raster", "--force-color-profile=srgb", "--hide-scrollbars"],
             )
             try:
-                page = browser.new_page(
-                    viewport={"width": size[0], "height": size[1]},
-                    service_workers="block",
-                    java_script_enabled=False,
-                    accept_downloads=False,
-                )
-                page.set_default_timeout(15000)
-                page.on("pageerror", log)
-                page.on("console", lambda m: log(m.text) if m.type == "error" else None)
-
-                def serve(route):
-                    if route.request.url == URL and route.request.is_navigation_request():
-                        route.fulfill(
-                            body=svg,
-                            content_type="image/svg+xml",
-                            headers={"Content-Security-Policy": CSP},
-                        )
-                    else:
-                        route.abort()
-
-                page.route("**/*", serve)
-                page.goto(URL, wait_until="load")
-                names = page.evaluate(_INIT, size)
-                if names != [node.name for node in mapping.nodes]:
-                    raise VelaError(0, "The browser DOM differs from the compiled tree. Source lookup stopped", "E_RENDER")
-                image, report = _analyze(
-                    page, mapping, list(times), size, region, threshold, probe, baseline
-                )
-                if reference is not None:
-                    report["reference_sha256"] = hashlib.sha256(reference).hexdigest()
-                report.update(
-                    **(vm.module_graph.manifest() if vm.module_graph else {}),
-                    source_sha256=hashlib.sha256(vm.source.encode()).hexdigest(),
-                    svg_sha256=hashlib.sha256(svg).hexdigest(),
-                    browser=browser.version,
-                    scripts=False,
-                    external_resources=False,
-                    seed=vm.seed,
-                    browser_messages=messages,
-                )
-                return png(image), report
+                pages = [_open_page(browser, svg, size, log, mapping) for svg in documents]
+                yield pages, dict(browser=browser.version, scripts=False, external_resources=False,
+                                  browser_messages=messages)
             finally:
                 browser.close()
     except Error as exc:
         raise VelaError(0, f"Chromium rendering failed ({exc})", "E_RENDER") from exc
+
+
+def _validate(times, threshold):
+    if not times or any(not math.isfinite(t) or t < 0 or t > 3.4e38 for t in times):
+        raise ValueError("Expected finite nonnegative times in seconds")
+    if not 0 <= threshold <= 255:
+        raise ValueError("threshold must be between 0 and 255")
+
+
+def compare_frames(left, right, times, *, size, region=None, threshold=0, save=None):
+    """Compare synchronized samples, retaining only one pair of rasters in memory."""
+    _validate(times, threshold)
+    region = _region(size, region)
+    frames = []
+    with _playback((left, right), size) as (pages, info):
+        area, lut = _mask(size, region, threshold)
+        for i, t in enumerate(times):
+            actual = []
+            a, b = (_screenshot(page, t, actual) for page in pages)
+            image = _rgba(a)
+            delta, mask, stats = _difference(image, _rgba(b), area, lut)
+            frame = dict(time=t, actual_times=actual, **stats)
+            if save:
+                frame["files"] = save(i, a, b, png(_highlight(image, delta, mask)))
+            frames.append(frame)
+    changed = sum(f["changed_pixels"] > 0 for f in frames)
+    return dict(samples_equal=not changed, changed_frames=changed, frames=frames, width=size[0],
+                height=size[1], region=region, threshold=threshold, **info)
+
+
+def inspect_frames(
+    vm, svg, times, *, width=None, height=None, threshold=0, region=None, probe=8, reference=None
+):
+    """Capture one pose, compare two poses or compare a pose to PNG bytes."""
+    if vm.opaque:
+        raise VelaError(0, "Rendering requires structured VELA source", "E_RENDER")
+    _validate(times, threshold)
+    if len(times) not in (1, 2):
+        raise ValueError("Expected one or two finite nonnegative times in seconds")
+    if reference is not None and len(times) != 1:
+        raise ValueError("Specify one time when comparing against a reference image")
+    if not 0 <= probe <= 64:
+        raise ValueError("probe must be between 0 and 64")
+    mapping = SourceMap(vm)
+    size = viewport(mapping.nodes[0], width, height)
+    if region is None and len(times) == 1 and reference is None:
+        probe = 0
+    region = _region(size, region)
+    baseline = None
+    if reference is not None:
+        try:
+            from PIL import Image
+        except ImportError as exc:
+            raise VelaError(0, "Rendering requires vela-svg[render] and Chromium", "E_RENDER") from exc
+        try:
+            with Image.open(BytesIO(reference), formats=("PNG",)) as img:
+                if img.size != size:
+                    raise ValueError(f"The reference PNG must match the output size ({size[0]} x {size[1]})")
+                baseline = img.convert("RGBA")
+        except (OSError, Image.DecompressionBombError) as exc:
+            raise VelaError(0, "Cannot read the reference PNG", "E_RENDER") from exc
+    with _playback((svg,), size, mapping) as ([page], info):
+        image, report = _analyze(page, mapping, list(times), size, region, threshold, probe, baseline)
+        if reference is not None:
+            report["reference_sha256"] = hashlib.sha256(reference).hexdigest()
+        report.update(
+            **(vm.module_graph.manifest() if vm.module_graph else {}),
+            source_sha256=hashlib.sha256(vm.source.encode()).hexdigest(),
+            svg_sha256=hashlib.sha256(svg).hexdigest(),
+            seed=vm.seed,
+            **info,
+        )
+        return png(image), report

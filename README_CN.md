@@ -140,11 +140,12 @@ python -m vela check examples/pelican.vela --strict-refs --strict-svg
 python -m vela build examples/pelican.vela
 ```
 
-在浏览器中打开 `build/examples/pelican.svg`。只需要一份 SVG 时，可用 `python -m vela build examples/pelican.vela -o pelican.svg`。安装 [Playwright 和 Chromium](docs/usage_CN.md#渲染差异检测与源码反查) 后，还可以按秒取帧或比较两个时刻的画面。
+在浏览器中打开 `build/examples/pelican.svg`。只需要一份 SVG 时，可用 `python -m vela build examples/pelican.vela -o pelican.svg`。安装 [Playwright 和 Chromium](docs/usage_CN.md#渲染差异检测与源码反查) 后，还可以按秒取帧、比较两个时刻的画面，或在多个时刻核对新构建与示例的差异。
 
 ```bash
 python -m vela render examples/pelican.vela --time 1.5 -o frame.png
 python -m vela diff examples/pelican.vela --time 0 0.25 -o delta.png
+python -m vela diff examples/pelican.svg --against build/examples/pelican.svg --time 0 0.25 1.5 --report comparison.json
 ```
 
 [夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。运行 `python -m vela build examples/modules/main.vela -O1 --stats` 即可[增量构建](docs/usage_CN.md#增量构建) SVG 和 WAV。运行 `python -m vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage_CN.md#编译多文件项目)。

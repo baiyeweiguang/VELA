@@ -114,7 +114,7 @@ def command_parser():
         "check": "Validate a work or library and optionally trace execution",
         "build": "Build SVG and optional WAV in build/, or use -o for SVG only",
         "render": "Capture a PNG frame and trace a region to its source",
-        "diff": "Compare two frames or a frame and a reference PNG",
+        "diff": "Compare frames, a reference PNG or two SVGs with optional WAVs",
         "locate": "Trace a compiled SVG element to its VELA source",
         "export": "Export WAV, HTML or a set of media files",
         "fmt": "Format VELA source",
@@ -148,6 +148,8 @@ def command_parser():
         elif name == "check":
             p.add_argument("--steps", action="store_true", help="Write execution events as JSON Lines to stdout")
             p.add_argument("--snapshot-dir", type=Path, help="Save SVG snapshots during --steps")
+        elif name == "diff":
+            p.add_argument("-o", "--output", help="Difference PNG, or a directory of frame pairs and differences for two SVGs")
         else:
             p.add_argument("-o", "--output", required=name == "export")
         if name == "export":
@@ -219,11 +221,11 @@ def command_parser():
                 help="Trace pixels in this region without cropping the image",
             )
             p.add_argument(
-                "--probe", type=int, default=8, help="Maximum number of candidate shapes to hide one at a time (0 to 64)"
+                "--probe", type=int, help="Maximum source candidates to hide one at a time (0 to 64, default 8)"
             )
-            p.add_argument("--report", help="Save the source trace as JSON. Use - for stdout")
+            p.add_argument("--report", help="Save the comparison or source trace as JSON. Use - for stdout")
             if name == "diff":
-                p.add_argument("--against", type=Path, help="Compare one frame against a reference PNG of the same size")
+                p.add_argument("--against", type=Path, help="Compare one frame to a PNG, or two .svg files at every --time (JSON by default)")
                 p.add_argument(
                     "--threshold", type=int, default=0, help="Per-channel difference threshold for premultiplied RGBA (0 to 255)"
                 )
@@ -243,8 +245,23 @@ def arguments(argv):
         return args
     if any(not 0 <= t < TRACK_COUNT for t in getattr(args, "track", ())):
         cli.error(f"--track must be an integer from 0 to {TRACK_COUNT - 1}")
-    if args.command == "diff" and len(args.time) != (1 if args.against else 2):
-        cli.error("diff requires --time T1 T2 or --time T --against reference.png")
+    args.svg_pair = False
+    if args.command == "diff":
+        svg = Path(args.input).suffix.lower() == ".svg"
+        other_svg = args.against is not None and args.against.suffix.lower() == ".svg"
+        if svg != other_svg:
+            cli.error("To compare SVGs use diff left.svg --against right.svg --time T [T ...]")
+        args.svg_pair = svg
+        if svg:
+            if args.manifest or args.probe:
+                cli.error("--manifest and --probe require VELA source")
+            if args.output == "-" or (args.output and Path(args.output).suffix.lower() == ".png" and len(args.time) > 1):
+                cli.error("Use -o DIRECTORY for SVG pairs or -o FILE.png for a single time")
+            args.report = args.report or "-"
+        elif len(args.time) != (1 if args.against else 2):
+            cli.error("diff requires --time T1 T2 or --time T --against reference.png")
+    if args.command in ("render", "diff") and args.probe is None:
+        args.probe = 8
     if args.command == "check" and args.snapshot_dir and not args.steps:
         cli.error("--snapshot-dir requires --steps")
     args.project = False
@@ -268,6 +285,10 @@ def arguments(argv):
             cli.error(str(exc))
         outputs = [str(args.output) + ext for ext in (".svg", ".wav")]
         outputs.append(map_path(args.output, args.directory))
+    elif args.svg_pair:
+        from .tools.diff import frame_paths
+
+        outputs = [p for i in range(len(args.time)) for p in frame_paths(args.output, i).values()]
     elif args.command in ("render", "diff") and args.output is None:
         outputs = ["-"]
     elif args.command == "check" and args.steps:
@@ -287,14 +308,19 @@ def arguments(argv):
     if outputs.count("-") > 1:
         cli.error("Only one output can use stdout")
     destinations = [Path(d).resolve() for d in outputs if d and d != "-"]
-    if len(destinations) != len(set(destinations)) or any(
-        path in other.parents for path in destinations for other in destinations
-    ):
+    unique = set(destinations)
+    parents = {parent for path in destinations for parent in path.parents}
+    if len(destinations) != len(unique) or unique & parents:
         cli.error("Output paths conflict")
+    reserved = unique | parents
     for key in ("input", "against"):
         source = getattr(args, key, None)
-        if source and source != "-" and Path(source).resolve() in destinations:
-            cli.error("Input and output files must be distinct")
+        if source and source != "-":
+            inputs = [Path(source)]
+            if args.svg_pair:
+                inputs.append(Path(source).with_suffix(".wav"))
+            if any(p.resolve() in reserved for p in inputs):
+                cli.error("Input and output files must be distinct")
     args.destinations = destinations
     return args
 
@@ -501,6 +527,11 @@ def main(argv=None):
             check_destinations(args.destinations)
         if args.input != "-":
             filename = args.input
+        if args.svg_pair:
+            from .tools.diff import diff_files
+
+            diff_files(args)
+            return 0
         data = sys.stdin.buffer.read() if args.input == "-" else Path(filename).read_bytes()
         text = data.decode("utf-8")
         if args.command == "import-svg":

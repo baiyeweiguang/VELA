@@ -9,6 +9,7 @@ import os
 import struct
 import wave
 from array import array
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from io import BytesIO
 from pathlib import Path
@@ -136,27 +137,37 @@ def _wave(media, clip, other_bytes=0, store=None):
 
 
 def publish_files(files, details=None):
-    """Stage all files before replacing any. Report a partial rename explicitly."""
+    with staged_files() as stage:
+        for kind, (path, data) in files.items():
+            stage(kind, path, data, details[kind] if details is not None else None)
+
+
+@contextmanager
+def staged_files():
+    """Stage outputs incrementally before replacing any. Report a partial rename explicitly."""
     staged = {}
     written = {}
+
+    def stage(kind, path, data, details=None):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_dir():
+            raise IsADirectoryError(str(path))
+        with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            staged[kind] = Path(tmp.name), path, details or _details(path, data)
+            tmp.write(data)
+
     try:
-        for kind, (path, data) in files.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if path.is_dir():
-                raise IsADirectoryError(str(path))
-            with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-                staged[kind] = Path(tmp.name)
-                tmp.write(data)
-        for kind, (path, data) in files.items():
-            os.replace(staged[kind], path)
-            written[kind] = details[kind] if details is not None else _details(path, data)
+        yield stage
+        for kind, (tmp, path, details) in staged.items():
+            os.replace(tmp, path)
+            written[kind] = details
     except OSError as error:
         partial = ". Files already written: " + ", ".join(f["path"] for f in written.values()) if written else ""
         exc = VelaError(0, f"Export failed ({error}){partial}", "E_EXPORT_IO")
         exc.details["written"] = written
         raise exc from error
     finally:
-        for tmp in staged.values():
+        for tmp, _, _ in staged.values():
             tmp.unlink(missing_ok=True)
 
 

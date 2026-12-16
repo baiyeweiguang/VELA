@@ -93,7 +93,7 @@ Every build parses the source. It reuses functions, macros, loops, drawing fragm
 
 When only the SVG artwork inside a `plane` or UV-mapped `mesh` changes, the compiler can reuse the projection and attach the current artwork with its source locations. Changes to the geometry, UV coordinates or texture `viewBox` invalidate the projection. Artwork still counts toward execution budgets and undergoes the usual validation.
 
-For file inputs, `build FILE -o PATH` (including `-o -`), `render` and `diff` automatically read compatible results from the same entry’s existing `build` cache, including after `build --release`. They recheck sources, dependencies and options without creating or updating the cache. Missing or invalid entries are recomputed. Run from the same project root and check `incremental` in the manifest for reuse statistics.
+For VELA source files, `build FILE -o PATH` (including `-o -`), `render` and `diff` automatically read compatible results from the same entry’s existing `build` cache, including after `build --release`. They recheck sources, dependencies and options without creating or updating the cache. Missing or invalid entries are recomputed. Run from the same project root and check `incremental` in the manifest for reuse statistics.
 
 ### Editing imported modules
 
@@ -266,7 +266,7 @@ python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-Commands that accept an optional input file read stdin when it is omitted. Without `-o`, `import-svg`, `fmt`, `optimize`, `render` and `diff` write to stdout. Only one output can use stdout. Write the manifest to a file when stdout carries SVG, PNG, a report or the event stream from `check --steps`.
+Commands that accept an optional input file read stdin when it is omitted. `import-svg`, `fmt`, `optimize`, `render` and `diff` on VELA source write to stdout by default. For two SVG files, `diff` writes JSON to stdout unless you specify a report file. Only one output can use stdout. Write the manifest to a file when stdout carries SVG, PNG, a report or the event stream from `check --steps`.
 
 Each output file is replaced atomically. If a multi-file export fails, `written` lists completed files. A successful `check` emits no graphics. Duplicate IDs and unresolved local references produce warnings by default. `--strict-refs` makes them errors. See [IDs and local references](spec.md#32-ids-and-local-references).
 
@@ -355,12 +355,12 @@ python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comp
 
 `render` captures one frame at the requested time in seconds, default 0. Add `--region X Y W H` to trace a rectangle in output PNG pixels from the top left. Output retains the full canvas. Use width and height 1 to trace a pixel.
 
-`diff` compiles once and captures two times in one SVG document. Use it to check loop seams, occlusion changes and flicker. It premultiplies RGB by alpha and takes the largest absolute RGBA channel difference per pixel. Red and yellow mark differences strictly above `--threshold` (0–255, default 0). With a region, only differences inside it count and receive highlights.
+With a VELA source file, `diff` compiles once and captures two times in one SVG document. Use it to check loop seams, occlusion changes and flicker. It premultiplies RGB by alpha and takes the largest absolute RGBA channel difference per pixel. Red and yellow mark differences strictly above `--threshold` (0–255, default 0). With a region, only differences inside it count and receive highlights.
 
 With `--against frame.png`, provide one time. The reference must match output dimensions. Comparison uses pixels directly without resizing or alignment. Probing hides only current source primitives and leaves the reference fixed. Check `reference_sha256` to identify the reference.
 
 - Set `--width` or `--height` alone to derive the other from the aspect ratio. Defaults use unitless or px dimensions, then viewBox, then 300 × 150. Each dimension is 1–8192 with a total limit of 16,777,216 pixels.
-- `--report file.json` saves structured results. With `--report -`, specify a PNG file using `-o`. Without a report, a trace summary goes to stderr. With `--json-errors` only diagnostics go to stderr.
+- For VELA source, `--report file.json` saves structured results. With `--report -`, specify a PNG file using `-o`. Without a report, a trace summary goes to stderr. With `--json-errors` only diagnostics go to stderr.
 - `--probe N` hides up to N candidates individually and captures again. Default 8, range 0–64. Use 0 for a fast difference image. Intersection, stroke and candidate bounds narrow the search. Filters, masks, instances, blending and multiple occluders can affect ranking. Contributions can overlap.
 - A fresh Chromium page seeks SMIL and CSS animations. Document scripts and external resources are disabled. Inline styles and data images and fonts are allowed. Verify scripts, external links and interactive events separately. Tracing requires structured VELA input and cannot use whole-document `!raw-svg`. Browser, font and rounding differences can affect pixels.
 
@@ -379,6 +379,27 @@ With `--against frame.png`, provide one time. The reference must match output di
 | `resolved_pixels` | Original differing pixels brought within threshold by hiding the candidate. This measures that intervention only. |
 
 For example, hiding an opaque red rectangle over another identical one changes no pixels. `affected_pixels` measures the effect of hiding the element. It cannot establish how much of the element is visible.
+
+### Compare two SVG files
+
+Check a release against a development build at each beat and at the end of the animation.
+
+```bash
+python -m vela build examples/beats.vela
+python -m vela build examples/beats.vela --release
+python -m vela diff build/examples/beats.svg --against release/examples/beats.svg --time 0 0.5 1.2 2 -o frames --report comparison.json
+```
+
+Both inputs must be `.svg` files. One Chromium session loads each document once and seeks both to every requested time in seconds, preserving order and duplicates. Both output sizes must match. Set `--width` and `--height` together to choose a common canvas. This mode needs no source files and does not use `--probe` or `--manifest`.
+
+By default the command writes only JSON to stdout. Use `--report` to save it to a file. Add `-o frames` to save each pair and its difference image as `000000-left.png`, `000000-right.png`, `000000-diff.png` and so on. For one time, `-o delta.png` saves just the difference image.
+
+| JSON field | What to check |
+| --- | --- |
+| `visual.frames` | Each entry reports `time`, the two `actual_times`, `changed_pixels`, `bbox` and `max_delta`. The same `--region` and `--threshold` rules apply. `visual.changed_frames` counts pairs with differences. `visual.samples_equal` covers only the sampled times and region. |
+| `svg.bytes_equal`, `svg.changes` | Check file identity separately from playback. Changes include `object_id` when available and values before and after in `attributes`. Matching favors IDs and falls back to approximate structural matches. Check `svg.truncated` for omissions. |
+| `svg.changes[].animation` | For SMIL, use `before` and `after` to pick more samples from known `begin`, `end` and first-cycle `key_times` in seconds. For two `values` lists of equal length, `changed_keys` pairs changed values by index and gives their times when known. |
+| `audio.status` | The command looks for a same-stem `.wav` beside each SVG and compares the format and full integer PCM stream, ignoring container metadata. Results are `equal`, `different`, `missing` (one file absent), `absent` (both absent) or `error`. In the last two cases `audio.equal` is null. When available, `audio.first_different_frame` is a zero-based sample frame. |
 
 ## Reproducible randomness
 
@@ -417,7 +438,7 @@ To select the sequence in source, put `!seed 42;` before sampling. It restarts t
 
 For multi-file programs `syntax` follows linking. Each initialized library file emits a `module` event. Built-in libraries emit none. Node origins, sound events, call stacks and render reports use file-local `file`, `line`, `column` and `offset`. Diagnostic `imports` follows the chain from the entry that first loaded that file.
 
-Use `--manifest FILE` with `check`, `build`, `render`, `diff` or `export` to write a JSON manifest. Use `--manifest -` when stdout is free.
+When compiling VELA source, use `--manifest FILE` with `check`, `build`, `render`, `diff` or `export` to write a JSON manifest. Use `--manifest -` when stdout is free.
 
 | Field | Meaning |
 | --- | --- |

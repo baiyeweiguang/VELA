@@ -93,7 +93,7 @@ python -m vela clean
 
 只改 `plane` 或带 UV 贴图的 `mesh` 内部的 SVG 图形时，编译器可以复用投影，重新挂载本次的图形及其源码位置。改变几何、UV 坐标或贴图的 `viewBox` 会使投影缓存失效。贴图内容仍计入执行预算并接受正常校验。
 
-从文件读取入口时，`build FILE -o PATH`（含 `-o -`）、`render` 和 `diff` 会自动读取该入口已有的 `build` 缓存，复用兼容的结果。这也适用于 `build --release` 建立的缓存。这三个命令重新检查源码、依赖和选项，遇到缺失或失效的条目就重新计算，不创建或更新缓存。请在同一工程根目录运行，在清单的 `incremental` 中查看复用统计。
+从 VELA 源文件读取入口时，`build FILE -o PATH`（含 `-o -`）、`render` 和 `diff` 会自动读取该入口已有的 `build` 缓存，复用兼容的结果。这也适用于 `build --release` 建立的缓存。这三个命令重新检查源码、依赖和选项，遇到缺失或失效的条目就重新计算，不创建或更新缓存。请在同一工程根目录运行，在清单的 `incremental` 中查看复用统计。
 
 ### 修改导入的模块
 
@@ -266,7 +266,7 @@ python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-输入文件可选的命令在省略文件名时从标准输入读取。`import-svg`、`fmt`、`optimize`、`render`、`diff` 省略 `-o` 时写标准输出。标准输出一次只能用于一项结果。若已用于 SVG、PNG、报告或 `check --steps` 事件流，请将清单写到文件。
+输入文件可选的命令在省略文件名时从标准输入读取。`import-svg`、`fmt`、`optimize`、`render` 和以 VELA 源码为输入的 `diff` 省略 `-o` 时写标准输出。比较两份 SVG 时，`diff` 在未指定报告文件时将 JSON 写到标准输出。标准输出一次只能用于一项结果。若已用于 SVG、PNG、报告或 `check --steps` 事件流，请将清单写到文件。
 
 文件输出逐个原子替换。多文件导出中途失败时，`written` 列出已写入的文件。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec_CN.md#32-id-与本地引用)。
 
@@ -355,12 +355,12 @@ python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comp
 
 `render` 在指定秒数截取一帧，默认为 0。加 `--region X Y W H` 可反查矩形区域，坐标使用输出 PNG 像素，左上角为原点，输出保留完整画布。反查单个像素时把宽高设为 1。
 
-`diff` 只编译一次，在同一个 SVG 文档的两个时刻截图。适合检查循环接缝、前后景切换和短暂的闪烁。两张图先把 RGB 乘以透明度，再计算每个像素的 R、G、B、A 四个通道中最大的绝对差。严格大于 `--threshold` 的像素以红黄标出，阈值可取 0 至 255，默认 0。指定区域时仅统计和高亮区域内的差异。
+输入 VELA 源码时，`diff` 只编译一次，在同一个 SVG 文档的两个时刻截图。适合检查循环接缝、前后景切换和短暂的闪烁。两张图先把 RGB 乘以透明度，再计算每个像素的 R、G、B、A 四个通道中最大的绝对差。严格大于 `--threshold` 的像素以红黄标出，阈值可取 0 至 255，默认 0。指定区域时仅统计和高亮区域内的差异。
 
 使用 `--against frame.png` 时只给一个时间点。参考 PNG 必须与输出宽高一致，逐像素比较时不缩放、不对齐。反查只隐藏当前源文件的图元，保持参考图不变。报告中的 `reference_sha256` 可用来确认对照文件。
 
 - `--width` 和 `--height` 可单独设置，另一边按画布比例计算。默认优先用无单位或 px 宽高，其次用 viewBox 尺寸，最后用 300 × 150。宽高范围为 1 至 8192，总像素数最多 16,777,216。
-- `--report file.json` 保存结构化结果。用 `--report -` 写标准输出时须用 `-o` 指定 PNG 文件。省略报告时，反查结果摘要写入标准错误。`--json-errors` 仅在标准错误中输出诊断。
+- 输入 VELA 源码时，`--report file.json` 保存结构化结果。用 `--report -` 写标准输出时须用 `-o` 指定 PNG 文件。省略报告时，反查结果摘要写入标准错误。`--json-errors` 仅在标准错误中输出诊断。
 - `--probe N` 最多逐个隐藏 N 个候选图元并重新截图。默认 8，范围 0 至 64。设为 0 可以快速查看差异图。相交区域、笔画和候选框用于筛选，滤镜、蒙版、实例、混合及复合遮挡都可能影响排名。多个图元的贡献可重叠。
 - 渲染器在新建的 Chromium 页面中定位 SMIL 和 CSS 动画，禁用文档脚本与外部资源，允许内嵌样式和 data 图片及字体。依赖脚本、外链或用户事件的播放效果需单独验证。使用结构化 VELA 输入，整文 `!raw-svg` 无法反查。浏览器、字体及取整精度可能影响像素比较。
 
@@ -379,6 +379,27 @@ python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comp
 | `resolved_pixels` | 隐藏后两帧差值回到阈值以内的原差异像素数。该值只衡量此次干预的效果 |
 
 例如，两个相同的不透明红色矩形完全重叠时，隐藏上层不会改变任何像素。`affected_pixels` 衡量隐藏元素产生的变化，无法据此推断可见比例。
+
+### 比较两份 SVG
+
+以《三次节拍》为例，在每次节拍和动画结束时核对开发版和发布版。
+
+```bash
+python -m vela build examples/beats.vela
+python -m vela build examples/beats.vela --release
+python -m vela diff build/examples/beats.svg --against release/examples/beats.svg --time 0 0.5 1.2 2 -o frames --report comparison.json
+```
+
+两个输入都应是 `.svg` 文件。Chromium 启动一次，每份 SVG 只加载一次，按 `--time` 中给出的秒数逐对取帧，保留顺序和重复时刻。两侧输出宽高必须一致，可同时指定 `--width` 和 `--height` 设置共同画布。此模式无需源码，`--probe` 和 `--manifest` 仅用于源码模式。
+
+默认只将 JSON 写到标准输出，可用 `--report` 保存到文件。加 `-o frames` 可逐对保存两张原图和差异图，依次命名为 `000000-left.png`、`000000-right.png`、`000000-diff.png` 等。只比较一个时刻时，可用 `-o delta.png` 仅保存差异图。
+
+| JSON 字段 | 读法 |
+| --- | --- |
+| `visual.frames` | 每对画面给出 `time`、两侧的 `actual_times`、`changed_pixels`、`bbox` 和 `max_delta`。沿用上面的 `--region` 和 `--threshold` 规则。`visual.changed_frames` 是有差异的画面对数，`visual.samples_equal` 只适用于采样时刻和选定区域。 |
+| `svg.bytes_equal`、`svg.changes` | 文件字节是否相同与播放效果分开判断。变更记录给出可用的 `object_id`，`attributes` 列出修改前后的属性值。优先按 ID 匹配，其余按结构近似匹配。`svg.truncated` 表示报告有省略。 |
+| `svg.changes[].animation` | 对 SMIL 动画，可根据 `before` 和 `after` 中可推算的 `begin`、`end` 和首周期 `key_times` 选择更多复核时刻，单位为秒。两侧 `values` 列表等长时，`changed_keys` 按下标列出变化的值和可推算的对应时刻。 |
+| `audio.status` | 自动查找每份 SVG 旁的同名 `.wav`，比较格式和整段整数 PCM，忽略容器元数据。结果为 `equal`、`different`、`missing`（缺一份）、`absent`（两份都缺）或 `error`。后两种情况下 `audio.equal` 为 null。能定位时，`audio.first_different_frame` 给出首个不同采样帧的下标，从 0 开始。 |
 
 ## 随机生成与复现
 
@@ -417,7 +438,7 @@ python -m vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 
 多文件编译中，`syntax` 在完成链接后发出。每个库文件初始化后发出一次 `module` 事件，内置标准库不产生此事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
 
-`check`、`build`、`render`、`diff` 和 `export` 可用 `--manifest 文件名` 保存 JSON 清单。标准输出空闲时可用 `--manifest -`。
+编译 VELA 源码时，`check`、`build`、`render`、`diff` 和 `export` 可用 `--manifest 文件名` 保存 JSON 清单。标准输出空闲时可用 `--manifest -`。
 
 | 字段 | 含义 |
 | --- | --- |
