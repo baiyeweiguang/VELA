@@ -58,6 +58,7 @@ class SpaceHeaderTests(unittest.TestCase):
         )
 
     def test_header_scope_and_field_evaluation_order(self):
+        self.equivalent('eye="2 2 9" ...({eye:[1,2,7]})', '!camera 1 2 7;')
         self.equivalent(
             'fx=$(++n) eye=$([1,++n,12]) fy=$(++n)',
             '!camera 1 12 12; !intrinsic 11 13;',
@@ -67,7 +68,6 @@ class SpaceHeaderTests(unittest.TestCase):
     def test_invalid_field_and_duplicate_group(self):
         for field, body, code in (
             ('1', '', 'E_3D'), ('unknown=1', '', 'E_3D'),
-            ('eye="2 2 9" ...({eye:[1,2,7]})', '', 'E_DUP_ATTR'),
             ('eye="2 2 9"', '!camera 1 2 7;', 'E_3D'),
             ('fx=220', '!intrinsic;', 'E_3D'),
             ('ambient=.2', '', 'E_3D'),

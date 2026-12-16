@@ -73,7 +73,9 @@ def element(
     if root and (uri, local) != (SVG, "svg"):
         raise tag.error("根元素必须是 SVG 命名空间中的 svg", "E_XML")
     signature = SIGNATURES.get(local) if uri == SVG else None
-    seen = set()
+    # Named fields retain their first slot, like properties in an object spread.
+    # Positional slots are reserved, and different prefixes cannot alias a slot.
+    slots = {}
     if args:
         if not signature:
             raise args[0].error(f"{tag.value} 不支持位置参数，请使用具名属性")
@@ -83,7 +85,7 @@ def element(
                 f" ({' '.join(signature)})，实际收到 {len(args)} 个"
             )
         for name, arg in zip(signature, args):
-            seen.add(("", name))
+            slots[("", name)] = None
             attrs.append(Attribute(name, arg.value, arg.offset))
 
     for key, value in named:
@@ -91,9 +93,15 @@ def element(
             namespace = XMLNS
         else:
             expanded = expand(scope, key, attribute=True)
-            if expanded in seen:
-                raise key.error(f"属性 {key.value} 重复或与位置参数冲突", "E_DUP_ATTR")
-            seen.add(expanded)
             namespace = expanded[0]
+            if expanded in slots:
+                index = slots[expanded]
+                if index is None:
+                    raise key.error(f"属性 {key.value} 与位置参数冲突", "E_DUP_ATTR")
+                if attrs[index].name != key.value:
+                    raise key.error(f"属性 {key.value} 与 {attrs[index].name} 指向同一 XML 属性", "E_DUP_ATTR")
+                attrs[index] = Attribute(key.value, value.value, key.offset, namespace)
+                continue
+            slots[expanded] = len(attrs)
         attrs.append(Attribute(key.value, value.value, key.offset, namespace))
     return Element(tag.value, uri, attrs, tag.offset), scope

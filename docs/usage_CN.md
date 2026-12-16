@@ -262,7 +262,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_IMPORT_CYCLE` | 依赖图中出现循环 |
 | `E_NAME`、`E_UNINITIALIZED`、`E_TYPE` | 绑定、初始化、数据类型 |
 | `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
-| `E_SVG_VALUE`、`E_DUP_ATTR` | 插入值和重复属性 |
+| `E_SVG_VALUE`、`E_DUP_ATTR` | SVG 值无效、位置参数冲突或 XML 属性名冲突 |
 | `E_SVG_PATH`、`E_SVG_ANIMATION` | 路径数据、动画值及插值约束 |
 | `E_TIMELINE` | 时间轴位置、参数及采样方式 |
 | `E_SOUND_SYNTAX`、`E_AUDIO_CONTEXT` | 声音参数或声明位置 |

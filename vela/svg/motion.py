@@ -65,8 +65,7 @@ def visual_clock(marks):
 def timeline(vm, fields, env):
     samples = 48
     times = None
-    defaults = []
-    seen = set()
+    defaults = {}
     marked = False
     for key, value, at in vm.fields(fields, env):
         if key is None:
@@ -74,7 +73,7 @@ def timeline(vm, fields, env):
                 raise VelaError(at, "!timeline 只接受一组时间标记", "E_TIMELINE")
             begin, dur, times = visual_clock(time_marks(vm, value, at, "E_TIMELINE"))
             for name, text in (("begin", begin), ("dur", dur)):
-                defaults.append(Attribute(name, vm.svg_value(text, at).value, at))
+                defaults[name] = Attribute(name, vm.svg_value(text, at).value, at)
             marked = True
             continue
         if key.value not in TIMING | {"samples", "keyTimes"}:
@@ -82,9 +81,6 @@ def timeline(vm, fields, env):
         name = key.value
         if marked and name in ("begin", "dur", "samples", "keyTimes"):
             raise VelaError(at, f"时间标记不能与 {name} 同用", "E_TIMELINE")
-        if name in seen:
-            raise VelaError(at, f"!timeline 重复参数 {name}", "E_DUP_ATTR")
-        seen.add(name)
         if name == "keyTimes":
             times = key_times(vm, value, at)
             continue
@@ -96,8 +92,8 @@ def timeline(vm, fields, env):
             continue
         attr = Attribute(name, s, at)
         timing_attribute(attr, "E_TIMELINE")
-        defaults.append(attr)
-    return Timeline(len(times) - 1 if times else samples, tuple(defaults), times)
+        defaults[name] = attr
+    return Timeline(len(times) - 1 if times else samples, tuple(defaults.values()), times)
 
 
 def sampled(vm, node, fn, at, clock):
@@ -148,12 +144,16 @@ def sampled(vm, node, fn, at, clock):
 def make_element(vm, tag, fields, env, sink):
     local = tag.value.split(":")[-1]
     args, named = [], []
-    typed = False
-    callback = transform_fn = motion = kernel_shape = None
+    # Only surviving typed fields can require validation or deferred sampling.
+    typed = {}
+    motion = None
     for key, value, at in vm.fields(fields, env):
+        if typed and key is not None:
+            typed.pop(key.value, None)
         if isinstance(value, (list, Matrix)) or vm.is_callable(value):
             signature = SIGNATURES.get(local, ())
             name = key.value if key else signature[len(args)] if len(args) < len(signature) else ""
+            typed[name] = None
             if (
                 local in ANIMATIONS
                 and name in SEQUENCES
@@ -162,28 +162,22 @@ def make_element(vm, tag, fields, env, sink):
                 if isinstance(value, list):
                     value = sequence(vm, name, value, len(value), at)
                 elif name == "values" and vm.is_callable(value):
-                    if not sink.timeline:
-                        raise VelaError(at, "函数形式的 values 需要 !timeline", "E_TIMELINE")
-                    callback = value, at
+                    typed[name] = value, at
                     value = ""
-                typed = True
             elif isinstance(value, list):
                 data = array_value(vm, local, name, value, at)
                 if data is not None:
                     if name == "kernelMatrix" and isinstance(value[0], list):
-                        kernel_shape = len(value[0]), len(value)
-                    value, typed = data, True
+                        typed[name] = len(value[0]), len(value)
+                    value = data
             elif name in TRANSFORM_FIELDS and isinstance(value, Matrix):
                 try:
                     value = matrix2d(value).svg()
                 except ValueError as exc:
                     raise VelaError(at, str(exc), "E_SVG_VALUE") from None
-                typed = True
             elif name == "transform" and vm.is_callable(value):
-                if not sink.timeline:
-                    raise VelaError(at, "函数形式的 transform 需要 !timeline", "E_TIMELINE")
-                transform_fn = value, at
-                value, typed = "", True
+                typed[name] = value, at
+                value = ""
         token = vm.svg_value(value, at)
         if key is None:
             args.append(token)
@@ -197,13 +191,17 @@ def make_element(vm, tag, fields, env, sink):
     if sink.timeline and (local in ANIMATIONS or local == "set"):
         names = {a.name for a in node.attributes}
         node.attributes.extend(a for a in sink.timeline.defaults if a.name not in names)
-    if callback:
+    if callback := typed.get("values"):
+        if not sink.timeline:
+            raise VelaError(callback[1], "函数形式的 values 需要 !timeline", "E_TIMELINE")
         for i, a in enumerate(node.attributes):
             if a.name == "values":
                 node.attributes[i] = sampled(vm, node, *callback, sink.timeline)
                 break
-    if transform_fn:
+    if transform_fn := typed.get("transform"):
         fn, at = transform_fn
+        if not sink.timeline:
+            raise VelaError(at, "函数形式的 transform 需要 !timeline", "E_TIMELINE")
         frames, children, tracks = sample_transform(vm, fn, at, sink.timeline, node)
         motion = sink.timeline, frames, tracks
         for i, attr in enumerate(node.attributes):
@@ -215,5 +213,5 @@ def make_element(vm, tag, fields, env, sink):
             validate(vm, child, parent=node)
         node.children.extend(children)
     if typed or vm.strict_svg:
-        validate(vm, node, kernel_shape=kernel_shape, parent=sink.parent)
+        validate(vm, node, kernel_shape=typed.get("kernelMatrix"), parent=sink.parent)
     return node, scope, motion

@@ -83,10 +83,10 @@ def _parameters(vm, stmt, env, timeline):
                     exc.details.update(parameter="duration", sample_rate=vm.audio_options.sample_rate)
                     raise
             positional.append((value, at))
-        elif key.value == "begin" and begin is None:
+        elif key.value == "begin":
             begin = (value, at)
         else:
-            exc = key.error("!sound 只接受一个具名参数 begin", "E_SOUND_SYNTAX")
+            exc = key.error("!sound 只接受具名参数 begin", "E_SOUND_SYNTAX")
             exc.details["parameter"] = key.value
             raise exc
     if len(positional) not in (2, 3):

@@ -136,6 +136,25 @@ class TimelineTests(unittest.TestCase):
             reports.append(d)
         self.assertEqual(reports[0], reports[-1])
 
+    def test_only_winning_fields_are_sampled(self):
+        body = """
+          let calls=0;
+          const old=t=>{calls++; return t;};
+          !timeline dur=1s samples=1 ...({samples:2,dur:"2s"}) {
+            g ...({transform:old}) transform="translate(3)" {
+              animate opacity values=$old values="0;1";
+              animate x values=$old ...({values:t=>2*t});
+            }
+          }
+          g data-calls=$calls;
+        """
+        for backend in BACKENDS:
+            root = xml(body, backend=backend, strict_svg=True)
+            self.assertEqual(root[0].get("transform"), "translate(3)")
+            self.assertEqual([a.get("values") for a in root[0]], ["0;1", "0;1;2"])
+            self.assertEqual(root[0][1].get("dur"), "2s")
+            self.assertEqual(root[1].get("data-calls"), "0")
+
     def test_disallowed_sequences_and_clocks(self):
         for body in (
             "path $([1,2]);",
@@ -149,7 +168,6 @@ class TimelineTests(unittest.TestCase):
             "animateTransform transform translate values=$([[1,2],[1,2,3]]);",
             "!timeline samples=0 {}",
             "!timeline samples=2049 {}",
-            "!timeline samples=1 samples=2 {}",
             "!timeline dur=-2s {}",
             "!timeline src=1 {}",
             "!space3d { !timeline dur=1s {} }",

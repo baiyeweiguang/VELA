@@ -207,6 +207,16 @@ class SpaceTests(unittest.TestCase):
         with self.assertRaisesRegex(VelaError, "缺少必填字段 y2 z2"):
             compile_svg(space("line 0 0 0 x2=1;"))
 
+    def test_named_overrides(self):
+        source = space(
+            'line 0 0 0 1 1 1 ...({stroke:"red"}) stroke=blue;',
+            '!camera eye="2 2 9" eye="1 2 7";',
+        )
+        self.assertEqual(
+            compile_svg(source),
+            compile_svg(space('line 0 0 0 1 1 1 stroke=blue;', '!camera 1 2 7;')),
+        )
+
     def test_execution_order_and_isolation(self):
         src = document("""
         macro view(i) {

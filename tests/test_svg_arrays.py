@@ -54,6 +54,7 @@ class SvgArrayTests(unittest.TestCase):
           feConvolveMatrix kernelMatrix=$kernel order="3 2";
           feConvolveMatrix order=$([3,2]) kernelMatrix=$(kernel.flat());
           feConvolveMatrix kernelMatrix=$([[0,1,0],[1,2,1],[0,1,0]]);
+          feConvolveMatrix kernelMatrix=$kernel order=1 kernelMatrix=1;
         }"""
         for backend in BACKENDS:
             group = xml(body, backend=backend, strict_svg=True)[0]
@@ -64,6 +65,7 @@ class SvgArrayTests(unittest.TestCase):
             self.assertEqual(group[5].get("kernelMatrix"), "1 2 3 4 5 6")
             self.assertEqual(group[5].attrib, group[6].attrib)
             self.assertEqual(group[7].get("kernelMatrix"), "0 1 0 1 2 1 0 1 0")
+            self.assertEqual(group[8].get("kernelMatrix"), "1")
 
     def test_invalid_arrays_fail_without_strict(self):
         for body in (

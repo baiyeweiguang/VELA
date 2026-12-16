@@ -262,7 +262,7 @@ Diagnostics include a code, file, line, column, snippet and any available call c
 | `E_IMPORT_CYCLE` | Dependency cycle |
 | `E_NAME`, `E_UNINITIALIZED`, `E_TYPE` | Binding, initialization or type |
 | `E_CONTROL_FLOW`, `E_MACRO_CONTEXT` | Jump scope, macro placement or return value |
-| `E_SVG_VALUE`, `E_DUP_ATTR` | Inserted value or duplicate attribute |
+| `E_SVG_VALUE`, `E_DUP_ATTR` | Invalid SVG value, positional conflict or colliding XML names |
 | `E_SVG_PATH`, `E_SVG_ANIMATION` | Path data, animation values or interpolation constraints |
 | `E_TIMELINE` | Timeline placement, arguments or sampling |
 | `E_SOUND_SYNTAX`, `E_AUDIO_CONTEXT` | Sound arguments or declaration context |

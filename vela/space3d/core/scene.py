@@ -263,8 +263,6 @@ class Scene:
                 raise key.error(f"!space3d 不支持属性 {key.value}", "E_3D")
             _, attrs = groups.setdefault(group, (key.offset, {}))
             name = {"orbit": "angle", "light": "direction"}.get(key.value, key.value)
-            if name in attrs:
-                raise key.error(f"重复属性 {key.value}", "E_DUP_ATTR")
             if name == "keyTimes":
                 from ...svg.motion import key_times
 
@@ -528,8 +526,6 @@ class SpaceContext:
         for key, value, pos in vm.fields(fields, env):
             if key is None:
                 args.append(value)
-            elif key.value in attrs:
-                raise key.error(f"重复属性 {key.value}", "E_DUP_ATTR")
             else:
                 if kind == "!orbit" and key.value == "keyTimes":
                     from ...svg.motion import key_times

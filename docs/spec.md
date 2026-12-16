@@ -66,7 +66,7 @@ Optional positional arguments follow the tag, then named attributes and spreads 
 
 Headers evaluate left to right. Except for function sampling in section 2.5, the compiler fixes each attribute string as it encounters the field. It then resolves names under section 3 and expands positional fields. Later mutations cannot change emitted attributes. Unspecified graphic attributes remain absent.
 
-Positional arguments, explicit attributes and spreads together must yield unique names. Override in the object first, then spread once, as in `circle 20 20 8 ...({...pen,stroke:"blue"});`.
+Within an element or directive header, named fields and spreads follow JavaScript object spread order. The last value for each exact name wins. For example, `g ...lineArt stroke-width=2.2;` overrides the width without changing `lineArt`. Each field expression runs once. The SVG contains one attribute at its first position, and only the final callback for a field is sampled. Positional fields and namespace declarations cannot be overridden. Different prefixes resolving to the same XML attribute still conflict.
 
 ### 2.3 Text, escaping and special nodes
 
