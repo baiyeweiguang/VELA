@@ -321,6 +321,8 @@ python -m vela locate filter.svg --id shadow
 - 追加 `--path 2 1` 选择 `children[2].children[1]`，仅计算元素节点。上例选中第二个 `feMergeNode`。
 - 查询以编译时的树为准。脚本修改 DOM 后，编号或路径可能失效。运行时新增节点和整文 `!raw-svg` 没有元素级来源映射。
 
+已知播放时刻和像素坐标时，也可以用 [`inspect_frames`](#检查编译产物) 反查候选图元的源码位置。
+
 当元素能关联到源码图元时，`locate` 会返回以下信息。元素和实例编号仅对本次构建有效。
 
 | 字段 | 含义 |
@@ -534,10 +536,15 @@ from vela.preview import inspect_frames
 
 vm = Compiler(Path("examples/smil.vela").read_text(encoding="utf-8"))
 svg = vm.compile(svg_only=True)
-png, trace = inspect_frames(vm, svg, [0.5], region=(24, 24, 56, 32))
+png, trace = inspect_frames(vm, svg, [0.5], region=(52, 40, 1, 1))
+for node in trace["nodes"]:
+    if node["affected_pixels"]:
+        print(node["name"], node["line"], node["calls"])
 ```
 
-`inspect_frames` 使用同一编译器实例生成的 SVG 字节。这里截取第 0.5 秒的完整 PNG，按左上角像素坐标 `(x, y, 宽, 高)` 在 `trace["nodes"]` 中列出候选图元。传入两个秒数可比较两个时刻。比较两份 SVG 字节时用 `vela.preview.compare_frames(left, right, [0, 0.5], size=(360, 220))`。两种方式都禁用文档脚本和外部资源，像素比较只覆盖采样时刻和指定区域。
+`inspect_frames` 使用同一编译器实例生成的 SVG 字节，返回完整画面的 PNG。`region` 以左上角为原点，单位为像素，格式为 `(x, y, 宽, 高)`。第 0.5 秒时，蓝色矩形半透明。隐藏它或背景都会改变 `(52, 40)` 处的像素，因此两者的 `affected_pixels` 都是 1。
+
+传入两个秒数可比较两个时刻。比较两份 SVG 字节时用 `vela.preview.compare_frames(left, right, [0, 0.5], size=(360, 220))`。两种方式都禁用文档脚本和外部资源，像素比较只覆盖采样时刻和指定区域。
 
 ## 测试与复现
 

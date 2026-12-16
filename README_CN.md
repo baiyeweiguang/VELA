@@ -140,11 +140,13 @@ python -m vela check examples/pelican.vela --strict-refs --strict-svg
 python -m vela build examples/pelican.vela
 ```
 
-在浏览器中打开 `build/examples/pelican.svg` [检查动画](docs/usage_CN.md#检查编译产物)。要找到鹈鹕翅膀的轮廓定义，可以[用 SVG 元素的 ID 反查源码](docs/usage_CN.md#svg-元素反查)。
+在浏览器中打开 `build/examples/pelican.svg` 检查动画。要找到鹈鹕翅膀的轮廓定义，可以[用 SVG 元素的 ID 反查源码](docs/usage_CN.md#svg-元素反查)。
 
 ```bash
 python -m vela locate build/examples/pelican.svg --id wing
 ```
+
+如果已知播放时刻和像素坐标，Python 的可选接口 [`inspect_frames`](docs/usage_CN.md#检查编译产物) 可以帮你找出影响该像素的图元。
 
 只需要一份 SVG 时，可用 `python -m vela build examples/pelican.vela -o pelican.svg`。
 

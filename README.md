@@ -140,11 +140,13 @@ python -m vela check examples/pelican.vela --strict-refs --strict-svg
 python -m vela build examples/pelican.vela
 ```
 
-Open `build/examples/pelican.svg` in a browser to [check the animation](docs/usage.md#checking-compiled-output). To find where the wing shape is defined, [trace its SVG ID](docs/usage.md#svg-element-lookup) back to the source.
+Open `build/examples/pelican.svg` in a browser to check the animation. To find where the wing shape is defined, [trace its SVG ID](docs/usage.md#svg-element-lookup) back to the source.
 
 ```bash
 python -m vela locate build/examples/pelican.svg --id wing
 ```
+
+If you know the time and pixel coordinates, Python's optional [`inspect_frames`](docs/usage.md#checking-compiled-output) can help identify which shapes affect that pixel.
 
 For just the SVG, use `python -m vela build examples/pelican.vela -o pelican.svg`.
 

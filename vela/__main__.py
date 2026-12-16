@@ -127,6 +127,11 @@ def command_parser():
             continue
         p.add_argument("--json-errors", action="store_true")
         if name == "locate":
+            p.epilog = (
+                "Given VELA source, a playback time and pixel coordinates, the optional Python function "
+                "vela.preview.inspect_frames can trace candidate shapes in Chromium. "
+                "See docs/usage.md#checking-compiled-output."
+            )
             p.add_argument("input", metavar="SVG")
             p.add_argument("--manifest", type=Path, help="Use this manifest instead of the project map or adjacent .json")
             anchor = p.add_mutually_exclusive_group()

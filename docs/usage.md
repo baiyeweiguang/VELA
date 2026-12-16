@@ -321,6 +321,8 @@ Run `locate` from the project root. For project builds under `build/` or `releas
 - Append `--path 2 1` to select `children[2].children[1]`. Only elements count. In the example this selects the second `feMergeNode`.
 - Use the tree as compiled. Scripts can invalidate indices and paths by editing the DOM. Runtime-created nodes and whole-document `!raw-svg` have no element mapping.
 
+With a playback time and pixel coordinates, [`inspect_frames`](#checking-compiled-output) can also trace candidate shapes back to the source.
+
 When the manifest links an element to an authored primitive, `locate` includes the following details. Element and instance numbers apply only to this build.
 
 | Field | Meaning |
@@ -534,10 +536,15 @@ from vela.preview import inspect_frames
 
 vm = Compiler(Path("examples/smil.vela").read_text(encoding="utf-8"))
 svg = vm.compile(svg_only=True)
-png, trace = inspect_frames(vm, svg, [0.5], region=(24, 24, 56, 32))
+png, trace = inspect_frames(vm, svg, [0.5], region=(52, 40, 1, 1))
+for node in trace["nodes"]:
+    if node["affected_pixels"]:
+        print(node["name"], node["line"], node["calls"])
 ```
 
-`inspect_frames` takes SVG bytes from the same compiler instance. Here it returns a full PNG at 0.5 seconds and lists candidate primitives in `trace["nodes"]` for the region `(x, y, width, height)` in pixels from the top left. Pass two times to compare two frames. To compare two SVG byte strings, use `vela.preview.compare_frames(left, right, [0, 0.5], size=(360, 220))`. Both functions disable document scripts and external resources. Pixel comparisons cover only the sampled times and region.
+`inspect_frames` takes SVG bytes from the same compiler instance and returns a full PNG. The region is `(x, y, width, height)` in pixels from the top left. Here the blue rectangle is translucent at 0.5 seconds. Hiding either the rectangle or the background changes the pixel at `(52, 40)`, so both have `affected_pixels=1`.
+
+Pass two times to compare two frames. To compare two SVG byte strings, use `vela.preview.compare_frames(left, right, [0, 0.5], size=(360, 220))`. Both functions disable document scripts and external resources. Pixel comparisons cover only the sampled times and region.
 
 ## Testing and reproduction
 
