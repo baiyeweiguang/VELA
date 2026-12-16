@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from xml.parsers import expat
 
 from ..common.errors import VelaError
 from ..common.sources import Source
+from ..syntax.lexer import XML_NAME
 
 
 def _checked(file, digest):
@@ -20,7 +22,29 @@ def _checked(file, digest):
     return data
 
 
-def _element(svg, origins, element_id, index, path):
+def _portable_names(svg):
+    # Expat's XML name tables predate XML 1.0 Fifth Edition. Structured VELA
+    # output escapes < and > in values. Skip quoted values, comments and CDATA
+    # and touch only the target of each PI. Expat still validates the document.
+    names = re.compile(rf'''"[^"]*"|'[^']*'|({XML_NAME.pattern})''')
+
+    def encode(match):
+        name = match[1]
+        # Reserve the leading underscore so a literal name cannot alias an escape.
+        if name is None or (name.isascii() and not name.startswith("_")):
+            return match[0]
+        return "_" + name.encode().hex()
+
+    def tag(match):
+        text = match[0]
+        if text.startswith("<!"):
+            return text
+        return names.sub(encode, text, count=1 if text.startswith("<?") else 0)
+
+    return re.sub(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<[^<>]*>", tag, svg.decode(), flags=re.S)
+
+
+def _element(svg, origins, element_id, index, path, *, portable=False):
     # The manifest includes text, CDATA, comments and PIs. Only start tags count
     # towards DOM children and the element indices used by preview.SourceMap.
     elements = enumerate(o for o in origins if not o["name"].startswith("!"))
@@ -33,6 +57,8 @@ def _element(svg, origins, element_id, index, path):
 
     def start(name, attrs):
         nonlocal target, result
+        if portable and name.startswith("_"):
+            name = bytes.fromhex(name[1:]).decode()
         i, origin = next(elements, (None, None))
         if origin is None or origin["name"] != name:
             raise ValueError("SVG element order differs from the manifest origins")
@@ -58,7 +84,12 @@ def _element(svg, origins, element_id, index, path):
     parser.StartDoctypeDeclHandler = doctype
     parser.StartElementHandler = start
     parser.EndElementHandler = lambda name: trail.pop()
-    parser.Parse(svg, True)
+    try:
+        parser.Parse(svg, True)
+    except expat.ExpatError as exc:
+        if portable or svg.isascii() or exc.code != expat.errors.codes[expat.errors.XML_ERROR_INVALID_TOKEN]:
+            raise
+        return _element(_portable_names(svg), origins, element_id, index, path, portable=True)
     if next(elements, None) is not None:
         raise ValueError("The manifest contains more element origins than the SVG")
     if target is None:
@@ -79,13 +110,20 @@ def _trace(meta, origin):
         records = meta["sources"]
         relative = Path(records[0]["path"])
         absolute = Path(entry).resolve()
+        # --no-imports still permits standard modules. With no file resolver
+        # the only record stores the original CLI input, even an absolute path.
+        if len(records) == 1 and records[0]["path"] == entry:
+            relative = Path(absolute.name)
         if (not relative.parts or relative.is_absolute() or ".." in relative.parts
                 or absolute.parts[-len(relative.parts):] != relative.parts
                 or records[0]["sha256"] != meta["source_sha256"]):
             raise ValueError("The manifest entry file does not match its module path")
         root = absolute.parents[len(relative.parts) - 1]
         for record in records[1:]:
-            file = (root / record["path"]).resolve()
+            module = Path(record["path"])
+            if module.anchor or ".." in module.parts:
+                raise ValueError("Invalid module path in the manifest")
+            file = (root / module).resolve()
             if root not in file.parents or file.suffix != ".vela":
                 raise ValueError("Invalid module path in the manifest")
             data = _checked(file, record["sha256"])

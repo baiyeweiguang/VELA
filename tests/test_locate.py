@@ -1,6 +1,8 @@
 """CLI lookup against final, unmodified SVG files and their compiler manifests."""
 
+import hashlib
 import json
+import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -87,8 +89,70 @@ svg {
         result = self.lookup(*args)
         self.assertEqual((result["file"], result["line"]), (str(lib), 2))
         self.assertEqual((result["calls"][0]["file"], result["calls"][0]["line"]), (str(self.entry), 3))
+        original = self.manifest.read_bytes()
+        meta = json.loads(original)
+        for path in (str(lib), self.entry.parent.name + "/../lib.vela"):
+            with self.subTest(path=path):
+                meta["sources"][1]["path"] = path
+                self.manifest.write_text(json.dumps(meta), encoding="utf-8")
+                self.assertIn("Invalid module path", self.lookup(*args, error=True))
+        self.manifest.write_bytes(original)
         lib.write_bytes(b"// edited\n" + lib.read_bytes())
         self.assertIn("lib.vela", self.lookup(*args, error=True))
+        meta = json.loads(self.manifest.read_bytes())
+        meta["sources"][0]["path"] = str(self.entry)
+        self.manifest.write_text(json.dumps(meta), encoding="utf-8")
+        self.assertIn("module path", self.lookup(*args, error=True))
+
+    def test_standard_module_without_file_imports(self):
+        source = """!vela 0.5;
+import {amp} from "std:audio";
+macro dot(){circle 1 2 $(amp(0)) id=t;}
+svg {dot();}"""
+        child = self.root / "child"
+        child.mkdir()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(child)
+        for entry in (self.entry, Path("../entry.vela")):
+            with self.subTest(entry=entry):
+                self.entry = entry
+                self.compile(source, "--no-imports")
+                trace = self.lookup("--id", "t")
+                self.assertEqual((trace["file"], trace["line"]), (str(entry), 3))
+                frame, = trace["calls"]
+                self.assertEqual((frame["file"], frame["name"], frame["line"]), (str(entry), "dot", 4))
+                meta = json.loads(self.manifest.read_bytes())
+                meta["sources"][0]["sha256"] = "0" * 64
+                self.manifest.write_text(json.dumps(meta), encoding="utf-8")
+                self.assertIn("module path", self.lookup("--id", "t", error=True))
+
+    def test_xml_fifth_edition_names(self):
+        source = """!vela 0.5;
+!pi "𠀀" "<ignored/>";
+svg "xmlns:𠀀"="urn:example" {
+  !comment "<𠀀/>"; !cdata "<𠀀/>";
+  g id=group {
+    "𠀀:℘" "𠀀:𠀀"="光𠀀" xml:id="光𠀀 & ℘";
+    "_f0a08080" id=other;
+  }
+}"""
+        self.compile(source)
+        before = self.svg.read_bytes()
+        result = self.lookup("--id", "光𠀀 & ℘")
+        self.assertEqual(result, self.lookup("--id", "group", "--path", "0"))
+        self.assertEqual(result, self.lookup("--index", "2"))
+        self.assertEqual((result["name"], result["id"], result["line"]), ("𠀀:℘", "光𠀀 & ℘", 6))
+        self.assertEqual(self.lookup("--id", "other")["name"], "_f0a08080")
+        self.assertEqual(self.svg.read_bytes(), before)
+
+    def test_dtd_rejected_after_non_ascii_pi(self):
+        self.compile('!vela 0.5; !pi "𠀀" ""; svg;')
+        data = self.svg.read_bytes().replace(b"<svg", b"<!DOCTYPE svg><svg")
+        self.svg.write_bytes(data)
+        meta = json.loads(self.manifest.read_bytes())
+        meta["output_sha256"] = hashlib.sha256(data).hexdigest()
+        self.manifest.write_text(json.dumps(meta), encoding="utf-8")
+        self.assertIn("DTD", self.lookup(error=True))
 
     def test_optimized_instances_match_render_indices(self):
         self.compile(TILES, "-O1", "--optimize-2d")
