@@ -36,6 +36,18 @@ class CommandLineTests(unittest.TestCase):
             with self.subTest(name=name), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 arguments([name])
 
+    def test_diff_describes_its_inputs_before_compilation(self):
+        with redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit) as cm:
+            arguments(["diff", "--help"])
+        self.assertEqual(cm.exception.code, 0)
+        intro = out.getvalue().split("positional arguments:")[0]
+        for text in ("--time T1 T2", "--against reference.png", "--against right.svg", "Chromium", "WAVs"):
+            self.assertIn(text, intro)
+        for target in ("other.vela", "other.wav"):
+            with self.subTest(target=target), redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+                arguments(["diff", "a.vela", "--against", target, "--time", "0"])
+            self.assertIn("diff left.svg --against right.svg", err.getvalue())
+
     def test_only_one_stream_can_own_stdout(self):
         for args in (
             ("build", "--manifest", "-"),

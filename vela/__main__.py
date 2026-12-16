@@ -113,8 +113,8 @@ def command_parser():
     descriptions = {
         "check": "Validate a work or library and optionally trace execution",
         "build": "Build SVG and optional WAV in build/, or use -o for SVG only",
-        "render": "Capture a PNG frame and trace a region to its source",
-        "diff": "Compare frames, a reference PNG or two SVGs with optional WAVs",
+        "render": "Capture one PNG in Chromium and optionally trace pixels to VELA source",
+        "diff": "Compare sampled pixels in Chromium. SVG pairs also compare structure and adjacent WAVs",
         "locate": "Trace a compiled SVG element to its VELA source",
         "export": "Export WAV, HTML or a set of media files",
         "fmt": "Format VELA source",
@@ -125,6 +125,19 @@ def command_parser():
     builds = ("check", "build", "render", "diff", "export")
     for name, description in descriptions.items():
         p = commands.add_parser(name, help=description, description=description)
+        if name == "render":
+            p.usage = "%(prog)s [scene.vela] [--time T] [--region X Y W H] [-o frame.png] [options]"
+        if name == "diff":
+            p.usage = (
+                "%(prog)s [scene.vela] --time T1 T2 [options]\n"
+                "       %(prog)s [scene.vela] --time T --against reference.png [options]\n"
+                "       %(prog)s left.svg --against right.svg --time T [T ...] [options]"
+            )
+            p.description = (
+                "All modes require Chromium. VELA input produces a pixel diff PNG. "
+                "Two SVGs produce JSON covering sampled pixels, SVG structure and full same-name WAVs. "
+                "Time and region limit only the pixel comparison. Build each source first to compare two works."
+            )
         if name == "clean":
             continue
         p.add_argument("--json-errors", action="store_true")
@@ -218,7 +231,7 @@ def command_parser():
                 nargs=4,
                 type=int,
                 metavar=("X", "Y", "W", "H"),
-                help="Trace pixels in this region without cropping the image",
+                help="Limit pixel analysis to this region without cropping the image",
             )
             p.add_argument(
                 "--probe", type=int, help="Maximum source candidates to hide one at a time (0 to 64, default 8)"
@@ -248,7 +261,12 @@ def arguments(argv):
     args.svg_pair = False
     if args.command == "diff":
         svg = Path(args.input).suffix.lower() == ".svg"
-        other_svg = args.against is not None and args.against.suffix.lower() == ".svg"
+        reference = args.against.suffix.lower() if args.against else None
+        if reference == ".vela":
+            cli.error("Build both sources first, then use diff left.svg --against right.svg --time T [T ...]")
+        if reference == ".wav":
+            cli.error("WAV comparison requires two SVGs with same-name WAVs. Use diff left.svg --against right.svg --time T")
+        other_svg = reference == ".svg"
         if svg != other_svg:
             cli.error("To compare SVGs use diff left.svg --against right.svg --time T [T ...]")
         args.svg_pair = svg
