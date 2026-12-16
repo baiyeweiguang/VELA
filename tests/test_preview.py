@@ -3,15 +3,12 @@
 import hashlib
 import importlib.util
 import io
-import json
 import shutil
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from vela import Compiler
-from vela.__main__ import main
-from vela.preview import inspect_frames
+from vela import Compiler, preview
+from vela.preview import compare_frames, inspect_frames
 
 AVAILABLE = (
     importlib.util.find_spec("playwright")
@@ -31,6 +28,20 @@ svg "0 0 80 40" {
 
 
 class PreviewParameters(unittest.TestCase):
+    def test_invalid_pair_before_launch(self):
+        for times, size, options in (
+            ([], (60, 30), {}),
+            ([float("nan")], (60, 30), {}),
+            ([0], (0, 30), {}),
+            ([0], (60.5, 30), {}),
+            ([0], (60,), {}),
+            ([0], (8192, 8192), {}),
+            ([0], (60, 30), {"threshold": 256}),
+            ([0], (60, 30), {"region": (0, 0, 70, 1)}),
+        ):
+            with self.subTest(times=times, size=size, options=options), self.assertRaises(ValueError):
+                compare_frames(b"", b"", times, size=size, **options)
+
     def test_invalid_before_launch(self):
         vm = Compiler(SOURCE)
         svg = vm.compile()
@@ -170,45 +181,68 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(d["changed_pixels"], 0)
         self.assertIsNone(d["bbox"])
 
-    def test_cli_region_and_trace(self):
+    def test_region_trace_and_reference_png(self):
         from PIL import Image
 
-        with TemporaryDirectory() as path:
-            src = Path(path) / "input.vela"
-            png = Path(path) / "img.png"
-            report = Path(path) / "map.json"
-            src.write_text(SOURCE, encoding="utf-8")
-            opts = [
-                str(src),
-                "-o",
-                str(png),
-                "--strict-svg",
-                "--region",
-                "40",
-                "0",
-                "2",
-                "3",
-                "--width",
-                "160",
-                "--report",
-                str(report),
-            ]
-            self.assertEqual(main(["render", *opts, "--time", "1"]), 0)
-            d = json.loads(report.read_bytes())
-            self.assertEqual(d["nodes"][0]["affected_pixels"], 6)
-            with Image.open(png) as img:
-                self.assertEqual(img.size, (160, 80))
-                self.assertEqual(img.getpixel((45, 4)), (255, 255, 255, 255))
-                self.assertEqual(img.getpixel((30, 4))[3], 0)
-            baseline = Path(path) / "base.png"
-            baseline.write_bytes(png.read_bytes())
-            self.assertEqual(main(["diff", *opts, "--time", "0", "--against", str(baseline)]), 0)
-            d = json.loads(report.read_bytes())
-            self.assertEqual(d["changed_pixels"], 6)
-            self.assertEqual(
-                d["reference_sha256"], hashlib.sha256(baseline.read_bytes()).hexdigest()
-            )
-            self.assertEqual(main(["diff", *opts, "--time", "0", "1", "--threshold", "5"]), 0)
-            d = json.loads(report.read_bytes())
-            self.assertEqual(d["changed_pixels"], 6)
-            self.assertEqual(d["bbox"], [40, 0, 42, 3])
+        vm = Compiler(SOURCE, strict_svg=True)
+        svg = vm.compile(svg_only=True)
+        opts = {"region": (40, 0, 2, 3), "width": 160}
+        png, report = inspect_frames(vm, svg, [1], **opts)
+        self.assertEqual(report["nodes"][0]["affected_pixels"], 6)
+        with Image.open(io.BytesIO(png)) as img:
+            self.assertEqual(img.size, (160, 80))
+            self.assertEqual(img.getpixel((45, 4)), (255, 255, 255, 255))
+            self.assertEqual(img.getpixel((30, 4))[3], 0)
+
+        _, reference = inspect_frames(vm, svg, [0], reference=png, **opts)
+        self.assertEqual(reference["reference_sha256"], hashlib.sha256(png).hexdigest())
+        _, pair = inspect_frames(vm, svg, [0, 1], threshold=5, **opts)
+        for result in (reference, pair):
+            self.assertEqual(result["changed_pixels"], 6)
+            self.assertEqual(result["bbox"], (40, 0, 42, 3))
+
+    def test_synchronized_seeks_reuse_pages_and_deliver_pngs(self):
+        from PIL import Image
+
+        left = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30">
+          <rect x="6" width="10" height="5" fill="red">
+            <animate attributeName="opacity" begin="1s" dur="2s"
+              values="1;0;1" keyTimes="0;.25;1"/>
+          </rect>
+        </svg>"""
+        right = left.replace(b"1;0;1", b"1;1;1")
+
+        def save(index, a, b, diff):
+            for data in a, b, diff:
+                with Image.open(io.BytesIO(data)) as image:
+                    self.assertEqual(image.size, (60, 30))
+                    self.assertEqual(image.format, "PNG")
+            return index
+
+        with patch("vela.preview._open_page", wraps=preview._open_page) as opened:
+            result = compare_frames(left, right, iter([1.5, 1, 1.5]), size=(60, 30), save=save)
+        self.assertEqual(opened.call_count, 2)
+        self.assertIs(opened.call_args_list[0].args[0], opened.call_args_list[1].args[0])
+        self.assertFalse(result["samples_equal"])
+        self.assertFalse(result["scripts"] or result["external_resources"] or result["browser_messages"])
+        self.assertEqual(result["changed_frames"], 2)
+        frames = result["frames"]
+        self.assertEqual([f["files"] for f in frames], [0, 1, 2])
+        self.assertEqual([f["actual_times"] for f in frames], [[1.5, 1.5], [1, 1], [1.5, 1.5]])
+        self.assertEqual([f["changed_pixels"] for f in frames], [50, 0, 50])
+        self.assertEqual(frames[0]["bbox"], (6, 0, 16, 5))
+
+    def test_compare_css_scripts_and_threshold(self):
+        svg = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30">
+            <style>@keyframes slide { to {transform: translateX(20px)} }
+              rect {animation: slide 2s linear infinite}</style>
+            <rect width="10" height="5" fill="red"/>
+        </svg>"""
+        scripted = svg.replace(b"</svg>", b"<script>document.documentElement.remove()</script></svg>")
+        self.assertTrue(compare_frames(svg, scripted, [0, 1], size=(60, 30))["samples_equal"])
+        changed = svg.replace(b"red", b"#fe0000")
+        result = compare_frames(svg, changed, [1], size=(60, 30), region=(12, 0, 10, 5), threshold=1)
+        sample, = result["frames"]
+        self.assertEqual(sample["max_delta"], 1)
+        self.assertIsNone(sample["bbox"])
+        self.assertNotIn("files", sample)

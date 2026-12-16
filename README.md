@@ -19,7 +19,7 @@
 - **Animation** Synchronize keyframes and time-dependent functions on a [timeline](docs/spec.md#25-timelines-and-function-sampling).
 - **Audio** Schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export). Combine oscillators, envelopes, filters and reverb from [`std:audio`](docs/std-audio.md) and [share time marks with animation](examples/audio/chimes.vela).
 - **SVG compatibility** Use the full range of SVG elements and attributes and compile directly to standard SVG.
-- **LLM support** Familiar JavaScript syntax and a small standard library keep the learning cost low. [Step through a program](docs/usage.md#step-debugging-and-source-tracing) and use [rendering feedback](docs/usage.md#rendering-comparison-and-source-lookup) from existing SVG tools for model post-training.
+- **LLM support** Familiar JavaScript syntax and a small standard library keep the learning cost low. Agents can [step through a program](docs/usage.md#step-debugging-and-source-tracing) or [inspect what each macro call produces](docs/usage.md#observing-macro-calls-and-loop-iterations) in Python.
 
 ## Why VELA?
 
@@ -140,13 +140,13 @@ python -m vela check examples/pelican.vela --strict-refs --strict-svg
 python -m vela build examples/pelican.vela
 ```
 
-Open `build/examples/pelican.svg` in a browser. For just the SVG, use `python -m vela build examples/pelican.vela -o pelican.svg`. With [Playwright and Chromium](docs/usage.md#rendering-comparison-and-source-lookup), capture a frame, compare two times or check the new build against the example at several times.
+Open `build/examples/pelican.svg` in a browser to [check the animation](docs/usage.md#checking-compiled-output). To find where the wing shape is defined, [trace its SVG ID](docs/usage.md#svg-element-lookup) back to the source.
 
 ```bash
-python -m vela render examples/pelican.vela --time 1.5 -o frame.png
-python -m vela diff examples/pelican.vela --time 0 0.25 -o delta.png
-python -m vela diff examples/pelican.svg --against build/examples/pelican.svg --time 0 0.25 1.5 --report comparison.json
+python -m vela locate build/examples/pelican.svg --id wing
 ```
+
+For just the SVG, use `python -m vela build examples/pelican.vela -o pelican.svg`.
 
 [Night Chimes](examples/modules/main.vela) imports its score from the adjacent [music.vela](examples/modules/music.vela) with `import { notes } from music;`. The same notes drive both the motion and the sound. Run `python -m vela build examples/modules/main.vela -O1 --stats` for an [incremental build](docs/usage.md#incremental-builds) of the SVG and WAV. Use `python -m vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
 

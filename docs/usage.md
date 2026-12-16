@@ -23,7 +23,7 @@ python -m vela check dots.vela --strict-refs
 python -m vela build dots.vela
 ```
 
-`check` validates the program. `build` writes `build/dots.svg`, showing three circles that grow larger from left to right. Use [`render` and `diff`](#rendering-comparison-and-source-lookup) to capture a frame or compare images.
+`check` validates the program. Open `build/dots.svg` in a browser after `build` to see three circles that grow larger from left to right.
 
 `!vela 0.5;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
 
@@ -93,7 +93,7 @@ Every build parses the source. It reuses functions, macros, loops, drawing fragm
 
 When only the SVG artwork inside a `plane` or UV-mapped `mesh` changes, the compiler can reuse the projection and attach the current artwork with its source locations. Changes to the geometry, UV coordinates or texture `viewBox` invalidate the projection. Artwork still counts toward execution budgets and undergoes the usual validation.
 
-For VELA source files, `build FILE -o PATH` (including `-o -`), `render` and `diff` automatically read compatible results from the same entry’s existing `build` cache, including after `build --release`. They recheck sources, dependencies and options without creating or updating the cache. Missing or invalid entries are recomputed. Run from the same project root and check `incremental` in the manifest for reuse statistics.
+`build FILE -o PATH` (including `-o -`) can read the entry’s existing cache, including results saved by `build --release`. It rechecks sources, dependencies and options and recomputes missing or invalid entries without creating or updating the cache. Run from the same project root and check `incremental` in the manifest for reuse statistics.
 
 ### Editing imported modules
 
@@ -113,7 +113,7 @@ Reuse operates on individual results. Library functions and macros are rebound t
 
 ## Selecting the VM
 
-`check`, `build`, `render`, `diff` and `export` default to the Python reference interpreter. Install the [C++20 extension](std-3d.md#installation-and-verification) and use `--backend cpp` for compute-intensive programs. `--backend auto` prefers the native VM when available. An explicit flag overrides `VELA_BACKEND`.
+`check`, `build` and `export` default to the Python reference interpreter. Install the [C++20 extension](std-3d.md#installation-and-verification) and use `--backend cpp` for compute-intensive programs. `--backend auto` prefers the native VM when available. An explicit flag overrides `VELA_BACKEND`.
 
 ```bash
 python -m pip install ./native
@@ -130,7 +130,7 @@ Pass a waveform directly to `!sound` or import oscillators, envelopes, filters a
 
 With the extensions installed, run `python -m tests.bench_audio` from the repository root to compare kernels. Defaults are the Python VM, 48 kHz and `-O1`. Each implementation warms up once, then they alternate for five measured runs. The report gives median end-to-end `compile_media` time and maximum PCM error.
 
-For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`-o` or stdin) report `W_AUDIO_OMITTED`. These builds, `render` and `diff` omit mixing and skip sampling when it cannot affect the visuals. Use `check` to validate both audio and visuals. `export` requires `-o` and infers the format from the suffix unless you specify `--format assets|wav|html`.
+For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`-o` or stdin) report `W_AUDIO_OMITTED`. These builds omit mixing and skip sampling when it cannot affect the visuals. Use `check` to validate both audio and visuals. `export` requires `-o` and infers the format from the suffix unless you specify `--format assets|wav|html`.
 
 | Command | Output |
 | --- | --- |
@@ -172,7 +172,7 @@ python -m pip install ./native
 python -m vela build frame.vela --no-imports -o frame.svg
 ```
 
-`check`, `build`, `render`, `diff` and `export` accept `--3d-backend auto|python|cpp`. The flag overrides `VELA_3D_BACKEND`. For `!space3d` and `camera.project`, the default `auto` uses Python when the extension is absent. `cpp` requires the native kernel. `std:3d` functions always use C++, even with `--3d-backend python`. Callbacks passed to `surface` and similar functions run on the VM chosen by `--backend`.
+`check`, `build` and `export` accept `--3d-backend auto|python|cpp`. The flag overrides `VELA_3D_BACKEND`. For `!space3d` and `camera.project`, the default `auto` uses Python when the extension is absent. `cpp` requires the native kernel. `std:3d` functions always use C++, even with `--3d-backend python`. Callbacks passed to `surface` and similar functions run on the VM chosen by `--backend`.
 
 The default `!space3d` camera looks at the origin from `(0,0,10)`, with a centered principal point and a vertical field of view of 60°. Use `!camera 4 3 8;` to change the viewpoint. Later blocks inherit the last camera and intrinsics. Reset both with `!camera; !intrinsic;`.
 
@@ -196,18 +196,16 @@ After visibility testing the compiler automatically joins mesh edges and removes
 
 Most 3D circles and ellipses can omit `segments`. Complete outlines can become native SVG circles or ellipses. Partially visible strokes and animation can use elliptical arcs. Set `segments=12` for a fixed polygonal look. See [Projecting circles and ellipses](spec.md#projecting-circles-and-ellipses) for overlapping filled faces and other cases.
 
-`check`, `build`, `render`, `diff` and `export` accept `--projection-digits N` from 0 to 6, default 6. In Python use `compile_svg(source, projection_digits=3)`. Rounding applies only to emitted 3D coordinates. Clipping and depth retain full precision. Ordinary 2D SVG, stroke widths and explicit keyframe times stay unchanged. Rounding can alter visible outlines and automatic switching times. Very short segments may coincide or disappear. Try 3 digits, retaining 6 for small `viewBox` ranges, fine lines or high zoom.
+`check`, `build` and `export` accept `--projection-digits N` from 0 to 6, default 6. In Python use `compile_svg(source, projection_digits=3)`. Rounding applies only to emitted 3D coordinates. Clipping and depth retain full precision. Ordinary 2D SVG, stroke widths and explicit keyframe times stay unchanged. Rounding can alter visible outlines and automatic switching times. Very short segments may coincide or disappear. Try 3 digits, retaining 6 for small `viewBox` ranges, fine lines or high zoom.
 
 ### Inspecting 3D animation
 
 Save the [sign example](spec.md#95-timelines-and-3d-motion) as `sign.vela`. Check placement and lighting with a low `samples` count. For brief occlusions, specify `keyTimes` in `!timeline` or `!orbit`. In a four-second animation, `keyTimes=$([0,.48,.5,.52,1])` samples the endpoints and 1.92, 2 and 2.08 seconds. On `!timeline` these times also apply to 2D animation functions on the same timeline.
 
-In diagnostics, `frame` is zero-based and `keyframe_time` is the normalized time within the cycle. Pass actual document seconds to `render --time` and `diff --time`.
+In diagnostics, `frame` is zero-based and `keyframe_time` is the normalized time within the cycle. Open `sign.svg` in a browser to inspect the animation.
 
 ```bash
 python -m vela build sign.vela --strict-svg --strict-refs -O1 -o sign.svg
-python -m vela render sign.vela --time 1 -o sign.png
-python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 ```
 
 Even at `-O0`, the compiler chooses interpolation per primitive and attempts to refine samples near occlusion changes. Refinement reuses evaluated poses without rerunning user functions. Increase `samples` or add `keyTimes` to check fast turns and brief crossings between samples.
@@ -224,7 +222,7 @@ In `--manifest`, `numeric.calls` counts avoided VM calls, `numeric.batches` coun
 
 ## Compressing SVG animation
 
-`check`, `build`, `render`, `diff` and `export` accept `-O` to optimize SVG output. Both backends share this step. For reducing VELA source tokens see [Exact optimization](#exact-optimization).
+`check`, `build` and `export` accept `-O` to optimize SVG output. Both backends share this step. For reducing VELA source tokens see [Exact optimization](#exact-optimization).
 
 ```bash
 python -m vela build examples/west-lake.vela --projection-digits 2 -O1 -o lake-compact.svg
@@ -256,7 +254,7 @@ Structural reuse skips documents with animation, scripts or existing style sheet
 
 ## CLI and diagnostics
 
-Use `check` to validate, `build` to produce files, `render` to inspect a frame and `diff` to compare images. `locate` traces SVG elements to source. `export` writes media, `import-svg` converts SVG to VELA, `fmt` formats source, `optimize` reduces token count and `clean` removes generated project files.
+Use `check` to validate, `build` to produce SVG and optional WAV files, `export` to write media and `locate` to trace SVG elements to source. `fmt` formats source, `optimize` reduces token count, `import-svg` converts SVG to VELA and `clean` removes generated project files.
 
 ```bash
 python -m vela build examples/pelican.vela -o pelican.svg --manifest pelican.json
@@ -266,7 +264,7 @@ python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-Commands that accept an optional input file read stdin when it is omitted. `import-svg`, `fmt`, `optimize`, `render` and `diff` on VELA source write to stdout by default. For two SVG files, `diff` writes JSON to stdout unless you specify a report file. Only one output can use stdout. Write the manifest to a file when stdout carries SVG, PNG, a report or the event stream from `check --steps`.
+Commands that accept an optional input file read stdin when it is omitted. `fmt`, `optimize` and `import-svg` write to stdout by default. Only one output can use stdout. Write the manifest to a file when stdout carries SVG or the event stream from `check --steps`.
 
 Each output file is replaced atomically. If a multi-file export fails, `written` lists completed files. A successful `check` emits no graphics. Duplicate IDs and unresolved local references produce warnings by default. `--strict-refs` makes them errors. See [IDs and local references](spec.md#32-ids-and-local-references).
 
@@ -291,7 +289,6 @@ For lines longer than 240 code points, `snippet_column` gives the first column o
 | `E_AUDIO_TIME`, `E_AUDIO_TIMING` | Invalid time, zero samples or conflicting shared timeline settings |
 | `E_AUDIO_SAMPLE`, `E_AUDIO_CLIP` | Waveform, sample value, channel shape or mix peak |
 | `E_EXPORT_TIME`, `E_EXPORT_UNSUPPORTED`, `E_EXPORT_IO` | Invalid range, unsupported HTML content or write failure |
-| `E_RENDER` | Browser environment, input or mismatch between DOM and source map |
 | `E_LOCATE` | Missing or stale source map, ambiguous ID or invalid element location |
 | `E_NAMESPACE`, `E_XML`, `E_REFERENCE` | Prefix, XML validity or static reference |
 | `E_3D` | Space block placement, camera parameters, indices, faces, transforms or projection |
@@ -324,7 +321,7 @@ Run `locate` from the project root. For project builds under `build/` or `releas
 - Append `--path 2 1` to select `children[2].children[1]`. Only elements count. In the example this selects the second `feMergeNode`.
 - Use the tree as compiled. Scripts can invalidate indices and paths by editing the DOM. Runtime-created nodes and whole-document `!raw-svg` have no element mapping.
 
-When the manifest links an element to an authored primitive, `locate` includes the following details. Render reports include them for elements whose removal changes target pixels. Element and instance numbers apply only to this build.
+When the manifest links an element to an authored primitive, `locate` includes the following details. Element and instance numbers apply only to this build.
 
 | Field | Meaning |
 | --- | --- |
@@ -339,67 +336,6 @@ In [The Summit Line](../examples/summit.vela), one `rect` in `glazing` paints ei
 With 2D reuse enabled, a shared template in `defs` retains one representative origin. Look up a specific `use` element for that instance’s macro arguments and loop context.
 
 Each macro or loop frame inspects its first 16 bindings and records only `null`, booleans, finite numbers and printable strings up to 96 characters. Names over 80 characters are omitted. Older native VMs with `vm.capabilities.loop_context=false` omit loop data.
-
-## Rendering, comparison and source lookup
-
-Compilation needs no browser. Run these commands from the repository root. Skip the second line if system Chromium is available.
-
-```bash
-python -m pip install ".[render]"
-python -m playwright install chromium
-python -m vela render examples/pelican.vela --time 1.5 -o frame.png
-python -m vela render examples/orbit.vela --time 2 --width 800 --height 600 --region 360 260 80 80 -o orbit.png --report hit.json
-python -m vela diff examples/pelican.vela --time 0 0.25 --threshold 12 -o delta.png --report delta.json
-python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comparison.png
-```
-
-`render` captures one frame at the requested time in seconds, default 0. Add `--region X Y W H` to trace a rectangle in output PNG pixels from the top left. Output retains the full canvas. Use width and height 1 to trace a pixel.
-
-With a VELA source file, `diff` compiles once and captures two times in one SVG document. Use it to check loop seams, occlusion changes and flicker. It premultiplies RGB by alpha and takes the largest absolute RGBA channel difference per pixel. Red and yellow mark differences strictly above `--threshold` (0–255, default 0). With a region, only differences inside it count and receive highlights.
-
-With `--against frame.png`, provide one time. The reference must match output dimensions. Comparison uses pixels directly without resizing or alignment. Probing hides only current source primitives and leaves the reference fixed. Check `reference_sha256` to identify the reference.
-
-- Set `--width` or `--height` alone to derive the other from the aspect ratio. Defaults use unitless or px dimensions, then viewBox, then 300 × 150. Each dimension is 1–8192 with a total limit of 16,777,216 pixels.
-- For VELA source, `--report file.json` saves structured results. With `--report -`, specify a PNG file using `-o`. Without a report, a trace summary goes to stderr. With `--json-errors` only diagnostics go to stderr.
-- `--probe N` hides up to N candidates individually and captures again. Default 8, range 0–64. Use 0 for a fast difference image. Intersection, stroke and candidate bounds narrow the search. Filters, masks, instances, blending and multiple occluders can affect ranking. Contributions can overlap.
-- A fresh Chromium page seeks SMIL and CSS animations. Document scripts and external resources are disabled. Inline styles and data images and fonts are allowed. Verify scripts, external links and interactive events separately. Tracing requires structured VELA input and cannot use whole-document `!raw-svg`. Browser, font and rounding differences can affect pixels.
-
-| Report field | Meaning |
-| --- | --- |
-| `times`, `actual_times` | Requested seconds and SVG playback times reported by the browser |
-| `source_sha256`, `svg_sha256`, `seed`, `browser` | Source and SVG hashes, random seed and Chromium version |
-| `region`, `bbox` | Region and difference bounds in left, top, right, bottom order. Right and bottom are exclusive. `bbox` is null if identical. |
-| `changed_pixels`, `max_delta` | Pixel count above threshold and largest channel difference in the region |
-| `nodes` | Candidate names, line, column, offset, macro stack, associated SMIL animations and directly referenced definitions. CSS animations include names and possible style nodes. |
-| `nodes[].projection` | Source of the projected texture. Probes group tiles that display the same artwork element and hide that element once across the tiles. |
-| `nodes[].fragments` | Number of fragments probed together. Omitted for a single fragment. |
-| `nodes[].content_candidates` | For an ordinary `use` referencing a group, up to four possible children per frame based on geometry. Pixel counts apply to the `use` instance. |
-| `overlap_pixels` | Target pixels covered by candidate bounds. Targets are the region for one frame or pixels above threshold for two frames. |
-| `affected_pixels` | Target pixels that change beyond threshold in at least one frame when the candidate is hidden |
-| `resolved_pixels` | Original differing pixels brought within threshold by hiding the candidate. This measures that intervention only. |
-
-For example, hiding an opaque red rectangle over another identical one changes no pixels. `affected_pixels` measures the effect of hiding the element. It cannot establish how much of the element is visible.
-
-### Compare two SVG files
-
-Check a release against a development build at each beat and at the end of the animation.
-
-```bash
-python -m vela build examples/beats.vela
-python -m vela build examples/beats.vela --release
-python -m vela diff build/examples/beats.svg --against release/examples/beats.svg --time 0 0.5 1.2 2 -o frames --report comparison.json
-```
-
-Both inputs must be `.svg` files. One Chromium session loads each document once and seeks both to every requested time in seconds, preserving order and duplicates. Both output sizes must match. Set `--width` and `--height` together to choose a common canvas. This mode needs no source files and does not use `--probe` or `--manifest`.
-
-By default the command writes only JSON to stdout. Use `--report` to save it to a file. Add `-o frames` to save each pair and its difference image as `000000-left.png`, `000000-right.png`, `000000-diff.png` and so on. For one time, `-o delta.png` saves just the difference image.
-
-| JSON field | What to check |
-| --- | --- |
-| `visual.frames` | Each entry reports `time`, the two `actual_times`, `changed_pixels`, `bbox` and `max_delta`. The same `--region` and `--threshold` rules apply. `visual.changed_frames` counts pairs with differences. `visual.samples_equal` covers only the sampled times and region. |
-| `svg.bytes_equal`, `svg.changes` | Check file identity separately from playback. Changes include `object_id` when available and values before and after in `attributes`. Matching favors IDs and falls back to approximate structural matches. Check `svg.truncated` for omissions. |
-| `svg.changes[].animation` | For SMIL, use `before` and `after` to pick more samples from known `begin`, `end` and first-cycle `key_times` in seconds. For two `values` lists of equal length, `changed_keys` pairs changed values by index and gives their times when known. |
-| `audio.status` | The command looks for a same-stem `.wav` beside each SVG and compares the format and full integer PCM stream, ignoring container metadata. Results are `equal`, `different`, `missing` (one file absent), `absent` (both absent) or `error`. In the last two cases `audio.equal` is null. When available, `audio.first_different_frame` is a zero-based sample frame. |
 
 ## Reproducible randomness
 
@@ -426,7 +362,7 @@ python -m vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 
 The first command chooses a seed and records it in the `seed` field of `stars.json`. If compilation fails after a random draw, diagnostics report the seed. With `--json-errors`, read the `seed` field. Pass that value to `--seed` to replay the run. The last two commands share seed 42 for comparing outputs and snapshots. Use the same source, compiler version, environment and options.
 
-`check`, `build`, `render`, `diff`, `export` and `optimize` accept an integer `--seed` from 0 to 9007199254740991. `optimize` compares original and compact versions with the same seed and preserves random calls. Supply that seed again when compiling the optimized result. In Python, `Compiler`, `compile_media`, `compile_svg`, `parse` and `optimize` accept `seed`, as in `compile_svg(source, seed=42)`.
+`check`, `build`, `export` and `optimize` accept an integer `--seed` from 0 to 9007199254740991. `optimize` compares original and compact versions with the same seed and preserves random calls. Supply that seed again when compiling the optimized result. In Python, `Compiler`, `compile_media`, `compile_svg`, `parse` and `optimize` accept `seed`, as in `compile_svg(source, seed=42)`.
 
 To select the sequence in source, put `!seed 42;` before sampling. It restarts the sequence at 42 from that point even if `--seed` differs. `!seed;` restores the initial seed. See [Random sequences](spec.md#54-random-sequences) and [Lake Light](../examples/reflection.vela).
 
@@ -436,9 +372,9 @@ To select the sequence in source, put `!seed 42;` before sampling. It restarts t
 
 `syntax` marks syntax validation, `computed` a completed computation statement, `node` a committed node or batch, `sound` a sampled sound, `reference_pending` an unresolved reference and `document` the completed document. Each event carries `pending`, the `active_seed` and its draw count `random_position`. Snapshots temporarily close open parents. Each macro call and each direct visual loop iteration commits as a unit. Snapshots exclude partial failed batches. Geometry arguments are checked during collection. Each `!space3d` commits in one batch after projection. The manifest maps generated nodes to source primitives and call chains.
 
-For multi-file programs `syntax` follows linking. Each initialized library file emits a `module` event. Built-in libraries emit none. Node origins, sound events, call stacks and render reports use file-local `file`, `line`, `column` and `offset`. Diagnostic `imports` follows the chain from the entry that first loaded that file.
+For multi-file programs `syntax` follows linking. Each initialized library file emits a `module` event. Built-in libraries emit none. Node origins, sound events and call stacks use file-local `file`, `line`, `column` and `offset`. Diagnostic `imports` follows the chain from the entry that first loaded that file.
 
-When compiling VELA source, use `--manifest FILE` with `check`, `build`, `render`, `diff` or `export` to write a JSON manifest. Use `--manifest -` when stdout is free.
+When compiling VELA source, use `--manifest FILE` with `check`, `build` or `export` to write a JSON manifest. Use `--manifest -` when stdout is free.
 
 | Field | Meaning |
 | --- | --- |
@@ -459,13 +395,13 @@ When compiling VELA source, use `--manifest FILE` with `check`, `build`, `render
 | `inspection` | `elements` maps element indices to `instances` or `null` where no source instance is available. Each instance’s `header` indexes the shared field maps in `headers`. Its `frame` points to a one-based `[parent, bindings]` row in `frames`, with 0 marking the end of a chain. |
 | `incremental` | Reuse counters when an incremental cache is active |
 | `pending`, `duplicates` | Unresolved references and duplicate IDs |
-| `opaque`, `runtime_checked` | Whole-document pass-through and browser verification flags. `runtime_checked` is always `false` in a compile manifest. Browser observations go to `--report`. |
+| `opaque`, `runtime_checked` | Whole-document pass-through and browser verification flags. `runtime_checked` is always `false` in a compile manifest. |
 
 Inspect scripts and external references before opening an SVG from an unknown source.
 
 ## Execution budgets
 
-The following limits apply to `check`, `build`, `render`, `diff` and `export`. Exceeding a budget raises `E_BUDGET`. `build` and `export` check the total output size, including files and stdout.
+The following limits apply to `check`, `build` and `export`. Exceeding a budget raises `E_BUDGET`. `build` and `export` check the total output size, including files and stdout.
 
 Append `M` to an integer for `--max-steps` or `--max-allocation` to specify millions of steps or MiB (1,048,576 bytes), respectively. Bare integers, Python `Limits` and JSON use steps and bytes.
 
@@ -546,8 +482,6 @@ except VelaError as error:
 
 In `Compiler`, `compile_media`, `compile_svg` and `parse`, `backend` selects the VM and `backend3d` selects the basic 3D renderer. `std:3d` always requires the C++ extension. Both options accept `"python"`, `"cpp"` and `"auto"` and honor the environment and defaults above when omitted. `Compiler(source, profile3d=True)` records seconds per stage under `backend3d.timings`.
 
-With rendering dependencies installed, use `from vela.preview import inspect_frames` and `png, report = inspect_frames(vm, output, [0, 0.25], threshold=12)` for PNG bytes and a report dictionary. `output` must be SVG bytes compiled by the same instance. Pass a list of one time for a single frame. Add `reference=Path("frame.png").read_bytes()` to compare with a reference PNG.
-
 Create a fresh `Compiler` per compilation. `on_step(event, document)` runs synchronously with the current document. Save `serialize(document)` bytes inside the callback to retain snapshots. A truthy return from `cancel` stops execution. `Parser(source).parse()` returns the syntax tree. `parse(source)` returns the evaluated XML tree.
 
 ### Observing macro calls and loop iterations
@@ -583,6 +517,27 @@ Pass `observe=callback` for all macro calls and visual loop iterations. A mappin
 - `timeline` is the enclosing timeline at entry or `None`. It exposes `samples`, normalized `times` (a tuple or `None`) and the `defaults` mapping. Read the emitted nodes for actual animation attributes.
 
 Observation preserves `svg_only` sampling rules, random draws and execution budgets. It adds no manifest fields and does not enable `--steps`. Incremental compilation skips fragment reuse that would hide expansions. Older C++ VMs without loop context raise `E_BACKEND` when observing. Update the extension or use `backend="python"`.
+
+### Checking compiled output
+
+Open the built SVG in a browser or [export synchronized HTML](#media-export). Scripts can check each output independently.
+
+- For SVG structure, pass two root elements from `xml.etree.ElementTree` to `vela.tools.svg_diff.compare_svg`. Matches between anonymous nodes are hints.
+- For audio, pass two WAV file paths as `pathlib.Path` objects to `vela.tools.pcm_diff.compare_audio`. It compares the format and the full integer PCM stream.
+
+Neither check requires a browser. To trace pixels to source, run `python -m pip install ".[render]"` from the repository root. If system Chromium is unavailable, also run `python -m playwright install chromium`.
+
+```python
+from pathlib import Path
+from vela import Compiler
+from vela.preview import inspect_frames
+
+vm = Compiler(Path("examples/smil.vela").read_text(encoding="utf-8"))
+svg = vm.compile(svg_only=True)
+png, trace = inspect_frames(vm, svg, [0.5], region=(24, 24, 56, 32))
+```
+
+`inspect_frames` takes SVG bytes from the same compiler instance. Here it returns a full PNG at 0.5 seconds and lists candidate primitives in `trace["nodes"]` for the region `(x, y, width, height)` in pixels from the top left. Pass two times to compare two frames. To compare two SVG byte strings, use `vela.preview.compare_frames(left, right, [0, 0.5], size=(360, 220))`. Both functions disable document scripts and external resources. Pixel comparisons cover only the sampled times and region.
 
 ## Testing and reproduction
 

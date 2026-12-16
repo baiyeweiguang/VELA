@@ -203,9 +203,13 @@ def viewport_size(attrs, width, height):
         raise ValueError("Invalid canvas aspect ratio")
     W = width if width is not None else height * ratio if height is not None else w
     H = height if height is not None else width / ratio if width is not None else h
-    if not (1 <= W <= 8192 and 1 <= H <= 8192 and W * H <= 16_777_216):
-        raise ValueError("Output width and height must each be between 1 and 8192, with at most 16,777,216 pixels in total")
+    _check_size(W, H)
     return round(W), round(H)
+
+
+def _check_size(width, height):
+    if not (1 <= width <= 8192 and 1 <= height <= 8192 and width * height <= 16_777_216):
+        raise ValueError("Output width and height must each be between 1 and 8192, with at most 16,777,216 pixels in total")
 
 
 class SourceMap:
@@ -546,8 +550,17 @@ def _validate(times, threshold):
 
 
 def compare_frames(left, right, times, *, size, region=None, threshold=0, save=None):
-    """Compare synchronized samples, retaining only one pair of rasters in memory."""
+    """Compare two SVG documents at the same times in seconds.
+
+    Pass SVG bytes and an explicit (width, height) in pixels. An optional
+    save(index, left_png, right_png, diff_png) callback receives each pair.
+    """
+    times = tuple(times)
     _validate(times, threshold)
+    size = tuple(size)
+    if len(size) != 2 or any(type(n) is not int for n in size):
+        raise ValueError("Expected an integer width and height in pixels")
+    _check_size(*size)
     region = _region(size, region)
     frames = []
     with _playback((left, right), size) as (pages, info):

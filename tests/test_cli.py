@@ -31,30 +31,26 @@ class CommandLineTests(unittest.TestCase):
             out.flush()
             return out.buffer.getvalue(), err.getvalue()
 
-    def test_superseded_commands_are_removed(self):
-        for name in ("compile", "steps", "bench"):
-            with self.subTest(name=name), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
-                arguments([name])
-
-    def test_diff_describes_its_inputs_before_compilation(self):
+    @patch.dict(os.environ, COLUMNS="100")
+    def test_public_commands(self):
+        expected = ["check", "build", "export", "locate", "fmt", "optimize", "import-svg", "clean"]
         with redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit) as cm:
-            arguments(["diff", "--help"])
+            arguments(["--help"])
         self.assertEqual(cm.exception.code, 0)
-        intro = out.getvalue().split("positional arguments:")[0]
-        for text in ("--time T1 T2", "--against reference.png", "--against right.svg", "Chromium", "WAVs"):
-            self.assertIn(text, intro)
-        for target in ("other.vela", "other.wav"):
-            with self.subTest(target=target), redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
-                arguments(["diff", "a.vela", "--against", target, "--time", "0"])
-            self.assertIn("diff left.svg --against right.svg", err.getvalue())
+        commands = [line.split()[0] for line in out.getvalue().splitlines()
+                    if line.startswith("    ") and line[4:5].isalpha()]
+        self.assertEqual(commands, expected)
+        for name in (*expected, "compile", "steps", "bench", "render", "diff"):
+            with self.subTest(name=name), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    arguments([name, "--help"])
+                self.assertEqual(cm.exception.code, 0 if name in expected else 2)
 
     def test_only_one_stream_can_own_stdout(self):
         for args in (
             ("build", "--manifest", "-"),
             ("build", "scene.vela", "-o", "-", "--manifest", "-"),
             ("check", "--steps", "--manifest", "-"),
-            ("render", "--manifest", "-"),
-            ("diff", "--time", "0", "1", "-o", "frame.png", "--report", "-", "--manifest", "-"),
         ):
             with self.subTest(args=args), redirect_stderr(StringIO()) as err:
                 with self.assertRaises(SystemExit):

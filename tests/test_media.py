@@ -209,14 +209,12 @@ class MediaCliTests(unittest.TestCase):
 
     def test_visual_build_does_not_validate_samples_but_check_and_export_do(self):
         self.src.write_text("!vela 0.4; svg { !sound 1ms $(s=>NaN); }", encoding="utf-8")
-        _, warning = self.run_command("build", "-o", self.root / "ok.svg", "--max-audio-samples", 0)
+        _, warning = self.run_command("build", "-o", self.root / "ok.svg", "--max-audio-samples", 0,
+                                      "--manifest", self.manifest)
         self.assertEqual(json.loads(warning)["code"], "W_AUDIO_OMITTED")
-        for name, times in (("render", ["0"]), ("diff", ["0", ".1"])):
-            with patch("vela.preview.inspect_frames", return_value=(b"frame", {"browser_messages": []})):
-                self.run_command(name, "-o", self.root / "frame.png", "--time", *times,
-                                 "--max-audio-samples", 0, "--manifest", self.manifest)
-                info = json.loads(self.manifest.read_text(encoding="utf-8"))["audio"]
-                self.assertEqual(info["sample_calls"], 0)
+        info = json.loads(self.manifest.read_bytes())["audio"]
+        self.assertEqual(info["sample_calls"], 0)
+        self.assertEqual(info["skipped_events"], 1)
         for argv in (("check",), ("check", "--steps"), ("export", "-o", self.root / "bad.wav")):
             _, errors = self.run_command(*argv, status=1)
             self.assertEqual(json.loads(errors)["code"], "E_AUDIO_SAMPLE")

@@ -113,31 +113,16 @@ def command_parser():
     descriptions = {
         "check": "Validate a work or library and optionally trace execution",
         "build": "Build SVG and optional WAV in build/, or use -o for SVG only",
-        "render": "Capture one PNG in Chromium and optionally trace pixels to VELA source",
-        "diff": "Compare sampled pixels in Chromium. SVG pairs also compare structure and adjacent WAVs",
-        "locate": "Trace a compiled SVG element to its VELA source",
         "export": "Export WAV, HTML or a set of media files",
+        "locate": "Trace a compiled SVG element to its VELA source",
         "fmt": "Format VELA source",
         "optimize": "Reduce the token count of VELA source",
         "import-svg": "Convert SVG to VELA source",
         "clean": "Remove this project's VELA build outputs",
     }
-    builds = ("check", "build", "render", "diff", "export")
+    builds = ("check", "build", "export")
     for name, description in descriptions.items():
         p = commands.add_parser(name, help=description, description=description)
-        if name == "render":
-            p.usage = "%(prog)s [scene.vela] [--time T] [--region X Y W H] [-o frame.png] [options]"
-        if name == "diff":
-            p.usage = (
-                "%(prog)s [scene.vela] --time T1 T2 [options]\n"
-                "       %(prog)s [scene.vela] --time T --against reference.png [options]\n"
-                "       %(prog)s left.svg --against right.svg --time T [T ...] [options]"
-            )
-            p.description = (
-                "All modes require Chromium. VELA input produces a pixel diff PNG. "
-                "Two SVGs produce JSON covering sampled pixels, SVG structure and full same-name WAVs. "
-                "Time and region limit only the pixel comparison. Build each source first to compare two works."
-            )
         if name == "clean":
             continue
         p.add_argument("--json-errors", action="store_true")
@@ -161,8 +146,6 @@ def command_parser():
         elif name == "check":
             p.add_argument("--steps", action="store_true", help="Write execution events as JSON Lines to stdout")
             p.add_argument("--snapshot-dir", type=Path, help="Save SVG snapshots during --steps")
-        elif name == "diff":
-            p.add_argument("-o", "--output", help="Difference PNG, or a directory of frame pairs and differences for two SVGs")
         else:
             p.add_argument("-o", "--output", required=name == "export")
         if name == "export":
@@ -215,33 +198,6 @@ def command_parser():
                     default=field.default,
                     help=help_text,
                 )
-        if name in ("render", "diff"):
-            p.add_argument(
-                "--time",
-                nargs=1 if name == "render" else "+",
-                type=float,
-                default=[0.0] if name == "render" else None,
-                required=name == "diff",
-                help="Time in seconds from the start of the document",
-            )
-            p.add_argument("--width", type=int)
-            p.add_argument("--height", type=int)
-            p.add_argument(
-                "--region",
-                nargs=4,
-                type=int,
-                metavar=("X", "Y", "W", "H"),
-                help="Limit pixel analysis to this region without cropping the image",
-            )
-            p.add_argument(
-                "--probe", type=int, help="Maximum source candidates to hide one at a time (0 to 64, default 8)"
-            )
-            p.add_argument("--report", help="Save the comparison or source trace as JSON. Use - for stdout")
-            if name == "diff":
-                p.add_argument("--against", type=Path, help="Compare one frame to a PNG, or two .svg files at every --time (JSON by default)")
-                p.add_argument(
-                    "--threshold", type=int, default=0, help="Per-channel difference threshold for premultiplied RGBA (0 to 255)"
-                )
         if name in ("fmt", "import-svg"):
             p.add_argument("--compact", action="store_true")
         if name == "import-svg":
@@ -258,28 +214,6 @@ def arguments(argv):
         return args
     if any(not 0 <= t < TRACK_COUNT for t in getattr(args, "track", ())):
         cli.error(f"--track must be an integer from 0 to {TRACK_COUNT - 1}")
-    args.svg_pair = False
-    if args.command == "diff":
-        svg = Path(args.input).suffix.lower() == ".svg"
-        reference = args.against.suffix.lower() if args.against else None
-        if reference == ".vela":
-            cli.error("Build both sources first, then use diff left.svg --against right.svg --time T [T ...]")
-        if reference == ".wav":
-            cli.error("WAV comparison requires two SVGs with same-name WAVs. Use diff left.svg --against right.svg --time T")
-        other_svg = reference == ".svg"
-        if svg != other_svg:
-            cli.error("To compare SVGs use diff left.svg --against right.svg --time T [T ...]")
-        args.svg_pair = svg
-        if svg:
-            if args.manifest or args.probe:
-                cli.error("--manifest and --probe require VELA source")
-            if args.output == "-" or (args.output and Path(args.output).suffix.lower() == ".png" and len(args.time) > 1):
-                cli.error("Use -o DIRECTORY for SVG pairs or -o FILE.png for a single time")
-            args.report = args.report or "-"
-        elif len(args.time) != (1 if args.against else 2):
-            cli.error("diff requires --time T1 T2 or --time T --against reference.png")
-    if args.command in ("render", "diff") and args.probe is None:
-        args.probe = 8
     if args.command == "check" and args.snapshot_dir and not args.steps:
         cli.error("--snapshot-dir requires --steps")
     args.project = False
@@ -303,12 +237,6 @@ def arguments(argv):
             cli.error(str(exc))
         outputs = [str(args.output) + ext for ext in (".svg", ".wav")]
         outputs.append(map_path(args.output, args.directory))
-    elif args.svg_pair:
-        from .tools.diff import frame_paths
-
-        outputs = [p for i in range(len(args.time)) for p in frame_paths(args.output, i).values()]
-    elif args.command in ("render", "diff") and args.output is None:
-        outputs = ["-"]
     elif args.command == "check" and args.steps:
         outputs = ["-"]
     elif args.command == "export":
@@ -322,7 +250,7 @@ def arguments(argv):
             if args.start or args.duration is not None:
                 cli.error("The assets format exports the entire work. Omit --start and --duration")
             outputs = [args.output + ext for ext in (".svg", ".wav")]
-    outputs.extend((getattr(args, "report", None), getattr(args, "manifest", None)))
+    outputs.append(getattr(args, "manifest", None))
     if outputs.count("-") > 1:
         cli.error("Only one output can use stdout")
     destinations = [Path(d).resolve() for d in outputs if d and d != "-"]
@@ -330,15 +258,8 @@ def arguments(argv):
     parents = {parent for path in destinations for parent in path.parents}
     if len(destinations) != len(unique) or unique & parents:
         cli.error("Output paths conflict")
-    reserved = unique | parents
-    for key in ("input", "against"):
-        source = getattr(args, key, None)
-        if source and source != "-":
-            inputs = [Path(source)]
-            if args.svg_pair:
-                inputs.append(Path(source).with_suffix(".wav"))
-            if any(p.resolve() in reserved for p in inputs):
-                cli.error("Input and output files must be distinct")
+    if args.input != "-" and Path(args.input).resolve() in unique | parents:
+        cli.error("Input and output files must be distinct")
     args.destinations = destinations
     return args
 
@@ -396,7 +317,7 @@ def build(args, text, filename):
         print(json.dumps(event, ensure_ascii=False), flush=True)
 
     compiler, extra = Compiler, {}
-    svg_only = args.command in ("build", "render", "diff") and not args.project
+    svg_only = args.command == "build" and not args.project
     if args.project:
         from .incremental.project import check_paths
 
@@ -405,7 +326,7 @@ def build(args, text, filename):
             from .incremental import IncrementalCompiler
 
             compiler, extra = IncrementalCompiler, {"directory": args.directory}
-    elif svg_only and args.input != "-" and not getattr(args, "no_cache", False):
+    elif svg_only and args.input != "-" and not args.no_cache:
         from .incremental.project import preview_store
 
         # Revalidate the source, modules and settings. A build's final SVG may
@@ -468,54 +389,7 @@ def build(args, text, filename):
             warning.stack = vm.audio_events[0].calls
             report(vm.locate_error(warning), text, filename, "warning", args.json_errors)
         write_svg(args, vm, output, manifest)
-    elif args.command in ("render", "diff"):
-        from .preview import inspect_frames
-
-        reference = getattr(args, "against", None)
-        try:
-            image, result = inspect_frames(
-                vm,
-                output,
-                args.time,
-                width=args.width,
-                height=args.height,
-                region=args.region,
-                threshold=getattr(args, "threshold", 0),
-                probe=args.probe,
-                reference=reference.read_bytes() if reference else None,
-            )
-        except VelaError:
-            raise
-        except ValueError as error:
-            raise VelaError(0, str(error), "E_RENDER") from error
-        result["source"] = filename
-        if reference:
-            result["reference"] = str(reference)
-        if args.report:
-            atomic(args.report, json.dumps(result, ensure_ascii=False, indent=2).encode())
-        elif not args.json_errors and (args.command == "diff" or args.region):
-            if args.command == "diff":
-                print(
-                    f"Changed pixels {result['changed_pixels']}, maximum channel difference {result['max_delta']}, bounds {result['bbox']}",
-                    file=sys.stderr,
-                )
-            for node in result["nodes"]:
-                chain = " → ".join(
-                    f"{a['name']}@{a['file']}:{a['line']}" if "file" in a else f"{a['name']}@{a['line']}"
-                    for a in node["calls"] + [node]
-                )
-                print(
-                    f"  {node.get('file', filename)}:{node['line']}:{node['column']}  "
-                    f"{chain}  pixels affected {node['affected_pixels']}",
-                    file=sys.stderr,
-                )
-        for message in result["browser_messages"]:
-            if args.json_errors:
-                report(VelaError(0, message, "E_RENDER"), text, filename, "warning", True)
-            else:
-                print("  Chromium " + message, file=sys.stderr)
-        atomic(args.output, image)
-    if manifest and args.command != "build":
+    elif manifest:
         atomic(args.manifest, manifest)
     if args.command == "build" and args.stats:
         stats = dict(store.stats) if store else {}
@@ -545,11 +419,6 @@ def main(argv=None):
             check_destinations(args.destinations)
         if args.input != "-":
             filename = args.input
-        if args.svg_pair:
-            from .tools.diff import diff_files
-
-            diff_files(args)
-            return 0
         data = sys.stdin.buffer.read() if args.input == "-" else Path(filename).read_bytes()
         text = data.decode("utf-8")
         if args.command == "import-svg":

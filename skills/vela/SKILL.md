@@ -28,6 +28,6 @@ Read [Core](references/core.md) once for SVG syntax, raw text blocks, compile-ti
    ```
 
    Expect `build/scene.svg` plus `build/scene.wav` for sound. Add `-o scene.svg` for SVG alone.
-4. When available, use `vela render scene.vela --time 1 -o frame.png` to check placement, clipping and contrast at key poses. Check a two-second loop with `vela diff scene.vela --time 0 1.99 -o delta.png`. Compare revisions with `vela diff old.svg --against new.svg --time 0 1 1.99` for JSON on sampled frames, SVG changes and adjacent WAVs.
+4. Check placement, clipping, contrast and loop seams in a browser when available. Open the built SVG or use `vela export scene.vela -o scene.html` for synchronized playback. To verify a macro in Python, set `rows = []`, run `vela.Compiler(source, observe={"panel": rows.append}).compile()` and check each call's `nodes` and `sounds`.
 5. Trace source and macro calls with `vela locate build/scene.svg --id panel`. Append `--path 2 1` for `children[2].children[1]` in the original DOM before runtime edits.
 6. Follow the requested format. For raw source, return only VELA without Markdown or commentary. Otherwise include editable `.vela` source, requested outputs and verification limits.

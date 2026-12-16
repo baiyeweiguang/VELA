@@ -147,7 +147,7 @@ With the C++ VM, `vm.version` reports the loaded extension version. `vm.capabili
 | Compile-time computation | `--backend` | `backend` | `VELA_BACKEND` | `python` |
 | `!space3d` and `camera.project` | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
 
-`check`, `build`, `render`, `diff` and `export` accept both flags. Explicit values take precedence over environment variables. `python` selects the reference implementation, `cpp` requires the native module, and `auto` falls back to Python only if the module is absent.
+`check`, `build` and `export` accept both flags. Explicit values take precedence over environment variables. `python` selects the reference implementation, `cpp` requires the native module, and `auto` falls back to Python only if the module is absent.
 
 Both `auto` and `cpp` report missing shared libraries, API mismatches and initialization failures in installed extensions. Native execution errors are final. For loading problems, check the installation path with `python -m pip show vela-svg-native` and reinstall a compatible build with the same interpreter.
 
