@@ -550,6 +550,40 @@ except VelaError as error:
 
 每次构造一个 `Compiler` 实例。`on_step(event, document)` 在步骤处同步调用，传入当前文档。需要历史快照时请在回调内调用 `serialize(document)` 保存字节。`cancel` 返回真时终止。`Parser(source).parse()` 返回源语法树，`parse(source)` 返回执行后的 XML 树。
 
+### 观察宏调用和循环迭代
+
+用 `observe` 可以检查一次宏调用的产出。下面验证 `cue` 中的动画和声音是否都沿用时间轴的起点 `1s`。
+
+```python
+from vela import Compiler
+
+source = """!vela 0.5;
+macro cue(x) {
+  circle $x 20 6 { animate r values="6;12;6"; }
+  !sound 50ms $(s=>.2*Math.sin(2*Math.PI*440*s));
+}
+svg "0 0 40 40" {
+  !timeline begin=1s dur=200ms { cue(20); }
+}"""
+rows = []
+Compiler(source, observe={"cue": rows.append}).compile()
+row, = rows
+circle, = row.nodes
+sound, = row.sounds
+assert float(circle.attributes["cx"]) == row.args["x"]
+assert circle.children[0].attributes["begin"] == "1s"
+assert sound.start_frame == sound.sample_rate
+```
+
+传入 `observe=callback` 可观察所有宏调用和视觉上下文中的循环迭代。传入映射时，用宏定义名选择宏，用 `None` 键选择循环。可用 `("lib.vela", "cue")` 指定定义文件，优先于单独的宏名，导入别名不影响选择。函数内部的循环不触发回调。每次选中的展开成功提交时，回调收到一个只读的 `vela.Expansion`，先子后父。后续错误仍可能导致编译失败，请在 `compile()` 成功后再检查收集到的结果。
+
+- `name` 是宏名，`index` 是从 0 开始的循环序号，不适用的字段为 `None`。`id` 仅在本次编译中有效。`args` 映射记录宏参数或循环变量的初始绑定，沿用 [`locate` 的标量记录限制](#svg-元素反查)。`source` 映射用 `file`、`line`、`column` 和 `offset` 标出宏调用处或循环的位置。`definition` 标出宏的定义位置，循环时为 `None`。`parent` 提供上层展开的上下文（如有）。
+- `nodes` 是整份 SVG 优化前输出的节点元组，可查看节点名 `name`、属性映射 `attributes`、子节点元组 `children`、文本 `value`、处理指令的目标名 `target` 和来源 `source`。收集三维几何时 `nodes` 为 `None`，在 `plane` 的二维内容中展开时仍为元组。
+- `sounds` 是声音排期元组，包含 `source`、`track`、`index`、`start_frame`、`frames`、`sample_rate` 和 `sampled`，不含 PCM 数据。`sampled=False` 表示跳过了采样，无法据此判定静音。父级结果包含后代产出，统计时请避免重复计数。
+- `timeline` 是进入展开时的外层时间轴，若无则为 `None`。可查看 `samples`、归一化时刻 `times`（元组或 `None`）和默认值映射 `defaults`。实际动画属性以输出节点为准。
+
+启用观察后，`svg_only` 的采样规则、随机数序列和执行预算保持不变。编译清单不增加字段，也不会开启 `--steps`。增量编译会跳过可能使回调遗漏展开的片段复用。缺少循环上下文的旧版 C++ 虚拟机会在启用观察时报 `E_BACKEND`，可更新扩展或使用 `backend="python"`。
+
 ## 测试与复现
 
 在仓库根目录运行。默认快速测试覆盖语言和编译器的主要功能，CI 执行完整回归。

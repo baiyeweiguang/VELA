@@ -93,7 +93,9 @@ class IncrementalCompiler(Compiler):
         q.publish(lambda: encode(detached([env[name].value for name in targets], q.reads)))
 
     def fragment_boundary(self, sink):
-        if self.active_scene or self.cancel or self.on_step:
+        # Cached SVG fragments skip macro and iteration commits. Keep executing
+        # these boundaries when observed. Other value and projection caches remain usable.
+        if self.active_scene or self.cancel or self.on_step or self.observer is not None:
             return False
         if self.module_graph and self.stack:
             # An imported scene can own the whole canvas, or combine audio and
@@ -144,7 +146,7 @@ class IncrementalCompiler(Compiler):
             yield from execute
 
     def expand(self, fn, env, sink, at):
-        if self.active_scene or sink.root or self.cancel or self.on_step:
+        if self.active_scene or sink.root or self.cancel or self.on_step or self.observer is not None:
             return super().expand(fn, env, sink, at)
         if self.active_query:
             if not self.module_graph:

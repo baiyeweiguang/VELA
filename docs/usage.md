@@ -550,6 +550,40 @@ With rendering dependencies installed, use `from vela.preview import inspect_fra
 
 Create a fresh `Compiler` per compilation. `on_step(event, document)` runs synchronously with the current document. Save `serialize(document)` bytes inside the callback to retain snapshots. A truthy return from `cancel` stops execution. `Parser(source).parse()` returns the syntax tree. `parse(source)` returns the evaluated XML tree.
 
+### Observing macro calls and loop iterations
+
+Use `observe` to check what one macro call produced. Here the animation and sound in `cue` both inherit the timeline’s start time of one second.
+
+```python
+from vela import Compiler
+
+source = """!vela 0.5;
+macro cue(x) {
+  circle $x 20 6 { animate r values="6;12;6"; }
+  !sound 50ms $(s=>.2*Math.sin(2*Math.PI*440*s));
+}
+svg "0 0 40 40" {
+  !timeline begin=1s dur=200ms { cue(20); }
+}"""
+rows = []
+Compiler(source, observe={"cue": rows.append}).compile()
+row, = rows
+circle, = row.nodes
+sound, = row.sounds
+assert float(circle.attributes["cx"]) == row.args["x"]
+assert circle.children[0].attributes["begin"] == "1s"
+assert sound.start_frame == sound.sample_rate
+```
+
+Pass `observe=callback` for all macro calls and visual loop iterations. A mapping selects macros by their declared names and loops by the key `None`. A key such as `("lib.vela", "cue")` takes precedence over the name alone, even when imported under an alias. Loops inside functions are excluded. Each selected expansion delivers one read-only `vela.Expansion` when it commits, children first. A later error can still fail the compilation. Check the collected results only after `compile()` succeeds.
+
+- `name` gives the macro name and `index` the zero-based loop iteration. The unused field is `None`. `id` is local to this compilation. The `args` mapping holds initial parameter or loop bindings under the [same scalar limits as `locate`](#svg-element-lookup). The `source` mapping gives the call site or loop’s `file`, `line`, `column` and `offset`. The `definition` mapping locates the declaration of a macro and is `None` for loops. `parent` gives the enclosing expansion’s context, if any.
+- `nodes` is a tuple of emitted nodes before document-wide SVG optimization. Inspect each node’s `name`, `attributes` mapping, `children` tuple, text `value`, processing instruction `target` and `source`. During 3D geometry collection `nodes` is `None`. Expansions in 2D content inside a `plane` still return a tuple.
+- `sounds` is a tuple of schedules with `source`, `track`, `index`, `start_frame`, `frames`, `sample_rate` and `sampled`. It contains no PCM. `sampled=False` means sampling was skipped. The waveform may still be audible in a media build. Parent results include descendant output, so avoid counting it twice.
+- `timeline` is the enclosing timeline at entry or `None`. It exposes `samples`, normalized `times` (a tuple or `None`) and the `defaults` mapping. Read the emitted nodes for actual animation attributes.
+
+Observation preserves `svg_only` sampling rules, random draws and execution budgets. It adds no manifest fields and does not enable `--steps`. Incremental compilation skips fragment reuse that would hide expansions. Older C++ VMs without loop context raise `E_BACKEND` when observing. Update the extension or use `backend="python"`.
+
 ## Testing and reproduction
 
 Run from the repository root. The default suite covers the main language and compiler features. CI runs the full suite.

@@ -21,6 +21,7 @@ from .audio.extend import api as stdaudio
 from .common.errors import VelaError
 from .common.sources import Sources
 from .modules import DECLARATIONS, Module, Project
+from .observation import Context, Observer
 from .provenance import bindings, inspection
 from .space3d.backend import Backend3D
 from .space3d.core.projection import render
@@ -58,14 +59,21 @@ class Sink:
     parent: Element | None = None
     events: list = field(default_factory=list)
     trace: tuple = ()
+    observer: Observer | None = None
+    context: Context | None = None
 
     def batch(self):
         return replace(self, nodes=[], events=[], visible=False)
 
-    def iteration(self, at, index, env, names):
+    def expansion(self, fn, at, index, args):
         batch = self.batch()
-        batch.trace = (*self.trace, (at, index, bindings(env, names)))
+        batch.trace = (*self.trace, (at, index, args))
+        if self.observer is not None:
+            batch.context = self.observer.enter(self.context, fn, at, index, args)
         return batch
+
+    def iteration(self, at, index, env, names):
+        return self.expansion(None, at, index, bindings(env, names))
 
 
 def special(kind, target, value, at, root):
@@ -119,7 +127,7 @@ class Compiler(Runtime):
         return super().invoke_extension(name, args, receiver, at)
 
     def __init__(
-        self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
+        self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None, observe=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
         optimization=0, visual_error=None, optimize_2d=False, strict_svg=False, svg_target="portable",
         audio=None, filename=None, modules=None, numeric=True, jobs=None,
@@ -186,6 +194,7 @@ class Compiler(Runtime):
         self.strict_svg = strict_svg
         self.canvas = self.last_scene = self.active_scene = None
         self.on_step = on_step
+        self.observer = Observer(observe, self.sources, self.audio_options.sample_rate) if observe is not None else None
         self.document = Document()
         self.references = References()
         self.origins = {}
@@ -367,10 +376,12 @@ class Compiler(Runtime):
             for child in batch.nodes:
                 self.register(child)
             self.event("node", name, at)
+        # Scene projection also commits a batch, but does not enter a new scope.
+        if batch.context is not sink.context:
+            self.observer.commit(batch)
 
     def expand(self, fn, env, sink, at):
-        batch = sink.batch()
-        batch.trace = (*sink.trace, (at, None, bindings(env, env)))
+        batch = sink.expansion(fn, at, None, bindings(env, env))
         batch.lexical = fn.scope if fn.scope is not None else TOP
         if batch.space is not None:
             # Repeated calls at the same source location are distinct assemblies.
@@ -519,6 +530,8 @@ class Compiler(Runtime):
                             parent=node,
                             events=sink.events,
                             trace=sink.trace,
+                            observer=sink.observer,
+                            context=sink.context,
                         ),
                     )
                 except VelaError:
@@ -609,6 +622,9 @@ class Compiler(Runtime):
             sys.setrecursionlimit(max(previous, 8192))
         try:
             with execution(self):
+                if (self.observer is not None and self.vm["used"] == "cpp"
+                        and not self.vm["capabilities"]["loop_context"]):
+                    raise VelaError(0, "Observation requires native loop context. Update the VM or use Python", "E_BACKEND")
                 return self._compile(check, svg_only and self.on_step is None)
         except VelaError as exc:
             self.locate_error(exc)
@@ -619,6 +635,8 @@ class Compiler(Runtime):
             raise
         finally:
             self.audio_dependencies = None
+            if self.observer is not None:
+                self.observer.clear()
             self.backend3d.pool = None
             if previous != sys.getrecursionlimit():
                 sys.setrecursionlimit(previous)
@@ -638,6 +656,8 @@ class Compiler(Runtime):
         if parser.imports:
             self.module_graph = Project(self.sources, self.modules, parser, program)
             self.module_graph.link(self)
+        if self.observer is not None:
+            self.observer.index(program, self.module_graph)
         self.event("syntax", "", 0)
         try:
             if self.opaque:
@@ -655,7 +675,8 @@ class Compiler(Runtime):
                     raise VelaError(0, "Library files have no canvas. Compile the entry file that imports this library", "E_MODULE")
                 self.execute(
                     program, parent,
-                    Sink(self.document.nodes, None, {"xml": XML}, True, True, events=self.audio_events),
+                    Sink(self.document.nodes, None, {"xml": XML}, True, True, events=self.audio_events,
+                         observer=self.observer),
                 )
                 if self.root_count != 1:
                     raise VelaError(len(self.source), "Missing svg root element", "E_XML")

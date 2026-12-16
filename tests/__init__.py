@@ -15,6 +15,7 @@ QUICK = (
     "compile_time.RandomTests.test_source_seed_and_macro_replay",
     "execution.ExpansionTests.test_recursive_branches_and_callback",
     "execution.ExpansionTests.test_macro_spread_and_format",
+    "observation.ObservationTests.test_nested_scopes",
     "modules.ModuleTests.test_names_aliases_closures_and_format",
     "modules.ModuleTests.test_link_errors_precede_execution",
     "modules.ModuleCLITests.test_cli_build_check_steps_and_source_hash",
