@@ -1,15 +1,17 @@
-# 用 `std:3d` 绘制 SVG 动画
+# SVG animation with `std:3d`
 
-| 月光水母 | 暮色灯塔 |
+**English** · [简体中文](README_CN.md)
+
+| Moon Jelly | Twilight Beacon |
 | :---: | :---: |
-| [![深海中舒展伞盖的月光水母](moon-jelly.svg)](moon-jelly.svg) | [![落日余晖中的海岛灯塔](twilight-beacon.svg)](twilight-beacon.svg) |
-| [VELA 源码](moon-jelly.vela) · [SVG 动画](moon-jelly.svg) | [VELA 源码](twilight-beacon.vela) · [SVG 动画](twilight-beacon.svg) |
+| [![A moon jelly spreads its bell in deep water](moon-jelly.svg)](moon-jelly.svg) | [![An island lighthouse at sunset](twilight-beacon.svg)](twilight-beacon.svg) |
+| [VELA source](moon-jelly.vela) · [Animated SVG](moon-jelly.svg) | [VELA source](twilight-beacon.vela) · [Animated SVG](twilight-beacon.svg) |
 
-**月光水母 · 8 秒**　用 Bézier 曲线勾勒伞盖，用 Catmull–Rom 曲线生成触须。四条口腕沿曲线扭转，`getFrameAt` 决定每个截面的朝向，`project` 将两侧边缘投影到画布上。半透明的 SVG 渐变让交叠的口腕透出不同颜色。
+**Moon Jelly · 8 seconds** Bézier curves trace the bell and Catmull–Rom curves shape the tentacles. Four oral arms twist along curves. `getFrameAt` orients each cross section and `project` maps the two edges to the canvas. Translucent SVG gradients create shifts in color where the arms overlap.
 
-**暮色灯塔 · 12 秒**　用 `lathe` 旋转剖面生成塔身，按面组交替着色。用 `loft` 连接船身各层轮廓，用 `surface` 塑造鼓起的船帆。灯室里的三维点光源与画面中的光束共用一个旋转角度，让塔顶的明暗随扫光变化。
+**Twilight Beacon · 12 seconds** `lathe` revolves the tower profile, with alternating colors for groups of faces. `loft` joins the hull sections and `surface` shapes the billowing sail. The point light in the lantern room rotates with the beam, changing how the railing catches the light.
 
-用浏览器打开 SVG 即可播放。要从源码重新生成动画，请在仓库根目录安装 [C++ 扩展](../../docs/native-3d.md) 并编译。
+The SVGs play in a browser. To rebuild them, install the [C++ extension](../../docs/native-3d.md) and run these commands from the repository root.
 
 ```bash
 python -m pip install ./native

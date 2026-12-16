@@ -1,15 +1,15 @@
-# VELA 语言设计原则
+# VELA language design principles
 
-作者描述视觉意图，编译器自动选择实现策略。已有 SVG 或 JavaScript 语法能够表达的概念，优先复用现有语法。
+Authors describe what they want to see. The compiler chooses how to implement it. Reuse existing SVG or JavaScript syntax whenever it can express the concept.
 
-编译器只维护一套当前语言规则。`!vela` 仅记录源码版本，新增功能时不要按版本号限制输入或维护多套实现。
+Maintain a single set of current language rules. `!vela` records the source version only. Do not gate new features by version or maintain parallel implementations.
 
-评估语言改动时，同时考虑三项增量。
+Evaluate language changes along three dimensions.
 
-- **表达能力增量**　能完成哪些以前难以完成的视觉任务？用具体作品或最小示例说明。
-- **源码成本增量**　完成同一视觉任务，模型需要额外生成多少 Token？
-- **学习成本增量**　为让模型正确使用这项能力，Model Guide 需要额外增加多少 Token？
+- **Expressiveness** What visual tasks become easier? Show a concrete work or a minimal example.
+- **Source cost** How many extra tokens does the model need to generate for the same visual task?
+- **Learning cost** How many extra tokens does the Model Guide need to teach the model to use this capability correctly?
 
-比较 Token 数时使用同一 Tokenizer 和计数口径，注明实测条件。区分模型生成的 VELA 源码与编译后 SVG 的体积。
+Use the same tokenizer and counting rules for comparisons. Report the measurement conditions and distinguish the cost of generating VELA source from the size of the compiled SVG.
 
-最理想的功能能显著提升表达能力，同时让源码成本和学习成本几乎为零。自动连续插值和遮挡自适应采样就是这样的例子。作者照常描述物体、相机与运动，编译器根据可见性选择插值方式，在遮挡变化附近补充采样。避免要求作者为这些内部策略学习额外的关键字或开关。
+Aim for substantial gains in expressiveness with negligible source and learning costs. Automatic continuous interpolation and adaptive sampling around occlusions are good examples. Authors describe objects, cameras and motion as usual. The compiler selects an interpolation method based on visibility and adds samples near occlusion changes. Avoid introducing extra keywords or switches for these internal choices.

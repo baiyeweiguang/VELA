@@ -38,6 +38,7 @@ jobs:
           PY
       - run: python -m unittest discover -v
         env:
+          VELA_TEST_SUITE: full
           VELA_BACKEND: python
           VELA_3D_BACKEND: python
 
@@ -66,11 +67,11 @@ jobs:
           CIBW_ARCHS: native
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           MACOSX_DEPLOYMENT_TARGET: "14.0"
-          CIBW_ENVIRONMENT: "PYTHONUTF8=1 VELA_BACKEND=cpp VELA_3D_BACKEND=cpp"
+          CIBW_ENVIRONMENT: "PYTHONUTF8=1 VELA_TEST_SUITE=full VELA_BACKEND=cpp VELA_3D_BACKEND=cpp"
           # cibuildwheel installs the repaired extension into a fresh venv.
           # Only test data is copied to the temporary test directory.
           CIBW_BEFORE_TEST: 'python -m pip install "{project}"'
-          CIBW_TEST_SOURCES: "tests examples docs skills README.md"
+          CIBW_TEST_SOURCES: "tests examples docs skills README.md README_CN.md"
           CIBW_TEST_COMMAND: >-
             python -I -c "import _vela_native3d as native, _vela_nativeaudio;
             from pathlib import Path; from vela import Compiler;

@@ -1,0 +1,185 @@
+# VELA：AI Native 视觉绘图语言
+
+[English](README.md) · **简体中文**
+
+**VELA（Vector Expression Language for Agents）** 是一种面向大语言模型设计的视觉描述语言，旨在通过对 SVG 进行语法重构与结构化抽象，在保留其视觉表达能力的同时，降低视觉生成过程中的 Token 消耗。
+
+<p align="center">
+  <a href="examples/west-lake.svg"><img src="examples/west-lake.svg" width="800" alt="镜头环绕夕阳下的西湖湖心亭，乌篷船掠过前景，灯笼的倒影随水波起伏"></a>
+  <br>
+  <strong>湖心晚照</strong> · <a href="examples/west-lake.vela">VELA 源码</a> · <a href="examples/west-lake.svg">SVG 动画</a>
+</p>
+
+## 核心特性
+
+- **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
+- **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。
+- **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。用[编译期模块](docs/spec_CN.md#11-模块)跨文件复用函数、图形组件和音色。
+- **3D Graphics**　支持三维网格、相机、材质、多光源、投影阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。按需导入 [`std:3d`](docs/spec_CN.md#99-三维建模标准库)，沿空间曲线建模、组合几何体或规划运动轨迹。
+- **Animation**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
+- **Audio**　用 `!sound` 编排[多轨音频](examples/audio/)，可[按轨导出 WAV](docs/usage_CN.md#音画导出)。按需导入 [`std:audio`](docs/spec_CN.md#105-音频标准库)，组合振荡器、包络、滤波器与混响，让[声音和动画共用时间标记](examples/audio/chimes.vela)。
+- **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
+- **LLM Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，降低模型首次使用 VELA 的学习成本。支持[步骤级验证](docs/usage_CN.md#分步调试与来源追踪)，可将现有 SVG 工具链的[渲染反馈](docs/usage_CN.md#渲染差异检测与源码反查)用于模型后训练。
+
+## 为什么需要 VELA？
+
+SVG 用 XML 描述图形。直接生成 SVG 时，模型需要反复输出标签和属性名，还要逐项列出路径坐标、变换参数和动画关键帧。即使一组图形可以用简短的规则描述，展开后的 SVG 也可能很长。
+
+VELA 将 SVG 作为编译目标。模型沿用 SVG 的元素名、属性名和文档树，用紧凑语法描述图形，用函数表达几何关系，用宏复用结构。编译器负责计算、展开和序列化，生成的 SVG 可以直接在浏览器中渲染和播放。
+
+VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[英文模型生成指南](docs/model-guide.md)共 1,000 个 Token，计数时去除文件末尾换行。
+
+### 代码示例 · 递归生成分形树
+
+下面的 `branch` 宏在每个分叉点生成两条子枝。函数 `spread` 根据递归深度计算分叉角度，`...ink` 复用线条样式。递归深度降至零时，`bud` 在枝梢绘制花苞。
+
+```vela
+!vela 0.5;
+const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
+function spread(depth) { return 20+depth; }
+macro bud() {
+  circle 0 0 3 fill=#e86f47;
+}
+macro branch(depth,len,angle) {
+  if (depth===0) { bud(); return; }
+  line 0 0 0 $(-len) ...ink stroke-width=$(depth*0.8);
+  for (const side of [-1,1]) {
+    g transform=$(`translate(0 ${-len}) rotate(${angle(depth)*side})`) {
+      branch(depth-1,len*.76,angle);
+    }
+  }
+}
+svg "-120 -165 240 180" {
+  branch(5,48,spread);
+}
+```
+
+<a href="examples/branches.svg"><img src="examples/branches.svg" alt="递归生成的五层分形树，深青色枝条末端有橙红色花苞" width="340"></a>
+
+[查看 VELA 源码](examples/branches.vela) · [查看编译后的 SVG](examples/branches.svg)
+
+将 `branch(5,48,spread)` 的递归深度从 5 调到 7，树枝从 31 条增加到 127 条，花苞从 32 个增加到 128 个。按 `o200k_base` 对完整文件计数，编译后的 SVG 从 **3,510** 增至 **14,521** 个 Token，两份 VELA 源码均为 **171 个 Token**。
+
+**VELA 的核心目标是让模型以更少的 Token 表达更丰富的视觉信息。**
+
+## 实际效果
+
+<table>
+  <tr>
+    <td width="43%" align="center" valign="top">
+      <a href="examples/pelican.svg"><img src="examples/pelican.svg" width="100%" alt="白鹈鹕骑着红色自行车驶过海岸，围巾在风中起伏"></a><br>
+      <strong>海风顺行</strong>　<a href="examples/pelican.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/pelican.svg">SVG</a><br>
+      由脚踏轨迹反推双腿的姿态。
+    </td>
+    <td width="57%" align="center" valign="top">
+      <a href="examples/summit.svg"><img src="examples/summit.svg" width="100%" alt="红色与青色缆车在雪山前交会，先后经过索道支架"></a><br>
+      <strong>双峰索道</strong>　<a href="examples/summit.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/summit.svg">SVG</a><br>
+      车窗与标志贴在三维车厢上，随车穿过支架。
+    </td>
+  </tr>
+  <tr>
+    <td width="43%" align="center" valign="top">
+      <a href="examples/3d/twilight-beacon.svg"><img src="examples/3d/twilight-beacon.svg" width="100%" alt="暮色中，灯塔的光束扫过海面，帆船随波起伏"></a><br>
+      <strong>暮色灯塔</strong>　<a href="examples/3d/twilight-beacon.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/3d/twilight-beacon.svg">SVG</a><br>
+      三维点光源与光束同步旋转，照亮塔顶的栏杆。
+    </td>
+    <td width="57%" align="center" valign="top">
+      <a href="examples/3d/moon-jelly.svg"><img src="examples/3d/moon-jelly.svg" width="100%" alt="蓝紫色的发光水母舒展伞盖，半透明的口腕在身后飘动"></a><br>
+      <strong>月光水母</strong>　<a href="examples/3d/moon-jelly.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/3d/moon-jelly.svg">SVG</a><br>
+      触须沿空间曲线摆动，四条半透明的口腕像丝带一样扭转。
+    </td>
+  </tr>
+  <tr>
+    <td width="43%" align="center" valign="top">
+      <a href="examples/astrolabe.svg"><img src="examples/astrolabe.svg" width="100%" alt="青绿、蓝紫和金色曲线交织成三层花瓣，在刻度环内旋转"></a><br>
+      <strong>星轨花盘</strong>　<a href="examples/astrolabe.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/astrolabe.svg">SVG</a><br>
+      三层花瓣共用一个宏，各自旋转。
+    </td>
+    <td width="57%" align="center" valign="top">
+      <a href="examples/orbit.svg"><img src="examples/orbit.svg" width="100%" alt="相机环绕青色正二十面体，两条金色轨道随视角变化而显隐"></a><br>
+      <strong>Orbit</strong>　<a href="examples/orbit.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/orbit.svg">SVG</a><br>
+      相机环绕正二十面体，轨道随视角显隐。
+    </td>
+  </tr>
+  <tr>
+    <td width="43%" align="center" valign="top">
+      <a href="examples/dial.svg"><img src="examples/dial.svg" width="100%" alt="橙色指针往复摆动，青色弧线随指针伸缩"></a><br>
+      <strong>仪表盘</strong>　<a href="examples/dial.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/dial.svg">SVG</a><br>
+      指针和弧线共用一条时间轴与同一个运动函数。
+    </td>
+    <td width="57%" align="center" valign="top">
+      <a href="examples/crane-lantern.svg"><img src="examples/crane-lantern.svg" width="100%" alt="月夜湖边，一只青色蝴蝶绕着绘有丹顶鹤的灯笼飞行"></a><br>
+      <strong>月下鹤灯</strong>　<a href="examples/crane-lantern.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/crane-lantern.svg">SVG</a><br>
+      鹤纹沿灯笼曲面展开，蝴蝶绕到灯后时被灯身遮住。
+    </td>
+  </tr>
+</table>
+
+### 直接编写 SVG 与 VELA 的 Token 对比
+
+我们从海风顺行、星轨花盘和 Orbit 中分别截取 19、16 和 16 张 PNG，让三个独立的模型会话各复现一段。模型根据画面、采样时间和循环时长直接编写 SVG，可以使用 `<use>`、CSS 和 SMIL。每个会话都没有看过原作的 VELA 源码或编译后的 SVG。
+
+| 作品 | 直写 SVG | 可读版 VELA | Token 差值 | 相对变化 | 紧凑版 VELA |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 海风顺行 | 8,353 | [6,860](examples/pelican.vela) | -1,493 | **-17.87%** | 6,042 |
+| 星轨花盘 | 3,821 | [903](examples/astrolabe.vela) | -2,918 | **-76.37%** | 802 |
+| Orbit | 6,124 | [426](examples/orbit.vela) | -5,698 | **-93.04%** | 393 |
+
+用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释、空白和导入语句。Orbit 用内置的 `icosahedron(2)` 生成正二十面体，计数不含标准库实现。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
+
+两种实现的画面和运动细节有差异。例如，Orbit 的直写 SVG 用二维关键帧近似多面体的旋转和轨道遮挡，VELA 则直接描述三维模型和相机运动。这组数字只比较三对源码的长度，不能据此推算同等画质下的普遍节省比例。
+
+## 快速开始
+
+把完整的 [VELA Skill 目录](skills/vela/) 交给 Agent，就可以直接说「用 VELA 画一艘随波起伏的小船，给我 `.vela` 源码和 SVG 动画。」
+
+在项目根目录运行以下命令，只需 Python 3.10 或更高版本。
+
+```bash
+python -m vela check examples/pelican.vela --strict-refs --strict-svg
+python -m vela compile examples/pelican.vela -o pelican.svg
+python -m vela build examples/modules/main.vela -O1 --stats
+python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
+```
+
+[夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。修改任一模块后，重新运行上面的 `build` 命令即可[增量构建](docs/usage_CN.md#增量构建)。运行 `python -m vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage_CN.md#编译多文件项目)。
+
+编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage_CN.md#压缩-svg-动画)。
+
+绘制静态二维图案时，使用 `-O1 --optimize-2d` 可让编译器自动[复用重复的图形、路径和样式](docs/usage_CN.md#复用静态二维图形)。
+
+基础三维图元、`!space3d` 和 `camera.project` 都可以用纯 Python 运行。编译 [Orbit](examples/orbit.vela) 和[甜甜圈](examples/visibility.vela) 等导入 `std:3d` 的程序前，请运行 `python -m pip install ./native` 安装 [C++20 扩展](docs/native-3d_CN.md)。多光源、材质、阴影和轮廓线也需要该扩展。安装后，三维渲染默认使用 C++。添加 `--backend cpp` 可启用 C++ 虚拟机。
+
+## 示例与文档
+
+[examples/](examples/) 顶层收录 18 组 `.vela` 源码和同名的 `.svg` 编译结果。[三维示例](examples/3d/README_CN.md)展示了如何用 `std:3d` 描绘水母的触须和暮色中的海岛灯塔。
+
+| 示例 | VELA 源码 | 编译结果 |
+| --- | --- | --- |
+| 湖心晚照 | [相机投影、倒影与涟漪](examples/west-lake.vela) | [动画](examples/west-lake.svg) |
+| 双峰索道 | [独立运动、动态光照与三维平面贴图](examples/summit.vela) | [动画](examples/summit.svg) |
+| 暮色山行 | [轨道弧长采样与车厢矩阵变换](examples/viaduct.vela) | [动画](examples/viaduct.svg) |
+| 月下鹤灯 | [曲面 UV 贴图、动态裁剪与非均匀采样](examples/crane-lantern.vela) | [动画](examples/crane-lantern.svg) |
+| 海风顺行 | [关节运动与函数采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
+| 星轨花盘 | [参数化宏与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
+| Orbit | [相机环绕与轨道遮挡](examples/orbit.vela) | [动画](examples/orbit.svg) |
+| 仪表盘 | [共享关键帧时间、函数采样与缓动曲线](examples/dial.vela) | [动画](examples/dial.svg) |
+| 三次节拍 | [共用节拍表的动画与声音](examples/beats.vela) | [无声动画](examples/beats.svg) |
+| 贝塞尔曲线 | [自适应细分与小球轨迹](examples/curve.vela) | [动画](examples/curve.svg) |
+| 眨眼 | [路径关键帧与裁剪](examples/blink.vela) | [动画](examples/blink.svg) |
+| 星球与卫星 | [CSS 运动路径与点击暂停](examples/css.vela) | [交互动画](examples/css.svg) |
+| SMIL 事件 | [时间轴、事件衔接与点击触发](examples/smil.vela) | [交互动画](examples/smil.svg) |
+| 甜甜圈 | [环面网格与隐藏线消除](examples/visibility.vela) | [图形](examples/visibility.svg) |
+| 湖光 | [用相同随机种子生成山脊与倒影](examples/reflection.vela) | [图形](examples/reflection.svg) |
+| 分形树 | [递归与回调](examples/branches.vela) | [图形](examples/branches.svg) |
+| 滤镜与渐变 | [点列数组、前向引用与滤镜合成](examples/filter.vela) | [图形](examples/filter.svg) |
+| SVG 与 XHTML | [混合文本与命名空间](examples/text-foreign.vela) | [图形](examples/text-foreign.svg) |
+
+复现湖心晚照时加 `--projection-digits 2`，双峰索道和月下鹤灯用 `--projection-digits 2 -O1`。其余示例使用默认参数。
+
+| 文档 | 用途 |
+| --- | --- |
+| [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
+| [VELA 语言规范](docs/spec_CN.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec_CN.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec_CN.md#8-javascript-兼容边界) |
+| [编译器使用说明](docs/usage_CN.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与[测试](docs/usage_CN.md#测试与复现) |
+| [原生扩展](docs/native-3d_CN.md) | 安装、后端选择、性能分析与 wheel 构建 |

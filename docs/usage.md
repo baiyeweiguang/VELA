@@ -1,10 +1,12 @@
-# VELA 编译器使用说明
+# VELA compiler manual
 
-## 安装与首次编译
+**English** · [简体中文](usage_CN.md)
 
-主包需要 Python 3.10 或更高版本。程序导入 `std:3d` 时，另需[安装 C++ 扩展](native-3d.md#安装与检查)。以下命令从项目根目录运行。运行 `python -m pip install .` 后也可将 `python -m vela` 替换为 `vela`。
+## Installation and first compile
 
-将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec.md)。
+The main package requires Python 3.10 or later. Programs that import `std:3d` also need the [C++ extension](native-3d.md#installation-and-verification). Run the commands below from the project root. After `python -m pip install .` you can substitute `vela` for `python -m vela`.
+
+Save this program as `dots.vela`. See the [language specification](spec.md) for syntax and SVG mapping.
 
 ```vela
 !vela 0.5;
@@ -21,15 +23,15 @@ python -m vela check dots.vela --strict-refs
 python -m vela compile dots.vela -o dots.svg
 ```
 
-在浏览器中打开 `dots.svg`，可以看到三个从左到右逐渐变大的圆。
+`dots.svg` shows three circles that grow larger from left to right.
 
-`!vela 0.5;` 声明文件版本。编译器按当前语言规则处理所有输入，不保证兼容旧程序。复现历史作品时，请使用当时的编译器。
+`!vela 0.5;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
 
-## 编译多文件项目
+## Multi-file projects
 
-用入口文件编译完整作品。示例[夜风铃](../examples/modules/main.vela)用 `import { chime } from chimes;` 导入[绘图宏](../examples/modules/chimes.vela)，用 `import { play as melody } from music;` 导入[配乐](../examples/modules/music.vela)。两者共享同一张音符表。
+Compile the entry file. [Night Chimes](../examples/modules/main.vela) imports a [drawing macro](../examples/modules/chimes.vela) with `import { chime } from chimes;` and a [score](../examples/modules/music.vela) with `import { play as melody } from music;`. Both use the same note table.
 
-`from music` 等价于 `from "./music.vela"`，只查找当前源文件同目录下的 `music.vela`。跨目录或文件名含连字符时写完整相对路径，如 `from "../audio/wind-bell.vela"`。详见[模块](spec.md#11-模块)。
+`from music` is shorthand for `from "./music.vela"`. It resolves only in the importing file’s directory. Use a quoted relative path for other directories or hyphenated names, as in `from "../audio/wind-bell.vela"`. See [Modules](spec.md#11-modules).
 
 ```bash
 python -m vela check examples/modules/music.vela
@@ -37,15 +39,15 @@ python -m vela check examples/modules/main.vela --strict-refs --strict-svg
 python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest chimes.json
 ```
 
-文件输入默认以入口所在目录为模块根。项目跨目录时，使用 `--module-root .` 允许访问当前目录内的文件。编译器会检查实际路径，拒绝越界的符号链接、绝对导入路径、网络地址与输出文件冲突。标准输入默认关闭文件导入，显式指定 `--module-root` 时从该目录解析入口的相对路径。`--no-imports` 可用于单文件测评。
+The module root defaults to the directory containing the entry file. Use `--module-root .` to allow files across the current directory tree. The compiler resolves real paths and rejects symlinks that escape the root, absolute imports, network addresses and output collisions. File imports from stdin are disabled unless `--module-root` specifies a base for relative paths. Use `--no-imports` for single-file evaluation.
 
-通过标准输入编译、启用 `--no-imports` 或在 Python 调用中省略 `modules` 时，仍可导入标准模块。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
+Standard modules remain available with stdin, `--no-imports` or a Python call without `modules`. They consume no file count, import depth or dependency source bytes. Execution still consumes computation and allocation budgets.
 
-链接时会检查入口及所有依赖中的标准库导入。[音频标准库](spec.md#105-音频标准库) `std:audio` 可以用纯 Python 运行。[三维建模标准库](spec.md#99-三维建模标准库) `std:3d` 需要 C++ 扩展，即使未调用三维建模函数或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
+Linking checks standard imports in the entry and all dependencies. [`std:audio`](spec.md#105-audio-library) works in pure Python. [`std:3d`](spec.md#99-3d-modeling-library) requires the C++ extension. Without it the import raises `E_BACKEND` even for unused functions or `import {} from "std:3d";`. File imports require at least one name.
 
-`check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
+`check` accepts library files with exports, validates dependencies and runs initialization. Check the entry to catch errors that require a macro call. `fmt` reads only the current file. `optimize` preserves imports, so keep relative paths valid for the compact entry.
 
-Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码后的文本作为 `modules` 映射传给 `Compiler`、`compile_svg`、`compile_media`、`parse` 或 `optimize`。`filename` 默认为 `main.vela`。只提供文件名不会开放磁盘访问。
+The Python API disables file imports by default. Pass a `modules` mapping of project-relative paths to UTF-8 decoded text to `Compiler`, `compile_svg`, `compile_media`, `parse` or `optimize`. `filename` defaults to `main.vela`. Specifying a filename alone grants no disk access.
 
 ```python
 from vela import compile_svg
@@ -58,7 +60,7 @@ svg "0 0 80 40" { dot(20); dot(60); }
 svg = compile_svg(source, filename="art/main.vela", modules=files)
 ```
 
-## 增量构建
+## Incremental builds
 
 ```bash
 python -m vela build examples/audio/beats.vela -O1 --stats
@@ -67,72 +69,72 @@ python -m vela build examples/audio/beats.vela -O1 --no-cache
 python -m vela clean
 ```
 
-`build` 以当前目录为工程根，保留入口的相对路径。上例生成 `build/examples/audio/beats.svg` 和 `build/examples/audio/beats.wav`，中间数据保存在 `build/examples/audio/beats/`。无声作品只生成 SVG。工程外的入口附加路径摘要以区分同名文件。
+`build` treats the working directory as the project root and preserves the entry’s relative path. This example produces `build/examples/audio/beats.svg` and `build/examples/audio/beats.wav`, with intermediate data in `build/examples/audio/beats/`. Silent works produce only SVG. A path digest distinguishes same-named entries outside the project.
 
-| 选项 | 行为 |
+| Option | Behavior |
 | --- | --- |
-| `--release` | 成品写入 `release/`，中间数据仍留在 `build/`。默认使用 `-O2 --optimize-2d`，显式 `-O` 可覆盖优化等级。 |
-| `--no-cache` | 全量计算，跳过增量数据的读取和更新。 |
-| `--stats` | 向标准错误输出 JSON，列出各类命中次数、保存次数和对象读写字节数。 |
+| `--release` | Write final assets to `release/` and retain intermediates in `build/`. Defaults to `-O2 --optimize-2d`. An explicit `-O` overrides the level. |
+| `--no-cache` | Recompute everything without reading or updating incremental data. |
+| `--stats` | Write JSON to stderr with hits and saves by category and bytes read and written. |
 
-每次构建都解析源码，按输入复用函数、宏、循环、图形片段、三维投影、MDCT 解码和音频块。无法安全重放的状态会重新计算。依赖随机数的计算可用 `!seed` 或 `--seed` 固定序列。首次构建或大范围修改可能增加耗时。
+Every build parses the source. It reuses functions, macros, loops, drawing fragments, 3D projections, MDCT decoding and audio blocks by input. State that cannot be replayed safely is recomputed. Fix random sequences with `!seed` or `--seed`. Initial builds and large changes can incur extra overhead.
 
-### 修改导入的模块
+### Editing imported modules
 
-多文件项目始终对入口执行 `build`。例如先构建[夜风铃](../examples/modules/main.vela)，再修改 [chimes.vela](../examples/modules/chimes.vela) 中的铃身颜色，重复执行同一条命令。
+Always build the entry file. For [Night Chimes](../examples/modules/main.vela), change the bell color in [chimes.vela](../examples/modules/chimes.vela) between two runs of the same command.
 
 ```bash
 python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 ```
 
-编译器重新读取入口和所有直接、间接依赖，检查语法、导出名、循环依赖和目录边界。`--module-root` 和 `--no-imports` 与 `compile` 用法相同。`from music` 与 `from "./music.vela"` 指向同一份依赖。仅修改库文件时，清单的 `source_sha256` 保持不变，`project_sha256` 随之变化。链接失败时保留上一次成功的产物和缓存。
+The compiler rereads the entry and all direct and transitive dependencies. It checks syntax, exports, cycles and directory boundaries. `--module-root` and `--no-imports` work as for `compile`. `from music` and `from "./music.vela"` identify one dependency. Changing only a library updates `project_sha256` while preserving `source_sha256` in the manifest. A link failure preserves the last successful outputs and cache.
 
-复用以计算结果为单位。库中的函数和宏按本次源码重新绑定，编译器检查它们使用的变量和传入的参数。上游修改后若计算结果相同，下游仍可命中。具有副作用或依赖共享对象身份的初始化表达式会重新执行。只改铃身颜色时可以复用声音，修改共享音符表时画面和声音都会按新节奏更新。
+Reuse operates on individual results. Library functions and macros are rebound to the current source, with captured values and arguments checked. Equal upstream results can still yield downstream hits. Initializers with side effects or shared object identity run again. Editing a bell’s color allows audio reuse. Editing the shared score updates both motion and sound.
 
-`--stats` 中的 `module_const_hits` 统计复用的库常量声明，`macro_hits`、`projection_hits` 和 `pcm_hits` 分别统计复用的宏展开、三维投影和波形采样。清单里的 `audio.cache_hits` 只统计音频内核在本次运行中的复用。增量构建直接读到 PCM 时会跳过该内核，两个计数可以不同。
+`--stats` reports reused library declarations in `module_const_hits`, macro expansions in `macro_hits`, 3D projections in `projection_hits` and waveform samples in `pcm_hits`. The manifest’s `audio.cache_hits` counts only reuse inside the audio kernel during this run. An incremental PCM hit bypasses the kernel, so the counts can differ.
 
-`clean` 按 `build/` 内的记录删除中间数据和两个目录中未被手动改动的成品。`compile` 和 `export` 保持全量编译。
+`clean` uses records in `build/` to remove intermediate data and unmodified outputs in both directories. `compile` and `export` always perform full builds.
 
-## 选择计算后端
+## Selecting the VM
 
-`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
+`compile`, `export`, `build`, `check`, `steps`, `render` and `diff` default to the Python reference interpreter. Install the [C++20 extension](native-3d.md) and use `--backend cpp` for compute-intensive programs. `--backend auto` prefers the native VM when available. An explicit flag overrides `VELA_BACKEND`.
 
 ```bash
 python -m pip install ./native
 python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --manifest pelican.json
 ```
 
-`--backend` 选择执行 VELA 程序的虚拟机，`--3d-backend` 选择基础三维图元和 `camera.project` 的计算后端。复现随机程序时，请对每次编译使用相同的 `--seed`。
+`--backend` selects the VM for VELA code. `--3d-backend` selects the engine for basic 3D primitives and `camera.project`. For reproducible random programs, use the same `--seed` on each run.
 
-## 音画导出
+## Media export
 
-可直接把手写波形传给 `!sound`，也可从 [`std:audio`](spec.md#105-音频标准库) 导入振荡器、包络、滤波器和效果器。迁移使用全局 `noise` 或 `mdct` 的旧程序时，在每个用到这些函数的文件中，紧接版本声明添加 `import {noise,mdct} from "std:audio";`，按需保留名称。调用方式不变。
+Pass a waveform directly to `!sound` or import oscillators, envelopes, filters and effects from [`std:audio`](spec.md#105-audio-library). To migrate programs that used the global `noise` or `mdct`, add `import {noise,mdct} from "std:audio";` immediately after the version header in each file that uses them. Keep just the names you need. Calls stay the same.
 
-运行 `python -m pip install ./native` 可安装可选的 C++ 音频内核。只用标准库振荡器、包络和效果器等构建的波形可自动加速，无需指定 `--backend cpp`。默认还会将部分纯数值回调与处理链一起执行，可通过 `--no-numeric` 关闭回调加速。其他手写回调保留逐帧求值顺序。密集 MDCT 频谱的逆变换使用随扩展提供的 [PocketFFT](../native/third_party/pocketfft/README.md)，与纯 Python 变换可能有浮点舍入差异。
+`python -m pip install ./native` installs the optional C++ audio kernels. Graphs built from library oscillators, envelopes and effects accelerate automatically with either VM. Some pure numeric callbacks run together with the processing chain by default. `--no-numeric` disables callback acceleration. Other callbacks retain their per-frame evaluation order. Dense inverse MDCT uses the bundled [PocketFFT](../native/third_party/pocketfft/README.md) and may round differently from pure Python.
 
-安装扩展后，在仓库根目录运行 `python -m tests.bench_audio` 可对比两套音频内核。默认固定 Python 虚拟机、48 kHz 和 `-O1`，每种实现预热一次后交替测量五次，报告完整 `compile_media` 耗时中位数和最大 PCM 误差。
+With the extensions installed, run `python -m tests.bench_audio` from the repository root to compare kernels. Defaults are the Python VM, 48 kHz and `-O1`. Each implementation warms up once, then they alternate for five measured runs. The report gives median end-to-end `compile_media` time and maximum PCM error.
 
-对包含[声音事件](spec.md#10-声音事件)的作品，`compile` 只写 SVG，并给出 `W_AUDIO_OMITTED` 提示。`compile`、`render`、`diff` 跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
+For works containing [sound events](spec.md#10-sound-events), `compile` writes only SVG and reports `W_AUDIO_OMITTED`. `compile`, `render` and `diff` skip sampling when it cannot affect the visuals and omit mixing. Use `check` to validate both audio and visuals. `export` requires `-o` and infers the format from the suffix unless you specify `--format assets|wav|html`.
 
-| 命令 | 产物 |
+| Command | Output |
 | --- | --- |
-| `python -m vela export examples/beats.vela --format assets -o build/beats` | 完整的 `build/beats.svg` 和双声道 PCM16 `build/beats.wav`。无声时只写 SVG |
-| `python -m vela export examples/beats.vela -o beats.wav` | 单独的 WAV，默认到最后一段声音结束。无声作品须用 `--duration` 指定静音长度 |
-| `python -m vela export examples/beats.vela -O1 -o beats.html` | 自包含的离线播放器。默认到画面和声音中较晚的结束时间，无限或未知时长需指定 `--duration` |
-| `python -m vela export examples/audio/chimes.vela -O1 -o build/chimes.html` | 用 `std:audio` 合成铃声，让声音和动画共用时间标记 |
-| `python -m vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | 暮色山行，14 秒 |
-| `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | 湖心晚照，24 秒 |
+| `python -m vela export examples/beats.vela --format assets -o build/beats` | Full `build/beats.svg` and stereo PCM16 `build/beats.wav`. Silent works produce SVG only. |
+| `python -m vela export examples/beats.vela -o beats.wav` | A WAV ending at the last sound by default. Silent works require `--duration` to set the length of silence. |
+| `python -m vela export examples/beats.vela -O1 -o beats.html` | A self-contained offline player ending at the later of the visual and audio end times. Specify `--duration` for infinite or unknown durations. |
+| `python -m vela export examples/audio/chimes.vela -O1 -o build/chimes.html` | Chimes synthesized with `std:audio` and synchronized to motion with shared time marks. |
+| `python -m vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | Twilight Viaduct, 14 seconds. |
+| `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | Sunset over West Lake, 24 seconds |
 
-- `--start` 与 `--duration` 仅用于 WAV 和 HTML，单位为秒。起点默认为 0。音频按原时间轴上的两个端点取整，超出区间的部分裁去，不足时补静音。完整资产始终从 0 开始，保留开头的静音。
-- `--track ID` 只混合指定声轨（0–255），可重复指定，默认混合全部。各轨保留相同的起点和总时长。`viaduct.vela` 的 0 轨是轮轨声，1 轨是汽笛声。
-- `--sample-rate` 取 `48000`（默认）或 `44100`，源码用 `sampleRate` 读取。`--clip error`（默认）在最终峰值超过 1 时报错，`--clip hard` 将波形截到 `[-1,1]`。编译器默认加速纯数值波形并复用重复采样结果。
-- 播放器支持暂停、跳转、重播、静音、音量和循环。有声音时，播放器根据浏览器提供的音频输出时间戳定位 SMIL 和 CSS 动画。浏览器不支持输出时间戳时，使用音频上下文时钟。HTML 不支持脚本、超链接、交互事件、外部资源、`foreignObject` 和 `!raw-svg`，这些作品可用 `--format assets` 导出。
+- `--start` and `--duration` apply to WAV and HTML only, in seconds. Start defaults to 0. The compiler rounds both endpoints on the original audio timeline, trimming or padding with silence. Full assets always start at 0 and preserve leading silence.
+- Repeat `--track ID` to mix selected tracks (0–255). All tracks are included by default. Individual tracks keep the common origin and total duration. In `viaduct.vela`, track 0 is the sound of wheels on rails and track 1 is the whistle.
+- `--sample-rate` accepts `48000` (default) or `44100`. Read it as `sampleRate` in source. `--clip error` (default) rejects final peaks above 1. `--clip hard` clamps to `[-1,1]`. The compiler accelerates pure numeric waveforms and reuses repeated samples by default.
+- The player supports pause, seek, replay, mute, volume and looping. With audio, it positions SMIL and CSS animations using the browser’s audio output timestamps, falling back to the audio context clock. HTML excludes scripts, hyperlinks, interactive events, external resources, `foreignObject` and `!raw-svg`. Use `--format assets` for such works.
 
-## 编译三维图形
+## Compiling 3D graphics
 
-纯 Python 环境可以使用[三维空间](spec.md#9-三维空间)的全部基础图元，包括用顶点和面数组定义的 `mesh`，也可以调用 `camera.project`。使用[多光源、材质、阴影、轮廓或隐藏线样式](spec.md#94-网格消隐和光照)时，请安装 `./native` 并使用 `--3d-backend auto` 或 `--3d-backend cpp`。这些属性无需额外导入。
+Pure Python supports all basic [3D primitives](spec.md#9-3d-space), including `mesh` from vertex and face arrays, and `camera.project`. For [multiple lights, materials, shadows, outlines or hidden lines](spec.md#94-mesh-visibility-and-lighting), install `./native` and use `--3d-backend auto` or `--3d-backend cpp`. These attributes need no imports.
 
-下面的单文件示例使用 `std:3d` 拉伸一个带孔的轮廓，沿外框、孔边和侧棱描线。将源码保存为 `frame.vela`。
+This single-file example uses `std:3d` to extrude a profile with a hole. It outlines the outer rim, hole and side edges. Save it as `frame.vela`.
 
 ```vela
 !vela 0.5;
@@ -147,18 +149,18 @@ svg "0 0 320 240" {
 }
 ```
 
-在仓库根目录安装扩展并编译示例。
+Install the extension and compile the example from the repository root.
 
 ```bash
 python -m pip install ./native
 python -m vela compile frame.vela --no-imports -o frame.svg
 ```
 
-`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--3d-backend auto|python|cpp`。显式参数优先于环境变量 `VELA_3D_BACKEND`。对 `!space3d` 和 `camera.project`，默认的 `auto` 在未安装扩展时使用 Python，`cpp` 则要求原生内核。即使指定 `--3d-backend python`，`std:3d` 函数仍使用 C++。传给 `surface` 等函数的回调由 `--backend` 选定的虚拟机执行。
+`compile`, `export`, `build`, `check`, `steps`, `render` and `diff` accept `--3d-backend auto|python|cpp`. The flag overrides `VELA_3D_BACKEND`. For `!space3d` and `camera.project`, the default `auto` uses Python when the extension is absent. `cpp` requires the native kernel. `std:3d` functions always use C++, even with `--3d-backend python`. Callbacks passed to `surface` and similar functions run on the VM chosen by `--backend`.
 
-`!space3d` 的默认相机从 `(0,0,10)` 看向原点，主点居中，竖直视场角为 60°。修改视角时可单独写 `!camera 4 3 8;`。后续块沿用最近的相机和内参，写 `!camera; !intrinsic;` 可恢复默认配置。
+The default `!space3d` camera looks at the origin from `(0,0,10)`, with a centered principal point and a vertical field of view of 60°. Use `!camera 4 3 8;` to change the viewpoint. Later blocks inherit the last camera and intrinsics. Reset both with `!camera; !intrinsic;`.
 
-以下示例中，`visibility.vela` 和 `orbit.vela` 使用 `std:3d`，其余示例可直接在纯 Python 环境中编译。
+`visibility.vela` and `orbit.vela` import `std:3d`. The other examples below work in pure Python.
 
 ```bash
 python -m vela check examples/visibility.vela --strict-refs
@@ -170,21 +172,21 @@ python -m vela compile examples/summit.vela --projection-digits 2 -O1 -o summit.
 python -m vela compile examples/crane-lantern.vela --projection-digits 2 -O1 -o crane-lantern.svg
 ```
 
-[`visibility.vela`](../examples/visibility.vela) 用正交投影绘制甜甜圈形的环面，`mode=hidden` 只保留可见网格线。将它改成 `mode=wireframe` 可以查看全部网格线。[`orbit.svg`](../examples/orbit.svg) 在浏览器中播放预计算的相机环绕动画。复杂模型可以先用较少的面和 `samples` 检查构图，再逐步增加细节。
+[`visibility.vela`](../examples/visibility.vela) draws a torus in orthographic projection. `mode=hidden` keeps only visible mesh lines. Switch to `mode=wireframe` to show all lines. [`orbit.svg`](../examples/orbit.svg) plays a precomputed camera orbit in the browser. For complex models, start with fewer faces and a lower `samples` count to check composition.
 
-[月下鹤灯](../examples/crane-lantern.vela) 用 `mesh` 的 `uv` 坐标把鹤纹贴到灯笼曲面上。`clipId=silk` 让灯骨和高光只出现在可见的灯面上。打开[动画](../examples/crane-lantern.svg)，可以看到蝴蝶在第 1.2 秒飞过灯前，第 5.2 秒隐入灯后。
+[Crane Lantern](../examples/crane-lantern.vela) uses `mesh` with `uv` coordinates to wrap the crane motif around the curved lantern. `clipId=silk` confines ribs and highlights to visible silk. In the [animation](../examples/crane-lantern.svg), the butterfly passes in front at 1.2 seconds and behind at 5.2 seconds.
 
-网格边合并、重复点和共线点清理会在消隐后自动执行。线框需要跨转角连接时，可设置 `stroke-linecap=round`。连接处的抗锯齿可能与逐边绘制略有差异。虚线保留各边的起笔位置。
+After visibility testing the compiler automatically joins mesh edges and removes duplicate and collinear points. Use `stroke-linecap=round` for wireframe connections around corners. Antialiasing at joins may differ slightly from drawing each edge separately. Dashes retain each edge’s starting position.
 
-三维圆和椭圆通常可以省略 `segments`。完整轮廓可直接生成 SVG 圆或椭圆，部分可见的描边和动画可生成椭圆弧。需要固定多边形外观时可写 `segments=12`。填充面相互遮挡等情况下的处理见[圆和椭圆的投影](spec.md#圆和椭圆的投影)。
+Most 3D circles and ellipses can omit `segments`. Complete outlines can become native SVG circles or ellipses. Partially visible strokes and animation can use elliptical arcs. Set `segments=12` for a fixed polygonal look. See [Projecting circles and ellipses](spec.md#projecting-circles-and-ellipses) for overlapping filled faces and other cases.
 
-`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 接受 `--projection-digits N`，范围为 0 至 6，默认 6。Python 接口可用 `compile_svg(source, projection_digits=3)`。它只对输出的三维投影坐标取舍，不降低裁剪和深度计算精度，也不改写普通二维 SVG、描边宽度或作者指定的关键帧时间。消隐后的轮廓可能因舍入而发生变化，自动补充的切换时刻也可能随之改变。低精度可能让极短线段重合或消失。可从 3 位开始比较，在小范围 `viewBox`、精细线条或高倍放大时保留 6 位。
+`compile`, `export`, `build`, `check`, `steps`, `render` and `diff` accept `--projection-digits N` from 0 to 6, default 6. In Python use `compile_svg(source, projection_digits=3)`. Rounding applies only to emitted 3D coordinates. Clipping and depth retain full precision. Ordinary 2D SVG, stroke widths and explicit keyframe times stay unchanged. Rounding can alter visible outlines and automatic switching times. Very short segments may coincide or disappear. Try 3 digits, retaining 6 for small `viewBox` ranges, fine lines or high zoom.
 
-### 检查三维动画
+### Inspecting 3D animation
 
-将[标牌样例](spec.md#95-时间轴与三维运动)保存为 `sign.vela`。先用较低的 `samples` 核对位置和光照。要检查某段短暂的遮挡，可在 `!timeline` 或 `!orbit` 中指定 `keyTimes`。例如 4 秒动画中的 `keyTimes=$([0,.48,.5,.52,1])` 会在第 1.92、2、2.08 秒和首尾采样。在 `!timeline` 上指定时，同一时间轴上的二维函数动画也沿用这组时刻。
+Save the [sign example](spec.md#95-timelines-and-3d-motion) as `sign.vela`. Check placement and lighting with a low `samples` count. For brief occlusions, specify `keyTimes` in `!timeline` or `!orbit`. In a four-second animation, `keyTimes=$([0,.48,.5,.52,1])` samples the endpoints and 1.92, 2 and 2.08 seconds. On `!timeline` these times also apply to 2D animation functions on the same timeline.
 
-诊断中的 `frame` 从 0 开始，`keyframe_time` 是该帧在周期中的归一化时间。用 `render --time` 或 `diff --time` 检查画面时传入文档中的实际秒数。
+In diagnostics, `frame` is zero-based and `keyframe_time` is the normalized time within the cycle. Pass actual document seconds to `render --time` and `diff --time`.
 
 ```bash
 python -m vela compile sign.vela --strict-svg --strict-refs -O1 -o sign.svg
@@ -192,51 +194,51 @@ python -m vela render sign.vela --time 1 -o sign.png
 python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 ```
 
-即使使用 `-O0`，编译器也会按图元选择插值方式并在遮挡变化附近尝试细化采样。补采样使用已求出的姿态，不会再次执行用户函数。对于两个时刻之间发生的快速转向或短暂交叉，增加 `samples` 或补写 `keyTimes` 后再核对画面。
+Even at `-O0`, the compiler chooses interpolation per primitive and attempts to refine samples near occlusion changes. Refinement reuses evaluated poses without rerunning user functions. Increase `samples` or add `keyTimes` to check fast turns and brief crossings between samples.
 
-需要在画布上限定高光范围时，可将图元的[可见区域](spec.md#可见区域与-clipid)导出为裁剪路径。需要图案随表面改变透视时，平面用 `plane`，曲面用[带 UV 的网格](spec.md#98-网格贴图)。减小 `tolerance` 可提高透视贴图精度，同时会增加三角形和输出节点。先检查静态映射，再增加姿态采样密度。
+To confine highlights, export a primitive’s [visible region](spec.md#visible-regions-and-clipid) as a clipping path. Use `plane` for perspective artwork on a flat surface and [a mesh with UVs](spec.md#98-mesh-textures) for a curved one. Lower `tolerance` improves precision at the cost of more triangles and nodes. Check a static mapping before increasing pose density.
 
-## 数值计算优化
+## Numeric optimization
 
-数值加速默认开启，独立于 SVG 编码级别。支持定长循环、查表、标量递推、定长数组解构和三维向量运算。用 `--no-numeric`（Python 参数 `numeric=False`）可关闭数值加速，核对普通虚拟机的计算结果。此选项不影响 `std:audio` 内置处理器和 MDCT 的原生实现。
+Numeric acceleration defaults to on, independently of SVG encoding. It handles fixed loops, table lookups, scalar recurrences, fixed-length array destructuring and 3D vector operations. Use `--no-numeric` (`numeric=False` in Python) to check ordinary VM execution. Native `std:audio` processors and MDCT remain available.
 
-C++ 三维内核自动并行采样。`--jobs N`（Python 参数 `jobs=N`）指定线程上限，取 1–64，默认最多 4 个。`--jobs 1` 强制串行。
+The C++ 3D kernel samples frames in parallel automatically. `--jobs N` (`jobs=N` in Python) limits workers to 1–64, with a default cap of 4. Use `--jobs 1` for serial execution.
 
-`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数，`numeric.vector_calls` 记录加速的 `dot`、`cross` 和 `normalize` 调用次数。使用 C++ 后端时，可通过 [`vm.capabilities`](native-3d.md#安装与检查) 检查已安装扩展提供的加速能力。
+In `--manifest`, `numeric.calls` counts avoided VM calls, `numeric.batches` counts execution plans used and `numeric.vector_calls` counts accelerated `dot`, `cross` and `normalize` calls. Check the installed C++ extension’s [`vm.capabilities`](native-3d.md#installation-and-verification) for available features.
 
-## 压缩 SVG 动画
+## Compressing SVG animation
 
-`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 可用 `-O` 选择 SVG 输出优化级别。Python 和 C++ 后端共用这一步。要压缩 VELA 源码的 Token 数，见[精确优化](#精确优化)。
+`compile`, `export`, `build`, `check`, `steps`, `render` and `diff` accept `-O` to optimize SVG output. Both backends share this step. For reducing VELA source tokens see [Exact optimization](#exact-optimization).
 
 ```bash
 python -m vela compile examples/west-lake.vela --projection-digits 2 -O1 -o lake-compact.svg
 python -m vela compile examples/west-lake.vela --projection-digits 2 -O2 --visual-error 0.15 -o lake-smooth.svg --manifest lake.json
 ```
 
-| 选项 | 适用场景 | 对输出的影响 |
+| Option | Use when | Output |
 | --- | --- | --- |
-| `-O0`（默认） | 需要保留原有 SVG 结构和属性 | 关闭输出优化 |
-| `-O1` | 需要保留采样坐标与切帧时刻 | 在绝对、相对、水平和垂直路径命令之间选择短写法，合并自动生成的离散轨道中的连续重复值，保留显式时间表和线性动画停顿的两端，合并重复绘制样式 |
-| `-O2` | 允许在采样点之间平滑运动 | 在 `-O1` 基础上拟合等间隔连续运动的顶点和锚点。显式时间表、补采样和轮廓切换保留各自的时刻 |
+| `-O0` (default) | Preserve SVG structure and attributes | Disable output optimization |
+| `-O1` | Preserve sample coordinates and switch times | Choose short absolute, relative, horizontal or vertical path commands. Collapse consecutive repeats in generated discrete tracks, keep explicit schedules and both ends of linear pauses, and combine repeated styles. |
+| `-O2` | Allow smooth motion between samples | Applies `-O1` and fits continuously moving vertices and anchors sampled at equal intervals. Explicit schedules, refinements and outline switches keep their timing. |
 
-默认只处理 `!space3d` 生成的图元。`--visual-error` 仅用于 `-O2`，取有限正数，默认 0.15。阈值按投影取舍后的原始采样时刻计算，单位是路径所在坐标系的用户单位。它不约束采样之间的画面、变换后的屏幕像素或抗锯齿差异。需要保留离散轨道的切换时刻时选 `-O1`。
+By default only `!space3d` output is processed. `--visual-error` applies to `-O2` only. It must be positive and finite, default 0.15. Error is measured in path user units at original sample times after projection rounding. It gives no bound for intermediate frames, transformed screen pixels or antialiasing. Choose `-O1` to preserve discrete switching times.
 
-加上 `--optimize-2d` 后，编译器也会紧凑编码手写二维折线。支持绝对 `M`、`L`、`Z` 和省略 `L` 的坐标对，最多六位小数。路径可以是静态的，也可以只带一个等间隔、结构一致的线性 `animate d` 动画。曲线、自定 `keyTimes`、叠加动画等跳过这一步。
+`--optimize-2d` extends compact encoding to hand-written 2D polylines with absolute `M`, `L`, `Z` and implicit `L` coordinate pairs, up to six decimal places. A path may be static or have one evenly spaced linear `animate d` track with consistent structure. Curves, custom `keyTimes` and superimposed animations bypass this step.
 
-Python 接口可写 `compile_svg(source, optimization=2, visual_error=0.15, optimize_2d=True)`。`--manifest` 的 `svg_optimization` 记录优化选项、处理的轨道数、拟合轨道数、优化前后的关键帧数、二维路径数和样式节省字节数。全局处理在 `document` 事件前完成，输出以最后一次快照为准。优化过程也计入编译预算。
+In Python use `compile_svg(source, optimization=2, visual_error=0.15, optimize_2d=True)`. In `--manifest`, the `svg_optimization` section records settings, processed and fitted tracks, keyframe counts before and after, 2D paths and bytes saved on styles. Global processing finishes before the `document` event. Use the final snapshot as the output. Optimization consumes compilation budget.
 
-## 复用静态二维图形
+## Reusing static 2D graphics
 
-| 编译选项 | 效果与兼容性 |
+| Options | Output and compatibility |
 | --- | --- |
-| `-O1 --optimize-2d` 或 `-O2 --optimize-2d` | 默认目标 `portable`。用 `<defs>` 和 `<use>` 复用图形组和路径，用 `<style>` 合并重复样式。 |
-| `-O2 --optimize-2d --svg-target chromium` | 额外复用多层路径。渲染器需支持 CSS `d: path(...)` 和自定义属性，否则部分路径可能不可见。 |
+| `-O1 --optimize-2d` or `-O2 --optimize-2d` | Default target `portable`. Reuse groups and paths through `<defs>` and `<use>` and share styles via `<style>`. |
+| `-O2 --optimize-2d --svg-target chromium` | Also reuse layered paths. The renderer needs CSS `d: path(...)` and custom properties or some paths may disappear. |
 
-编译器仅在 SVG 字节数减少且 gzip（级别 9）体积不增加时采用复用方案。可在 `--manifest` 的 `svg_optimization` 中查看复用次数和节省的字节数。
+Reuse requires fewer SVG bytes and no increase in gzip size at level 9. See `svg_optimization` in `--manifest` for counts and bytes saved.
 
-含动画、脚本或已有样式表的文档会跳过结构复用。若 `fill` 或 `stroke` 使用 `context-fill` 或 `context-stroke`，整个文档也会跳过结构复用，避免新增的 `<use>` 改变取色来源。页面依赖外部 CSS 或原有 DOM 结构时，请使用 `-O0`。
+Structural reuse skips documents with animation, scripts or existing style sheets. It also skips the whole document when `fill` or `stroke` uses `context-fill` or `context-stroke`, because adding `<use>` could change paint sources. Choose `-O0` for pages depending on external CSS or the original DOM structure.
 
-## 命令行与诊断
+## CLI and diagnostics
 
 ```bash
 python -m vela compile examples/pelican.vela -o pelican.svg --manifest pelican.json
@@ -246,42 +248,42 @@ python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize`、`render`、`diff` 省略 `-o` 时写标准输出。文件输出逐个原子替换。多文件导出中途失败时，`written` 列出已写入的文件。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec.md#32-id-与本地引用)。
+Omit input to read stdin. Without `-o`, `compile`, `import-svg`, `fmt`, `optimize`, `render` and `diff` write stdout. Each output file is replaced atomically. If a multi-file export fails, `written` lists completed files. A successful `check` emits no graphics. Duplicate IDs and unresolved local references produce warnings by default. `--strict-refs` makes them errors. See [IDs and local references](spec.md#32-ids-and-local-references).
 
-`--strict-svg` 在节点提交前检查路径命令及参数、坐标有限性、点对、常用长度、文本逐字坐标、viewBox、图形与渐变和图案变换、滤镜矩阵尺寸、SMIL 时长、关键值、时间点、样条和连续插值的路径结构。三维投影结果也接受检查。整文 `!raw-svg` 不支持该选项。静态检查不解析完整 CSS、脚本或全部 SVG 属性语义。`--strict-refs` 独立控制本地引用。普通字符串默认保持透传，使用属性数组、变换矩阵对象或采样函数时自动检查相应节点。严格模式还会提示普通 `animate` 的变换动画存在播放兼容性问题，可使用 `animateTransform` 或时间轴内的 `transform=$(fn)`。
+`--strict-svg` checks path commands and arguments, finite coordinates, point pairs, common lengths, per-character positions, viewBox, graphic, gradient and pattern transforms, filter matrix sizes, SMIL durations, values, times, splines and path compatibility for continuous interpolation. Checks run before node commit and include projected 3D output. Whole-document `!raw-svg` is unsupported. Static checking covers only part of SVG attribute semantics and does not fully parse CSS or scripts. `--strict-refs` controls local references separately. Ordinary strings pass through by default. Arrays, matrix objects and sampling functions trigger relevant checks automatically. Strict mode also warns about transform playback with ordinary `animate`. Use `animateTransform` or `transform=$(fn)` in a timeline.
 
-诊断含错误码、文件、行列、片段和可用的调用链及输出节点。`--json-errors` 以 JSON Lines 写入标准错误。位置按 Unicode 码点计算，行列从 1 开始，源码偏移从 0 开始。
+Diagnostics include a code, file, line, column, snippet and any available call chain and output node. `--json-errors` writes JSON Lines to stderr. Positions count Unicode code points. Lines and columns start at 1, offsets at 0.
 
-| 错误码 | 检查项 |
+| Code | Checks |
 | --- | --- |
-| `E_VERSION`、`E_PARSE`、`E_UNSUPPORTED` | 版本声明格式、文法、未支持的构造 |
-| `E_IMPORT`、`E_EXPORT`、`E_MODULE` | 导入语法、缺失或无效的导出、库的初始化与输出限制 |
-| `E_IMPORT_PATH`、`E_IMPORT_DISABLED`、`E_IMPORT_NOT_FOUND` | 路径不合法、没有模块访问权限、文件缺失或不可读 |
-| `E_IMPORT_CYCLE` | 依赖图中出现循环 |
-| `E_NAME`、`E_UNINITIALIZED`、`E_TYPE` | 绑定、初始化、数据类型 |
-| `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
-| `E_SVG_VALUE`、`E_DUP_ATTR` | 插入值和重复属性 |
-| `E_SVG_PATH`、`E_SVG_ANIMATION` | 路径数据、动画值及插值约束 |
-| `E_TIMELINE` | 时间轴位置、参数及采样方式 |
-| `E_SOUND_SYNTAX`、`E_AUDIO_CONTEXT` | 声音参数或声明位置 |
-| `E_AUDIO_TIME`、`E_AUDIO_TIMING` | 非法时间、采样长度为零或共享时间轴设置冲突 |
-| `E_AUDIO_SAMPLE`、`E_AUDIO_CLIP` | 波形函数、采样值、声道形式或混音峰值 |
-| `E_EXPORT_TIME`、`E_EXPORT_UNSUPPORTED`、`E_EXPORT_IO` | 导出区间无效、HTML 不支持该内容或文件写入失败 |
-| `E_RENDER` | 浏览器环境、渲染输入或 DOM 与来源映射不匹配 |
-| `E_NAMESPACE`、`E_XML`、`E_REFERENCE` | 前缀、XML 合法性、静态引用 |
-| `E_3D` | 空间块位置、镜头参数、索引、面几何、变换及投影错误 |
-| `E_BACKEND` | 三维扩展缺失、版本不兼容、加载或执行失败 |
-| `E_BUDGET` | 预算耗尽或取消 |
+| `E_VERSION`, `E_PARSE`, `E_UNSUPPORTED` | Version header, grammar or unsupported construct |
+| `E_IMPORT`, `E_EXPORT`, `E_MODULE` | Import syntax, missing or invalid exports, library initialization or output restrictions |
+| `E_IMPORT_PATH`, `E_IMPORT_DISABLED`, `E_IMPORT_NOT_FOUND` | Invalid path, disabled access, missing or unreadable file |
+| `E_IMPORT_CYCLE` | Dependency cycle |
+| `E_NAME`, `E_UNINITIALIZED`, `E_TYPE` | Binding, initialization or type |
+| `E_CONTROL_FLOW`, `E_MACRO_CONTEXT` | Jump scope, macro placement or return value |
+| `E_SVG_VALUE`, `E_DUP_ATTR` | Inserted value or duplicate attribute |
+| `E_SVG_PATH`, `E_SVG_ANIMATION` | Path data, animation values or interpolation constraints |
+| `E_TIMELINE` | Timeline placement, arguments or sampling |
+| `E_SOUND_SYNTAX`, `E_AUDIO_CONTEXT` | Sound arguments or declaration context |
+| `E_AUDIO_TIME`, `E_AUDIO_TIMING` | Invalid time, zero samples or conflicting shared timeline settings |
+| `E_AUDIO_SAMPLE`, `E_AUDIO_CLIP` | Waveform, sample value, channel shape or mix peak |
+| `E_EXPORT_TIME`, `E_EXPORT_UNSUPPORTED`, `E_EXPORT_IO` | Invalid range, unsupported HTML content or write failure |
+| `E_RENDER` | Browser environment, input or mismatch between DOM and source map |
+| `E_NAMESPACE`, `E_XML`, `E_REFERENCE` | Prefix, XML validity or static reference |
+| `E_3D` | Space block placement, camera parameters, indices, faces, transforms or projection |
+| `E_BACKEND` | Missing or incompatible extension, loading or execution failure |
+| `E_BUDGET` | Budget exceeded or compilation canceled |
 
-运行错误的 `bindings` 最多列出 12 个可见数值绑定，便于查看循环索引、几何参数等。非有限数用字符串表示。动画错误可含 `attribute`、从 0 开始的 `keyframe`、总数 `keyframe_count` 及回调失败时的归一化时间 `keyframe_time`。路径错误的 `subpath` 和 `segment` 从 1 开始，移动命令也占一段。`coordinate` 是出错分量，`value_offset` 是当前路径字符串内的字符偏移。三维采样的 `frame` 从 0 开始。
+Runtime `bindings` lists up to 12 visible numeric bindings such as loop indices and geometry parameters. Nonfinite numbers appear as strings. Animation failures may include `attribute`, zero-based `keyframe`, `keyframe_count` and normalized `keyframe_time` for a failed callback. Path `subpath` and `segment` start at 1, including moves. `coordinate` names the component and `value_offset` is its character offset within the path string. A 3D `frame` starts at 0.
 
-声音诊断中的 `track`、`event_index`、`sample_index`、`global_frame` 和 `channel` 分别表示声轨、事件序号、片段内采样序号、全局音频帧和声道，从 0 开始。`sample_time` 是片段内的秒数。
+Audio diagnostics use zero-based `track`, `event_index`, `sample_index`, `global_frame` and `channel` for the track, event, local sample, global audio frame and channel. `sample_time` is local seconds.
 
-`mdct()` 解码错误可包含组号 `mdct_group`、组内帧号 `mdct_frame`、波形内的绝对频谱帧号 `mdct_absolute_frame` 和频点下标 `mdct_bin`，均从 0 开始。绝对频谱帧号等于组起点加组内帧号，与 `!sound` 的播放起点无关。
+`mdct()` errors may include zero-based `mdct_group`, `mdct_frame` within the group, `mdct_absolute_frame` within the waveform and `mdct_bin`. The absolute spectral frame equals group start plus frame in group and is independent of the `!sound` start.
 
-## 渲染、差异检测与源码反查
+## Rendering, comparison and source lookup
 
-普通编译不依赖浏览器。以下命令在仓库根目录运行。已有系统 Chromium 时可跳过第二行。
+Compilation needs no browser. Run these commands from the repository root. Skip the second line if system Chromium is available.
 
 ```bash
 python -m pip install ".[render]"
@@ -292,31 +294,31 @@ python -m vela diff examples/pelican.vela --time 0 0.25 --threshold 12 -o delta.
 python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comparison.png
 ```
 
-`render` 在指定秒数截取一帧，默认为 0。加 `--region X Y W H` 可反查矩形区域，坐标使用输出 PNG 像素，左上角为原点，输出保留完整画布。反查单个像素时把宽高设为 1。
+`render` captures one frame at the requested time in seconds, default 0. Add `--region X Y W H` to trace a rectangle in output PNG pixels from the top left. Output retains the full canvas. Use width and height 1 to trace a pixel.
 
-`diff` 只编译一次，在同一个 SVG 文档的两个时刻截图。适合检查循环接缝、前后景切换和短暂的闪烁。两张图先把 RGB 乘以透明度，再计算每个像素的 R、G、B、A 四个通道中最大的绝对差。严格大于 `--threshold` 的像素以红黄标出，阈值可取 0 至 255，默认 0。指定区域时仅统计和高亮区域内的差异。
+`diff` compiles once and captures two times in one SVG document. Use it to check loop seams, occlusion changes and flicker. It premultiplies RGB by alpha and takes the largest absolute RGBA channel difference per pixel. Red and yellow mark differences strictly above `--threshold` (0–255, default 0). With a region, only differences inside it count and receive highlights.
 
-使用 `--against frame.png` 时只给一个时间点。参考 PNG 必须与输出宽高一致，逐像素比较时不缩放、不对齐。反查只隐藏当前源文件的图元，保持参考图不变。报告中的 `reference_sha256` 可用来确认对照文件。
+With `--against frame.png`, provide one time. The reference must match output dimensions. Comparison uses pixels directly without resizing or alignment. Probing hides only current source primitives and leaves the reference fixed. Check `reference_sha256` to identify the reference.
 
-- `--width` 和 `--height` 可单独设置，另一边按画布比例计算。默认优先用无单位或 px 宽高，其次用 viewBox 尺寸，最后用 300 × 150。宽高范围为 1 至 8192，总像素数最多 16,777,216。
-- `--report file.json` 保存结构化结果。用 `--report -` 写标准输出时须用 `-o` 指定 PNG 文件。省略报告时，反查结果摘要写入标准错误。`--json-errors` 仅在标准错误中输出诊断。
-- `--probe N` 最多逐个隐藏 N 个候选图元并重新截图。默认 8，范围 0 至 64。设为 0 可以快速查看差异图。相交区域、笔画和候选框用于筛选，滤镜、蒙版、实例、混合及复合遮挡都可能影响排名。多个图元的贡献可重叠。
-- 渲染器在新建的 Chromium 页面中定位 SMIL 和 CSS 动画，禁用文档脚本与外部资源，允许内嵌样式和 data 图片及字体。依赖脚本、外链或用户事件的播放效果需单独验证。使用结构化 VELA 输入，整文 `!raw-svg` 无法反查。浏览器、字体及取整精度可能影响像素比较。
+- Set `--width` or `--height` alone to derive the other from the aspect ratio. Defaults use unitless or px dimensions, then viewBox, then 300 × 150. Each dimension is 1–8192 with a total limit of 16,777,216 pixels.
+- `--report file.json` saves structured results. With `--report -`, specify a PNG file using `-o`. Without a report, a trace summary goes to stderr. With `--json-errors` only diagnostics go to stderr.
+- `--probe N` hides up to N candidates individually and captures again. Default 8, range 0–64. Use 0 for a fast difference image. Intersection, stroke and candidate bounds narrow the search. Filters, masks, instances, blending and multiple occluders can affect ranking. Contributions can overlap.
+- A fresh Chromium page seeks SMIL and CSS animations. Document scripts and external resources are disabled. Inline styles and data images and fonts are allowed. Verify scripts, external links and interactive events separately. Tracing requires structured VELA input and cannot use whole-document `!raw-svg`. Browser, font and rounding differences can affect pixels.
 
-| 报告字段 | 读法 |
+| Report field | Meaning |
 | --- | --- |
-| `times`、`actual_times` | 请求的秒数及浏览器返回的 SVG 播放时间 |
-| `source_sha256`、`svg_sha256`、`seed`、`browser` | 对应的源文件、编译结果、随机种子和 Chromium 版本 |
-| `region`、`bbox` | 分析区域和差异包围盒，均为左、上、右、下，右下端点不计入。没有差异时 `bbox` 为 null |
-| `changed_pixels`、`max_delta` | 超阈值的像素数和区域内最大通道差 |
-| `nodes` | 候选图元的名称、行列、偏移、宏调用链、相关 SMIL 动画及直接引用的定义。CSS 动画附名称和可能关联的样式节点 |
-| `overlap_pixels` | 候选包围框覆盖的目标像素数。单帧时目标是选区，双帧时目标是超阈值的像素 |
-| `affected_pixels` | 隐藏候选图元后，至少一帧变化超过阈值的目标像素数 |
-| `resolved_pixels` | 隐藏后两帧差值回到阈值以内的原差异像素数。该值只衡量此次干预的效果 |
+| `times`, `actual_times` | Requested seconds and SVG playback times reported by the browser |
+| `source_sha256`, `svg_sha256`, `seed`, `browser` | Source and SVG hashes, random seed and Chromium version |
+| `region`, `bbox` | Region and difference bounds in left, top, right, bottom order. Right and bottom are exclusive. `bbox` is null if identical. |
+| `changed_pixels`, `max_delta` | Pixel count above threshold and largest channel difference in the region |
+| `nodes` | Candidate names, line, column, offset, macro stack, associated SMIL animations and directly referenced definitions. CSS animations include names and possible style nodes. |
+| `overlap_pixels` | Target pixels covered by candidate bounds. Targets are the region for one frame or pixels above threshold for two frames. |
+| `affected_pixels` | Target pixels that change beyond threshold in at least one frame when the candidate is hidden |
+| `resolved_pixels` | Original differing pixels brought within threshold by hiding the candidate. This measures that intervention only. |
 
-## 随机生成与复现
+## Reproducible randomness
 
-`Math.random()` 在编译时取样。将下面的程序保存为 `stars.vela`。每颗星的位置和闪烁周期会写入 SVG，浏览器直接播放动画。
+`Math.random()` runs at compile time. Save this program as `stars.vela`. The SVG stores each star’s position and twinkle period for playback in a browser.
 
 ```vela
 !vela 0.5;
@@ -337,79 +339,79 @@ python -m vela compile stars.vela --seed 42 -o stars-42.svg
 python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 ```
 
-第一条命令自动选择种子，在 `stars.json` 的 `seed` 字段中记录实际值。若编译在取样后失败，错误诊断会给出种子，`--json-errors` 输出也包含 `seed`。将此值传给 `--seed` 可重现这次编译。后两条命令共用种子 42，便于对照输出和快照。使用相同源码、编译器版本、执行环境及选项复现作品。
+The first command chooses a seed and records it in the `seed` field of `stars.json`. If compilation fails after a random draw, diagnostics report the seed. With `--json-errors`, read the `seed` field. Pass that value to `--seed` to replay the run. The last two commands share seed 42 for comparing outputs and snapshots. Use the same source, compiler version, environment and options.
 
-`compile`、`export`、`build`、`check`、`steps`、`render`、`diff` 和 `optimize` 接受 `--seed`，范围为 0 至 9007199254740991 的整数。`optimize` 用同一种子核对原文与紧凑版，保留源码中的随机调用。单独编译优化结果时仍需传入相同的种子。Python 接口 `Compiler`、`compile_media`、`compile_svg`、`parse`、`optimize` 接受同名关键字，例如 `compile_svg(source, seed=42)`。
+`compile`, `export`, `build`, `check`, `steps`, `render`, `diff` and `optimize` accept an integer `--seed` from 0 to 9007199254740991. `optimize` compares original and compact versions with the same seed and preserves random calls. Supply that seed again when compiling the optimized result. In Python, `Compiler`, `compile_media`, `compile_svg`, `parse` and `optimize` accept `seed`, as in `compile_svg(source, seed=42)`.
 
-要让源码自行指定随机序列，可在取样前写 `!seed 42;`。这条指令从执行处开始生效，即使传入其他 `--seed` 也会从 42 重新取样。无参数的 `!seed;` 回到初始种子。详见[随机序列](spec.md#54-随机序列)和[湖面倒影示例](../examples/reflection.vela)。
+To select the sequence in source, put `!seed 42;` before sampling. It restarts the sequence at 42 from that point even if `--seed` differs. `!seed;` restores the initial seed. See [Random sequences](spec.md#54-random-sequences) and [Lake Light](../examples/reflection.vela).
 
-## 分步调试与来源追踪
+## Step debugging and source tracing
 
-运行 `python -m vela steps examples/filter.vela --snapshot-dir snapshots` 后，可将标准输出中的事件与 `snapshots/` 下的 SVG 对照。前向引用在相应定义出现前会保留在 `pending` 中。
+Run `python -m vela steps examples/filter.vela --snapshot-dir snapshots` to compare stdout events with SVGs under `snapshots/`. Forward references remain in `pending` until their definitions appear.
 
-`steps` 按行输出事件。`syntax` 表示语法检查完成，`computed` 表示一条计算语句完成，`node` 表示节点或批次提交，`sound` 表示一个声音事件采样完成，`reference_pending` 表示出现待解析引用，`document` 表示文档完成。每次事件附当前 `pending` 列表、活动种子 `active_seed` 和该序列已取样的次数 `random_position`。已开始的父元素在调试快照中临时闭合。每次宏调用和直接视觉循环的一次迭代分别作为整体提交。快照不包含失败批次的一部分。空间块内收集几何时立即检查参数。投影完成后，`!space3d` 作为一批节点提交。清单把每个生成节点映射到源图元及宏调用链。
+`steps` emits one event per line. `syntax` marks syntax validation, `computed` a completed computation statement, `node` a committed node or batch, `sound` a sampled sound, `reference_pending` an unresolved reference and `document` the completed document. Each event carries `pending`, the `active_seed` and its draw count `random_position`. Snapshots temporarily close open parents. Each macro call and each direct visual loop iteration commits as a unit. Snapshots exclude partial failed batches. Geometry arguments are checked during collection. Each `!space3d` commits in one batch after projection. The manifest maps generated nodes to source primitives and call chains.
 
-多文件编译中，`syntax` 在完成链接后发出。每个库文件初始化后发出一次 `module` 事件，内置标准库不产生此事件。节点来源、声音事件、调用栈与渲染反查报告使用各自文件内的 `file`、`line`、`column` 和 `offset`。诊断中的 `imports` 从入口起列出首次加载该文件的导入链。
+For multi-file programs `syntax` follows linking. Each initialized library file emits a `module` event. Built-in libraries emit none. Node origins, sound events, call stacks and render reports use file-local `file`, `line`, `column` and `offset`. Diagnostic `imports` follows the chain from the entry that first loaded that file.
 
-`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 可用 `--manifest 文件名` 保存 JSON 清单。
+Use `--manifest FILE` with `compile`, `export`, `build`, `check`, `steps`, `render` or `diff` to write a JSON manifest.
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
-| `source_sha256`、`output_sha256`、`output_bytes` | 源码和 SVG 的摘要、SVG 字节数 |
-| `sources`、`project_sha256` | 多文件项目按首次读取顺序记录入口和依赖的项目内路径及源码摘要，再计算整份列表的摘要。`source_sha256` 只覆盖入口 |
-| `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数。仅编译画面时，`skipped_events` 记录跳过的事件数，`sample_calls` 为实际采样数，未采样事件的声道数和未混音的峰值为 `null` |
-| `strict_svg` | 是否启用全局 SVG 语义检查 |
-| `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
-| `budget_used` | 累计步数、估算分配字节数、节点计数、最终 SVG 字节数和声音事件、采样、混音帧数 |
-| `syntax`、`backend`、`platform`、`serialization` | 入口文件声明的版本号、计算后端、平台和序列化方式 |
-| `vm` | 计算后端的请求值 `requested` 和实际值 `used`。C++ 模式还记录扩展版本、已编译的语句块数和表达式数 |
-| `backend3d` | `requested` 和 `used` 记录基础三维后端的请求值与实际选择。导入 `std:3d` 时，`stdlib` 为 `cpp`。另含构建信息与内核计数 |
-| `projection_digits` | 三维投影坐标输出的小数位数上限 |
-| `limits`、`steps`、`step_version` | 本次限制、执行步数和计数规则版本 |
-| `seed`、`random_algorithm`、`random_calls` | 初始种子、算法版本（`splitmix64-v1`）和累计取样次数。未指定种子且没有取样时 `seed` 为 `null` |
-| `active_seed`、`random_position` | 结束时的种子及自上次重置以来的取样次数 |
-| `origins` | 按前序排列的节点名、源码偏移和调用链 |
-| `pending`、`duplicates` | 未解析引用与重复 ID |
-| `opaque`、`runtime_checked` | 是否整文直出、是否验证了浏览器运行效果。编译清单中的后者始终为 `false`。浏览器观测数据单独写入 `--report` |
+| `source_sha256`, `output_sha256`, `output_bytes` | Source and SVG hashes and SVG size in bytes |
+| `sources`, `project_sha256` | For projects, paths and hashes of the entry and dependencies in first-read order, plus a hash of that list. `source_sha256` covers only the entry. |
+| `audio` | Sample rate, channel count, `tracks`, `selected_tracks` (`null` for all), event origins and timing, peak, PCM byte count and hash. `optimized_events` and `cache_hits` count optimizations and reuse. For visual-only builds, `skipped_events` counts skipped events and `sample_calls` counts actual samples. Unsampled channel counts and unmixed peaks are `null`. |
+| `strict_svg` | Whether global SVG semantic checks are on |
+| `timing`, `export` | For `export`, visual duration class, selected range, actual duration, output hashes and trimming or silence padding |
+| `budget_used` | Steps, estimated allocation bytes, nodes, final SVG bytes, sound events, samples and mixed frames |
+| `syntax`, `backend`, `platform`, `serialization` | Entry version, compute backend, platform and serialization |
+| `vm` | VM `requested` and `used`. C++ adds extension version and counts of compiled blocks and expressions. |
+| `backend3d` | Basic 3D backend `requested` and `used`, plus build information and counters. `stdlib` is `cpp` when `std:3d` is imported. |
+| `projection_digits` | Maximum fractional digits for projected 3D coordinates |
+| `limits`, `steps`, `step_version` | Limits, executed steps and counting rules version |
+| `seed`, `random_algorithm`, `random_calls` | Initial seed, algorithm (`splitmix64-v1`) and total draws. `seed` is `null` when no seed or draws were requested. |
+| `active_seed`, `random_position` | Final seed and draws since the last reset |
+| `origins` | Node names, source offsets and call chains in preorder |
+| `pending`, `duplicates` | Unresolved references and duplicate IDs |
+| `opaque`, `runtime_checked` | Whole-document pass-through and browser verification flags. `runtime_checked` is always `false` in a compile manifest. Browser observations go to `--report`. |
 
-打开来源不明的 SVG 前应检查脚本及外部引用。
+Inspect scripts and external references before opening an SVG from an unknown source.
 
-## 执行预算
+## Execution budgets
 
-以下限制适用于 `compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff`。超出预算时报 `E_BUDGET`。导出字节数在 `export` 或 `build` 写文件时检查。
+The following limits apply to `compile`, `export`, `build`, `check`, `steps`, `render` and `diff`. Exceeding a budget raises `E_BUDGET`. `export` and `build` check export bytes when writing files.
 
-`--max-steps` 和 `--max-allocation` 的整数可加后缀 `M`，分别表示百万步和 MiB（1,048,576 字节）。裸整数、Python `Limits` 和 JSON 仍按步和字节计。
+Append `M` to an integer for `--max-steps` or `--max-allocation` to specify millions of steps or MiB (1,048,576 bytes), respectively. Bare integers, Python `Limits` and JSON use steps and bytes.
 
-| 参数 | 默认上限 |
+| Option | Default limit |
 | --- | ---: |
-| `--max-steps` | `200M`（2 亿步） |
-| `--max-modules` | 256 个不同的依赖文件，入口不计入 |
-| `--max-module-depth` | 入口到依赖的最长路径为 64 次导入 |
-| `--max-source-bytes` | 入口与依赖的 UTF-8 源码合计 33,554,432 字节。相同模块只计一次 |
-| `--max-depth` | 256 次调用，JSON 容器嵌套也以此为上限 |
-| `--max-array` | 单个数组、对象、Map、Set、路径弧长索引或展开后的调用实参列表 1,000,000 项 |
-| `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |
-| `--max-nodes` | 100,000 个节点 |
-| `--max-output` | SVG 33,554,432 字节 |
-| `--max-allocation` | `4096M`（累计分配估算 4 GiB） |
-| `--max-audio-events` | 100,000 个声音事件 |
-| `--max-audio-samples` | 全部事件累计 28,800,000 次波形采样 |
-| `--max-audio-frames` | 14,400,000 帧，含静音区间 |
-| `--max-export-bytes` | 每次导出合计 134,217,728 字节，包括写入文件或标准输出的清单 |
+| `--max-steps` | `200M` (200 million steps) |
+| `--max-modules` | 256 distinct dependencies, excluding the entry |
+| `--max-module-depth` | 64 imports on the longest path from the entry |
+| `--max-source-bytes` | 33,554,432 UTF-8 bytes across the entry and dependencies, each module counted once |
+| `--max-depth` | 256 calls, also the JSON container nesting limit |
+| `--max-array` | 1,000,000 entries per array, object, Map, Set, arc-length index or expanded argument list |
+| `--max-string` | 8,000,000 UTF-16 code units per string |
+| `--max-nodes` | 100,000 nodes |
+| `--max-output` | 33,554,432 SVG bytes |
+| `--max-allocation` | `4096M` (4 GiB estimated cumulative allocation) |
+| `--max-audio-events` | 100,000 sound events |
+| `--max-audio-samples` | 28,800,000 waveform samples across all events |
+| `--max-audio-frames` | 14,400,000 frames including silence |
+| `--max-export-bytes` | 134,217,728 bytes per export, including manifests written to files or stdout |
 
-超过可配置的上限时，错误的 `budget` 给出指标、触发错误时的计数、上限和对应命令行选项。例如，`{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` 表示第 101 个节点触发限制。计数包括本次未获准的操作，批量操作可一次超过上限多项。优化前的中间输出也受预算限制。取消、宿主栈或系统内存限制不对应某个可调计数器。
+For configurable limits, `budget` reports the metric, count, limit and CLI option. For example, `{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` means node 101 triggered the limit. Counts include the rejected operation. A batch can overshoot by multiple items. Intermediate output before optimization also counts. Cancellation, host stack and system memory limits have no configurable counter.
 
-清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、数组展开、排序和批量处理都计入预算。迭代器、回调和宏与主程序共用预算。三维顶点、面、遮挡候选、切分片段、动画采样和输出共用这些预算。分配预算采用解释器内部估算，实际进程内存还包括解析树、Python 运行时和输出缓存。极深嵌套还受 Python 栈限制。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
+The manifest reports `step_version` 2. Charges include statements, expressions, calls, parameter binding, loops, destructuring, collection traversal, array spread, sorting and batch work. Iterators, callbacks, macros, 3D vertices, faces, potential occluders, split fragments, animation sampling and output share the budget. Allocation is an interpreter estimate. Process memory also includes the syntax tree, Python runtime and output buffers. Deep nesting is subject to Python stack limits. Platform math libraries may differ slightly on transcendental functions. Ctrl+C interrupts the CLI.
 
-## XML 导入与格式化
+## XML import and formatting
 
-从编译后的 SVG 导入只能恢复画面，重新调节三维相机或编辑音轨需要保留原始 `.vela`。
+Importing a compiled SVG recovers the visual content only. Keep the original `.vela` to edit the 3D camera or soundtracks.
 
-`import-svg` 保留元素及属性 QName、命名空间声明、属性字符串、所有子节点顺序、混合文本、显式空白、注释、CDATA 和 PI。导入器实际编译并重新解析输出，核对结构。比较忽略属性排列、引号选择、实体写法和空元素写法。XML 声明不作为 PI，XML 换行按解析规则标准化。读取源字节或属性顺序的脚本可能观察到序列化差异。
+`import-svg` preserves element and attribute QNames, namespace declarations, attribute strings, child order, mixed text, explicit whitespace, comments, CDATA and processing instructions (PIs). It compiles and reparses output to verify structure, ignoring attribute order, quote choice, entity spelling and empty-element syntax. The XML declaration is separate from PIs. XML parsing normalizes line endings. Scripts that inspect raw bytes or attribute order may observe serialization differences.
 
-结构化导入拒绝 DTD。可用[整文形式](spec.md#1-执行模型)保留原文。此模式标记为 `opaque`，跳过结构和引用检查。格式化器按解析器记录的词法单元排版，移除 VELA 源码注释，保留字符串与显式 XML 注释。
+Structured import rejects DTDs. Use [whole-document mode](spec.md#1-execution-model) to preserve the source verbatim. It marks the document `opaque` and skips structural and reference checks. The formatter uses tokens recorded by the parser. It removes VELA source comments and preserves strings and explicit XML comments.
 
-## 精确优化
+## Exact optimization
 
 ```bash
 python -m pip install '.[bench]'
@@ -418,23 +420,23 @@ python -m vela optimize examples/smil.vela --encoding o200k_base -o small.vela
 python -m vela compile small.vela -o small.svg
 ```
 
-`bench prepare` 下载并校验分词数据，默认放在当前目录 `.cache/vela-tokenizers`。可设置 `VELA_TOKENIZERS` 指向其他目录。之后离线计数。静态输入的优化器尝试复用分号序列、字符串、相同子树和属性集合。每次比较完整源码的 Token 数并重新编译，只采用结构相同且成本降低的候选。算法按顺序搜索，不能保证全局最短。含计算语句的程序只比较原文和紧凑排版，避免重排副作用。含声音的程序同时核对 SVG 和音轨。
+`bench prepare` downloads and verifies tokenizer data in `.cache/vela-tokenizers` under the working directory. Override the directory with `VELA_TOKENIZERS`. Subsequent counting is offline. For static input the optimizer tries semicolon sequences, string reuse, identical subtrees and attribute sets. Each candidate is counted over the full source and recompiled. Only cheaper, structurally identical candidates are accepted. Ordered search cannot guarantee a global minimum. For programs with computation statements, only original and compact formatting are compared to avoid reordering side effects. Programs with sound are checked for both SVG and audio equality.
 
-## Python 接口
+## Python API
 
-从 `vela` 导入以下接口。`compile_media` 返回 `CompiledMedia`，各导出函数复用同一次求值，返回含文件路径、字节数、摘要与时长的 `ExportReport`。
+Import these functions from `vela`. `compile_media` returns `CompiledMedia`. The export functions share that evaluation and return an `ExportReport` with paths, byte counts, hashes and duration.
 
-| 调用 | 含义 |
+| Call | Result |
 | --- | --- |
-| `compile_svg(source)` | 返回 SVG 字节，自动跳过可省略的音频计算。`Compiler(source).compile(svg_only=True)` 可同时保留编译清单。传入 `on_step` 时完整执行 |
-| `media = compile_media(source, audio=AudioOptions())` | 音频默认值为 `sample_rate=48000, channels=2, clip="error", tracks=()`。`AudioOptions(tracks=(1, 2))` 只混合 1、2 轨 |
-| `export_assets(media, path)` | 使用 `path` 作为文件名前缀 |
-| `export_wav(media, path, start=0, duration=None)` | 写入 WAV，可选取片段 |
-| `export_html(media, path, start=0, duration=None)` | 写入离线 HTML，可选取片段 |
+| `compile_svg(source)` | SVG bytes, skipping audio work when safe. Use `Compiler(source).compile(svg_only=True)` to retain access to the manifest. Passing `on_step` forces full evaluation. |
+| `media = compile_media(source, audio=AudioOptions())` | Defaults to `sample_rate=48000, channels=2, clip="error", tracks=()`. `AudioOptions(tracks=(1, 2))` mixes only tracks 1 and 2. |
+| `export_assets(media, path)` | Use `path` as the filename prefix. |
+| `export_wav(media, path, start=0, duration=None)` | Write a WAV, optionally restricted to a time range. |
+| `export_html(media, path, start=0, duration=None)` | Write offline HTML, optionally restricted to a time range. |
 
-`media.svg` 为 SVG 字节，`media.audio` 为 `None` 或 `AudioBuffer(sample_rate, channels, frames, pcm)`。`pcm` 是只读、左右声道交错的小端 float32 字节。`media.timing.kind` 为 `static`、`finite`、`indefinite` 或 `unknown`，`media.timing.end` 是有限动画的结束秒数。`media.manifest` 是编译清单。
+`media.svg` holds SVG bytes. `media.audio` is `None` or `AudioBuffer(sample_rate, channels, frames, pcm)`. `pcm` contains read-only interleaved left/right little-endian float32 bytes. `media.timing.kind` is `static`, `finite`, `indefinite` or `unknown`. `media.timing.end` gives the end time in seconds for finite animation. `media.manifest` holds the compile manifest.
 
-下面的 `optimize` 调用需要先按上一节安装可选依赖并准备词表。
+The following `optimize` call requires the optional dependencies and tokenizer data from the previous section.
 
 ```python
 from pathlib import Path
@@ -453,37 +455,45 @@ except VelaError as error:
     print(error.diagnostic(short, "short.vela"))
 ```
 
-`Compiler`、`compile_media`、`compile_svg` 和 `parse` 分别用 `backend` 选择虚拟机、`backend3d` 选择基础三维后端。`std:3d` 始终需要 C++ 扩展。两个参数都接受 `"python"`、`"cpp"` 和 `"auto"`，省略时遵循上述环境变量和默认值。`Compiler(source, profile3d=True)` 会在清单的 `backend3d.timings` 里记录各阶段的秒数。
+In `Compiler`, `compile_media`, `compile_svg` and `parse`, `backend` selects the VM and `backend3d` selects the basic 3D renderer. `std:3d` always requires the C++ extension. Both options accept `"python"`, `"cpp"` and `"auto"` and honor the environment and defaults above when omitted. `Compiler(source, profile3d=True)` records seconds per stage under `backend3d.timings`.
 
-安装渲染依赖后，可调用 `from vela.preview import inspect_frames`，再用 `png, report = inspect_frames(vm, output, [0, 0.25], threshold=12)` 获取 PNG 字节和报告字典。`output` 应为同一实例编译出的 SVG 字节。传入单个时间的列表可截取单帧。另传 `reference=Path("frame.png").read_bytes()` 可与参考 PNG 对比。
+With rendering dependencies installed, use `from vela.preview import inspect_frames` and `png, report = inspect_frames(vm, output, [0, 0.25], threshold=12)` for PNG bytes and a report dictionary. `output` must be SVG bytes compiled by the same instance. Pass a list of one time for a single frame. Add `reference=Path("frame.png").read_bytes()` to compare with a reference PNG.
 
-每次构造一个 `Compiler` 实例。`on_step(event, document)` 在步骤处同步调用，传入当前文档。需要历史快照时请在回调内调用 `serialize(document)` 保存字节。`cancel` 返回真时终止。`Parser(source).parse()` 返回源语法树，`parse(source)` 返回执行后的 XML 树。
+Create a fresh `Compiler` per compilation. `on_step(event, document)` runs synchronously with the current document. Save `serialize(document)` bytes inside the callback to retain snapshots. A truthy return from `cancel` stops execution. `Parser(source).parse()` returns the syntax tree. `parse(source)` returns the evaluated XML tree.
 
-## 测试与复现
+## Testing and reproduction
 
-在仓库根目录运行以下命令，检查语言行为、示例的 SVG 结构和浏览器渲染。词表和渲染记录保存在本机的 `.cache/` 目录中。
+Run from the repository root. The default suite covers the main language and compiler features. CI runs the full suite.
+
+```bash
+python -m unittest                                      # quick checks
+python -m unittest tests.test_audio                      # one module
+python -m unittest discover -k mdct                      # search all tests
+VELA_TEST_SUITE=full python -m unittest discover -v      # full suite
+```
+
+For optional tokenizer and browser checks, prepare the dependencies before running the full suite. Local assets and render records live in `.cache/`.
 
 ```bash
 python -m pip install '.[bench,render]'
 python -m vela bench prepare
-python -m unittest discover -v
 python -m tests.render
 ```
 
-Node.js 用于计算结果对照，包含 `groupBy` 的测试需要 Node.js 22 或更高版本。浏览器测试优先使用系统 Chromium，也可预先运行 `python -m playwright install chromium`。缺少 Node.js 或词表时，相关单元测试标为跳过。渲染测试仅加载已审查的项目样例并拦截外部请求。
+The environment assignment above uses Bash. In PowerShell set `$env:VELA_TEST_SUITE="full"` before discovery and `Remove-Item Env:VELA_TEST_SUITE` to return to quick checks. Node.js provides reference results. `groupBy` requires Node.js 22 or later. Browser tests prefer system Chromium. You can also run `python -m playwright install chromium`. Missing Node.js or tokenizers cause relevant unit tests to skip. Rendering tests load reviewed examples and block external requests.
 
-### 自定义评测
+### Custom benchmarks
 
-`bench repr` 读取本地 JSONL 清单，每行描述一个样例。文件路径相对于清单所在目录。比较手写程序时提供 `program`，测量从 SVG 导入的结果时省略它。以下示例将清单和结果放在仓库根目录的 `.cache/` 中。
+`bench repr` reads a local JSONL manifest with one case per line. Paths are relative to the manifest. Provide `program` for a hand-written source or omit it to measure an SVG import. This example keeps the manifest and results in `.cache/` under the repository root.
 
 ```bash
 echo '{"case_id":"orbit","program":"../examples/orbit.vela","svg":"../examples/orbit.svg"}' > .cache/cases.jsonl
 python -m vela bench repr --manifest .cache/cases.jsonl --out .cache/repr.jsonl
 ```
 
-若需记录逐帧验证结果，运行 `python -m tests.render` 时设置环境变量 `VELA_RENDER_EVIDENCE=.cache/render.json`，再给 `bench repr` 添加 `--render-evidence .cache/render.json`。湖心晚照、双峰索道和月下鹤灯的参考 SVG 使用两位投影精度，在清单中增加 `"projection_digits": 2`。双峰索道和月下鹤灯还需设置 `"optimization": 1` 对应 `-O1`。
+To record per-frame evidence, set `VELA_RENDER_EVIDENCE=.cache/render.json` when running `python -m tests.render` and add `--render-evidence .cache/render.json` to `bench repr`. For Sunset over West Lake, Summit and Crane Lantern set `"projection_digits": 2` in the manifest to match their reference SVGs. Summit and Crane Lantern also need `"optimization": 1` for `-O1`.
 
-`bench generate` 接受本地模型配置和任务清单。任务每行包含 `case_id`、`prompt` 和可选的 `images` 路径数组。配置中的 `rules`、`example`、`spec` 是相对于配置文件的路径，分别指向[模型生成指南](model-guide.md)、自选示例和[完整语言规范](spec.md)。
+`bench generate` takes a local model configuration and task manifest. Each task line contains `case_id`, `prompt` and an optional `images` array of paths. In the configuration, `rules`, `example` and `spec` are paths relative to the config file pointing to the [Model Guide](model-guide.md), an example of your choice and the [full specification](spec.md).
 
 ```json
 {
@@ -500,11 +510,11 @@ python -m vela bench repr --manifest .cache/cases.jsonl --out .cache/repr.jsonl
 }
 ```
 
-将上述配置保存为 `.cache/config.json`，即可离线检查请求。
+Save the configuration as `.cache/config.json` to inspect requests offline.
 
 ```bash
-echo '{"case_id":"clock","prompt":"画一个有 60 根刻度的钟面。"}' > .cache/tasks.jsonl
+echo '{"case_id":"clock","prompt":"Draw a clock face with 60 tick marks."}' > .cache/tasks.jsonl
 python -m vela bench generate --config .cache/config.json --tasks .cache/tasks.jsonl --out .cache/dry-run.jsonl
 ```
 
-SVG 与 G0 不含指南，G1 使用模型生成指南，G2 追加示例，G3 只读取完整语言规范。实际发送请求前，需设置模型名、服务地址及配置指定的环境变量，并显式添加 `--live`。两条评测命令编译 VELA 时都使用初始种子 42，模型采样参数单独配置。
+SVG and G0 omit the guide. G1 uses the Model Guide, G2 adds an example and G3 uses only the full specification. To send real requests, set the model, endpoint and configured environment variable, then explicitly add `--live`. Both benchmarks start VELA compilations at seed 42. Model sampling parameters are configured separately.

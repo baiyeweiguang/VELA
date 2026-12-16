@@ -1,14 +1,16 @@
-# VELA 语言规范
+# VELA language specification
 
-[执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [三维空间](#9-三维空间) · [声音事件](#10-声音事件) · [模块](#11-模块) · [文法摘要](#附录-文法摘要)
+**English** · [简体中文](spec_CN.md)
 
-## 1 执行模型
+[Execution model](#1-execution-model) · [SVG structure and values](#2-svg-structure-and-values) · [Names and references](#3-names-namespaces-and-references) · [Data and expressions](#4-data-and-expressions) · [Bindings and control flow](#5-bindings-and-control-flow) · [Functions and macros](#6-functions-and-macros) · [Built-in APIs](#7-built-in-apis) · [JavaScript compatibility](#8-javascript-compatibility) · [3D space](#9-3d-space) · [Sound events](#10-sound-events) · [Modules](#11-modules) · [Grammar](#appendix-grammar-summary)
 
-VELA 是生成 SVG/XML 和可选音轨的编译期语言。解析器先检查整个文件的语法，包括未执行的分支，再构造语法树。解释器依次执行语句、求值并生成节点和声音事件。序列化器按生成顺序写出 XML，不添加排版空白。生成的 SVG 动画、CSS 和字面脚本留给浏览器执行。音轨与 SVG 分开生成，详见[音画导出](usage.md#音画导出)。
+## 1 Execution model
 
-文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。标识符和 XML 名称区分大小写。
+VELA generates SVG/XML and optional audio at compile time. The parser checks the entire file, including branches that never run, and builds a syntax tree. The interpreter executes statements in order, evaluates expressions and emits nodes and sound events. The serializer writes XML in emission order without formatting whitespace. The browser runs the resulting SVG animation, CSS and literal scripts. Audio is generated separately. See [Media export](usage.md#media-export).
 
-每个文件的第一条语句是版本声明，例如 `!vela 0.5;`。版本号由两组连续的十进制数字组成，中间用一个点分隔。编译器对所有文件应用当前语言规则，声明的版本号不影响语法、可用功能或执行语义。
+Files use UTF-8 and the `.vela` extension. A single leading BOM is allowed. Identifiers and XML names are case-sensitive.
+
+Every file starts with a version declaration such as `!vela 0.5;`. The version consists of two sequences of decimal digits separated by a period. All files follow the current compiler rules. The declared version has no effect on syntax, available features or execution.
 
 ```vela
 !vela 0.5;
@@ -19,56 +21,56 @@ svg "0 0 100 40" {
 }
 ```
 
-结构化文档展开后恰有一个 SVG 命名空间的 `svg` 根元素。根外可放处理指令、XML 注释和仅含空格、制表符、回车或换行的文本。
+A structured document expands to exactly one `svg` root in the SVG namespace. Processing instructions, XML comments and text containing only spaces, tabs, carriage returns or line feeds may appear outside it.
 
-另一种文档形式是版本声明后仅有 `!raw-svg "整份文档";`。它要求一个双引号或三双引号字符串，不解析内部结构。
+Alternatively the version may be followed solely by `!raw-svg "entire document";`. It takes a double-quoted or triple-double-quoted string and leaves its contents unparsed.
 
-文件顶层、元素内容和宏体是视觉上下文，可以混写计算语句与节点。函数体是计算上下文。分支、循环和内层块继承所在的上下文。只有实际执行到的视觉语句才会产生节点，循环每次迭代和宏每次调用的结果都插入当前位置。
+File scope, element contents and macro bodies are visual contexts. They can mix computations with nodes. Function bodies are computation contexts. Branches, loops and inner blocks inherit their context. Only executed visual statements emit nodes. Each iteration and macro call inserts its results at the current position.
 
-词法单元之间可放空白、`//` 行注释或 `/* … */` 块注释。源码注释不产生 XML 节点。语句按文法显式写分号。函数和宏声明的结束花括号后可附一个分号。
+Whitespace, `//` line comments and `/* … */` block comments may separate tokens. Source comments emit no XML nodes. Write semicolons explicitly where the grammar requires them. One optional semicolon may follow a function or macro declaration’s closing brace.
 
-## 2 SVG 结构与值
+## 2 SVG structure and values
 
-### 2.1 元素头
+### 2.1 Element headers
 
-`tag key=value;` 表示叶节点，`tag key=value { … }` 表示有子节点的元素。任意元素和属性均可按 XML 名称书写。在视觉语句起点，关键字、函数调用和赋值等会进入计算语法。给有歧义的 XML 名称加双引号，如 `"function" "class"=item;`。独立的计算表达式可以加括号。
+`tag key=value;` denotes a leaf. `tag key=value { … }` contains child nodes. Element and attribute names may be any XML names. At the start of a visual statement, keywords, calls and assignments enter computation syntax. Double-quote ambiguous names, as in `"function" "class"=item;`. A standalone expression may be parenthesized.
 
-元素名之后可先写位置参数，再按任意顺序写具名属性和属性展开。名称和各字段之间以空白分隔。写出 N 个位置参数时，它们依次对应下表中该元素的前 N 个字段。位置参数可以全部省略。要跳过某个字段，后面的字段就按名称指定。表外元素只支持具名属性和属性展开。
+Optional positional arguments follow the tag, then named attributes and spreads in any order. Separate the name and fields with whitespace. N arguments fill the first N fields in the table. To skip a field, supply subsequent fields by name. Unlisted elements accept only named attributes and spreads.
 
-例如，`stop 0 stop-color=#f5fbff;` 把 `0` 赋给 `offset`。`rect 10 20 height=40 width=80;` 先指定 `x` 和 `y`，再按名称给出高和宽。`circle 15 r=4;` 只生成 `cx` 和 `r`。`circle 15 cx=10;` 重复指定了 `cx`，编译器会报错。
+`stop 0 stop-color=#f5fbff;` sets `offset` to `0`. `rect 10 20 height=40 width=80;` sets `x` and `y` positionally, then height and width by name. `circle 15 r=4;` emits only `cx` and `r`. `circle 15 cx=10;` specifies `cx` twice and fails.
 
-| SVG 元素 | 位置字段 |
+| SVG element | Positional fields |
 | --- | --- |
 | `svg` | `viewBox` |
-| `rect`、`image`、`foreignObject` | `x y width height` |
+| `rect`, `image`, `foreignObject` | `x y width height` |
 | `circle` | `cx cy r` |
 | `ellipse` | `cx cy rx ry` |
 | `line` | `x1 y1 x2 y2` |
 | `path` | `d` |
-| `polygon`、`polyline` | `points` |
-| `text`、`tspan` | `x y` |
-| `use`、`mpath`、`textPath` | `href` |
+| `polygon`, `polyline` | `points` |
+| `text`, `tspan` | `x y` |
+| `use`, `mpath`, `textPath` | `href` |
 | `stop` | `offset stop-color` |
 | `linearGradient` | `x1 y1 x2 y2` |
 | `radialGradient` | `cx cy r` |
-| `animate`、`set` | `attributeName` |
+| `animate`, `set` | `attributeName` |
 | `animateTransform` | `attributeName type` |
 | `animateMotion` | `path` |
 
-### 2.2 字面量与计算插入
+### 2.2 Literals and inserted values
 
-- 裸值仅含 ASCII 字母、数字或 `-+_./:#%@`。`#197b92`、`2.5s`、`http://example.org` 均按原文写入。以注释起始符或 `...` 开头的值须加引号。
-- 双引号字符串按 JSON 解码。三双引号字符串保留内部原文，遇到下一组三双引号结束。两者内部的 `$` 均为普通字符。
-- `$name` 或 `$(expr)` 占据一个完整值，标记后紧接标识符或左括号。普通字段的结果限字符串或有限数。数组、矩阵和函数的适用字段见第 2.4、2.5 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
-- `...name` 或 `...(expr)` 将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
+- Bare values contain ASCII letters, digits and `-+_./:#%@` only. `#197b92`, `2.5s` and `http://example.org` pass through verbatim. Quote values beginning with a comment opener or `...`.
+- Double-quoted strings use JSON decoding. Triple-double-quoted strings preserve their contents up to the next triple double quote. Both treat `$` literally.
+- `$name` and `$(expr)` each occupy a whole value. The identifier or opening parenthesis immediately follows `$`. Ordinary fields take strings or finite numbers. Sections 2.4, 2.5 and 9 describe fields accepting arrays, matrices and functions. Numbers use JavaScript decimal formatting. `r=1+2` emits `1+2` and `r=$(1+2)` emits `3`. Use literals to preserve spellings such as `.10`, `-0.00`, units or path data.
+- `...name` or `...(expr)` spreads a plain object’s own fields into attributes. Keys must be valid QNames. Values follow the insertion rules. To omit a field, remove its key before spreading. `undefined` does not omit it.
 
-元素头从左到右求值，除第 2.5 节的函数采样外，遇到每项时立即固定属性字符串。随后按第 3 节解析名称并展开位置参数。之后修改变量或对象不影响已经生成的属性。未给出的图形属性保持缺省。
+Headers evaluate left to right. Except for function sampling in section 2.5, the compiler fixes each attribute string as it encounters the field. It then resolves names under section 3 and expands positional fields. Later mutations cannot change emitted attributes. Unspecified graphic attributes remain absent.
 
-位置参数、显式属性和展开项合计不能产生同名属性。先在对象中覆盖，再把结果展开一次，如 `circle 20 20 8 ...({...pen,stroke:"blue"});`。
+Positional arguments, explicit attributes and spreads together must yield unique names. Override in the object first, then spread once, as in `circle 20 20 8 ...({...pen,stroke:"blue"});`.
 
-### 2.3 文本、转义与特殊节点
+### 2.3 Text, escaping and special nodes
 
-文本和属性内容按实际字符书写，序列化器负责 XML 转义。源码缩进不产生文本节点。用 `!text " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
+Write actual characters in text and attributes. The serializer handles XML escaping. Source indentation generates no text nodes. Use `!text " ";` for an explicit space. Mixed content preserves leading and trailing whitespace and the order of all node types.
 
 ```vela
 !vela 0.5;
@@ -82,39 +84,39 @@ svg {
 }
 ```
 
-| 节点 | 规则 |
+| Node | Rule |
 | --- | --- |
-| `!text value;` | 普通文本。根外只允许 XML 空白 |
-| `!cdata value;` | CDATA 只能位于元素内，不能含 `]]>` |
-| `!comment value;` | XML 注释不能含 `--` 或以 `-` 结尾 |
-| `!pi target value;` | 处理指令的目标是静态 XML 名称，不能是任意大小写的 `xml`，数据不能含 `?>` |
+| `!text value;` | Ordinary text. Outside the root, only XML whitespace is allowed. |
+| `!cdata value;` | CDATA must be inside an element and cannot contain `]]>`. |
+| `!comment value;` | An XML comment cannot contain `--` or end with `-`. |
+| `!pi target value;` | The processing instruction target is a static XML name other than `xml` in any case. Data cannot contain `?>`. |
 
-结构化内容遵循 XML 1.0 字符范围。CDATA、注释和处理指令的数据不能含回车。CSS 和脚本可在 `style`、`script` 元素中用 `!text` 或 `!cdata` 承载。
+Structured content uses the XML 1.0 character repertoire. CDATA, comment and processing instruction data cannot contain carriage returns. Put CSS and scripts in `style` and `script` using `!text` or `!cdata`.
 
-### 2.4 动画与数组
+### 2.4 Animation and arrays
 
-`animate`、`animateTransform`、`animateMotion`、`mpath` 和 `set` 直接生成同名 SVG 元素。字符串按原值写出。SVG 命名空间中还允许以下数组插入，位置参数、具名属性和属性包遵循相同规则。
+`animate`, `animateTransform`, `animateMotion`, `mpath` and `set` emit the SVG elements of the same names. Strings pass through unchanged. In the SVG namespace, the following array forms also apply to positional arguments, named attributes and spreads.
 
-| 元素 | 字段 | 输入及输出 |
+| Element | Field | Input and output |
 | --- | --- | --- |
-| 支持该属性的 SVG 元素 | `viewBox` | 四元数组 `[x,y,width,height]`，宽高非负 |
-| 同上 | `stroke-dasharray` | 非负长度列表，如 `[4,2,"1%"]` |
-| 同上 | `transform`、`gradientTransform`、`patternTransform` | 六元数组 `[a,b,c,d,e,f]` 或二维仿射矩阵，输出 `matrix(...)` |
-| `text`、`tspan` | `x`、`y`、`dx`、`dy`、`rotate` | 逐字长度列表，`rotate` 为角度数值列表。动画中每一帧可传列表 |
-| `feColorMatrix` | `values` | `type=matrix` 或省略类型时用 4 行 5 列或 20 个数。`saturate`、`hueRotate` 用一个数。`luminanceToAlpha` 忽略该属性 |
-| `feConvolveMatrix` | `order`、`kernelMatrix` | `order` 为宽、高，单值表示正方形，默认 3×3。核矩阵用高×宽的二维数组或等长的一维数组 |
-| `polygon`、`polyline` | `points` | `[[0,0],[5,8],[10,0]]` 或 `[0,0,5,8,10,0]` 写为 `0 0 5 8 10 0` |
-| `animate`、`animateTransform`、`animateMotion` | `values` | 外层每项为一个关键值，向量分量以空格连接。如 `[[0,10,20],[90,10,20]]` 写为 `0 10 20;90 10 20` |
-| 同上 | `keyTimes`、`keySplines` | 时间为一维数组，样条每段有四个控制点坐标。各项或各段以分号连接 |
-| `animateMotion` | `keyPoints` | 路径进度的一维数组，长度与 `keyTimes` 相同 |
+| Any SVG element supporting the attribute | `viewBox` | `[x,y,width,height]` with nonnegative width and height |
+| Same | `stroke-dasharray` | Nonnegative lengths, e.g. `[4,2,"1%"]` |
+| Same | `transform`, `gradientTransform`, `patternTransform` | `[a,b,c,d,e,f]` or a 2D affine matrix, emitted as `matrix(...)` |
+| `text`, `tspan` | `x`, `y`, `dx`, `dy`, `rotate` | Per-character lengths or numeric angles for `rotate`. Each animation frame may supply a list. |
+| `feColorMatrix` | `values` | For `type=matrix` or omitted type, use four rows of five numbers or a flat array of 20. `saturate` and `hueRotate` take one number. `luminanceToAlpha` ignores this field. |
+| `feConvolveMatrix` | `order`, `kernelMatrix` | `order` specifies width and height. One value means square, default 3×3. Supply a height-by-width array or a flat kernel of equal size. |
+| `polygon`, `polyline` | `points` | `[[0,0],[5,8],[10,0]]` or `[0,0,5,8,10,0]` emits `0 0 5 8 10 0`. |
+| `animate`, `animateTransform`, `animateMotion` | `values` | Each outer item is a key value. Vector components join with spaces. `[[0,10,20],[90,10,20]]` emits `0 10 20;90 10 20`. |
+| Same | `keyTimes`, `keySplines` | A flat time list or four control coordinates per spline segment. Items or segments join with semicolons. |
+| `animateMotion` | `keyPoints` | Flat array of path progress values matching the length of `keyTimes` |
 
-数组非空。静态列表用空格连接，滤镜矩阵按行展开。数值字段接受有限数或单个数值的字符串，长度还允许单位。动画序列分量为有限数或不含分号的非空字符串。数值使用第 2.2 节的十进制规则。可直接传入颜色和路径的字符串数组。每个数组在其字段求值时固定。普通 SVG 属性不隐式展开任意数组。
+Arrays must be nonempty. Static lists join with spaces and filter matrices flatten by row. Numeric fields accept finite numbers or single-number strings. Lengths can include units. Animation components are finite numbers or nonempty strings without semicolons. Numbers follow section 2.2. Arrays of color or path strings work directly. Each field snapshots its array at evaluation. Arbitrary SVG attributes do not expand arrays implicitly.
 
-`keyTimes` 在 [0,1] 内，从 0 开始且非递减。线性和样条动画有多个时间点时以 1 结束。按时间插值时，关键值数和时间点数相同。`calcMode=spline` 为每一相邻区间提供一组 `keySplines`。在连续插值区间内，路径 `d` 的命令结构和点列 `points` 的点数须分别保持一致。切换不同结构可用 `calcMode=discrete`。相邻关键值的时间相同时直接切换。
+`keyTimes` is nondecreasing in [0,1] and begins at 0. Linear and spline animations with multiple times end at 1. Time-based interpolation needs as many values as times. `calcMode=spline` requires one `keySplines` entry per interval. Continuous interpolation requires matching `d` command structures and equal `points` counts. Use `calcMode=discrete` for different structures. Equal adjacent times switch immediately.
 
-### 2.5 时间轴与函数采样
+### 2.5 Timelines and function sampling
 
-`!timeline` 是用于根 `svg` 内二维内容的视觉块。它创建块作用域，节点按原顺序输出，不生成额外的 XML 元素。声音事件如何使用 `begin` 见[第 10 节](#10-声音事件)。
+`!timeline` is a visual block for 2D content inside the root `svg`. It introduces block scope and emits nodes in order without a wrapper element. See [section 10](#10-sound-events) for how sounds use `begin`.
 
 ```vela
 !vela 0.5;
@@ -129,128 +131,128 @@ svg "0 0 120 60" {
 }
 ```
 
-- `!timeline $ts` 可直接使用绝对时间标记。数组 `ts` 含 2 至 2049 个非负有限秒数，按非递减顺序排列，末项大于首项。读取该位置参数时固定所有值。首项为 `begin`，首尾之差为 `dur`，各项减去首项再除以时长得到 `keyTimes`。例如 `[1,1.25,1.75,2.25]` 对应 `begin=1 dur=1.25 keyTimes=$([0,.2,.6,1])`。此时不能再指定 `begin`、`dur`、`samples` 或 `keyTimes`。
-- 具名字段和展开项在进入块时求值一次。可用 `begin`、`dur`、`end`、`repeatCount`、`repeatDur`、`fill`、`restart` 为块内的 SVG 动画元素及 `set` 提供默认属性。元素显式给出的同名属性优先。时间轴的 `dur` 可用正的 SVG 时长、`media` 或 `indefinite`，`repeatCount` 可用正数或 `indefinite`。省略的属性保持缺省。
-- 后代元素、视觉循环及调用的宏使用当前时间轴。内层时间轴独立设置，退出后恢复外层。时间轴也可包围根画布下的 `!space3d`，详见第 9.5 节。它不改变 CSS 或脚本。
-- `samples=N` 将一个周期等分为 N 个区间，默认为 48，取 1 至 2048 的整数。采样点为 `t=i/N`，`i` 从 0 到 N，包含两个端点。
-- `!timeline keyTimes=$([0,.2,.5,1])` 也可写为 `!timeline keyTimes="0;.2;.5;1"`。时间表有 2 至 2049 项，首尾为 0 和 1，按非递减顺序排列。每项对应周期中的一个采样时刻。同一声明中同时给出的 `samples` 和 `keyTimes` 均须合法，按 `keyTimes` 采样。
-- 时间轴的采样设置用于函数形式的 `values`、二维 `transform` 和三维运动。数组和字符串形式的 `values` 保持原样，需要指定时间点时在动画元素上写 `keyTimes`。
-- 时间轴内的三种 `animate*` 元素都接受 `values=$(fn)`。元素自身的 `keyTimes` 优先于时间轴，并按第 2.4 节检查。元素头求值完成后，按顺序调用 `fn(t,i)`，`i` 是从 0 开始的采样索引。重复时刻也逐项调用。每次返回一个标量、字符串或向量，立即固定。闭环动画由函数自行保证首尾连续。
-- 回调使用普通函数的作用域和执行预算。函数只在编译期运行。函数采样不接受 `calcMode=paced`。`animateMotion` 使用函数且未指定插值模式时写入 `linear`。函数使用 `discrete` 且未指定 `keyTimes` 时写入实际采样时间。
+- `!timeline $ts` takes absolute time marks. `ts` has 2–2049 nonnegative finite seconds in nondecreasing order, with the last greater than the first. The positional argument snapshots the values. The first gives `begin`, the difference between endpoints gives `dur` and subtracting the first then dividing by duration gives `keyTimes`. Thus `[1,1.25,1.75,2.25]` gives `begin=1 dur=1.25 keyTimes=$([0,.2,.6,1])`. Do not also specify `begin`, `dur`, `samples` or `keyTimes`.
+- Named fields and spreads evaluate once on entry. `begin`, `dur`, `end`, `repeatCount`, `repeatDur`, `fill` and `restart` provide defaults for SVG animation elements and `set`. Explicit element attributes take priority. Timeline `dur` accepts positive SVG durations, `media` or `indefinite`. `repeatCount` accepts a positive number or `indefinite`. Omitted fields stay absent.
+- Descendants, visual loops and called macros use the current timeline. Nested timelines have independent settings and restore the outer timeline on exit. A timeline may enclose `!space3d` under the root canvas (section 9.5). It leaves CSS and scripts unchanged.
+- `samples=N` divides one cycle into N equal intervals. N is an integer from 1 to 2048, default 48. Samples use `t=i/N` for `i` from 0 through N, including both endpoints.
+- `!timeline keyTimes=$([0,.2,.5,1])` and `!timeline keyTimes="0;.2;.5;1"` specify the same schedule. Supply 2–2049 nondecreasing times from 0 to 1 including both endpoints. Each marks a sample in the cycle. When specifying both `samples` and `keyTimes`, both must be valid and `keyTimes` determines sampling.
+- Timeline sampling applies to function-valued `values`, 2D `transform` and 3D motion. Array and string `values` stay unchanged. Put `keyTimes` on the animation element to time those values.
+- All three `animate*` elements accept `values=$(fn)` inside a timeline. Element `keyTimes` overrides the timeline and follows section 2.4. After evaluating the header, the compiler calls `fn(t,i)` in order, with zero-based index `i`, including a call for every repeated time. Each scalar, string or vector result is captured immediately. The function must ensure continuity at the ends of a loop.
+- Callbacks use normal function scope and budgets and run only at compile time. Function sampling rejects `calcMode=paced`. Function-driven `animateMotion` defaults to explicit `linear`. With `discrete` and no explicit `keyTimes`, the compiler writes the actual sample times.
 
-**二维变换采样**
+**Sampling 2D transforms**
 
-时间轴中的 `transform=$(fn)` 按相同的时钟调用 `fn(t,i)`。返回值可以是 SVG 变换字符串、六元数组或二维仿射矩阵。初始 `transform` 使用首帧矩阵，动画使用标准 SVG `animateTransform` 子节点，排在显式子节点之前。时长默认 8 秒，须为有限时长。各分量共用时间轴的计时属性，首个变换替换基础值，其余按顺序叠加。静态序列只保留基础值。
+Within a timeline, `transform=$(fn)` calls `fn(t,i)` on the same clock. Return an SVG transform string, six-element array or 2D affine matrix. The first matrix sets the base `transform`. Standard SVG `animateTransform` children precede explicit children. Duration defaults to 8 seconds and must be finite. Components share timeline timing. The first replaces the base value and the rest add in order. Static sequences retain only the base.
 
-各帧使用相同的简短变换列表时，可直接插值平移、角度、缩放和错切。矩阵序列按变换分量插值。分解时反三角函数推算的角度取 13 位有效数字，直接写出的角度不受影响。两个矩阵无法区分相差整圈的转角。旋转较快时应增加采样，让相邻帧转角小于 180°。需要明确指定多圈旋转时可直接返回 `rotate(...)` 字符串。SVG 的 `animateTransform` 不接受 `type=matrix`。
+If each frame uses the same short transform list, translation, angle, scale and skew can interpolate directly. Matrix sequences interpolate by component. Decomposed angles inferred by inverse trigonometry use 13 significant digits. Explicit angles keep their precision. Two matrices cannot distinguish rotations differing by whole turns. Sample fast rotation densely enough that adjacent frames differ by less than 180°. Return `rotate(...)` strings to specify multiple turns. SVG `animateTransform` does not support `type=matrix`.
 
-## 3 名称、命名空间与引用
+## 3 Names, namespaces and references
 
-### 3.1 XML 名称
+### 3.1 XML names
 
-元素名和属性名采用 XML QName。带前缀的名称由前缀和局部名组成，两者用一个 `:` 分隔。名称按命名空间 URI 和局部名的组合比较。两个前缀指向同一 URI 时，同局部名的属性仍会冲突。
+Element and attribute names are XML QNames. A prefixed name joins a prefix and local name with one `:`. Equality compares namespace URI and local name. Attributes with the same local name still conflict when two prefixes resolve to the same URI.
 
-同一个元素头里的 `xmlns` 声明同时作用于本元素和后代，与声明在头中的位置无关。先绑定所有声明，再解析名称。无前缀普通属性的命名空间为空。只有 SVG 命名空间中的对应元素才能使用位置参数。
+All `xmlns` declarations in a header apply to that element and its descendants regardless of field order. The compiler binds all declarations before resolving names. Ordinary unprefixed attributes have no namespace. Positional fields apply only to the corresponding SVG namespace elements.
 
-根作用域预定义 `xml`。无前缀的 `svg` 根未显式声明默认命名空间时，补入 `xmlns="http://www.w3.org/2000/svg"`。带前缀的根不会自动设置子元素的默认命名空间。前缀必须已绑定，同一元素头不能重复声明同一前缀。`xmlns=""` 清除默认命名空间。带前缀的绑定不能使用空 URI。`xml` 和 `xmlns` 遵守 XML 保留绑定规则。
+The root scope predefines `xml`. An unprefixed `svg` root without a default namespace gets `xmlns="http://www.w3.org/2000/svg"`. A prefixed root does not implicitly set the default namespace for children. Prefixes must be bound, at most once per header. `xmlns=""` clears the default. A prefixed binding requires a nonempty URI. XML rules reserve `xml` and `xmlns`.
 
-宏在声明处捕获 XML 作用域，顶层宏的默认命名空间是 SVG。调用处的绑定不同时，展开节点按需补局部声明，保留原前缀。属性包的键在使用它的元素头中解析。
+Macros capture XML scope at declaration. Top-level macros default to SVG. Where call-site bindings differ, expanded nodes add local declarations to retain original prefixes. Attribute spread keys resolve in the consuming element header.
 
-### 3.2 ID 与本地引用
+### 3.2 IDs and local references
 
-宏展开保留原始 ID。重复生成渐变、裁剪路径或蒙版时，应为每份定义生成不同的 ID，并在引用处使用对应值。
+Macro expansion preserves IDs. Repeated gradients, clipping paths or masks need distinct IDs and matching references for each instance.
 
-编译器登记 `id` 和 `xml:id`，识别 `href="#id"`、`xlink:href`、常见绘制属性及样式中的 `url(#id)`，以及 SVG `begin`、`end` 中的常见 SMIL 时间引用。尚未见到定义时先记为待解析，定义出现后解除。文档结束时统一报告重复 ID 和未解析引用。形如 `#svgView(viewBox(0,0,50,50))` 的 SVG 视图说明无需同名 ID。静态检查不加载外部资源，也不推算脚本动态构造的引用。
+The compiler registers `id` and `xml:id` and recognizes `href="#id"`, `xlink:href`, `url(#id)` in common paint attributes and styles, and common SMIL time references in SVG `begin` and `end`. Forward references stay pending until defined. Duplicate IDs and unresolved references are reported at document completion. View specifications such as `#svgView(viewBox(0,0,50,50))` need no matching ID. Static checks neither load external resources nor infer references built by scripts.
 
-## 4 数据与表达式
+## 4 Data and expressions
 
-### 4.1 基本值
+### 4.1 Primitive values
 
-- 数值采用 IEEE 754 binary64。支持十进制、科学计数法、`0x`、`0b`、`0o` 前缀和数字间的单个下划线，如 `0xff_80_00`。`NaN`、`Infinity` 和 `-Infinity` 可以参与计算。`0.1+0.2` 转成字符串为 `"0.30000000000000004"`。
-- 计算字符串可用单引号或双引号，支持常见反斜杠转义及 `\xHH`、`\uHHHH`、`\u{码点}`。反引号模板可跨行，用 `${expr}` 插值。字符串的 `length`、下标、切片和匹配位置按 UTF-16 码元计算，越界读取为 `undefined`。迭代按 Unicode 码点进行，因此 `"a😀".length` 为 3，`Array.from("a😀").length` 为 2。
-- 布尔值为 `true` 和 `false`。`null` 和 `undefined` 是不同的空值。条件判断中，空值、`false`、正负零、`NaN` 和空字符串为假，其余值为真，包括空数组和空对象。
-- 严格相等要求类型相同。对象、数组、集合和函数按引用比较。`NaN` 与自身不相等，正负零相等。`includes`、Map 的键和 Set 的值采用 SameValueZero，额外将两个 `NaN` 视为相同。
+- Numbers use IEEE 754 binary64. Literals support decimal and scientific notation, `0x`, `0b`, `0o` and single underscores between digits, as in `0xff_80_00`. Computations may use `NaN`, `Infinity` and `-Infinity`. `0.1+0.2` converts to `"0.30000000000000004"`.
+- Expression strings use single or double quotes with common escapes, `\xHH`, `\uHHHH` and `\u{codepoint}`. Backtick templates may span lines and interpolate `${expr}`. String `length`, indices, slices and match positions count UTF-16 code units. Out-of-bounds reads return `undefined`. Iteration uses Unicode code points, so `"a😀".length` is 3 and `Array.from("a😀").length` is 2.
+- Booleans are `true` and `false`. `null` and `undefined` are distinct nullish values. Both, along with `false`, either signed zero, `NaN` and the empty string, are falsy. All other values, including empty arrays and objects, are truthy.
+- Strict equality requires equal types. Objects, arrays, collections and functions compare by reference. `NaN` is unequal to itself and the signed zeros are equal. `includes`, Map keys and Set values use SameValueZero, which also treats two `NaN` values as equal.
 
-### 4.2 数组和对象
+### 4.2 Arrays and objects
 
-数组 `[a,b]` 从零开始，`xs.length` 是项数。只支持密集数组。可覆盖已有项或写入恰好等于长度的下标，越界读取为 `undefined`。数组字面量不允许空位，不能跳跃追加、写负下标、修改 `length`、增加命名字段或用 `delete` 留下空位。`splice` 等原地方法移除项时会移动后续元素。
+Arrays `[a,b]` are dense, zero-based and contain `xs.length` items. Writes may replace an item or append at exactly the current length. Out-of-bounds reads return `undefined`. Array literals cannot contain holes. Skipping indices, writing negative indices or `length`, adding named fields and creating holes with `delete` are forbidden. In-place methods such as `splice` shift later items on removal.
 
-普通对象包含字符串键的数据字段。`o.name` 和 `o["stroke-width"]` 读写字段，缺失时返回 `undefined`。对象字面量可用标识符、字符串、数值、计算属性名 `[expr]` 和同名字段简写 `{x}`。每项先求键、转成字符串，再求值。后写的同名字段覆盖前值。禁止使用 `__proto__`。
+Plain objects hold data fields with string keys. Read or write with `o.name` or `o["stroke-width"]`. Missing fields give `undefined`. Literals accept identifiers, strings, numbers, computed names `[expr]` and shorthand `{x}`. Each key evaluates and converts to a string before its value evaluates. Later fields override earlier ones. `__proto__` is forbidden.
 
-对象枚举时，规范的数组索引键（`0` 至 `4294967294` 的十进制表示，无多余前导零）按数值升序排在最前，其余字符串键按首次插入顺序排列。`Object.keys` 等返回的键都是字符串。
+Enumeration starts with canonical array-index keys (decimal 0–4294967294 without redundant leading zeros) in ascending numeric order. Remaining string keys follow first insertion order. `Object.keys` and similar methods return string keys.
 
-`[...xs,x]` 依次取出可迭代项，`{...base,[key]:value}` 复制自有可枚举字段并覆盖同名键。两种展开都是浅复制，嵌套对象仍共享引用。对象展开忽略空值，数组和字符串按索引键展开。Map 和 Set 的内容须通过迭代读取。
+`[...xs,x]` consumes iterable values in order. `{...base,[key]:value}` copies own enumerable fields and overrides matching keys. Both spreads are shallow, sharing nested references. Object spread ignores nullish values and uses index keys for arrays and strings. Read Map and Set contents through iteration.
 
-### 4.3 集合与迭代
+### 4.3 Collections and iteration
 
-`new Map(pairs)` 按键存值，`new Set(values)` 按值去重。两者按插入顺序遍历。更新已有键不改变顺序，删除后重新添加会排到末尾。迭代和 `forEach` 跳过尚未访问就被删除的条目，结束前新增的条目仍会被访问。
+`new Map(pairs)` stores values by key. `new Set(values)` keeps distinct values. Both iterate in insertion order. Updating a key retains its position. Deleting and adding again moves it to the end. Iteration and `forEach` skip entries deleted before their turn and visit entries added before completion.
 
-`for...of`、数组解构、数组展开、实参展开和接受可迭代值的 API 可以消费以下内置值。
+`for...of`, array destructuring, array spread, argument spread and iterable APIs consume the following built-ins.
 
-| 输入 | 依次产生 |
+| Input | Values in order |
 | --- | --- |
-| 数组 | 从下标 0 开始的值，每步读取当前长度和当前项 |
-| 字符串 | 各码点对应的字符串 |
+| Array | Values from index 0, reading the current length and item at each step |
+| String | One string per Unicode code point |
 | Map | `[key,value]` |
-| Set | 去重后的值 |
-| 内置迭代器 | 从当前位置开始的剩余项，耗尽后不会重新开始 |
+| Set | Distinct values |
+| Built-in iterator | Remaining items from the current position, with no restart after exhaustion |
 
-### 4.4 运算与求值顺序
+### 4.4 Operators and evaluation order
 
-| 从高到低 | 运算 |
+| Highest precedence first | Operators |
 | --- | --- |
-| 访问、调用、后缀更新 | `.key`、`[expr]`、`(args)`、`?.key`、`?.[expr]`、`?.(args)`、`++`、`--` |
-| 前缀 | `typeof`、`!`、`~`、`+`、`-`、`++`、`--` |
-| 幂 | `**`，右结合，左侧一元表达式须加括号 |
-| 乘除与余数 | `* / %` |
-| 加减与字符串连接 | `+ -` |
-| 移位 | `<< >> >>>` |
-| 关系 | `< <= > >=` |
-| 严格相等 | `=== !==` |
-| 按位与、异或、或 | `&` 高于 `^`，`^` 高于 `\|` |
-| 短路运算 | `&&` 高于 `\|\|`。`??` 与这两者混用时必须加括号 |
-| 条件 | `condition ? yes : no` |
-| 赋值 | `= += -= *= /= %= **= <<= >>= >>>= &= ^= \|= &&= \|\|= ??=`，右结合 |
+| Access, calls, postfix updates | `.key`, `[expr]`, `(args)`, `?.key`, `?.[expr]`, `?.(args)`, `++`, `--` |
+| Prefix | `typeof`, `!`, `~`, `+`, `-`, `++`, `--` |
+| Exponentiation | `**` associates right. Parenthesize a unary expression on the left. |
+| Multiplication, division and remainder | `* / %` |
+| Addition, subtraction and concatenation | `+ -` |
+| Shifts | `<< >> >>>` |
+| Relational | `< <= > >=` |
+| Strict equality | `=== !==` |
+| Bitwise AND, XOR and OR | `&` binds tighter than `^`, which binds tighter than `\|` |
+| Short-circuit | `&&` binds tighter than `\|\|`. Parenthesize combinations of `??` with either. |
+| Conditional | `condition ? yes : no` |
+| Assignment | `= += -= *= /= %= **= <<= >>= >>>= &= ^= \|= &&= \|\|= ??=`, right-associative |
 
-位运算把操作数截断到 32 位，移位量只使用低 5 位，`>>>` 作无符号右移。`?.` 遇到 `null` 或 `undefined` 时跳过连续链的剩余部分并返回 `undefined`，包括跳过下标和实参的求值。括号可以结束链。`??` 只在左值为 `null` 或 `undefined` 时求右值，保留 `0`、`false` 和空串。逻辑赋值只在相应运算会求右值时写入目标。
+Bitwise operations truncate operands to 32 bits. Shifts use only the low five bits of the count. `>>>` shifts right unsigned. On `null` or `undefined`, `?.` skips the rest of an unbroken chain, including index and argument evaluation, returning `undefined`. Parentheses can end the chain. `??` evaluates the right operand only for a nullish left operand, preserving `0`, `false` and empty strings. Logical assignments write only when the corresponding operator evaluates the right side.
 
-`typeof expr` 返回 `"undefined"`、`"boolean"`、`"number"`、`"string"`、`"function"` 或 `"object"`。`null`、数组、集合、矩阵、路径对象、`Math` 和 `JSON` 属于 `"object"`。对未声明的标识符使用 `typeof` 得到 `"undefined"`。已声明但尚未初始化的绑定仍报 `E_UNINITIALIZED`。成员访问和调用中的错误照常报告。宏不能作为值使用。
+`typeof expr` returns `"undefined"`, `"boolean"`, `"number"`, `"string"`, `"function"` or `"object"`. For `null`, arrays, collections, matrices, path objects, `Math` and `JSON`, `typeof` returns `"object"`. Applying `typeof` to an undeclared identifier yields `"undefined"`. A declared but uninitialized binding raises `E_UNINITIALIZED`. Errors in member access and calls propagate normally. Macros cannot be values.
 
-一般二元运算从左到右求值。`*` 的左侧为矩阵时，按第 7.8 节进行矩阵乘法，`*=` 同理。普通数组之间的 `*` 仍按数值乘法处理。`+` 在基本值转换后有一边为字符串时拼接，否则做数值加法。两个字符串按 UTF-16 顺序比较，其他关系比较先做数值转换。`&&` 和 `||` 返回决定结果的操作数，条件表达式只求选中分支。前缀更新返回新值，后缀更新返回旧值。
+Ordinary binary operands evaluate left to right. A matrix on the left of `*` or `*=` triggers matrix multiplication as defined in section 7.8. Two ordinary arrays still use numeric multiplication. After primitive conversion, `+` concatenates if either operand is a string and adds numerically otherwise. Two strings compare in UTF-16 order. Other relational comparisons convert to numbers. `&&` and `||` return the decisive operand. A conditional evaluates only the chosen branch. Prefix updates return the new value, postfix updates the old one.
 
-## 5 绑定与控制流
+## 5 Bindings and control flow
 
-### 5.1 声明与作用域
+### 5.1 Declarations and scope
 
-标识符可用字母、下划线或 `$` 开头，后续可有数字。保留字不能用作绑定名。`let` 和 `const` 可在一条声明中用逗号分隔多个绑定，如 `const x=3,y=x*2,[u,v]=p;`。绑定依次初始化，后项可读取前项。`let x;` 初始化为 `undefined`。`const` 与解构声明需要初始值，`for...of` 的绑定由迭代提供。
+Identifiers start with a letter, underscore or `$` and may then include digits. Reserved words cannot be bindings. `let` and `const` allow comma-separated bindings such as `const x=3,y=x*2,[u,v]=p;`. Initialization proceeds in order, so later entries can read earlier ones. `let x;` initializes to `undefined`. Constants and destructuring require initializers. `for...of` supplies values by iteration.
 
-每个块建立词法作用域。变量、函数和宏共享名称空间，同一作用域不得重复声明，内层可遮蔽外层。函数声明在进入块时可用。其他声明在执行到初始化之前不可读。`const` 固定绑定，绑定所指向的对象仍可修改。赋值和更新的目标可以是可写绑定、普通对象字段或合法数组下标，不能是可选链。
+Each block has lexical scope. Variables, functions and macros share one namespace. Redeclarations in a scope are illegal. Inner scopes may shadow outer ones. Function declarations are available on block entry. Other declarations become readable upon initialization. `const` fixes the binding and still permits object mutation. Assignments and updates target writable bindings, plain object fields or legal array indices. Optional chains cannot be targets.
 
-### 5.2 解构
+### 5.2 Destructuring
 
-模式可嵌套，用于声明、形参、`for...of` 和普通赋值。模式中默认值和剩余项的规则见第 6 节。
+Nested patterns work in declarations, parameters, `for...of` and plain assignment. See section 6 for defaults and rest elements.
 
-- `const [x,,z=0,...tail]=p;` 按迭代顺序读取，跳过第二项。`tail` 收集剩余项。模式中的跳过符不产生数组空位。
-- `const {x,y:top=0,...style}=o;` 将 `y` 绑定为 `top`，其余未取出的自有可枚举字段复制到 `style`。计算属性名可以写成 `const {[key]:v,...rest}=o;`。空值不能做对象解构。
-- `[x,y]=[y,x];` 交换已有变量。以对象模式开头的赋值语句须用括号，如 `({x,y}=point);`。
+- `const [x,,z=0,...tail]=p;` consumes items in iteration order and skips the second. `tail` collects the remainder. Skips create no holes.
+- `const {x,y:top=0,...style}=o;` binds `y` as `top` and copies unused own enumerable fields to `style`. Computed keys work as in `const {[key]:v,...rest}=o;`. Object destructuring rejects nullish inputs.
+- `[x,y]=[y,x];` swaps existing variables. Parenthesize assignments starting with an object pattern, as in `({x,y}=point);`.
 
-### 5.3 分支、循环与跳转
+### 5.3 Branches, loops and jumps
 
-条件和循环体使用花括号。`if` 可接 `else if` 和 `else`。`while` 先判断条件，`do { … } while (test);` 先执行一次。普通 `for` 依次执行初始化、条件判断、循环体和更新，省略条件表示恒真。更新部分可用逗号分隔多个表达式，按从左到右执行，如 `for(let i=0,j=n-1;i<j;i++,j--){…}`。`for...of` 只允许一个无初始值的声明模式，每次将下一项绑定到该模式。普通 `for` 的 `let` 循环变量和 `for...of` 绑定按迭代分离，闭包能捕获各次迭代的值。
+Conditional and loop bodies use braces. `if` may have `else if` and `else` clauses. `while` tests first. `do { … } while (test);` runs once before testing. Ordinary `for` runs initialization, test, body and update. An omitted test is true. Comma-separated updates run left to right, as in `for(let i=0,j=n-1;i<j;i++,j--){…}`. `for...of` requires one declaration pattern without an initializer and binds each item to it. Each iteration gets distinct `for` loop `let` variables and `for...of` bindings, so closures capture iteration-specific values.
 
-`switch` 依次用严格相等匹配 `case`。命中后从该处连续执行，直到跳转或块结束。未命中时从可选且唯一的 `default` 开始。所有分支共享一个块作用域。
+`switch` tests cases in order by strict equality. Execution falls through from a match until a jump or block end. If no case matches, it starts at the optional single `default`. All clauses share one block scope.
 
-`break` 退出最近的循环或 `switch`。`continue` 进入最近循环的更新、取下一项或条件判断阶段。两者都不能跨函数或宏。
+`break` exits the nearest loop or `switch`. `continue` advances the nearest loop to its update, next item or test. Neither can cross a function or macro boundary.
 
-### 5.4 随机序列
+### 5.4 Random sequences
 
-每次编译有一条独立的伪随机序列。变量初始化、函数、宏和回调按执行顺序共享这条序列。只有实际调用 `Math.random()` 才取样。生成的 SVG 保留求值结果，浏览器播放动画时不会重新取样。
+Each compilation has one independent pseudorandom sequence shared by initializers, functions, macros and callbacks in execution order. Only actual calls to `Math.random()` draw values. SVG stores the results and playback never resamples them.
 
-- `!seed 42;` 将序列重置到种子 42 的起点。也可以写 `!seed $name;` 或 `!seed $(expr);`，先在当前状态下计算种子，再重置序列。种子必须是 0 至 9007199254740991 之间的整数。
-- `!seed;` 回到本次编译的初始种子。若调用方指定了种子，就用该值作为初始种子。否则，在首次取样前执行的第一条带参 `!seed` 确定初始种子。两者均未指定时，首次取样自动选择种子。
-- `!seed` 是编译期语句，可在顶层、元素、函数或宏中执行。它不生成 XML 节点。重置后的状态在离开代码块时保留。相同算法和种子产生相同序列，重置不返还执行预算。
+- `!seed 42;` restarts the sequence at seed 42. `!seed $name;` and `!seed $(expr);` evaluate the seed in the current state before restarting. The seed must be an integer from 0 to 9007199254740991.
+- `!seed;` returns to the initial seed. A caller-provided seed takes priority for this initial value. Otherwise the first explicit `!seed` before the first draw sets it. If neither exists, the first draw selects a seed automatically.
+- `!seed` is a compile-time statement allowed at top level and inside elements, functions and macros. It emits no XML. The reset persists outside the block. Equal algorithms and seeds produce equal sequences. Resetting never refunds budget.
 
-下面两行圆点的横坐标和半径逐项相同。每次调用宏都从同一位置开始取样。
+In these two rows of dots, corresponding x coordinates and radii match because each macro call starts at the same position in the sequence.
 
 ```vela
 !vela 0.5;
@@ -264,9 +266,9 @@ macro row(y) {
 svg "0 0 166 60" { row(15); row(45); }
 ```
 
-## 6 函数与宏
+## 6 Functions and macros
 
-函数计算并返回数据，可以接收和返回函数。回调遵守同一规则，`forEach` 回调也不能直接输出节点或声音事件。宏在视觉上下文中作为语句调用，原位展开零个或多个节点，也可只生成声音事件。宏可接收计算函数、相互组合和递归，须在声明执行后调用，不能作为值传递。
+Functions compute and return data, including other functions. They can take functions as arguments. Callbacks follow the same rules. Even `forEach` callbacks cannot directly emit nodes or sound events. Invoke a macro as a statement in a visual context to expand zero or more nodes in place or emit only sound events. Macros can take functions, compose and recurse. They must be declared before execution reaches the call and cannot be passed as values.
 
 ```vela
 !vela 0.5;
@@ -280,11 +282,11 @@ macro ticks(n) {
 svg "-100 -100 200 200" { ticks(60); }
 ```
 
-函数可用声明、函数表达式或箭头函数，如 `function(x){return x*x;}`、`x=>x*x`、`(x,i)=>{return x+i;}`。闭包读取定义环境中绑定的当前值。函数的 `return` 表达式须从同一行开始。无返回值时结果为 `undefined`。宏只能用 `return;` 提前结束。
+Functions may be declarations, expressions or arrows, e.g. `function(x){return x*x;}`, `x=>x*x` and `(x,i)=>{return x+i;}`. Closures read the current values of bindings in their definition environment. A function’s return expression must begin on the same line as `return`. Without a returned value the result is `undefined`. A macro may exit early only with `return;`.
 
-函数、方法和宏的实参从左到右各求值一次。`f(0,...xs,1,...ys)` 在每个展开项出现时立即取出对应的值。每次调用独立绑定参数。
+Function, method and macro arguments each evaluate once from left to right. `f(0,...xs,1,...ys)` consumes each spread as it is encountered. Calls bind parameters independently.
 
-形参和解构模式从左到右初始化。只有缺失或值为 `undefined` 时才计算默认值，可读取已经初始化的参数。`null`、`false` 和 `0` 均原样保留。`...rest` 将剩余实参或迭代项收集到数组中，在对象模式中收集剩余字段。剩余项必须位于末尾，不能带默认值或尾逗号。
+Parameters and destructuring patterns initialize left to right. Defaults evaluate only for missing or `undefined` values and can read initialized parameters. `null`, `false` and `0` pass through unchanged. `...rest` collects remaining arguments or iterated items in an array, or remaining fields in object patterns. A rest element must be last with no default or trailing comma.
 
 ```vela
 !vela 0.5;
@@ -298,58 +300,58 @@ svg "0 0 60 60" {
 }
 ```
 
-## 7 内置 API
+## 7 Built-in APIs
 
-调用签名中的方括号标记可选参数，`...` 表示可传多项。方法按接收者类型提供。索引和深度参数先转为数值，有限数向零截断，`NaN` 按 0 处理。切片区间左闭右开，默认从 0 到末尾，负边界从末尾计，超界部分截到合法区间。
+In signatures, square brackets mark optional arguments and `...` marks multiple arguments. Methods depend on receiver type. Index and depth arguments convert to numbers. Finite values truncate toward zero and `NaN` counts as 0. Slices include the start and exclude the end, default to the whole sequence, count negative bounds from the end and clamp out-of-range bounds.
 
-### 7.1 数值与转换
+### 7.1 Numbers and conversion
 
-常量包括 `Math.PI`、`Math.E`、`Math.SQRT2`（√2）和 `Math.SQRT1_2`（√½）。三角函数使用弧度。数值运算可产生非有限值，插入 SVG 前可用 `Number.isFinite` 检查。
+Constants include `Math.PI`, `Math.E`, `Math.SQRT2` (√2) and `Math.SQRT1_2` (√½). Trigonometric functions use radians. Arithmetic can produce nonfinite values. Check with `Number.isFinite` before SVG insertion.
 
-| 调用 | 结果 |
+| Call | Result |
 | --- | --- |
-| `Math.random()` | 编译时取下一个伪随机数，范围为 [0, 1)。实参会求值，但不设种子。重置序列见[第 5.4 节](#54-随机序列) |
-| `sampleRate` | 只读的全局 Number，值为本次编译的音频采样率（Hz），默认 48000，可选 44100 |
-| `Math.abs(x)` | 绝对值 |
-| `Math.sign(x)` | 正数返回 1，负数返回 −1，保留正负零和 `NaN` |
-| `Math.imul(x,y)` | 先转为 32 位整数，乘积的低 32 位按有符号整数返回 |
-| `Math.min(...xs)`、`Math.max(...xs)` | 返回全部实参的最小值或最大值。空数组展开后没有实参，分别返回正无穷或负无穷 |
-| `Math.floor(x)`、`Math.ceil(x)`、`Math.trunc(x)` | 向下、向上或向零取整 |
-| `Math.round(x)` | 最近整数，恰好居中时向正无穷取整，`Math.round(-1.5)` 得到 `-1` |
-| `Math.sqrt(x)`、`Math.cbrt(x)`、`Math.pow(x,y)` | 平方根、实数立方根、乘幂 |
-| `Math.hypot(...xs)` | 各项平方和的平方根。`Math.hypot(x2-x1,y2-y1)` 计算两点距离 |
-| `Math.log(x)`、`Math.log2(x)`、`Math.log10(x)` | 分别以 e、2、10 为底。零的对数为 `-Infinity`，负数的对数为 `NaN` |
-| `Math.exp(x)` | 以 e 为底的指数 |
-| `Math.sinh(x)`、`Math.cosh(x)`、`Math.tanh(x)` | 双曲正弦、双曲余弦、双曲正切 |
-| `Math.sin(x)`、`Math.cos(x)`、`Math.tan(x)` | 三角函数 |
-| `Math.asin(x)`、`Math.acos(x)`、`Math.atan(x)`、`Math.atan2(y,x)` | 反三角函数和带象限的角度 |
-| `Number([value])`、`String([value])` | 转成数值或字符串。无参数时分别得到 `0` 和 `""` |
-| `Number.isFinite(value)` | 仅当参数本身是有限数时为真 |
-| `Number.isInteger(value)` | 仅当参数本身为有限整数时为真，不转换字符串或布尔值 |
-| `parseInt(s[,radix])`、`Number.parseInt(s[,radix])` | 读取开头的整数。进制范围为 2 至 36，省略或为 0 时按十进制解析，`0x` 前缀选十六进制 |
-| `parseFloat(s)`、`Number.parseFloat(s)` | 读取开头的十进制数，可含指数。`parseFloat("3.5px")` 得到 `3.5` |
-| `x.toFixed([digits])` | 固定小数位的字符串。位数默认为 0，范围为 0 到 100 |
-| `x.toString()`、`x.toString(radix)` | 转换为 2 至 36 进制字符串，默认十进制。10 至 35 用小写 `a` 至 `z` 表示 |
+| `Math.random()` | Next compile-time pseudorandom value in [0,1). Arguments evaluate without setting a seed. See [section 5.4](#54-random-sequences). |
+| `sampleRate` | Read-only global Number giving the audio sampling rate in Hz, default 48000, alternatively 44100 |
+| `Math.abs(x)` | Absolute value |
+| `Math.sign(x)` | 1 for positive values, −1 for negative values. Preserves signed zeros and `NaN`. |
+| `Math.imul(x,y)` | Convert to 32-bit integers and return the low 32 bits of the product as a signed integer. |
+| `Math.min(...xs)`, `Math.max(...xs)` | Minimum or maximum over all arguments. With none, including an empty spread, return positive or negative infinity respectively. |
+| `Math.floor(x)`, `Math.ceil(x)`, `Math.trunc(x)` | Round down, up or toward zero |
+| `Math.round(x)` | Nearest integer, ties toward positive infinity. `Math.round(-1.5)` gives `-1`. |
+| `Math.sqrt(x)`, `Math.cbrt(x)`, `Math.pow(x,y)` | Square root, real cube root or power |
+| `Math.hypot(...xs)` | Square root of the sum of squares. `Math.hypot(x2-x1,y2-y1)` gives the distance between points. |
+| `Math.log(x)`, `Math.log2(x)`, `Math.log10(x)` | Logarithms to bases e, 2 and 10. Zero gives `-Infinity` and negative numbers give `NaN`. |
+| `Math.exp(x)` | Base-e exponential |
+| `Math.sinh(x)`, `Math.cosh(x)`, `Math.tanh(x)` | Hyperbolic sine, cosine and tangent |
+| `Math.sin(x)`, `Math.cos(x)`, `Math.tan(x)` | Sine, cosine and tangent |
+| `Math.asin(x)`, `Math.acos(x)`, `Math.atan(x)`, `Math.atan2(y,x)` | Inverse trigonometric functions and quadrant-aware angle |
+| `Number([value])`, `String([value])` | Numeric or string conversion, defaulting to `0` or `""` with no argument |
+| `Number.isFinite(value)` | True only for a finite number |
+| `Number.isInteger(value)` | True only for a finite integer, without coercing strings or booleans |
+| `parseInt(s[,radix])`, `Number.parseInt(s[,radix])` | Leading integer in radix 2–36. An omitted radix or 0 selects decimal unless `0x` selects hexadecimal. |
+| `parseFloat(s)`, `Number.parseFloat(s)` | Leading decimal number, including an optional exponent. `parseFloat("3.5px")` gives `3.5`. |
+| `x.toFixed([digits])` | Fixed-decimal string with 0–100 fractional digits, default 0 |
+| `x.toString()`, `x.toString(radix)` | String in radix 2–36, default decimal. Digits 10–35 use lowercase `a`–`z`. |
 
-`(255).toString(16)` 得到 `"ff"`，`(-10.625).toString(2)` 得到 `"-1010.101"`。省略进制或传入 `undefined` 时使用十进制。其他进制参数先转为数值并向零截断，结果超出 2 至 36 或不是有限数时报告 `E_TYPE`。整数常量调用方法时可用括号分隔数字和属性访问符。
+`(255).toString(16)` gives `"ff"` and `(-10.625).toString(2)` gives `"-1010.101"`. Omitting the radix or passing `undefined` selects decimal. Other arguments convert to numbers and truncate toward zero. Nonfinite results or values outside 2–36 raise `E_TYPE`. Parentheses separate an integer literal from the member access dot.
 
-`parseInt` 和 `parseFloat` 忽略前导空白，读到无效后缀时停止，没有有效前缀则返回 `NaN`。`Number("3px")` 要求完整的数值字符串，结果为 `NaN`。
+`parseInt` and `parseFloat` skip leading whitespace and stop at an invalid suffix, returning `NaN` without a valid prefix. `Number("3px")` gives `NaN` because the entire string must represent a number.
 
-### 7.2 字符串
+### 7.2 Strings
 
-| 调用 | 返回值 |
+| Call | Result |
 | --- | --- |
-| `s.slice([start[,end]])` | 区间内的子串 |
-| `s.padStart(n[,pad])`、`s.padEnd(n[,pad])` | 分别在左侧或右侧重复填充至长度 `n`，默认补空格。填充串为空或原串足够长时返回原串 |
-| `s.trim()` | 去除首尾的 JavaScript 空白和行终止符 |
-| `s.repeat(count)` | 将字符串重复指定次数。次数向零取整后为负数或无穷时报 `E_TYPE` |
-| `s.startsWith(search[,start])`、`s.includes(search[,start])` | 从 `start` 处开头匹配或向后查找，返回布尔值。默认从 0 开始 |
-| `s.endsWith(search[,end])` | 检查截止到 `end` 的前缀是否以指定子串结尾，默认使用整个字符串。以上三项的位置均截到 0 与字符串长度之间 |
-| `s.split([sep[,limit]])` | 按字面分隔符拆分成数组。省略分隔符返回包含原串的一项，空分隔符按码元拆分。`limit` 转为无符号 32 位整数并限制项数，0 得到空数组 |
-| `s.replace(search,replacement)` | 替换第一个字面匹配后得到的字符串。可传替换串或回调 `(match,index,source)=>text`。未命中返回原串 |
-| `s.replaceAll(search,replacement)` | 按原串从左到右替换全部不重叠的字面匹配。替换规则与 `replace` 相同，空搜索串匹配每个码元边界，包括首尾 |
+| `s.slice([start[,end]])` | Substring from `start` up to but excluding `end`. A negative index counts from the end. |
+| `s.padStart(n[,pad])`, `s.padEnd(n[,pad])` | Repeat padding on the left or right to length `n`. The default pad is a space. Empty padding or sufficient length returns the original. |
+| `s.trim()` | Remove leading and trailing JavaScript whitespace and line terminators. |
+| `s.repeat(count)` | Repeat the string. A count that is negative after truncation toward zero or infinite raises `E_TYPE`. |
+| `s.startsWith(search[,start])`, `s.includes(search[,start])` | Boolean prefix match at `start` or search at or after `start`, default 0 |
+| `s.endsWith(search[,end])` | Test whether the prefix ending at `end` ends with the search string. Default to the entire string. All three methods clamp positions to the range from 0 to string length. |
+| `s.split([sep[,limit]])` | Split on a literal separator. Omission gives a one-item array with the original string. An empty separator splits code units. `limit` converts to unsigned 32-bit and caps item count. Zero gives an empty array. |
+| `s.replace(search,replacement)` | Replace the first literal match with a string or the result of `(match,index,source)=>text`. No match returns the original. |
+| `s.replaceAll(search,replacement)` | Replace all nonoverlapping literal matches in the original, left to right, using the same rules as `replace`. Empty search matches every code unit boundary including both ends. |
 
-替换串中的 `$$` 输出美元符，`$&` 插入匹配内容，<code>$&#96;</code> 和 `$'` 分别插入匹配前后的文本。回调的返回值直接作为替换文本。
+In replacement strings `$$` inserts a dollar sign, `$&` the match, <code>$&#96;</code> the preceding text and `$'` the following text. Callback results are inserted literally.
 
 ```vela
 !vela 0.5;
@@ -361,32 +363,32 @@ svg "0 0 100 100" {
 }
 ```
 
-圆的半径为 `42.5`，填充色为 `#04ff80`。`padStart` 为小于 16 的通道值补上前导零。
+The circle has radius `42.5` and fill `#04ff80`. `padStart` adds a leading zero to channels below 16.
 
-### 7.3 数组的构造、访问和修改
+### 7.3 Creating, reading and modifying arrays
 
-除表中标注的原地操作外，数组方法本身不改写原数组。返回新数组时保留所含对象的引用。
+Only methods marked in-place modify the source array themselves. New arrays retain references to contained objects.
 
-| 调用 | 行为与返回值 |
+| Call | Behavior and result |
 | --- | --- |
-| `Array.from(source[,fn])` | 消费可迭代值，或按类数组对象的 `length` 和数字键读取，缺项取 `undefined`。可选回调 `fn(value,index)` 的结果组成新数组。传入 `null` 或 `undefined` 报错 |
-| `Array.isArray(x)` | 仅数组为真。类数组对象和迭代器为假 |
-| `xs.at([index])` | 默认返回首项，负下标从末尾计算，越界返回 `undefined` |
-| `xs.includes(x[,fromIndex])` | 从指定下标开始按 SameValueZero 查找，返回布尔值。默认从 0 开始，负数从末尾计，早于开头时从 0 开始，达到或超过长度时返回 `false` |
-| `xs.slice([start[,end]])` | 浅复制区间，省略参数时复制整组 |
-| `xs.concat(...items)` | 浅复制原数组，依次接上每个数组参数的各项，非数组参数作为单项加入 |
-| `xs.flat([depth])` | 按原顺序递归展开指定层数的嵌套数组。省略或传 `undefined` 时展开一层，非正深度返回浅副本，`Infinity` 展开所有层，遇到循环引用时报 `E_BUDGET` |
-| `xs.join([sep])` | 拼接为字符串，默认分隔符为逗号。`null` 和 `undefined` 作为空串 |
-| `xs.push(...items)` | 原地追加各项，返回新长度 |
-| `xs.pop()`、`xs.shift()` | 原地移除并返回尾项或首项，空数组返回 `undefined` |
-| `xs.unshift(...items)` | 按参数顺序原地插入到开头，返回新长度 |
-| `xs.fill(value[,start[,end]])` | 在切片区间内原地填入同一值，返回原数组。填入对象时共享该对象 |
-| `xs.splice([start[,deleteCount[,...items]]])` | 从 `start` 开始原地删除指定项数并插入新项，返回删除项组成的数组。无参数时不修改。只传 `start` 时删至末尾。显式传入 `undefined` 或负删除数按 0 处理 |
-| `xs.reverse()` | 原地反转顺序，返回原数组 |
-| `xs.sort([compare])` | 原地稳定排序，返回原数组。默认按字符串的 UTF-16 顺序排序，`undefined` 排在末尾。比较器 `(a,b)` 返回负数、零、正数分别表示在前、等序、在后，`NaN` 按零处理。数值升序用 `(a,b)=>a-b` |
-| `xs.toReversed()`、`xs.toSorted([compare])` | 返回反转或稳定排序后的新数组，规则与 `reverse`、`sort` 相同，保留原数组顺序 |
+| `Array.from(source[,fn])` | Consume an iterable or read an array-like object by `length` and numeric keys, using `undefined` for missing items. Optionally map with `fn(value,index)`. Nullish sources raise an error. |
+| `Array.isArray(x)` | True only for arrays. Array-like objects and iterators return false. |
+| `xs.at([index])` | First item by default. Negative indices count from the end. Out-of-bounds indices yield `undefined`. |
+| `xs.includes(x[,fromIndex])` | Boolean SameValueZero search from the given index, default 0. Negative indices count from the end and clamp at 0. A start at or beyond length returns `false`. |
+| `xs.slice([start[,end]])` | Shallow copy of the slice or, by default, the whole array |
+| `xs.concat(...items)` | Shallow copy followed by each array argument’s items in order. Other arguments append as single items. |
+| `xs.flat([depth])` | Flatten nested arrays in order to the given depth. Omitted or `undefined` means one level. Nonpositive depth gives a shallow copy. `Infinity` flattens all levels. Cycles raise `E_BUDGET`. |
+| `xs.join([sep])` | Join as a string, by default with commas. `null` and `undefined` become empty strings. |
+| `xs.push(...items)` | Append in place and return the new length. |
+| `xs.pop()`, `xs.shift()` | Remove and return the last or first item in place. Empty arrays yield `undefined`. |
+| `xs.unshift(...items)` | Prepend in place in argument order and return the new length. |
+| `xs.fill(value[,start[,end]])` | Fill the slice in place with one value and return the original array. An object is shared by all filled items. |
+| `xs.splice([start[,deleteCount[,...items]]])` | Delete and insert in place at `start` and return an array of removed items. No arguments leave the array unchanged. A sole `start` deletes to the end. An explicit `undefined` or negative delete count means zero. |
+| `xs.reverse()` | Reverse in place and return the original array. |
+| `xs.sort([compare])` | Stable in-place sort returning the array. Defaults to UTF-16 string order with `undefined` last. A comparator `(a,b)` returns negative, zero or positive for before, equal or after. `NaN` counts as zero. Use `(a,b)=>a-b` for ascending numbers. |
+| `xs.toReversed()`, `xs.toSorted([compare])` | A reversed or stably sorted copy using `reverse` or `sort` rules. The original order stays intact. |
 
-连接两条边界时，在副本上反转下边界就能保留原始点序。
+To join two boundaries without changing point order in the source, reverse a copy of the lower boundary.
 
 ```vela
 !vela 0.5;
@@ -398,35 +400,35 @@ svg "0 0 64 32" {
 }
 ```
 
-### 7.4 数组回调
+### 7.4 Array callbacks
 
-下表中 `fn` 接收 `(value,index,array)`，`reducer` 在其前另接收累积值。遍历开始时固定长度，到达每个下标时读取当前值。超出初始长度的新项不会被访问。尚未访问就被移除的下标通常跳过，`find` 和 `findIndex` 仍以 `undefined` 访问，`map` 若因此需要生成空位则报错。
+`fn` receives `(value,index,array)`. A `reducer` also receives the accumulator as its first argument. Iteration captures length at the start and reads values as it reaches their indices. Items beyond the initial length are ignored. Removed indices are usually skipped. `find` and `findIndex` visit them with `undefined`. `map` fails if a missing index would create a hole.
 
-| 调用 | 行为与返回值 |
+| Call | Behavior and result |
 | --- | --- |
-| `xs.map(fn)` | 依次取回调结果组成新数组 |
-| `xs.flatMap(fn)` | 每次回调后立即将结果加入新数组，数组结果只展开一层。返回 `[]` 可跳过当前项 |
-| `xs.filter(fn)` | 将回调为真的原始项组成新数组 |
-| `xs.reduce(reducer[,init])` | 从左到右累积并返回最终值。省略初值时以首项为初值，从第二项开始调用。空数组且未传初值时报错。显式传 `undefined` 算作提供了初值 |
-| `xs.forEach(fn)` | 依次调用并忽略回调结果，返回 `undefined` |
-| `xs.find(fn)` | 在首个真值处停止，返回该次传入的项。未命中返回 `undefined` |
-| `xs.findIndex(fn)` | 在首个真值处停止，返回对应下标。未命中返回 `-1` |
-| `xs.some(fn)` | 遇真即返回 `true`，空数组或全部为假时返回 `false` |
-| `xs.every(fn)` | 遇假即返回 `false`，空数组或全部为真时返回 `true` |
+| `xs.map(fn)` | New array of callback results in order |
+| `xs.flatMap(fn)` | Append each result immediately to a new array, flattening arrays one level. Return `[]` to skip an item. |
+| `xs.filter(fn)` | New array of original items whose callbacks returned truthy values |
+| `xs.reduce(reducer[,init])` | Accumulate from left to right and return the final value. Without an initial value, start with the first item and call from the second. Empty input then fails. Explicit `undefined` counts as an initial value. |
+| `xs.forEach(fn)` | Call in order, discard results and return `undefined`. |
+| `xs.find(fn)` | Stop at the first truthy result and return the item passed to that call, or `undefined` if none. |
+| `xs.findIndex(fn)` | Stop at the first truthy result and return its index, or `-1` if none. |
+| `xs.some(fn)` | Stop at the first truthy result with `true`. Empty inputs or all falsy results give `false`. |
+| `xs.every(fn)` | Stop at the first falsy result with `false`. Empty inputs or all truthy results give `true`. |
 
-### 7.5 对象和属性包
+### 7.5 Objects and attribute sets
 
-| 调用 | 返回值 |
+| Call | Result |
 | --- | --- |
-| `Object.keys(o)` | 自有可枚举字段的键数组，顺序见第 4 节 |
-| `Object.values(o)` | 对应的值数组 |
-| `Object.entries(o)` | 对应的 `[key,value]` 数组 |
-| `Object.fromEntries(pairs)` | 从可迭代键值对创建普通对象。键转成字符串，后项覆盖同名字段 |
-| `Object.groupBy(items,fn)` | 遍历可迭代值，按 `fn(item,index)` 的结果转成字符串分组，返回以分组名为键、组内原始项数组为值的对象 |
+| `Object.keys(o)` | Array of own enumerable keys in the order from section 4 |
+| `Object.values(o)` | Corresponding values |
+| `Object.entries(o)` | Corresponding `[key,value]` pairs |
+| `Object.fromEntries(pairs)` | Plain object from iterable pairs. Keys convert to strings. Later entries overwrite earlier ones. |
+| `Object.groupBy(items,fn)` | Group iterable items by the string form of `fn(item,index)`. Each field in the resulting object holds an array of original items. |
 
-前三个方法遇到空值时报错。`Object.fromEntries` 和 `new Map` 以数组或普通对象作为每个键值对，从字段 `0`、`1` 读取键和值，缺失字段取 `undefined`。字符串等基本值不能作为一对。Map 本身可以直接传给 `Object.fromEntries`。
+The first three methods reject nullish inputs. `Object.fromEntries` and `new Map` accept arrays or plain objects as individual pairs. They read fields `0` and `1`, defaulting missing fields to `undefined`. Primitive values such as strings cannot serve as pairs. A Map can be passed directly to `Object.fromEntries`.
 
-下例过滤未设置的属性，按点阵顺序生成圆。`entries()` 提供的索引用于计算半径。
+This example filters out unset attributes and generates circles in grid order. The index from `entries()` determines the radius.
 
 ```vela
 !vela 0.5;
@@ -443,22 +445,22 @@ svg "0 0 60 40" {
 }
 ```
 
-### 7.6 Map、Set 和迭代器
+### 7.6 Map, Set and iterators
 
-`c` 代表 Map 或 Set，`m` 代表 Map，`s` 代表 Set，`a` 代表数组。遍历次序和修改的可见性见第 4 节。
+Here `c` is a Map or Set, `m` a Map, `s` a Set and `a` an array. See section 4 for traversal order and visibility of changes.
 
-| 写法 | 行为与返回值 |
+| Form | Behavior and result |
 | --- | --- |
-| `new Map([pairs])`、`new Set([values])` | 从可迭代值创建集合。省略参数或传入空值时创建空集合 |
-| `Map.groupBy(items,fn)` | 与 `Object.groupBy` 一样按遍历顺序收集各组的原始项，直接使用回调结果作为 Map 键，按 SameValueZero 比较 |
-| `m.get(k)`、`m.set(k,v)` | 读取对应值，缺失时返回 `undefined`。写入或更新后返回原 Map |
-| `s.add(v)` | 添加值，返回原 Set |
-| `c.size`、`c.has(k)` | 项数、是否包含指定键或值 |
-| `c.delete(k)`、`c.clear()` | 删除一项并返回是否成功，或清空集合并返回 `undefined` |
-| `c.forEach(fn)` | 依次调用 `fn(value,key,c)`，Set 的键和值相同。返回 `undefined` |
-| `a.keys()`、`a.values()`、`a.entries()` | 返回逐项产生数字下标、值或 `[index,value]` 的迭代器 |
-| `c.keys()`、`c.values()`、`c.entries()` | 返回逐项产生键、值或 `[key,value]` 的迭代器。Set 的 `entries()` 产生 `[value,value]` |
-| `iterator.next()` | 消费一项并返回 `{value,done:false}`，耗尽后返回 `{value:undefined,done:true}` |
+| `new Map([pairs])`, `new Set([values])` | Create a collection from an iterable. Omitted or nullish input creates an empty collection. |
+| `Map.groupBy(items,fn)` | Collect original items in iteration order as with `Object.groupBy`, using callback results directly as Map keys compared by SameValueZero. |
+| `m.get(k)`, `m.set(k,v)` | Read a value or `undefined` if absent. Inserting or updating returns the Map. |
+| `s.add(v)` | Add a value and return the Set. |
+| `c.size`, `c.has(k)` | Entry count or membership of a key or value |
+| `c.delete(k)`, `c.clear()` | Delete one item and return success, or clear the collection and return `undefined`. |
+| `c.forEach(fn)` | Call `fn(value,key,c)` in order and return `undefined`. Set keys equal their values. |
+| `a.keys()`, `a.values()`, `a.entries()` | Iterator of numeric indices, values or `[index,value]` pairs |
+| `c.keys()`, `c.values()`, `c.entries()` | Iterator of keys, values or `[key,value]` pairs. Set `entries()` yields `[value,value]`. |
+| `iterator.next()` | Consume an item and return `{value,done:false}`, then `{value:undefined,done:true}` after exhaustion. |
 
 ```vela
 !vela 0.5;
@@ -475,32 +477,32 @@ svg "0 0 120 40" {
 
 ### 7.7 JSON
 
-`JSON.parse(text[,reviver])` 按严格 JSON 语法解析，数值使用 binary64，重复对象键保留最后的值。可选回调 `reviver(key,value)` 按先子项后父项的顺序转换数据。根键为 `""`，数组下标作为字符串传入。返回 `undefined` 可移除对象字段，移除数组项会产生空位，报 `E_UNSUPPORTED`。`__proto__` 键受第 4 节的对象限制。非法 JSON 报 `E_TYPE`。
+`JSON.parse(text[,reviver])` uses strict JSON grammar and binary64 numbers. The last duplicate key wins. Optional `reviver(key,value)` transforms children before parents. The root key is `""` and array indices are strings. Returning `undefined` removes an object field. Removing an array item would create a hole and raises `E_UNSUPPORTED`. Section 4 restrictions apply to `__proto__`. Invalid JSON raises `E_TYPE`.
 
-`JSON.stringify(value[,replacer[,space]])` 按对象枚举顺序生成 JSON 文本。可调用的 `toJSON(key)` 在替换前执行。`replacer` 可为 `(key,value)=>result` 回调，或指定对象字段及顺序的字符串、数字数组。`space` 可为缩进空格数或缩进字符串，最多使用 10 个 UTF-16 码元。回调沿用编译期函数的调用规则，不提供 `this` 或额外的解析上下文。
+`JSON.stringify(value[,replacer[,space]])` emits JSON in object enumeration order. A callable `toJSON(key)` runs before replacement. `replacer` may be a `(key,value)=>result` callback or an array of strings and numbers selecting and ordering object fields. `space` specifies a space count or indentation string up to 10 UTF-16 code units. Callbacks follow compile-time function rules without `this` or extra parsing context.
 
-- 非有限数写成 `null`。函数和 `undefined` 在对象中省略，在数组中写成 `null`，作为根值时返回 `undefined`。
-- Map、Set 的条目不会被枚举。需要保留条目时先转成数组，例如 `JSON.stringify([...palette])`。
-- 循环引用报 `E_TYPE`。嵌套深度、输出长度和处理量受编译预算限制。
+- Nonfinite numbers become `null`. Functions and `undefined` are omitted in objects, become `null` in arrays and return `undefined` at the root.
+- Map and Set entries are not enumerable. To preserve them, convert to an array first, as in `JSON.stringify([...palette])`.
+- Cycles raise `E_TYPE`. Compilation budgets bound nesting, output length and work.
 
-### 7.8 矩阵和坐标系
+### 7.8 Matrices and coordinate systems
 
-直接指定变换时，二维用 SVG 变换字符串或六元数组，三维用第 9.3 节的字符串或 16 元数组。需要组合变换、求逆或变换坐标时，用 `matrix(array)` 由同一数组构造不可变矩阵。构造时复制数值，之后修改数组不影响矩阵。
+Specify 2D transforms as SVG strings or six-element arrays and 3D transforms as strings from section 9.3 or 16-element arrays. To compose, invert or transform coordinates, pass the same array to `matrix(array)`. The immutable matrix copies the numbers at construction and ignores later array changes.
 
-- `matrix([a,b,c,d,e,f])` 表示二维 3×3 矩阵，三行依次为 `[a,c,e]`、`[b,d,f]`、`[0,0,1]`，顺序与 SVG 的 `matrix(a b c d e f)` 一致。
-- 16 个数按列组成三维 4×4 矩阵，与 CSS 的 `matrix3d(...)` 顺序一致。平移分量位于下标 12、13、14。
+- `matrix([a,b,c,d,e,f])` defines a 2D 3×3 matrix with rows `[a,c,e]`, `[b,d,f]` and `[0,0,1]` in SVG `matrix(a b c d e f)` order.
+- Sixteen numbers form a 3D 4×4 matrix in column-major CSS `matrix3d(...)` order. Translation occupies indices 12, 13 and 14.
 
-| 表达式 | 结果 |
+| Expression | Result |
 | --- | --- |
-| `A*B` | 同维矩阵的积。对列向量先应用 B，再应用 A |
-| `M*[x,y]`、`M*[x,y,z]` | 分别将二维、三维点变换为同长度的新数组。自动补齐 `w=1`，结果除以变换后的 w，w 为零时报错 |
-| `M*[x,y,w]`、`M*[x,y,z,w]` | 显式给出齐次分量时返回完整向量，不做除法。仿射变换下用 `w=0` 表示方向，平移不影响方向 |
-| `M.T()` | 完整矩阵的转置，保留最后一行 |
-| `M.inverse()` | 逆矩阵，矩阵不可逆时报错 |
+| `A*B` | Product of matrices of equal dimensions. For column vectors apply B, then A. |
+| `M*[x,y]`, `M*[x,y,z]` | Transform a 2D or 3D point into a new array of the same length. Append `w=1` and divide by transformed w. Zero w raises an error. |
+| `M*[x,y,w]`, `M*[x,y,z,w]` | Explicit homogeneous coordinates return the full vector without division. For affine transforms `w=0` represents a direction unaffected by translation. |
+| `M.T()` | Full transpose, retaining the last row |
+| `M.inverse()` | Inverse or an error for singular matrices |
 
-输入和结果须为有限数。矩阵运算都返回新值。作为变换属性或采样结果时，二维矩阵的最后一行须为 `[0,0,1]`，三维矩阵须满足第 9.3 节的可逆仿射条件。带平移的矩阵转置后可继续计算，不能直接用作仿射变换。
+Inputs and results must be finite. Matrix operations return new values. When used as transforms or samples, 2D matrices require a final row of `[0,0,1]` and 3D matrices must meet the invertible affine conditions of section 9.3. A transposed translation matrix can be used in further calculations but cannot act directly as an affine transform.
 
-下面先将局部图形旋转 90°，再平移到 `(40,20)`。圆心与线段终点重合。
+This example rotates local geometry 90° then translates it to `(40,20)`. The center of the circle coincides with the line endpoint.
 
 ```vela
 !vela 0.5;
@@ -514,20 +516,20 @@ svg "0 0 80 48" {
 }
 ```
 
-画布内可调用 `getLocalMatrix()` 读取当前所在元素自身的变换，`getCTM()` 读取从该元素到画布或三维世界的累计变换。当前元素没有变换时，局部矩阵为单位矩阵。元素头求值期间查询的是父级，进入子块后才包含本元素。宏按调用处所在的层级查询。
+Inside the canvas, `getLocalMatrix()` returns the current element’s transform or identity. `getCTM()` returns the cumulative transform from that element into canvas or 3D world coordinates. During header evaluation both query the parent. The element itself participates after entering its child block. Macros query the hierarchy at the call site.
 
-- 二维查询只组合沿途的 SVG `transform`，不计算 CSS、视口布局、显式动画子节点或浏览器屏幕坐标。二维贴图内容独立计算。
-- 三维查询包含当前空间中的三维变换。要投影局部点，可写 `camera.project(getCTM()*[1,2,3])`。
-- 普通语句和声音回调查询首帧。在视觉函数采样中查询当前采样帧，同一时钟的重复时间点按索引区分。二维子回调使用独立时间表时，按归一化时间对父级变换分量插值，重复时刻取最后一项。查询不重新调用父级函数。
+- 2D queries compose SVG `transform` attributes only, excluding CSS, viewport layout, explicit animation children and screen coordinates. 2D texture content has an independent coordinate system.
+- 3D queries include transforms in the current space. Project a local point with `camera.project(getCTM()*[1,2,3])`.
+- Ordinary statements and audio callbacks query the first frame. Visual sampling queries the current frame and distinguishes repeated times on a shared clock by index. For a 2D child with a different schedule, parent components interpolate at normalized time, taking the last entry at a repeated time. Queries never rerun parent functions.
 
-### 7.9 路径长度与弧长采样
+### 7.9 Path length and sampling by distance
 
-`new Path2D(d)` 接受 SVG 路径字符串，支持 `M L H V C S Q T A Z`、对应的相对命令和省略的重复命令。构造时固定几何信息，后续查询共用弧长索引。以下两个方法采用 SVG 几何查询的语义，是 VELA 为编译期 Path2D 提供的扩展。
+`new Path2D(d)` accepts SVG path strings with `M L H V C S Q T A Z`, their relative forms and implicit repeated commands. Construction captures geometry. Subsequent queries share an arc-length index. These two compile-time extensions to Path2D follow SVG geometry query semantics.
 
-- `p.getTotalLength()` 返回局部坐标中的总长度。闭合边计入长度，移动命令不计入。曲线使用数值积分。不受元素的 `pathLength`、描边或外部变换影响。
-- `p.getPointAtLength(s)` 返回沿路径前进 s 个单位处的 `{x,y}`。有限距离限制在零到总长度之间。距离为零时取首个移动点，正距离恰好落在子路径交界时取前一段的终点。空路径长度为零，在空路径上取点会报错。
+- `p.getTotalLength()` returns total local length, including closing edges and excluding moves. Curves use numerical integration. `pathLength`, stroke and external transforms have no effect.
+- `p.getPointAtLength(s)` returns `{x,y}` at distance s along the path. Finite distances clamp to [0,total length]. Zero selects the first move point. A positive distance exactly on a subpath boundary selects the preceding endpoint. Empty paths have length zero and reject point queries.
 
-下面的圆点按弧长等距排列，矩形沿同一条路径运动。
+The dots below are equally spaced by arc length. A rectangle moves along the same path.
 
 ```vela
 !vela 0.5;
@@ -548,30 +550,30 @@ svg $([0,0,160,100]) {
 }
 ```
 
-## 8 JavaScript 兼容边界
+## 8 JavaScript compatibility
 
-编译期支持的语法和内置成员以上文为准。下表列出常见差异。写入 SVG 的字面脚本仍使用浏览器提供的 JavaScript 环境。
+The preceding sections define the syntax and built-ins available at compile time. The table lists common differences from JavaScript. Literal scripts embedded in SVG still run in the browser's JavaScript environment.
 
-| JavaScript 写法 | VELA 编译期限制与可用写法 |
+| JavaScript feature | Compile-time behavior and alternatives in VELA |
 | --- | --- |
-| `var`、自动插入分号 | 使用 `let`、`const` 和显式分号，如 `const x=10,y=20;` |
-| 无花括号的分支或循环、`for...in` | 使用块。遍历对象用 `for (const [k,v] of Object.entries(o)) { … }` |
-| `==`、`!=`、`instanceof` | 使用 `===`、`!==`、`Array.isArray`、`Number.isFinite` 等。读取可选配置可用 `theme?.stroke?.width??2` |
-| BigInt、稀疏数组、`delete` 运算符 | 数值和数组遵循第 4 节。集合可调用 `delete(k)` |
-| 类、`this`、存取器、原型、自定义构造器 | 使用普通对象和闭包。`new` 只允许直接构造内置 Map、Set 和 Path2D |
-| `Symbol.iterator`、生成器、自定义迭代协议 | 仅支持第 4 节的内置可迭代值和迭代器，带 `next` 字段的普通对象不可迭代 |
-| `thisArg`、将宏用作回调 | 回调通过参数或闭包访问数据。生成节点时在视觉块中使用 `for...of` 调用宏 |
-| 正则表达式 | `split`、`replace`、`replaceAll` 按字面字符串匹配 |
-| `try/catch`、`throw`、`async/await` | 无对应语法。编译诊断由调用方处理 |
-| `Date`、`eval`、浏览器文档树、文件和网络接口 | 无对应编译期内置对象或方法 |
+| `var`, automatic semicolon insertion | Use `let`, `const` and explicit semicolons, as in `const x=10,y=20;`. |
+| Branches or loops without braces, `for...in` | Use blocks. Iterate over objects with `for (const [k,v] of Object.entries(o)) { … }`. |
+| `==`, `!=`, `instanceof` | Use `===`, `!==`, `Array.isArray`, `Number.isFinite` and related operations. Read optional settings with expressions such as `theme?.stroke?.width??2`. |
+| BigInt, sparse arrays, `delete` operator | Section 4 defines numbers and arrays. Collections support `delete(k)`. |
+| Classes, `this`, accessors, prototypes, custom constructors | Use plain objects and closures. Only direct construction of the built-in Map, Set and Path2D types supports `new`. |
+| `Symbol.iterator`, generators, custom iteration protocols | Only the built-in iterables and iterators in section 4 work. A plain object with a `next` field is not iterable. |
+| `thisArg`, macros as callbacks | Pass data through arguments or closures. To emit nodes, call a macro from a `for...of` loop in a visual block. |
+| Regular expressions | `split`, `replace` and `replaceAll` match literal strings. |
+| `try/catch`, `throw`, `async/await` | No equivalent syntax. The caller handles compiler diagnostics. |
+| `Date`, `eval`, the DOM, file and network APIs | No corresponding objects or methods at compile time. |
 
-## 9 三维空间
+## 9 3D space
 
-使用 `!space3d` 绘制三维图元。生成基本体、拉伸轮廓、采样曲面或用独立相机投影时，可导入[三维建模标准库](#99-三维建模标准库)。
+Use `!space3d` to draw 3D primitives. Import the [3D modeling library](#99-3d-modeling-library) to generate solids, extrude profiles, sample surfaces or project points with a separate camera.
 
-### 9.1 作用域和继承
+### 9.1 Scope and inheritance
 
-`!space3d { … }` 在根 `svg` 的子节点位置生成一批标准 SVG 节点。块内执行编译期语句、循环和宏，先收集世界坐标、面和样式，块结束时统一计算可见部分。同一块的图元彼此遮挡。不同块及其间的二维节点按源码展开顺序叠放，各块互不消隐。空间不能嵌套。普通 SVG 元素保留第 2 节的签名。
+`!space3d { … }` emits a sequence of standard SVG nodes as children of the root `svg`. The block runs compile-time statements, loops and macros to collect world coordinates, faces and styles. Visibility is resolved for the entire block when it ends. Primitives occlude one another within a block. Separate blocks and any 2D nodes between them stack in source expansion order, with no shared visibility calculation. Spaces cannot nest. Ordinary SVG elements keep the signatures from section 2.
 
 ```vela
 !vela 0.5;
@@ -594,25 +596,25 @@ svg "0 0 400 180" {
 }
 ```
 
-- `!camera` 和 `!intrinsic` 均可省略。每项优先取当前块的声明，其次继承上一块的值，首次使用时采用默认值。两条指令的先后不限。
-- 省略整条指令表示继承。显式声明时，未写的字段取系统默认值。空指令 `!camera;`、`!intrinsic;` 分别恢复默认相机和默认透视内参。
-- 继承依据同一文档的执行顺序，包括宏调用和循环迭代。未执行的分支不影响配置。单独一次编译不读取其他文档的设置。
-- `!light` 和 `!orbit` 只作用于当前块。每种配置指令在一个块中最多执行一次，须在第一个图元或三维 `g` 之前。配置指令本身不输出 XML。
-- 块内的计算语句遵守第 4 至 7 节。空间几何专用字段还接受数组。每个图元在收集时固定局部坐标、索引、样式和变换轨迹。后续修改数组不影响已收集的几何。
+- `!camera` and `!intrinsic` are optional. Each uses the current block's declaration, otherwise the preceding block's settings, falling back to defaults on first use. The directives may appear in either order.
+- Omitting a directive inherits its settings. In an explicit declaration, omitted fields take system defaults. Empty `!camera;` and `!intrinsic;` directives restore the default camera and perspective intrinsics respectively.
+- Inheritance follows execution order within a document, including macro calls and loop iterations. Unexecuted branches have no effect. Compilations do not read settings from other documents.
+- `!light` and `!orbit` apply only to the current block. Each configuration directive may execute at most once per block and must precede the first primitive or 3D `g`. These directives emit no XML.
+- Computation inside the block follows sections 4 through 7. Fields for spatial geometry also accept arrays. Each primitive captures its local coordinates, indices, style and transform trajectory when collected. Later array mutations have no effect on collected geometry.
 
-#### 块头配置
+#### Block header settings
 
-`!space3d` 可直接接收具名属性和属性展开。相机、内参、光照和环绕各成一组，同组只能在块头或块内声明一次。不同组可以分开声明。块头不接收位置参数。
+`!space3d` accepts named attributes and attribute spreads directly. Camera, intrinsics, lighting and orbit each form a group. Declare each group once at most, either in the header or inside the block. Different groups can use different locations. The header accepts no positional arguments.
 
-| 块头字段 | 等价的块内指令 |
+| Header fields | Equivalent directive in the block |
 | --- | --- |
-| `eye target up near far` | `!camera` 的同名字段 |
-| `mode fx fy cx cy` | `!intrinsic` 的同名字段 |
-| `light ambient` | `!light direction=… ambient=…`，`light` 为从表面指向光源的向量 |
-| `lights` | `!light lights=…;`，使用第 9.4 节的光源数组，与 `light`、`ambient` 互斥 |
-| `orbit dur samples keyTimes repeatCount` | `!orbit angle=…` 及其计时字段，`orbit` 为角度。只写计时字段时角度为 0 |
+| `eye target up near far` | The corresponding fields of `!camera` |
+| `mode fx fy cx cy` | The corresponding fields of `!intrinsic` |
+| `light ambient` | `!light direction=… ambient=…` with `light` pointing from the surface toward the light source |
+| `lights` | `!light lights=…;` with the light array in section 9.4. Mutually exclusive with `light` and `ambient`. |
+| `orbit dur samples keyTimes repeatCount` | `!orbit angle=…` and its timing fields. `orbit` specifies the angle, which is zero when only timing fields are present. |
 
-块头表达式在外层作用域按书写顺序各求值一次，随后按环绕、相机、内参、光照的顺序应用各组配置。这样先确定采样时刻，再调用各组的动态字段。同组回调按字段出现的顺序求值。未声明的组沿用原有继承和缺省规则。块内的空指令仍可用于重置继承的相机或内参。
+Each header expression evaluates once in the enclosing scope, in written order. The compiler then applies orbit, camera, intrinsics and lighting in that order, so sampling times are known before it calls dynamic fields. Within a group, callbacks run in field order. Undeclared groups follow the same inheritance and default rules. Empty directives inside the block can still reset inherited camera settings or intrinsics.
 
 ```vela
 !vela 0.5;
@@ -625,11 +627,11 @@ svg "0 0 320 240" {
 }
 ```
 
-### 9.2 坐标系、外参与内参
+### 9.2 Coordinates, extrinsics and intrinsics
 
-世界坐标系为右手系，Y 向上。空间数值为绝对值不超过 `1e24` 的有限数，长度不带单位。指令的数值和向量可由 `$name`、`$(expr)` 提供。向量接受数组或以空白、逗号分隔的字符串。
+World coordinates are right-handed with Y pointing up. Spatial values must be finite numbers with absolute value at most `1e24`. Lengths are unitless. Numeric and vector arguments accept `$name` or `$(expr)`. Vectors accept arrays or strings with whitespace or commas between components.
 
-默认相机在 `(0,0,10)`，看向原点，竖直视场角为 60°。设根 `viewBox` 为 `x y W H`，默认主点为 `(x + W/2, y + H/2)`，默认透视焦距为 `fx = fy = H / (2 tan 30°)`。没有 `viewBox` 时以 `(0,0)` 为原点，分别读取无单位或带 px 的宽高。无法确定的宽、高分别按 300、150 计算内参。推定的宽高不写入 SVG，也不作为额外裁剪边界。
+The default camera sits at `(0,0,10)`, looks at the origin and has a vertical field of view of 60°. For a root `viewBox` of `x y W H`, the default principal point is `(x + W/2, y + H/2)` and the default perspective focal lengths are `fx = fy = H / (2 tan 30°)`. Without a `viewBox`, the origin is `(0,0)` and width and height come from unitless or px dimensions. Missing dimensions default independently to 300 and 150 for computing intrinsics. Inferred dimensions neither appear in the SVG nor add clipping boundaries.
 
 ```vela
 !vela 0.5;
@@ -641,55 +643,55 @@ svg "0 0 400 300" {
 }
 ```
 
-配置指令沿用第 2 节的参数顺序和去重规则。`!camera 4 3 ez=8;` 使用默认观察目标，`!intrinsic ortho 20 cy=90 fy=20;` 使用默认主点横坐标。也可以只写具名字段，如 `!camera ez=6 near=0.1;`、`!intrinsic cx=100;`。`!light` 的三个方向分量都要提供，例如 `!light 1 z=2 y=3;`。
+Configuration directives follow the argument order and duplicate checks in section 2. `!camera 4 3 ez=8;` uses the default target. `!intrinsic ortho 20 cy=90 fy=20;` uses the default horizontal principal point coordinate. Named fields alone also work, as in `!camera ez=6 near=0.1;` and `!intrinsic cx=100;`. Supply all three direction components for a directional light, as in `!light 1 z=2 y=3;`.
 
-| 指令 | 含义 |
+| Directive | Meaning |
 | --- | --- |
-| `!camera ex ey ez tx ty tz;` | 相机位置 E 和目标 T。`up="0 1 0"`、`near=0.01`、`far=1e9` 为默认值。要求 E 与 T 不重合，up 非零且不与视线平行，`1e-15 ≤ near < far` |
-| `!intrinsic fx fy cx cy;` | 针孔透视投影。`fx fy` 为正焦距，`cx cy` 为主点，均用根画布用户坐标。可在参数前显式写 `perspective` |
-| `!intrinsic ortho fx fy cx cy;` | 正交投影。`fx fy` 表示每个世界单位对应的横纵画布单位，均为正。`!intrinsic ortho;` 使用默认透视焦距除以 10 的比例，与默认相机下 Z=0 平面的比例一致。也可用具名属性 `mode=ortho` |
-| `!light x y z ambient=0.25;` | 从表面指向光源的非零世界方向。环境光比例取 0 到 1 |
-| `!orbit 360 dur=8s samples=48 repeatCount=indefinite;` | 当前相机绕穿过 T 的 up 轴旋转，角度按右手定则。表中为默认值 |
+| `!camera ex ey ez tx ty tz;` | Camera position E and target T. Defaults are `up="0 1 0"`, `near=0.01` and `far=1e9`. E and T must differ. The up vector must be nonzero and nonparallel to the viewing direction. Require `1e-15 ≤ near < far`. |
+| `!intrinsic fx fy cx cy;` | Pinhole perspective. `fx fy` are positive focal lengths and `cx cy` is the principal point, all in root canvas user units. An explicit `perspective` may precede the arguments. |
+| `!intrinsic ortho fx fy cx cy;` | Orthographic projection. Positive `fx fy` give horizontal and vertical canvas units per world unit. `!intrinsic ortho;` uses the default perspective focal length divided by 10, matching the scale at Z=0 with the default camera. The named attribute `mode=ortho` also works. |
+| `!light x y z ambient=0.25;` | Nonzero world direction from the surface toward the light. The ambient fraction ranges from 0 to 1. |
+| `!orbit 360 dur=8s samples=48 repeatCount=indefinite;` | The camera orbits the up axis through T. Angles follow the right-hand rule. The example shows the defaults. |
 
-设 `F = normalize(T − E)`，`R = normalize(F × up)`，`U = R × F`。对世界坐标 P，取 `P − E` 在 R、U、F 上的点积为 X、Y、D。D 为朝前的正深度。令透视模式 `k = 1/D`、正交模式 `k = 1`。成像位置为 `u = cx + fx·X·k`、`v = cy − fy·Y·k`，纵向翻转与 SVG 坐标一致。
+Let `F = normalize(T − E)`, `R = normalize(F × up)` and `U = R × F`. For world point P, take the dot products of `P − E` with R, U and F to get X, Y and D. Forward depth D is positive. Set `k = 1/D` for perspective or `k = 1` for orthographic projection. The image coordinates are `u = cx + fx·X·k` and `v = cy − fy·Y·k`. The vertical flip matches SVG coordinates.
 
-线与面先在相机坐标中裁剪，再做透视除法。裁剪范围包含近远面和根 `viewBox` 的四个侧面。没有 `viewBox` 时使用明确给出的数值或 px 宽高，两者都无法确定时仅裁剪近远面。结果坐标输出至小数点后最多六位。投影后零长度线段和零面积面不绘制。
+Lines and faces are clipped in camera coordinates before perspective division. Clipping includes the near and far planes and the four sides of the root `viewBox`. Without a `viewBox`, explicit numeric or px dimensions provide bounds. If neither is available, only the near and far planes apply. Output coordinates have at most six decimal places. Segments of zero projected length and faces of zero projected area are discarded.
 
-### 9.3 几何、变换与样式
+### 9.3 Geometry, transforms and styles
 
-三维图元也可混用位置参数、具名属性和属性展开。下表中的位置字段都必须提供，例如 `line 0 0 0 z2=1 y2=2 x2=3;` 或 `mesh $V faces=$F;`。
+3D primitives can mix positional arguments, named attributes and attribute spreads. All positional fields listed below are required. For example, `line 0 0 0 z2=1 y2=2 x2=3;` and `mesh $V faces=$F;` supply all required fields.
 
-| 图元 | 位置字段 | 含义 |
+| Primitive | Positional fields | Meaning |
 | --- | --- | --- |
-| `line` | `x1 y1 z1 x2 y2 z2` | 两个端点 |
-| `polyline`、`polygon` | `points` | XYZ 三元组数组、扁平数列或坐标字符串。折线可不共面。多边形自动闭合 |
-| `mesh` | `vertices faces` | XYZ 点列和从 0 开始的索引面数组，详见第 9.4 节。使用 `uv` 时子块包含二维 SVG，详见第 9.8 节 |
-| `rect` | `x y z width height` | 局部 XY 平面上沿正 X、正 Y 延伸的矩形，宽高为正 |
-| `plane` | `x y z width height` | 同 `rect` 的不透明矩形，子块包含二维 SVG，详见第 9.7 节 |
-| `circle`、`ellipse` | `cx cy cz r`、`cx cy cz rx ry` | 局部 XY 平面中的圆或椭圆，半径为正。默认优先解析投影。显式指定 `segments` 时按等角度取点构成多边形，取值为 3 到 4096 的整数 |
-| `point` | `x y z` | 以投影点为圆心的标记。`r` 为正的画布半径，默认 2 |
-| `text` | `x y z` | 朝向屏幕的标签，字号使用画布单位。子块支持计算语句和 `!text` |
-| `g` | 无 | 组合变换与继承样式。需要子块，不能设置 `id` |
+| `line` | `x1 y1 z1 x2 y2 z2` | Two endpoints |
+| `polyline`, `polygon` | `points` | Array of XYZ triples, flat sequence of numbers or coordinate string. Polylines may be nonplanar. Polygons close automatically. |
+| `mesh` | `vertices faces` | XYZ points and an array of faces with zero-based indices. See section 9.4. With `uv`, a child block contains 2D SVG as described in section 9.8. |
+| `rect` | `x y z width height` | Rectangle in the local XY plane extending along positive X and Y. Width and height must be positive. |
+| `plane` | `x y z width height` | Opaque rectangle with the same geometry as `rect`. Its child block contains 2D SVG. See section 9.7. |
+| `circle`, `ellipse` | `cx cy cz r`, `cx cy cz rx ry` | Circle or ellipse in the local XY plane with positive radii. Analytic projection takes precedence by default. An explicit integer `segments` from 3 to 4096 gives a polygon with vertices at equal angular intervals. |
+| `point` | `x y z` | Marker centered on the projected point. `r` is a positive canvas radius and defaults to 2. |
+| `text` | `x y z` | Screen-facing label with font size in canvas units. The child block accepts computation and `!text`. |
+| `g` | None | Groups transforms and inherited styles. Requires a child block and cannot have an `id`. |
 
-变换可写在组或图元上，例如 `transform="translate(1 2 0) rotateY(35) scale(2)"`。支持 `translate(x y z)`、`rotateX(deg)`、`rotateY(deg)`、`rotateZ(deg)` 和非零 `scale(s)`、`scale(sx sy sz)`。角度为度。先应用最右变换，再向左，子变换先于父变换。投影后不保留三维变换字符串。
+Groups and primitives accept transforms such as `transform="translate(1 2 0) rotateY(35) scale(2)"`. Supported operations are `translate(x y z)`, `rotateX(deg)`, `rotateY(deg)`, `rotateZ(deg)` and nonzero `scale(s)` or `scale(sx sy sz)`. Angles are in degrees. Transforms apply from right to left, with child transforms before parent transforms. The projected output omits the 3D transform string.
 
-三维 `transform` 也接受 16 个数的列主序数组、三维矩阵对象，或在变换列表中使用 `matrix3d(...)`。矩阵须可逆，最后一行须为 `0 0 0 1`。透视由相机与内参决定。三维变换可以包含错切和镜像。
+A 3D `transform` also accepts a column-major array of 16 numbers, a 3D matrix object or `matrix3d(...)` in a transform list. The matrix must be invertible with last row `0 0 0 1`. The camera and intrinsics determine perspective. 3D transforms may include shear and reflection.
 
-三维 `g` 的样式在收集时按字段传递，子项可覆盖。可用 `fill`、`stroke`、`stroke-width`、`stroke-linejoin`、`stroke-linecap`、`stroke-miterlimit`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`opacity`、`color`、`class`、`vector-effect`、`font-size`、`font-family`、`font-weight`、`font-style`、`text-anchor`、`dominant-baseline`、`letter-spacing`。线和折线默认描边为 `currentColor`。宽度和虚线均在成像平面计量。`id` 只生成一次，标识图元的主输出组。图元同时产生面和描边时，主组包含填充路径，描边独立输出。除空间块外，`plane` 和带 `uv` 的 `mesh` 的子块也能容纳普通 SVG 内容。
+A 3D `g` passes styles to children field by field during collection. Children can override them. Supported fields are `fill`, `stroke`, `stroke-width`, `stroke-linejoin`, `stroke-linecap`, `stroke-miterlimit`, `stroke-dasharray`, `stroke-dashoffset`, `stroke-opacity`, `opacity`, `color`, `class`, `vector-effect`, `font-size`, `font-family`, `font-weight`, `font-style`, `text-anchor`, `dominant-baseline` and `letter-spacing`. Lines and polylines default to `stroke=currentColor`. Widths and dashes are measured in the image plane. An `id` appears once on the primitive's main output group. When a primitive emits both faces and strokes, the main group holds the fill paths and strokes appear separately. Within a space, `plane` and `mesh` with `uv` can contain ordinary SVG in their child blocks.
 
-#### 圆和椭圆的投影
+#### Projecting circles and ellipses
 
-正交和透视投影均支持解析椭圆。投影使用变换后的中心和两条半轴，包含倾斜平面造成的透视偏移。静态、完整的轮廓可直接输出为 SVG `circle` 或 `ellipse`。引用渐变等绘制资源时，使用路径中的椭圆弧命令 `A`，以保留绘制资源的坐标系。
+Both orthographic and perspective projections support analytic ellipses. Projection uses the transformed center and both semiaxes, accounting for perspective shifts on tilted planes. Complete static outlines can emit SVG `circle` or `ellipse` elements directly. Shapes that reference paint servers such as gradients use elliptical arc commands `A` in a path to preserve paint coordinates.
 
-仅描边的圆和椭圆可与视锥、遮挡面及深度交线求交。编译器按可见角度区间输出椭圆弧。每段可见轮廓单独起笔，裁剪线和遮挡边界不描线。
+Stroke-only circles and ellipses can intersect the view frustum, occluding faces and depth intersection lines. The compiler emits elliptical arcs over visible angular intervals. Each visible outline starts a new subpath. Clipping lines and occlusion boundaries receive no stroke.
 
-以下情况使用 64 段多边形作为备用几何。
+The following cases fall back to a 64-segment polygon.
 
-- 投影退化、穿过相机平面、数值不稳定或短半轴在输出精度下为零。
-- 填充面需要裁剪，或其投影包围盒与同一空间内的其他图元相交。绘制和消隐使用同一组顶点。
-- 使用虚线、图元 `class` 或根 `svg` 上的 `class`、`style`，需要保留折线的起点和样式。
+- The projection degenerates, crosses the camera plane, becomes numerically unstable or has a semiminor axis that rounds to zero at output precision.
+- A filled face needs clipping or its projected bounding box intersects another primitive in the same space. Drawing and visibility use the same vertices.
+- Dashes, a primitive's `class` or a root `svg` with `class` or `style` require the original polyline start and styling.
 
-### 9.4 网格消隐和光照
+### 9.4 Mesh visibility and lighting
 
 ```vela
 !vela 0.5;
@@ -706,52 +708,52 @@ svg "0 0 300 240" {
 }
 ```
 
-每个面至少含三个互异的有效整数索引，末尾不重复首点。参与遮挡的面需为共面凸多边形。网格整体可以凹陷、开口、带孔或与其他网格相交。单个凹面或非平面四边形须先拆成三角形。
+Each face needs at least three distinct valid integer indices. Do not repeat the first index at the end. Occluding faces must be planar convex polygons. A mesh may be concave, open, perforated or intersect other meshes. Triangulate individual concave faces and nonplanar quads first.
 
-默认描边范围包括所有面的边，也包括三角剖分产生的对角线。`edges` 可显式指定要描的边，每个索引对必须对应 `faces` 中某个面的相邻顶点，首尾也算相邻。共享索引的无向边只描一次。`edges` 不改变面或遮挡关系。例如 `mesh $V $([[0,1,2],[0,2,3]]) edges=$([[0,1],[1,2],[2,3],[3,0]]) stroke=navy;` 只描四周，省去对角线 `[0,2]`。
+By default strokes cover every face edge, including triangulation diagonals. Use `edges` to select edges explicitly. Each pair must connect adjacent vertices of a face in `faces`, including the last and first vertices. An undirected edge with shared indices is drawn once. `edges` has no effect on faces or occlusion. For example, `mesh $V $([[0,1,2],[0,2,3]]) edges=$([[0,1],[1,2],[2,3],[3,0]]) stroke=navy;` strokes only the perimeter, omitting diagonal `[0,2]`.
 
-| `mesh` 模式 | 可见结果 |
+| `mesh` mode | Visible result |
 | --- | --- |
-| `mode=solid`，默认 | 绘制可见填充和显式描边。无贴图时面默认黑色。`fill=none` 时保留遮挡，按消隐线框绘制 |
-| `mode=hidden` | 隐去填色，保留遮挡。默认只绘制可见边，`stroke=currentColor` |
-| `mode=wireframe` | 忽略该网格的面，仅绘制边。边仍可被同一块的其他遮挡面遮住 |
+| `mode=solid` (default) | Draws visible fills and explicit strokes. Untextured faces default to black. `fill=none` preserves occlusion and renders a wireframe with hidden lines removed. |
+| `mode=hidden` | Suppresses fills while preserving occlusion. Draws visible edges only by default, with `stroke=currentColor`. |
+| `mode=wireframe` | Ignores this mesh's faces and draws only its edges. Other occluders in the same block may still hide edges. |
 
-`rect`、`polygon`、`circle` 和 `ellipse` 设 `fill=none` 时只绘制轮廓，不遮挡其他图元。遮挡面按双面不透明处理，不支持半透明混合。样式表、渐变透明度和后续脚本不参与编译期深度计算。单方向光 `!light` 要求底色为 `#rgb` 或 `#rrggbb`。按变换后的顶点绕序求单位法线 N，光源方向归一化为 L，每个 RGB 分量乘以 `ambient + (1 − ambient)·max(0, N·L)` 后舍入。反向绕序改变亮度，不会剔除该面。
+With `fill=none`, `rect`, `polygon`, `circle` and `ellipse` draw outlines only and do not occlude other primitives. Occluding faces are double-sided and opaque. Translucent blending is unsupported. Stylesheets, gradient opacity and later scripts have no effect on compile-time depth. A single directional `!light` requires a `#rgb` or `#rrggbb` base color. Vertex winding after transformation determines the unit normal N. Normalize the light direction to L, multiply each RGB component by `ambient + (1 − ambient)·max(0, N·L)` and round. Reversing the winding changes brightness without culling the face.
 
-消隐按投影重叠区逐段、逐面计算。透视使用 `1/D`，正交使用 `−D`，数值越大越靠前。两者均可在投影面内线性插值。相交处切分并移除隐藏片段，共面重合区域中后写的面优先。切分产生的辅助边不描线。同一图元的同色填充可合并公共边，贴图三角形保留各自的映射。填充和阴影之后依次绘制隐藏线、可见线、锚点未被遮挡的标记和文字。线条按中心线消隐，文字和标记按锚点整体判断。不同空间块之间仅按二维绘制顺序合成。
+Visibility is resolved per segment and face over regions of projected overlap. Perspective uses `1/D` and orthographic projection uses `−D`. Larger values are closer to the viewer. Both interpolate linearly in the image plane. Intersections split geometry and hidden fragments are removed. Later faces win coplanar overlaps. Auxiliary edges from splitting receive no stroke. Fills of the same color on one primitive may merge along shared edges. Each texture triangle keeps its own mapping. Drawing proceeds from fills and shadows to hidden lines, visible lines, then markers and text with visible anchors. Line visibility uses centerlines. The anchor determines visibility for an entire marker or label. Separate spaces composite in 2D drawing order.
 
-#### 轮廓与隐藏线
+#### Contours and hidden lines
 
-`contours`、`creaseAngle`、`hiddenStyle` 仅用于 `solid` 或 `hidden` 网格。它们和下文的 `lights`、材质、平面阴影均需 [C++ 三维渲染器](native-3d.md#安装与检查)，无需导入标准库。
+`contours`, `creaseAngle` and `hiddenStyle` apply only to `solid` and `hidden` meshes. These features, along with `lights`, materials and planar shadows below, require the [C++ 3D renderer](native-3d.md#installation-and-verification). No standard library import is needed.
 
-`contours` 在可描边范围内取以下类别的并集。接受空白分隔的非空字符串或字符串数组，如 `contours="silhouette crease"`。省略时保留全部候选边。网格贴图允许在接缝两侧复制顶点，分类时位置完全相同的顶点视作同一点，贴图坐标仍各自独立。
+`contours` selects the union of the following categories among stroke candidates. Supply a nonempty whitespace-separated string such as `contours="silhouette crease"` or an array of strings. Omitting it keeps all candidate edges. A textured mesh may duplicate vertices on opposite sides of a seam. Classification treats vertices at exactly the same position as one point while keeping their texture coordinates independent.
 
-| 类别 | 选中的边 |
+| Category | Selected edges |
 | --- | --- |
-| `border` | 只属于一个面的开放边界 |
-| `silhouette` | 开放边界，以及相邻面投影到边的同一侧形成的视轮廓，随视角变化 |
-| `crease` | 相邻面之间的折角达到 `creaseAngle` 的棱边。共面且无折角的边不选。阈值默认 30°，范围为 0 至 180 度，仅可与 `crease` 一起指定 |
-| `material` | 相邻面 `groups` 索引不同的边。光照造成的色差不产生材质边界 |
+| `border` | Open boundaries belonging to a single face |
+| `silhouette` | Open boundaries and view-dependent silhouettes where adjacent faces project to the same side of the edge |
+| `crease` | Edges where the angle between adjacent faces reaches `creaseAngle`. Flat coplanar edges are excluded. The threshold defaults to 30°, accepts 0° through 180° and requires `crease`. |
+| `material` | Edges where adjacent faces have different `groups` indices. Lighting differences do not create material boundaries. |
 
-指定 `hiddenStyle` 时，额外绘制候选边被遮挡的部分。例如 `hiddenStyle=$({stroke:"#678","stroke-dasharray":[3,2],"stroke-opacity":.4})`。对象字段覆盖原描边样式，可用 `stroke`、`stroke-width`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`stroke-linecap`、`stroke-linejoin`、`opacity`、`class`、`color`、`vector-effect`。启用轮廓或隐藏线时，未指定的 `stroke` 默认为 `currentColor`。
+Set `hiddenStyle` to also draw the occluded portions of candidate edges, as in `hiddenStyle=$({stroke:"#678","stroke-dasharray":[3,2],"stroke-opacity":.4})`. Its fields override the original stroke style. Supported fields are `stroke`, `stroke-width`, `stroke-dasharray`, `stroke-dashoffset`, `stroke-opacity`, `stroke-linecap`, `stroke-linejoin`, `opacity`, `class`, `color` and `vector-effect`. With contours or hidden lines enabled, an unspecified `stroke` defaults to `currentColor`.
 
-#### 光源、材质与阴影
+#### Lights, materials and shadows
 
-`lights` 接受光源对象数组，也可用函数逐帧返回整个数组。每个对象必须指定 `type`，可选 `color`（默认 `"#fff"`）和非负 `intensity`（默认 1）。光源和材质颜色使用 `#rgb` 或 `#rrggbb`。
+`lights` accepts an array of light objects or a function that returns the entire array for each frame. Each object requires `type` and may specify `color` (default `"#fff"`) and nonnegative `intensity` (default 1). Light and material colors use `#rgb` or `#rrggbb`.
 
-| `type` | 专用字段与效果 |
+| `type` | Fields and effect |
 | --- | --- |
-| `"ambient"` | 均匀照亮所有朝向的面 |
-| `"directional"` | `direction` 为指向光源的非零世界方向 |
-| `"point"` | `position` 为世界坐标。距离为 d 时强度乘以 `max(1,d)` 的 `−decay` 次方。`decay` 非负，默认 0。与面中心重合时跳过该光源 |
+| `"ambient"` | Illuminates faces uniformly in all orientations. |
+| `"directional"` | `direction` is a nonzero world vector pointing toward the light. |
+| `"point"` | `position` gives world coordinates. At distance d, intensity scales by `max(1,d)` raised to `−decay`. `decay` is nonnegative and defaults to 0. A light at the face center is skipped. |
 
-有填充的面可指定 `material`。材质可以是颜色字符串或对象。`fill` 默认为图元底色。`specular` 指定高光色，也可用 0 到 1 的白色高光强度，默认 0。`shininess` 是正的高光指数，默认 32。`emissive` 指定自发光色，默认黑色。
+A filled face can specify `material` as a color string or an object. `fill` defaults to the primitive's base color. `specular` gives a highlight color or a white highlight intensity from 0 to 1, defaulting to 0. `shininess` is a positive specular exponent, defaulting to 32. `emissive` gives the emission color and defaults to black.
 
-逐面按变换后的法线着色，面中心取顶点均值，解析圆和椭圆取圆心。各光源的环境光、漫反射和高光按 RGB 分量累加。受光且朝向相机的面用半角向量 H（指向光源和相机的两个单位向量之和归一化）计算高光，强度因子为 `max(0,N·H)` 的 `shininess` 次方。最后加上自发光并限制到 0 至 255。省略光照时保留底色并加上自发光。显式 `lights=$([])` 时只有自发光。
+Each face is shaded using its transformed normal. The face center is the mean of its vertices or the center of an analytic circle or ellipse. Ambient, diffuse and specular contributions accumulate per RGB component across lights. Lit faces facing the camera use the half vector H, the normalized sum of the unit vectors toward the light and the camera. The specular factor is `max(0,N·H)` raised to `shininess`. Emission is added last and the result clamped to 0 through 255. Omitting lights retains the base color plus emission. Explicit `lights=$([])` leaves only emission.
 
-`mesh` 可用非空数组 `materials` 代替 `material`。单个材质适用于所有面。多个材质按 `groups` 选择，省略 `groups` 时须按面序逐面提供。`groups` 数组与 `faces` 等长，每项是从 0 开始的非负安全整数（最大 2⁵³−1），选择多个材质时不能越界。贴图拆分的三角形继承原面的组号。
+A `mesh` can supply a nonempty `materials` array in place of `material`. A single material applies to every face. With multiple materials, `groups` selects a material per face. Without `groups`, supply one material per face in face order. The `groups` array must have the same length as `faces`. Each entry is a zero-based nonnegative safe integer (at most 2⁵³−1) and must be in range when selecting among multiple materials. Triangles created by texture subdivision inherit the original face's group.
 
-`castShadow` 和 `receiveShadow` 接受布尔值，默认均为 `false`。`castShadow=true` 让遮挡面投下阴影。`receiveShadow=true` 的接收面必须是有填充的 `rect`、`polygon`、`plane` 或单面无贴图的 `solid` 网格。有接收面时每个采样时刻都需要方向光或点光源。同一图元不向自身投影。同一接收面上的阴影取并集，裁到接收面的可见区域，用不透明度 0.25 的黑色绘制一次。
+`castShadow` and `receiveShadow` are booleans that default to `false`. With `castShadow=true`, occluding faces cast shadows. A receiver with `receiveShadow=true` must be a filled `rect`, `polygon`, `plane` or a single-face untextured `solid` mesh. If there are receivers, each sample time needs a directional or point light. Primitives do not cast shadows on themselves. Shadows on the same receiver are combined, clipped to its visible region and painted once in black at 0.25 opacity.
 
 ```vela
 !vela 0.5;
@@ -769,21 +771,21 @@ svg "0 0 320 200" {
 }
 ```
 
-#### 可见路径的整理
+#### Simplifying visible paths
 
-三维多边形允许连续重复的坐标和重复的闭合点。去重后必须至少剩下三个顶点。索引网格仍遵守面索引的互异要求。
+3D polygons allow consecutive duplicate coordinates and a repeated closing point. At least three vertices must remain after deduplication. Indexed meshes still require distinct indices within each face.
 
-裁剪和消隐完成后，编译器删除同一条可见路径中的连续重复点，以及位于前后两点之间的共线点。折返点和可见区间的端点保留。闭合填充轮廓也检查首尾处的共线点。普通二维 SVG 的路径数据不参与这一步。
+After clipping and visibility resolution, the compiler removes consecutive duplicate points and collinear points lying between their neighbors on the same visible path. It keeps reversals and endpoints of visible intervals. Closed fill contours also check for collinearity across the closing edge. Ordinary 2D SVG paths are unaffected.
 
-同一网格内，只有在原始顶点索引处相接的可见边才可合并。裁剪和遮挡产生的端点不用于连接。实线默认只合并直线上的连续边。指定 `stroke-linecap=round` 且 `stroke-linejoin` 省略或为 `round` 时，允许连接转角并使用圆角接合。虚线、有类名的图元和根 `svg` 带 `class` 或 `style` 的场景保留独立网格边。
+Within one mesh, visible edges can join only at shared original vertex indices. Endpoints created by clipping and occlusion cannot join. By default, solid strokes merge only along consecutive collinear edges. With `stroke-linecap=round` and `stroke-linejoin` omitted or set to `round`, corners may join with round joins. Dashed strokes, primitives with a class and scenes with `class` or `style` on the root `svg` keep individual mesh edges.
 
-#### 可见区域与 clipId
+#### Visible regions and clipId
 
-给有填充的 `rect`、`polygon`、`circle`、`ellipse`、`plane` 或 `mode=solid` 的 `mesh` 设置 `clipId`，可将图元消隐后的可见区域导出为 SVG `clipPath`。图元仍照常绘制。`clipId` 的值为不含空白、不带 `#` 前缀的非空 ID，与文档中的其他 ID 共用第 3.2 节的引用规则。
+Set `clipId` on a filled `rect`, `polygon`, `circle`, `ellipse`, `plane` or `mode=solid` mesh to export the primitive's visible region as an SVG `clipPath` after occlusion. The primitive still draws normally. The value is a nonempty ID without whitespace or a leading `#` and follows the document-wide reference rules in section 3.2.
 
-裁剪区域在根画布坐标中随图元和遮挡物的运动更新。它合并各可见面的填充区域，保留孔洞，忽略描边、透明度和贴图内容。完全被遮挡时区域为空。将 `clip-path="url(#...)"` 用于二维内容时，内容保持自身坐标。要让图案贴合曲面，见[网格贴图](#98-网格贴图)。
+The clip region updates in root canvas coordinates as the primitive and occluders move. It combines visible face fills, preserves holes and ignores strokes, opacity and texture content. A fully occluded primitive has an empty region. Applying `clip-path="url(#...)"` to 2D content preserves that content's own coordinates. For patterns that follow a curved surface, see [mesh textures](#98-mesh-textures).
 
-下例中，立柱左右移动，白色横线上下移动。两者共用一组采样时刻。`clipId=panel` 使白线只出现在立柱没有遮挡的蓝色区域。
+Here the post moves horizontally and the white line moves vertically. They share the same sampling times. With `clipId=panel`, the white line appears only on the visible blue area clear of the post.
 
 ```vela
 !vela 0.5;
@@ -802,9 +804,9 @@ svg "0 0 240 120" {
 }
 ```
 
-### 9.5 时间轴与三维运动
+### 9.5 Timelines and 3D motion
 
-`!timeline` 可以同步二维动画和三维场景。下面的标牌随支架摆动，红柱按深度遮住标牌的一部分。标牌内的圆沿二维时间轴移动。
+`!timeline` can synchronize 2D animation with a 3D scene. The sign below swings with its support. A red post occludes part of the sign according to depth. The circle on the sign moves along the 2D timeline.
 
 ```vela
 !vela 0.5;
@@ -828,43 +830,43 @@ svg "0 0 320 180" {
 }
 ```
 
-**时钟与取样**
+**Timing and sampling**
 
-- 三维函数需要外层 `!timeline` 或已经声明的 `!orbit`。仅包围静态场景不会产生运动。时间轴内的三维动画沿用第 2.5 节的计时属性和采样设置，三维轨道缺省时长为 8 秒，要求有限时长。未设置 `!orbit` 时视角不会自动旋转。
-- 单独使用 `!orbit` 时，`angle` 默认 360，可为负。`dur` 默认 8 秒，显式值是带 s 或 ms 的正数。`repeatCount` 默认为 `indefinite`，也可取 1 到 1000000 的整数。有限重复后保留末帧。均匀采样的 `samples` 默认为 48，取 2 到 2048 的整数。也可直接指定第 2.5 节的 `keyTimes`，例如 `!orbit 60 dur=4s keyTimes=$([0,.2,.8,1]);`，对应角度为 0°、12°、48°、60°。
-- 两者组合时，`!orbit` 的 `dur`、`repeatCount` 可分别覆盖时间轴默认值。指定 `samples` 或 `keyTimes` 会替换所在空间块继承的采样设置，不影响块外动画。此时 `samples` 允许 1。要改变采样时刻，须在首个三维函数采样之前声明 `!orbit`。每帧先确定当前相机，再按 `angle*t` 环绕当前目标。
-- 按源码顺序收集声明，每个动态声明按上述时刻依次用 `(t,i)` 调用该声明的函数字段。同一条指令按字段顺序求值，立即复制返回的向量。回调中的随机数和赋值每次调用都生效。宏、网格拓扑、静态表达式、平面内容仅按普通程序执行一次。后续空间块继承首帧相机和内参。
+- 3D functions require an enclosing `!timeline` or a previously declared `!orbit`. Wrapping a static scene alone produces no motion. Within a timeline, 3D animation inherits the timing attributes and sampling settings in section 2.5. A 3D track requires a finite duration and defaults to 8 seconds. The view rotates automatically only with `!orbit`.
+- For a standalone `!orbit`, `angle` defaults to 360 and may be negative. `dur` defaults to 8 seconds and accepts positive values in s or ms. `repeatCount` defaults to `indefinite` and also accepts integers from 1 to 1000000. Finite repetition holds the last frame. For uniform sampling, `samples` defaults to 48 and accepts integers from 2 to 2048. Alternatively, supply `keyTimes` as in section 2.5. For example, `!orbit 60 dur=4s keyTimes=$([0,.2,.8,1]);` samples angles of 0°, 12°, 48° and 60°.
+- When combined, `!orbit` can override timeline defaults for `dur` and `repeatCount` independently. Specifying `samples` or `keyTimes` replaces inherited sampling settings within this space only. Here `samples` may be 1. To change sampling times, declare `!orbit` before sampling the first 3D function. Each frame first determines the current camera, then orbits the current target by `angle*t`.
+- Declarations are collected in source order. For each dynamic declaration, its function fields receive `(t,i)` at successive sampling times. Each directive evaluates fields in written order and copies returned vectors immediately. Random draws and assignments in callbacks take effect on every call. Macros, mesh topology, static expressions and plane content execute only once through normal program evaluation. Subsequent spaces inherit the first frame's camera and intrinsics.
 
-**可动画字段**
+**Animatable fields**
 
-| 声明 | 每次采样的值 |
+| Declaration | Value at each sample |
 | --- | --- |
-| 三维 `g` 或图元的 `transform` | 第 9.3 节的变换字符串、16 元数组或三维矩阵对象。相对于原始局部坐标，父子按同一时刻组合，同组子项共享父变换 |
-| `!camera` | `eye`、`target`、`up` 为三分量向量，也可用独立坐标、`near`、`far`。单个位置向量可给出眼点三分量或眼点和目标六分量 |
-| `!intrinsic` | `fx fy cx cy` 为数值，`mode` 为 `ortho` 或 `perspective` |
-| `!light` | `direction` 或单个位置向量表示光源方向，也可分别写 `x y z`。`ambient` 为环境光比例。使用 `lights` 时，回调 `(t,i)=>[…]` 返回该时刻的光源数组 |
+| `transform` on a 3D `g` or primitive | Transform string, 16-element array or 3D matrix object as in section 9.3, relative to the original local coordinates. Parent and child transforms compose at the same instant. Siblings share their parent transform. |
+| `!camera` | `eye`, `target` and `up` are three-component vectors. Individual coordinates, `near` and `far` also work. A single positional vector can give three eye coordinates or six eye and target coordinates. |
+| `!intrinsic` | `fx fy cx cy` are numeric. `mode` is `ortho` or `perspective`. |
+| `!light` | `direction` or one positional vector gives the light direction. Separate `x y z` fields also work. `ambient` gives the ambient fraction. With `lights`, a callback `(t,i)=>[…]` returns the light array at that time. |
 
-上述字段都可用常量或函数。向量和对应分量不能重复指定。每帧按变换后的面法线计算光照，反射和非等比缩放会改变法线。所有物体先定位，再在同一空间中重新裁剪、消隐和投影。相机整圈环绕时，独立运动仍按 `t=1` 的结果结束。
+All these fields accept constants or functions. Do not specify a vector and its components twice. Each frame uses transformed face normals for lighting. Reflection and nonuniform scaling affect normals. After positioning all objects, the renderer recomputes clipping, visibility and projection in a shared space. Even after a full camera orbit, independent motion ends at its `t=1` result.
 
-**输出与插值**
+**Output and interpolation**
 
-静止的属性保留单个值，运动属性使用 SVG `animate`。共用动态 `g` 变换的部件在轮廓切换时同步。在同一个 `!space3d` 内，编译器还可以根据三维共边、相对运动、分组、宏实例和描边位置识别相接的部件。识别为同一构件的图元共用采样时刻和切换边界，其他图元可独立插值。分组和宏调用本身不要求所有子图元同步。
+Static attributes keep one value. Moving attributes use SVG `animate`. Components sharing a dynamic `g` transform switch outlines together. Within one `!space3d`, the compiler can also identify connected components through shared 3D edges, relative motion, grouping, macro instances and stroke positions. Primitives identified as one assembly share sample times and transition boundaries. Others can interpolate independently. Grouping and macro invocation alone do not force all children to synchronize.
 
-可见面、线段和裁剪来源稳定，且投影误差符合要求时，路径可连续插值。可见轮廓改变、弧线扫向反转或无法确认对应关系时，可在局部区间保留上一姿态，直到下一次采样。动画中的解析曲线使用 `A` 命令。`plane` 和带 `uv` 的 `mesh` 随物体或相机运动时，贴图与可见轮廓按给定采样时刻同步切换。
+Paths can interpolate continuously when visible faces, segments and clipping sources remain stable and projection error stays within tolerance. If the outline changes, the arc sweep reverses or correspondence is uncertain, a local interval may hold the previous pose until the next sample. Animated analytic curves use `A` commands. When an object or camera moves, textures on `plane` and `mesh` with `uv` switch together with the visible outline at the specified sample times.
 
-在可能发生遮挡变化的区间，编译器可用已采集的姿态估算中间位置，补充可见性采样。补采样不重新执行函数，不改变 `i`、随机数序列或其他副作用。细化次数有上限，复杂场景可能只使用原采样点，短暂的交错也可能漏检。需要精确控制的时刻应显式写入 `keyTimes`。
+In intervals where occlusion may change, the compiler can estimate intermediate positions from collected poses and sample visibility again. Extra sampling does not rerun functions or change `i`, random sequences or other side effects. Refinement is bounded. Complex scenes may use only the original samples and brief crossings may go undetected. Specify critical times explicitly in `keyTimes`.
 
-### 9.6 编译期投影查询
+### 9.6 Compile-time projection queries
 
-在根 `svg` 内容中，`camera.project(P, angle=0)` 将世界坐标 P 投影到根画布的用户坐标系。P 采用第 9.2 节的三维向量格式。可选角度以度计，沿 `!orbit` 的方向相对当前相机环绕。查询不修改相机，也不输出节点。
+Inside the root `svg`, `camera.project(P, angle=0)` projects world point P into root canvas user coordinates. P uses the 3D vector format from section 9.2. The optional angle in degrees orbits relative to the current camera in the direction of `!orbit`. The query leaves the camera unchanged and emits no nodes.
 
-在 `!space3d` 内，查询使用已配置的相机和内参。在三维采样函数中调用时使用当前采样时刻已生效的配置，包含此前声明的环绕角，显式 `angle` 在此基础上叠加。配置函数求值期间，其自身尚未生效。非采样语句使用首帧。块外使用最近完成的空间块配置。首次配置前使用默认值。查询不套用三维组的局部变换或外层 SVG 变换。
+Inside `!space3d`, the query uses the configured camera and intrinsics. In a 3D sampling function, it uses the settings already in effect at the current sample time, including any earlier orbit angle. An explicit `angle` adds to that angle. A configuration function's own settings take effect only after it evaluates. Statements outside sampling use the first frame. Outside a space the query uses the last completed space's settings, or defaults before the first configuration. It ignores local 3D group transforms and enclosing SVG transforms.
 
-- 深度 D 小于近裁剪距离或大于远裁剪距离时返回 `null`。两个边界上的点可投影。
-- 其余点返回 `[u,v,sx,depth,sy,inView]`。`depth` 为 D，`sx=fx·k`、`sy=fy·k` 为相机横、纵方向的投影比例。返回值保留计算精度。
-- 超出画布侧面时仍返回投影坐标，`inView` 为 `false`。该布尔值只检查视锥，不能判断点是否被网格遮挡。
+- If depth D is below the near distance or above the far distance, the result is `null`. Both boundary planes are included.
+- Otherwise the result is `[u,v,sx,depth,sy,inView]`. `depth` is D and `sx=fx·k` and `sy=fy·k` are horizontal and vertical camera projection scales. The result retains computational precision.
+- Beyond a canvas side, the query still returns projected coordinates with `inView` set to `false`. This flag checks only the view frustum. It cannot detect mesh occlusion.
 
-下面在二维画布上绘制一个跟随相机运动的标记。该点始终在近远面之间。
+The following 2D marker follows camera motion. The point stays between the near and far planes.
 
 ```vela
 !vela 0.5;
@@ -880,25 +882,25 @@ svg "0 0 240 160" {
 }
 ```
 
-### 9.7 平面上的二维 SVG
+### 9.7 2D SVG on a plane
 
-`plane x y z width height viewBox="u v w h" tolerance=.75 { … }` 在局部 XY 平面放置一块双面不透明的矩形。`(x,y,z)` 为左下角，`width` 和 `height` 为正的世界长度。`viewBox` 默认为 `0 0 width height`，左上角映射到 `(x,y+height,z)`。内容向右、向下延伸，两轴分别缩放至铺满矩形。背面看到镜像。
+`plane x y z width height viewBox="u v w h" tolerance=.75 { … }` places a double-sided opaque rectangle in the local XY plane. `(x,y,z)` is the lower-left corner. `width` and `height` are positive world lengths. The `viewBox` defaults to `0 0 width height` and its upper-left corner maps to `(x,y+height,z)`. Content extends right and down, scaling independently on each axis to fill the rectangle. The back shows a mirror image.
 
-子块使用普通二维 SVG 语法，支持宏、引用和动画，不能嵌套三维空间。定义在文档中只生成一次，ID 与整份文档共享。请避开内部 ID 前缀 `__vela_plane_`。图案通过 `use` 引用，依赖原始 DOM 层级的选择器和事件目标可能变化。
+The child block uses ordinary 2D SVG syntax and supports macros, references and animation. It cannot contain a nested 3D space. Definitions appear once and IDs are shared across the document. Avoid the internal ID prefix `__vela_plane_`. A `use` element references the pattern, which may affect selectors and event targets that depend on the original DOM hierarchy.
 
-底板默认白色，不接受 `fill=none`。方向光只改变底板，图案保持原有配色。图案透明处露出底板。整个矩形参与深度测试，图案和底板共用可见边界，投影后超出边界的内容被裁掉。
+The backing defaults to white and rejects `fill=none`. Directional lighting affects only the backing. The pattern keeps its colors and transparent areas reveal the backing. The entire rectangle participates in depth testing. Pattern and backing share a visibility boundary that clips projected content.
 
-正交投影或等深平面使用一个仿射变换。倾斜透视面使用分片仿射近似。`tolerance` 是正数，按根画布单位控制片内几何映射误差，默认 0.75。该参数不约束浏览器抗锯齿和片边混合。更小的值会增加三角形数量和 SVG 体积。
+Orthographic projection and planes at constant depth use one affine transform. Tilted planes in perspective use a piecewise affine approximation. Positive `tolerance` controls within-piece geometric mapping error in root canvas units and defaults to 0.75. It places no bound on browser antialiasing or blending across edges. Smaller values increase the triangle count and SVG size.
 
-### 9.8 网格贴图
+### 9.8 Mesh textures
 
-`mesh $V $F uv=$UV { … }` 把二维 SVG 贴到网格表面。`uv` 和二维子块须同时提供。贴图只支持 `mode=solid`，底色默认为白色，不接受 `fill=none`。子块、方向光、可见区域和 `tolerance` 的规则同第 9.7 节。
+`mesh $V $F uv=$UV { … }` maps 2D SVG onto a mesh surface. Supply `uv` and the 2D child block together. Textures require `mode=solid`. The base color defaults to white and rejects `fill=none`. The child block, directional lighting, visibility and `tolerance` follow section 9.7.
 
-- `uv` 按顶点顺序给出坐标对，可用 `[[u,v],…]`、扁平数组或坐标字符串。每个顶点恰好对应一对坐标，两个分量都在 [0,1] 内。若同一空间位置在接缝两侧需要不同的 UV 坐标，可重复该顶点并分别索引。
-- 贴图的 `viewBox` 默认为 `0 0 1 1`。给定 `viewBox="x y w h"` 时，`[u,v]` 对应图案中的 `(x+u*w, y+v*h)`。`[0,0]` 为左上角，`[1,1]` 为右下角。
-- 每个面从首顶点开始按索引顺序拆成扇形三角形，内部新增的对角线不描边。允许镜像映射，UV 三角形不能退化。每个三角形上的图案只显示在该三角形的可见部分。
+- `uv` gives coordinate pairs in vertex order as `[[u,v],…]`, a flat array or a coordinate string. Each vertex needs exactly one pair with both components in [0,1]. To use different UVs at the same position on opposite sides of a seam, duplicate the vertex and index each copy separately.
+- The texture `viewBox` defaults to `0 0 1 1`. With `viewBox="x y w h"`, `[u,v]` maps to `(x+u*w, y+v*h)` in the pattern. `[0,0]` is the upper left and `[1,1]` the lower right.
+- Each face splits into a triangle fan in index order starting at the first vertex. New internal diagonals receive no stroke. Mirrored mappings are allowed. UV triangles must be nondegenerate. Each triangle displays its pattern only on its visible portion.
 
-下面的网格在中间向前折起。两个面共用一幅图案，纹样沿折线延续。
+This mesh folds toward the viewer at its center. Both faces share a pattern that continues across the fold.
 
 ```vela
 !vela 0.5;
@@ -917,11 +919,11 @@ svg "0 0 240 140" {
 }
 ```
 
-### 9.9 三维建模标准库
+### 9.9 3D modeling library
 
-通过[具名导入](#111-导入和导出)使用 `std:3d`。该模块需要 [C++ 三维扩展](native-3d.md#安装与检查)。直接在 `!space3d` 中绘制图元和调用 `camera.project` 均无需导入该模块。
+Use [named imports](#111-imports-and-exports) from `std:3d`. The module requires the [C++ 3D extension](native-3d.md#installation-and-verification). Drawing primitives directly in `!space3d` and calling `camera.project` require no import.
 
-建模函数在编译期生成几何对象。将对象展开到 `!space3d` 的 `mesh` 上即可绘制。重复使用同一对象时，可以分别指定样式和变换。
+Modeling functions build geometry objects at compile time. Spread an object onto a `mesh` in `!space3d` to draw it. Each use of the same object can have a separate style and transform.
 
 ```vela
 !vela 0.5;
@@ -938,33 +940,33 @@ svg "0 0 320 200" {
 }
 ```
 
-几何对象含非空的 `vertices`（XYZ 三元组数组）和 `faces`（索引数组的数组）。可选的 `edges`、`groups` 和 `uv` 分别记录描边范围、逐面分组和逐顶点纹理坐标。将几何对象整体展开可保留这些字段。含 `uv` 时还须提供第 9.8 节的二维子块。输入坐标和向量使用数值数组，各分量为绝对值不超过 `1e24` 的有限数。长度和基本体的半径为正。分段数为整数，上限为 4096，除另有说明外至少为 3。
+A geometry object has nonempty `vertices` (an array of XYZ triples) and `faces` (an array of index arrays). Optional `edges`, `groups` and `uv` record stroke candidates, per-face groups and per-vertex texture coordinates. Spreading the whole object retains these fields. With `uv`, also provide the 2D child block from section 9.8. Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
 
-#### 基本体
+#### Primitives
 
-下表的基本体以原点为中心，面从外侧看按逆时针排列。等号后为省略参数时采用的默认值。
+These primitives are centered at the origin with faces wound counterclockwise as seen from outside. Values after equals signs are defaults for omitted arguments.
 
-| 函数 | 几何 |
+| Function | Geometry |
 | --- | --- |
-| `box(w=1,h=w,d=w)` | 沿 X、Y、Z 轴的宽、高、深。`box(2)` 为边长 2 的立方体 |
-| `sphere(r=1,n=24,m=12)` | 半径 `r`，绕 Y 轴分 `n` 段，从南极到北极分 `m` 段，`m≥2` |
-| `cylinder(r=1,h=1,n=24)` | 沿 Y 轴的圆柱，半径 `r`，高 `h`，圆周分 `n` 段，两端封闭 |
-| `cone(r=1,h=1,n=24)` | 底面半径 `r`，高 `h`，圆周分 `n` 段，底面封闭，锥尖在 Y 轴正向 |
-| `torus(R=1,r=.25,n=36,m=16)` | 主环在 XZ 平面，主半径 `R` 大于管半径 `r`。沿主环分 `n` 段，管截面分 `m` 段 |
-| `icosahedron(edge=2)` | 边长为 `edge` 的正二十面体 |
+| `box(w=1,h=w,d=w)` | Width, height and depth along X, Y and Z. `box(2)` is a cube with edge length 2. |
+| `sphere(r=1,n=24,m=12)` | Radius `r`, `n` segments around Y and `m` segments from south to north pole, with `m≥2`. |
+| `cylinder(r=1,h=1,n=24)` | Cylinder along Y with radius `r`, height `h`, `n` segments around the circumference and caps at both ends. |
+| `cone(r=1,h=1,n=24)` | Cone with base radius `r`, height `h`, `n` segments around the circumference, a closed base and the tip toward positive Y. |
+| `torus(R=1,r=.25,n=36,m=16)` | Ring in the XZ plane with major radius `R` greater than tube radius `r`. Uses `n` segments around the ring and `m` around the tube. |
+| `icosahedron(edge=2)` | Regular icosahedron with edge length `edge` |
 
-#### 三维曲线
+#### 3D curves
 
-`bezier(points)` 用 3 或 4 个 XYZ 控制点构造二次或三次贝塞尔曲线。`catmullRom(points,closed=false)` 用至少两个 XYZ 点构造经过各点的向心 Catmull–Rom 样条，相邻点不能重合。`closed` 为布尔值，闭合时可在末尾重复首点，去掉该重复点后至少保留三个点。
+`bezier(points)` builds a quadratic or cubic Bézier curve from 3 or 4 XYZ control points. `catmullRom(points,closed=false)` builds a centripetal Catmull–Rom spline through at least two XYZ points. Adjacent points must differ. `closed` is a boolean. A closed curve may repeat its first point at the end and must retain at least three points after removing that repetition.
 
-曲线对象不可变，在构造时复制控制点，长度须为正。以下 `u` 均为 [0,1] 内的弧长比例，弧长通过数值积分近似。闭合曲线的 `u=1` 和 `u=0` 取相同的点、切线和坐标系。
+Curves are immutable, copy their control points at construction and must have positive length. Below, `u` is a fraction of arc length in [0,1]. Numerical integration approximates arc length. On a closed curve, `u=1` and `u=0` give the same point, tangent and frame.
 
-| 方法 | 返回值 |
+| Method | Return value |
 | --- | --- |
-| `c.getLength()` | 曲线总长 |
-| `c.getPointAt(u)`、`c.getTangentAt(u)` | XYZ 位置或单位切向量 |
-| `c.getFrameAt(u)` | 三维矩阵，局部原点在曲线上，正 Z 轴沿切线，X、Y 轴沿曲线平行移动，闭合时校正接缝扭转 |
-| `c.getSpacedPoints(n)` | 按弧长等分为 n 段的 `n+1` 个点，含首尾，`n` 为 1 至 4096 的整数 |
+| `c.getLength()` | Total curve length |
+| `c.getPointAt(u)`, `c.getTangentAt(u)` | XYZ position or unit tangent |
+| `c.getFrameAt(u)` | 3D matrix with its local origin on the curve, positive Z along the tangent and X and Y parallel transported along the curve. Closed curves correct twist at the seam. |
+| `c.getSpacedPoints(n)` | `n+1` points dividing the curve into n equal arc lengths, including both endpoints. `n` is an integer from 1 to 4096. |
 
 ```vela
 !vela 0.5;
@@ -978,39 +980,39 @@ svg "0 0 320 180" {
 }
 ```
 
-#### 截面与曲面
+#### Profiles and surfaces
 
-- `extrude(profile,depth)` 从 `z=0` 拉伸到 `z=depth`，生成两个端盖和侧面。`profile` 可以是一个 `[x,y]` 点列或多个这样的点列，每环至少三个不同点，Y 向上，自动闭合，允许末尾重复首点。也可传入 SVG 路径字符串或 `Path2D`，每条子路径都须用 `Z` 或 `z` 闭合。转换路径时 Y 取反，每段贝塞尔曲线或非退化圆弧按参数等分为 16 段折线。支持凹轮廓，多环按奇偶规则形成孔洞。轮廓不能自交、相交、相切或折返重叠。
-- `lathe(profile,n=32)` 将至少两个 `[r,y]` 点构成的折线绕 Y 轴旋转一周。每一圈从 `[r,y,0]` 向 Z 正向取样。半径 `r` 非负，相邻点不能重合或都在轴上。端点半径为零时收拢到轴上，非零时端口敞开。末尾重复首点则闭合截面，闭合截面至少三个不同点。
-- `loft(rings)` 依次连接至少两个 XYZ 截面环的对应顶点，不封端盖。各环点数相同且至少为 3，首点和绕序应相互对应，每环自动闭合，不重复首点。
-- `sweep(radius,path,n=16)` 沿 XYZ 折线扫出半径为 `radius` 的圆管，`n` 为圆周分段数。`sweep(profile,path)` 改用面积非零的二维截面，至少三个点，自动闭合。截面垂直于路径切线，沿路径按平行移动确定朝向。路径至少两个点，相邻点不能重合，不能原路折返。开放路径不封端盖。末尾重复首点时路径闭合，至少三个不同点。两种写法的 `path` 都可直接传曲线对象，等价于传 `path.getSpacedPoints(64)`。
-- `surface(fn,nu,nv,options={})` 在单位正方形上取样。依次令 `v=j/nv`，每行从左至右令 `u=i/nu`，调用 `fn(u,v)` 并复制其返回的 `[x,y,z]`。正面朝向为 u 方向与 v 方向的叉积。两个方向默认各至少 1 段，采样包含 0 和 1。布尔选项 `closedU`、`closedV` 默认为 `false`。闭合方向至少 3 段，跳过参数 1，将最后一列或行连回首列或首行。
+- `extrude(profile,depth)` extrudes from `z=0` to `z=depth`, generating two caps and side faces. `profile` accepts one or more lists of `[x,y]` points. Each ring needs at least three distinct points and uses Y up. Rings close automatically and may repeat their first point at the end. An SVG path string or `Path2D` also works if every subpath closes with `Z` or `z`. Path conversion negates Y and samples each Bézier segment or nondegenerate arc into 16 line segments at equal parameter intervals. Concave profiles are allowed. Multiple rings form holes by the even-odd rule. Contours cannot cross themselves or each other, touch tangentially or double back and overlap.
+- `lathe(profile,n=32)` revolves a polyline of at least two `[r,y]` points once around Y. Each ring starts at `[r,y,0]` and samples toward positive Z. Radius `r` is nonnegative. Adjacent points must differ and cannot both lie on the axis. A zero-radius endpoint closes on the axis. Other ends stay open. Repeating the first point at the end closes the profile, which then needs at least three distinct points.
+- `loft(rings)` connects corresponding vertices of at least two successive XYZ rings without caps. Each ring must have the same number of points, at least 3, with corresponding starting points and winding. Each ring closes automatically. Do not repeat its first point.
+- `sweep(radius,path,n=16)` sweeps a circular tube of radius `radius` along an XYZ polyline with `n` segments around the circumference. `sweep(profile,path)` uses an automatically closed 2D profile with at least three points and nonzero area. The section is perpendicular to the path tangent and oriented by parallel transport. The path needs at least two points, with no coincident neighbors or immediate reversals. Open paths have no caps. Repeating the first point at the end closes the path and requires at least three distinct points. Both forms accept a curve object for `path`, equivalent to passing `path.getSpacedPoints(64)`.
+- `surface(fn,nu,nv,options={})` samples the unit square. For each row `v=j/nv` it visits `u=i/nu` from left to right, calls `fn(u,v)` and copies the returned `[x,y,z]`. The cross product of the u and v directions defines the front. By default, each direction needs at least one segment and includes parameters 0 and 1. Boolean options `closedU` and `closedV` default to `false`. A closed direction requires at least 3 segments, skips parameter 1 and connects the last column or row to the first.
 
-`loft`、`sweep`、`surface` 生成网格时会拆分非平面或凹的四边形，内部对角线不参与描边。避免相邻采样点重合或网格单元退化。
+`loft`, `sweep` and `surface` split nonplanar or concave quads when generating meshes. Internal diagonals receive no stroke. Avoid coincident adjacent samples and degenerate cells.
 
-#### 几何变换、合并与贴图
+#### Transforming, joining and texturing geometry
 
-以下函数均返回独立的新几何对象，保留输入的面顺序，不修改原数组。
+The functions below return independent geometry objects. They preserve input face order and leave the original arrays unchanged.
 
-- `transform(geometry,matrix)` 将第 9.3 节的三维仿射矩阵对象或列主序 16 元数组作用到顶点。索引、`edges`、`groups` 和 `uv` 保持不变。镜像会反转面朝向。
-- `join(geometries)` 按非空数组的顺序拼接几何体，给顶点索引加上前面各几何体的顶点总数，不焊接重合点。每个输入内的组按首次出现顺序分配新的连续组号，从 0 开始，不同输入不共用组号。未分组的输入各占一组。只要一个输入指定 `edges`，其余未指定的输入就按默认描边范围补全边。各输入须全部提供或全部省略 `uv`。
-- `uv(geometry,mode="auto")` 生成或替换逐顶点的 `[u,v]`。`"box"` 沿各面的主法线轴平面投影，`"cylinder"` 和 `"sphere"` 分别使用绕 Y 轴的柱面和球面展开。`"auto"` 识别围绕 Y 轴均匀分段的旋转体，包括球体和圆环，其余使用 `"box"`。接缝和极点按需复制顶点，重映射面和描边索引，保留每条原始边的描边范围。展开退化时改用平面投影，仍退化则报错。可直接写 `mesh ...(uv(box(2))) { circle .5 .5 .3 fill=red; }`。
+- `transform(geometry,matrix)` applies a 3D affine matrix object or a column-major 16-element array from section 9.3 to the vertices. Indices, `edges`, `groups` and `uv` stay unchanged. Reflection reverses face orientation.
+- `join(geometries)` concatenates a nonempty array in order. It offsets vertex indices by the total vertex count of preceding inputs without welding coincident points. Groups receive consecutive numbers starting at 0 in order of first appearance within each input. Inputs never share group numbers. Each ungrouped input gets one group. If any input specifies `edges`, others receive their default edge sets. Either all inputs must supply `uv` or all must omit it.
+- `uv(geometry,mode="auto")` generates or replaces per-vertex `[u,v]` pairs. `"box"` uses planar projection along each face's dominant normal axis. `"cylinder"` and `"sphere"` use cylindrical and spherical mappings around Y. `"auto"` recognizes uniformly segmented surfaces of revolution around Y, including spheres and tori, and uses `"box"` elsewhere. It duplicates vertices at seams and poles as needed, remapping face and stroke indices while preserving each original edge's stroke selection. Degenerate mappings fall back to planar projection. A second degeneracy is an error. Use the result directly, as in `mesh ...(uv(box(2))) { circle .5 .5 .3 fill=red; }`.
 
-#### 查询与向量运算
+#### Queries and vector operations
 
-| 函数 | 返回值 |
+| Function | Return value |
 | --- | --- |
-| `bounds(geometry)` | 读取 `geometry.vertices` 中非空的 XYZ 点列，返回局部坐标系的轴对齐包围盒 `{min,max,center,size}`，各字段均为三分量数组 |
-| `faceNormal(geometry,faceIndex)` | 从 0 开始按面索引查询，按顶点绕序返回单位法线 |
-| `raycast(geometry,origin,direction)` | 从 `origin` 沿非零 `direction` 查询最近的双面交点，返回 `{point,distance,normal,faceIndex}`，未命中返回 `null` |
-| `dot(a,b)` | 两个三分量向量的点积 |
-| `cross(a,b)` | 按右手定则计算的叉积 |
-| `normalize(v)` | 与三分量向量 `v` 同向的单位向量，零向量报错 |
-| `project(view,point)` | 用显式相机投影世界坐标 `point`，结果与[第 9.6 节](#96-编译期投影查询)的 `camera.project` 格式和裁剪规则相同 |
+| `bounds(geometry)` | Local axis-aligned bounding box `{min,max,center,size}` of the nonempty XYZ list in `geometry.vertices`. Each field is a three-component array. |
+| `faceNormal(geometry,faceIndex)` | Unit normal from vertex winding for the face at the given zero-based index |
+| `raycast(geometry,origin,direction)` | Nearest double-sided hit from `origin` along nonzero `direction`, as `{point,distance,normal,faceIndex}`, or `null` on a miss |
+| `dot(a,b)` | Dot product of two three-component vectors |
+| `cross(a,b)` | Right-handed cross product |
+| `normalize(v)` | Unit vector in the direction of the three-component vector `v`. A zero vector is an error. |
+| `project(view,point)` | Projection of world `point` through an explicit camera, with the same return format and clipping rules as `camera.project` in [section 9.6](#96-compile-time-projection-queries) |
 
-面查询使用几何对象自身的坐标，要求所查面为共面凸多边形。射线方向自动归一化，`distance` 为实际距离。命中边界或起点也算相交，平行的面跳过。等距时取面序靠前者，`normal` 保持面的绕序。
+Face queries use the geometry's own coordinate system. Queried faces must be planar convex polygons. Ray directions are normalized automatically and `distance` is actual distance. Hits on a boundary or at the ray origin count. Parallel faces are skipped. Equal distances favor the earlier face. The `normal` follows face winding.
 
-`project` 不读取或修改当前三维相机，可以单独在二维 SVG 中使用。`view` 是普通对象，接受 `eye`、`target`、`up` 三分量数组和 `near`、`far`、`mode`、`fx`、`fy`、`cx`、`cy`，含义及缺省值见第 9.2 节。用 `viewBox` 数组或字符串指定视口，省略时使用根画布。画布外须提供 `viewBox` 或完整的 `fx fy cx cy`。仅提供完整内参且没有画布时，裁剪只检查近远面。
+`project` works independently in 2D SVG without reading or changing the current 3D camera. `view` is a plain object accepting three-component arrays for `eye`, `target` and `up` along with `near`, `far`, `mode`, `fx`, `fy`, `cx` and `cy`. See section 9.2 for meanings and defaults. Specify the viewport with a `viewBox` array or string, or omit it to use the root canvas. Outside a canvas, provide `viewBox` or all four `fx fy cx cy` fields. With only complete intrinsics and no canvas, clipping checks just the near and far planes.
 
 ```vela
 !vela 0.5;
@@ -1027,9 +1029,9 @@ svg "0 0 240 160" {
 }
 ```
 
-## 10 声音事件
+## 10 Sound events
 
-`!sound [track_id] duration wave [begin=time];` 在根 `svg` 内的二维内容中生成一段声音。两个位置参数时使用声轨 0，三个时首项为声轨编号（0 至 255 的整数）。可用 `const` 为编号命名。唯一的具名参数为 `begin`，也可用属性包传入。波形可直接写成函数，或通过[音频标准库](#105-音频标准库)合成。
+`!sound [track_id] duration wave [begin=time];` emits a sound in 2D content inside the root `svg`. Two positional arguments use track 0. With three, the first is an integer track ID from 0 to 255. Use `const` to name tracks. The only named argument is `begin`. An attribute spread can also supply it. Write a waveform function directly or compose one with the [audio library](#105-audio-library).
 
 ```vela
 !vela 0.5;
@@ -1043,36 +1045,36 @@ svg "0 0 40 40" {
 }
 ```
 
-### 10.1 开始时间与持续时间
+### 10.1 Start time and duration
 
-- `!sound [track_id] $ts $wave;` 在时长位置接受[第 2.5 节](#25-时间轴与函数采样)的时间标记数组。读取参数时固定首尾作为绝对起止时间，不继承时间轴的起点，也不能再指定 `begin`。中间标记不会分割声音或重置回调，可在波形函数中用 `ts[i]-ts[0]` 取得局部秒数。
-- 单独指定时长时，`duration` 是有限正时长，`begin` 是有限非负的绝对开始时间。数字以秒计，也可写 `.16s` 或 `160ms`。计算插入可返回数值或相同格式的字符串。
-- 使用单独时长且省略 `begin` 时沿用当前 `!timeline` 的开始时间，两者均省略时为 0。若时间轴的开始时间不是上述格式，须为声音显式指定 `begin`。事件上显式的值覆盖默认值。时间轴从 1 秒开始时，`begin=200ms` 仍从第 0.2 秒开始。内层时间轴独立设置。时间轴的 `dur` 不截短声音。
-- 声音所在的时间轴只允许省略 `repeatCount` 或设为 1，不接受 `repeatDur`、`end`。纯视觉时间轴仍可循环。重复声音用循环生成事件，整件作品可在播放器中循环。
-- 每次执行 `!sound` 产生一个事件，与同批次节点一起提交。`plane` 和带 `uv` 的 `mesh` 的二维子块可发声，三维几何块中不能直接发声。重复的视觉采样时刻、投影、裁剪、贴图三角形和 SVG `use` 都不会再次发声。
+- `!sound [track_id] $ts $wave;` accepts the time marker array from [section 2.5](#25-timelines-and-function-sampling) in the duration position. The first and last markers are captured as absolute start and end times when reading the arguments. This form ignores the timeline start and disallows `begin`. Intermediate markers neither split the sound nor reset the callback. Use `ts[i]-ts[0]` for local seconds in the waveform function.
+- With a separate duration, `duration` is finite and positive and `begin` is a finite nonnegative absolute start time. Numbers denote seconds. Values such as `.16s` and `160ms` also work. Interpolated expressions may return numbers or strings in the same format.
+- With a separate duration and no `begin`, the event inherits the current `!timeline` start, defaulting to 0 if both omit it. If the timeline start uses a different format, supply `begin` explicitly. An event's explicit value overrides the default. Even on a timeline starting at 1 second, `begin=200ms` starts at 0.2 seconds. Nested timelines set their own starts. Timeline `dur` does not truncate sound.
+- A timeline containing sound must omit `repeatCount` or set it to 1 and cannot specify `repeatDur` or `end`. Visual-only timelines may loop. Use loops to generate repeated sound events or loop the whole work in a player.
+- Each execution of `!sound` creates one event, committed with the same batch of nodes. A 2D child block in `plane` or `mesh` with `uv` may emit sound. A 3D geometry block cannot emit sound directly. Repeated visual sample times, projection, clipping, texture triangles and SVG `use` never retrigger a sound.
 
-### 10.2 波形采样
+### 10.2 Waveform sampling
 
-令 `Fs=sampleRate`，`Q(x)=floor(x×Fs+0.5)`，时间以秒计。事件占用全局帧区间 `[K,K+N)`，长度 `N` 至少为 1。
+Let `Fs=sampleRate` and `Q(x)=floor(x×Fs+0.5)` with time in seconds. An event occupies the global frame interval `[K,K+N)` with length `N` of at least 1.
 
-- 单独指定时长时，`K=Q(begin)`，`N=Q(duration)`。开始时间和长度独立取整，相邻事件可能重叠或相隔一帧。
-- 使用时间标记时，`K=Q(ts[0])`，`N=Q(ts.at(-1))-K`。相邻事件共用同一个端点时恰好衔接。
+- For an explicit duration, `K=Q(begin)` and `N=Q(duration)`. Independent rounding of the start and length can cause a one-frame overlap or gap between adjacent events.
+- For time markers, `K=Q(ts[0])` and `N=Q(ts.at(-1))-K`. Adjacent events sharing an endpoint meet exactly.
 
-字段从左到右求值。声明处按 `n=0…N−1` 的顺序调用 `wave(s,n)`，`s=n/Fs` 是片段内的局部秒数。返回有限数或 `[左,右]` 两个有限数，整个事件须保持同一形式。每帧立即复制为有限 float32 值。视觉回调的 `t` 是归一化时间，声音与画面可[共用一张节拍表](../examples/beats.vela)，把 `t` 乘以动画秒数即可得到相应偏移量。
+Fields evaluate from left to right. At the declaration, `wave(s,n)` runs for `n=0…N−1` in order, where `s=n/Fs` is local time in seconds. Return a finite number or a pair of finite numbers `[left,right]`. Keep the same form throughout the event. Each frame is immediately copied as finite float32 values. Visual callbacks use normalized time `t`. Sound and visuals can [share a beat table](../examples/beats.vela) by multiplying `t` by the animation duration in seconds to obtain a time offset.
 
-波形函数遵循现有闭包与副作用规则。更改采样率会改变调用次数，写入外层变量或使用 `Math.random()` 可能影响后面的画面。需要可重复的噪声时可从 `std:audio` 导入 `noise`。
+Waveform functions follow the usual closure and side effect rules. Changing the sample rate changes the call count. Writes to enclosing variables or calls to `Math.random()` may affect subsequent graphics. Import `noise` from `std:audio` for reproducible noise.
 
-仅编译画面时，编译器仍按顺序求值并检查声音声明的参数。能够确定采样不会影响后续求值时，跳过波形回调及其采样预算。有可观察的副作用或无法判定时仍按顺序采样。画面编译不混音。完整媒体编译、`check` 和 `steps` 执行所有声音事件并检查采样结果及混音。
+Visual-only compilation still evaluates and checks sound declaration arguments in order. When the compiler can prove that sampling cannot affect later evaluation, it skips waveform callbacks and their sampling budget. With observable or uncertain side effects, sampling runs in order. Visual-only compilation omits mixing. Full media compilation, `check` and `steps` execute all sound events and check the samples and mix.
 
-### 10.3 混音
+### 10.3 Mixing
 
-所有声轨共享时间轴，默认混合全部事件。选轨只影响参与混音的事件，保留所有事件的求值、采样和原始顺序。各轨长度统一到全部声音事件中的最晚结束帧，未使用的声轨为静音。峰值检查只针对选中的混音。
+All tracks share a timeline. By default, all events enter the mix. Track selection changes only which events are mixed, preserving evaluation, sampling and original order for every event. All tracks extend to the latest end frame across all events. Unused tracks are silent. Peak checks apply only to the selected mix.
 
-音轨第 0 帧对应 SVG 的 0 秒，空白区间填静音。单个数值等量送入左右声道。按事件提交顺序用 binary64 逐声道累加，单个声源可以超出 `[-1,1]`。转为最终 float32 前检查混音峰值，默认超出 `[-1,1]` 报 `E_AUDIO_CLIP`，选择 `clip=hard` 时截到边界并统计受影响的帧。WAV 导出将每个样本 `x` 量化为 `floor(x×32768+0.5)`，限制在 `[-32768,32767]`。
+Audio frame 0 coincides with SVG time 0. Gaps are silent. A scalar feeds both channels equally. Each channel accumulates in binary64 in event submission order. Individual sources may exceed `[-1,1]`. The mix peak is checked before final float32 conversion. Out-of-range values raise `E_AUDIO_CLIP` by default. With `clip=hard`, values clamp to the bounds and affected frames are counted. WAV export quantizes each sample `x` to `floor(x×32768+0.5)` and clamps it to `[-32768,32767]`.
 
-### 10.4 MDCT 波形
+### 10.4 MDCT waveforms
 
-从 `std:audio` 导入的 `mdct(data)` 在调用时校验并固定频谱数据，返回可复用的单声道波形函数。此后修改输入数组不影响返回值。首次读取有效范围内的波形时执行逆变换并缓存结果，画面中的直接调用也可读取波形。声轨、开始时间和持续时间由 `!sound` 指定。
+`mdct(data)` from `std:audio` validates and captures spectral data at call time and returns a reusable mono waveform function. Later input array mutations have no effect. The first in-range read performs the inverse transform and caches the result. Visual code can also read the waveform directly. `!sound` sets the track, start and duration.
 
 ```vela
 !vela 0.5;
@@ -1088,42 +1090,42 @@ const voice=mdct(voiceData);
 svg { !sound 1 288ms $voice begin=1s; }
 ```
 
-`data` 是数组 `[[rate,hop,quant],...groups]`。首项的三个数均为正整数，依次为源采样率（Hz）、相邻帧中心相隔的源样本数和量化系数的绝对值上限。下文的帧均指频谱帧，编号从 0 开始。记 `H=hop`，第 `m` 帧的中心在事件开始后 `m*H/rate` 秒，窗长为 `2*H` 个源样本。
+`data` is an array `[[rate,hop,quant],...groups]`. The first item holds three positive integers giving the source sample rate in Hz, the number of source samples between adjacent frame centers and the maximum absolute quantized coefficient. Frames below are spectral frames numbered from 0. With `H=hop`, frame `m` is centered `m*H/rate` seconds after the event starts. The window spans `2*H` source samples.
 
-| 数据 | 数组 | 含义 |
+| Item | Array | Meaning |
 | --- | --- | --- |
-| 组 | `[start,gainDb,frames,bands]` | 从事件内第 `start` 帧开始，共用基础增益 `gainDb`。组长由数据决定，末项 `bands` 可省略，默认为 `[]` |
-| 帧 | `[gainOffsetDb,...runs]` | `frames[i]` 对应第 `start+i` 帧。帧增益偏移只作用于本帧的主频谱。`[0]` 占一帧，主频谱全零 |
-| 连续频点 | `[k,...q]` | 从频点 `k` 起依次写入一个或多个有符号整数，每项在 `[-quant,quant]` 内。未写入的频点为 0 |
-| 噪声频带 | `[lo,hi,...points]` | 在频点区间 `[lo,hi)` 内给主频谱系数为 0 的频点填入噪声 |
-| 控制点 | `[i,db]` | 相对组起点的帧号和相对组基础增益的分贝值。每个频带至少一个控制点，帧号严格递增 |
+| Group | `[start,gainDb,frames,bands]` | Starts at frame `start` within the event and shares base gain `gainDb`. The data determines the group length. Optional `bands` defaults to `[]`. |
+| Frame | `[gainOffsetDb,...runs]` | `frames[i]` represents frame `start+i`. The gain offset applies only to this frame's main spectrum. `[0]` occupies one frame with a zero main spectrum. |
+| Run of bins | `[k,...q]` | Writes one or more signed integers in `[-quant,quant]` starting at bin `k`. Unwritten bins are zero. |
+| Noise band | `[lo,hi,...points]` | Fills bins in `[lo,hi)` with noise wherever the main spectral coefficient is zero. |
+| Control point | `[i,db]` | Frame index relative to the group start and decibels relative to the group's base gain. Each band needs at least one point, with strictly increasing frame indices. |
 
-例中每帧间隔 32 ms。`[27,9,-9]` 分别将频点 27 和 28 设为 9 和 −9。两组复用相同的三帧，第二组晚 160 ms，主频谱低 6 dB，省略噪声频带。
+In the example, frames are 32 ms apart. `[27,9,-9]` sets bins 27 and 28 to 9 and −9 respectively. Both groups reuse the same three frames. The second starts 160 ms later, attenuates the main spectrum by 6 dB and omits noise bands.
 
-`groups`、`frames`、`bands` 依次为组、帧和噪声频带的列表，均可为空。帧号和频点下标为非负整数。每帧有 `H` 个频点，同帧的连续频点段不得越界或重叠。频带满足 `0≤lo<hi≤H`，同组的噪声频带互不重叠。
+`groups`, `frames` and `bands` are lists of groups, frames and noise bands respectively. Each can be empty. Frame and bin indices are nonnegative integers. Each frame has `H` bins. Runs within one frame must stay in bounds and cannot overlap. Bands satisfy `0≤lo<hi≤H` and cannot overlap within a group.
 
-所有分贝值、组增益与偏移相加后的分贝值、换算后的增益及同帧同频点的合计系数均须有限。整数的绝对值不得超过 9007199254740991，包括绝对帧号 `start+i` 和噪声序号 `m*H+k`。结构、类型或范围不合法时报 `E_TYPE`。窗长受数组长度预算限制。
+All decibel values, sums of group gain and offsets in decibels, converted gains and accumulated coefficients for any frame and bin must be finite. Integer magnitudes cannot exceed 9007199254740991, including absolute frame indices `start+i` and noise indices `m*H+k`. Invalid structure, type or range raises `E_TYPE`. The array length budget limits window length.
 
-**系数**　频点 `k` 的中心频率为 `(k+0.5)*rate/(2*H)` Hz。令 `G(d)=10**(d/20)`。量化值 `q` 对应的主频谱系数为
+**Coefficients** Bin `k` has center frequency `(k+0.5)*rate/(2*H)` Hz. Let `G(d)=10**(d/20)`. A quantized value `q` gives the following main spectral coefficient.
 
 ```text
 G(gainDb + gainOffsetDb) × q × |q| / quant²
 ```
 
-**噪声**　频带在首尾控制点之间按帧号对分贝值线性插值，区间外不填充。频带可以延伸到 `frames` 末尾之后，缺少的帧按 `[0]` 处理。设插值结果为 `d`，对该频带内待填充的各频点取 `noise(m*H+k,42)`，将这组数等比缩放到平方和的平方根等于 `G(gainDb+d)`。全零时保持为零。
+**Noise** Each band interpolates decibels linearly by frame index between the first and last control points, with no fill outside that interval. A band may extend past the end of `frames`. Missing frames act as `[0]`. Let `d` be the interpolated value. For each bin to fill in the band, take `noise(m*H+k,42)`. Scale the resulting values uniformly so their Euclidean norm equals `G(gainDb+d)`. An all-zero set stays zero.
 
-**合成**　各组独立计算主频谱和噪声。先按绝对帧号 `m` 和频点 `k` 合计各组系数，得到 `a[m,k]`，再对该帧做逆变换。将下式的值加到源样本 `(m−1)H+r`，其中 `0≤r<2H`，舍去负下标。组边界不截断窗口。
+**Synthesis** Compute the main spectrum and noise independently for each group. Sum all groups' coefficients by absolute frame `m` and bin `k` to obtain `a[m,k]`, then perform an inverse transform for that frame. Add the following value to source sample `(m−1)H+r` for `0≤r<2H`, discarding negative indices. Windows extend across group boundaries.
 
 ```text
 w(r) = sin(π(r+0.5)/(2H))
 x(r) = w(r) × Σₖ a[m,k] cos(π(r+0.5+H/2)(k+0.5)/H)
 ```
 
-返回的函数只读取第一个参数 `s`，即有限的局部秒数。负时间返回 0。其余时间对应源样本位置 `s*rate`，非整数位置在相邻样本间线性插值，没有贡献的样本取 0。`!sound` 仍按 `sampleRate` 取样，超出事件时长的部分舍去。
+The returned function reads only its first argument `s`, a finite local time in seconds. Negative times return 0. Other times map to source position `s*rate`. Fractional positions interpolate linearly between adjacent samples. Samples with no contribution are zero. `!sound` still samples at `sampleRate` and discards everything beyond the event duration.
 
-### 10.5 音频标准库
+### 10.5 Audio library
 
-通过[具名导入](#111-导入和导出)使用 `std:audio`。例如，下面的三个圆按顺序放大并发声。横坐标决定左右声像，音符的时间标记同时控制半径变化和声音起止。
+Use [named imports](#111-imports-and-exports) from `std:audio`. The three circles below expand and sound in sequence. Horizontal position controls stereo panning. Each note's time markers control both the radius change and the sound's start and end.
 
 ```vela
 !vela 0.5;
@@ -1142,53 +1144,53 @@ svg "0 0 160 40" {
 }
 ```
 
-表中 `w` 表示[波形函数](#102-波形采样)，可以是手写回调或库函数生成的波形。除 `noise` 和单位换算外，下列函数均返回波形函数。构造波形时固定参数和输入数据，手写回调在采样时求值。所有时间参数用秒，频率用 Hz，数值须有限。等号后为参数默认值。
+In the tables, `w` denotes a [waveform function](#102-waveform-sampling), either a handwritten callback or a library waveform. Apart from `noise` and unit conversions, all functions below return waveform functions. Construction captures parameters and input data. Handwritten callbacks evaluate during sampling. All time parameters use seconds and frequencies use Hz. Numbers must be finite. Equals signs indicate default values.
 
-**动态参数**　振荡器频率 `freq`、占空比 `duty`、增益 `value`、声像 `p`、滤波器频率 `f` 和品质因数 `q` 均可传数值或单声道函数 `(s,n)=>数值`，构造时检查常量，采样时逐帧检查回调结果。例如 `sine(s=>440+8*Math.sin(32*s))` 产生颤音，`lowpass(saw(110),envelope([[0,3000],[.2,500]]))` 在 0.2 秒内逐渐滤去高频。
+**Dynamic parameters** Oscillator frequency `freq`, duty cycle `duty`, gain `value`, pan `p`, filter frequency `f` and quality factor `q` accept either numbers or mono functions `(s,n)=>number`. Constants are checked at construction and callback results at each frame. For example, `sine(s=>440+8*Math.sin(32*s))` produces vibrato. `lowpass(saw(110),envelope([[0,3000],[.2,500]]))` progressively filters out high frequencies over 0.2 seconds.
 
-**状态与声道**　每个 `!sound` 事件从头运行标准库的振荡器、滤波器和延迟线。在同一组合中多次引用同一个标准库波形，例如 `stereo(w,w)`，每帧只计算一次该波形。手写回调保留原有闭包和副作用语义。把同一个手写回调分别用作两个输入时，每帧调用两次。除特别说明外，处理器保留输入声道数。淡出、延迟和混响都不会延长事件，保留尾音时须给 `!sound` 留出相应时长。
+**State and channels** Each `!sound` event starts the library oscillators, filters and delay lines from their initial state. Repeated references to one library waveform within a composition, as in `stereo(w,w)`, evaluate that waveform once per frame. Handwritten callbacks retain their normal closure and side effect semantics. Using the same handwritten callback as two inputs calls it twice per frame. Processors preserve the input channel count unless specified otherwise. Fades, delay and reverb never extend an event. Allow enough duration in `!sound` to retain the tail.
 
-**直接取样**　固定频率的振荡器、`envelope`、`sample` 等可按局部秒数直接取值，例如 `sine(1)(.25)` 返回 1。动态频率的振荡器、粉红噪声、滤波器、延迟、混响和压缩器，以及包含这些处理步骤的波形都依赖先前样本。直接调用时须从 `n=0` 开始按顺序传入 `s=n/sampleRate`，可省略第二个参数 `n`。再次从 0 开始可重新采样。事件内外直接取样的状态相互独立。
+**Direct sampling** Fixed-frequency oscillators, `envelope`, `sample` and similar sources accept direct reads at local times. For example, `sine(1)(.25)` returns 1. Dynamic-frequency oscillators, pink noise, filters, delays, reverb, compressors and waveforms containing these processors depend on earlier samples. For direct calls, start at `n=0` and pass `s=n/sampleRate` in order. The second argument `n` is optional. Starting again at 0 restarts sampling. Direct reads inside and outside events keep separate state.
 
-#### 信号源与单位
+#### Sources and units
 
-| 函数 | 结果 |
+| Function | Result |
 | --- | --- |
-| `sine(freq)`、`saw(freq)`、`square(freq,duty=.5)`、`triangle(freq)` | 单声道正弦波、锯齿波、脉冲波、三角波。相位以周为单位，从 0 开始。固定频率时相位为 `s*freq`，频率由函数给出时每帧累加 `freq/sampleRate`。`0≤freq≤sampleRate/2`，`0<duty<1`。锯齿波和脉冲波用 PolyBLEP 平滑跳变，三角波用 PolyBLAMP 平滑折角 |
-| `noise(n,seed=0)` | 返回单个确定性噪声值，范围为 [−1,1)。`n` 和 `seed` 为 0 至 9007199254740991 的整数。取该种子对应的 SplitMix64 序列第 `n+1` 个值，乘 2 再减 1。独立于 `Math.random()` 和 `!seed` |
-| `white(seed=0)`、`pink(seed=0)` | 单声道白噪声、粉红噪声，种子范围同 `noise`。白噪声第 `n` 个样本等于 `noise(n,seed)`，粉红噪声叠加以不同速率更新的噪声 |
-| `sample(data,rate=sampleRate)` | 复制非空 PCM 数组，元素全为数值或全为 `[左,右]`。`rate` 为正安全整数。采样率相同时逐帧读取原值，其余情况在位置 `s*rate` 处对相邻样本做线性插值，越界样本取 0 |
-| `mdct(data)` | 解码分组频谱，见[第 10.4 节](#104-mdct-波形) |
-| `hz(midi)`、`amp(db)`、`db(amp)` | 返回数值。`hz` 按十二平均律计算 `440*2**((midi-69)/12)`。`amp` 将分贝转为振幅倍率 `10**(db/20)`，`db` 对正振幅倍率做逆换算 |
+| `sine(freq)`, `saw(freq)`, `square(freq,duty=.5)`, `triangle(freq)` | Mono sine, sawtooth, pulse and triangle waves. Phase starts at 0 cycles. At fixed frequency it equals `s*freq`. A frequency function advances it by `freq/sampleRate` each frame. Require `0≤freq≤sampleRate/2` and `0<duty<1`. PolyBLEP smooths sawtooth and pulse discontinuities. PolyBLAMP smooths triangle corners. |
+| `noise(n,seed=0)` | One deterministic noise value in [−1,1). `n` and `seed` are integers from 0 to 9007199254740991. Take value `n+1` of the seeded SplitMix64 sequence, multiply by 2 and subtract 1. Independent of `Math.random()` and `!seed`. |
+| `white(seed=0)`, `pink(seed=0)` | Mono white or pink noise with the same seed range as `noise`. White sample `n` equals `noise(n,seed)`. Pink noise sums noise sources updated at different rates. |
+| `sample(data,rate=sampleRate)` | Copies a nonempty PCM array of all numbers or all `[left,right]` pairs. `rate` is a positive safe integer. Equal rates read original frames directly. Otherwise the function linearly interpolates adjacent samples at `s*rate`, with out-of-range samples set to 0. |
+| `mdct(data)` | Decodes grouped spectra. See [section 10.4](#104-mdct-waveforms). |
+| `hz(midi)`, `amp(db)`, `db(amp)` | Numeric conversions. `hz` uses equal temperament, `440*2**((midi-69)/12)`. `amp` converts decibels to a linear amplitude ratio with `10**(db/20)`. `db` inverts this for positive ratios. |
 
-#### 包络与组合
+#### Envelopes and composition
 
-| 函数 | 结果 |
+| Function | Result |
 | --- | --- |
-| `fade(w,d,a=.005,r=.02)` | 在时长 `d>0` 内线性淡入 `a` 秒、淡出 `r` 秒。两段重叠时取较小增益。两者均非负，0 表示跳过该段，区间外静音 |
-| `adsr(d,a,decay,sustain,r)` | 单声道线性包络，可作 `gain` 的第二个参数。用 `a` 秒从 0 上升到 1，用 `decay` 秒降到 `sustain` 并保持，最后 `r` 秒降到 0。总时长 `d>0`，三个分段时长非负且总和不超过 `d`，保持电平在 [0,1]，区间外取 0 |
-| `envelope(points)` | 按非空的 `[[秒,值],...]` 控制点线性插值，返回单声道包络。构造时复制控制点。时间非负且严格递增，区间外保持最近端点值 |
-| `gain(w,value)` | 各声道乘以线性振幅倍率 `value` |
-| `mix(...waves)` | 将一个或多个波形按传入顺序逐声道相加，不做归一化。含双声道波形时，单声道值同时加到左右声道 |
-| `pan(w,p)` | 将单声道波形按等功率分配给左右声道，增益分别为 `sqrt((1-p)/2)` 和 `sqrt((1+p)/2)`。−1 为最左，0 为中央，1 为最右 |
-| `stereo(left,right)` | 两个单声道波形分别作为左右声道 |
+| `fade(w,d,a=.005,r=.02)` | Linear fade in over `a` seconds and fade out over `r` seconds within duration `d>0`. Overlap uses the smaller gain. Both fade times are nonnegative and 0 skips the respective fade. Silence outside the interval. |
+| `adsr(d,a,decay,sustain,r)` | Mono linear envelope suitable as the second argument of `gain`. Rises from 0 to 1 over `a` seconds, falls to `sustain` over `decay` seconds, holds and drops to 0 over the final `r` seconds. Duration `d>0`. The three stage durations are nonnegative and sum to at most `d`. Sustain lies in [0,1]. The envelope is zero outside the interval. |
+| `envelope(points)` | Mono envelope linearly interpolated from a nonempty list of `[[seconds,value],...]` points copied at construction. Times are nonnegative and strictly increasing. Holds the nearest endpoint outside the interval. |
+| `gain(w,value)` | Multiplies each channel by linear amplitude ratio `value`. |
+| `mix(...waves)` | Adds one or more waveforms per channel in argument order without normalization. If any waveform is stereo, mono values feed both channels. |
+| `pan(w,p)` | Distributes a mono waveform between channels with equal-power gains `sqrt((1-p)/2)` and `sqrt((1+p)/2)`. −1 is hard left, 0 center and 1 hard right. |
+| `stereo(left,right)` | Two mono waveforms as the left and right channels |
 
-#### 滤波与效果
+#### Filters and effects
 
-| 函数 | 处理方式 |
+| Function | Processing |
 | --- | --- |
-| `lowpass(w,f,q=.707)`、`highpass(w,f,q=.707)`、`bandpass(w,f,q=1)`、`notch(w,f,q=1)` | 低通、高通、带通、陷波。用二阶状态变量滤波器分别处理各声道。`0<f<sampleRate/2`，`0.001≤q≤1000` |
-| `delay(w,time,feedback=0,mix=.5)` | 延迟 `0<time≤10` 秒，就近取整到至少一个样本，反馈系数在 (−1,1)。`mix` 为 [0,1] 内的湿声占比，0 只输出原声，1 只输出延迟声 |
-| `reverb(w,decay=1.5,mix=.25)` | 四条并联反馈延迟线产生混响。衰减 60 dB 的时间满足 `0<decay≤60`，`mix` 同 `delay` |
-| `compress(w,threshold=-18,ratio=4,attack=.01,release=.1)` | 压缩超过阈值的振幅，双声道按较大峰值共用增益。阈值在 [−300,0] dB，压缩比至少为 1，响应和恢复时长均为正 |
-| `limit(w,ceiling=1)` | 将每个样本截到 `[-ceiling,ceiling]`，上限为正。最终混音仍按[第 10.3 节](#103-混音)检查峰值 |
-| `distort(w,drive=1)` | 对每个样本 `x` 计算 `tanh(drive*x)`，驱动倍率为正 |
+| `lowpass(w,f,q=.707)`, `highpass(w,f,q=.707)`, `bandpass(w,f,q=1)`, `notch(w,f,q=1)` | Low-pass, high-pass, band-pass and notch filters. A second-order state-variable filter processes each channel separately. Require `0<f<sampleRate/2` and `0.001≤q≤1000`. |
+| `delay(w,time,feedback=0,mix=.5)` | Delay of `0<time≤10` seconds rounded to the nearest sample, with at least one sample. Feedback lies in (−1,1). Wet fraction `mix` ranges from 0 for dry only to 1 for delayed only. |
+| `reverb(w,decay=1.5,mix=.25)` | Four parallel feedback delay lines generate reverb. The time for a 60 dB decay satisfies `0<decay≤60`. `mix` works as in `delay`. |
+| `compress(w,threshold=-18,ratio=4,attack=.01,release=.1)` | Compresses amplitudes above the threshold. Stereo channels share gain based on the larger peak. Threshold lies in [−300,0] dB, ratio is at least 1 and attack and release times are positive. |
+| `limit(w,ceiling=1)` | Clamps each sample to `[-ceiling,ceiling]` with a positive ceiling. The final mix still undergoes peak checks under [section 10.3](#103-mixing). |
+| `distort(w,drive=1)` | Applies `tanh(drive*x)` to each sample `x` with positive drive. |
 
-## 11 模块
+## 11 Modules
 
-每个文件可以从标准库或其他 `.vela` 文件静态导入具名绑定。入口文件负责输出文档，库文件通过声明提供可复用的计算、图形和声音。入口和各个库文件独立声明版本，版本号可以不同。
+Each file can statically import named bindings from the standard library or other `.vela` files. The entry file emits the document. Library files declare reusable computations, graphics and sounds. The entry and each library declare versions independently and can use different version numbers.
 
-### 11.1 导入和导出
+### 11.1 Imports and exports
 
 `lights.vela`
 
@@ -1216,24 +1218,24 @@ svg "0 0 100 40" {
 }
 ```
 
-- `import` 紧接版本声明，先于其他顶层语句。导入文件模块时，花括号内至少有一个名称。具名列表允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
-- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](#99-三维建模标准库)的 `box` 绑定为 `cuboid`。`import {sine} from "std:audio";` 导入[音频标准库](#105-音频标准库)的正弦振荡器。其他以 `std:` 开头的名称报错。两个标准模块均允许空列表，导入时不查找文件。
-- `from` 后的裸标识符指定同目录的模块。`from lights` 等价于 `from "./lights.vela"`。编译器按发起导入的文件所在目录解析，不读取同名变量，也不搜索其他目录。两种写法指向同一文件时只初始化一次。
-- 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
-- `export` 可修饰顶层 `const`、`function` 和 `macro`。多绑定或解构声明导出其中的全部名称。其余声明只在本文件内可见。导入名与顶层声明共享名称空间，不得重名。内层可以遮蔽导入名。
-- 导入名为只读绑定，所指的数组或对象仍遵循第 4 节的引用语义。默认导入、命名空间导入、转导出与动态导入均不在本版语法内。
+- `import` statements immediately follow the version declaration and precede other top-level statements. A file import needs at least one name in braces. Named lists allow a trailing comma. `as` gives a local alias. Without it, the exported name is used. Other statements can still use `as` and `from` as identifiers.
+- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](#99-3d-modeling-library) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](#105-audio-library). Other names starting with `std:` are errors. Both standard modules allow empty lists and use no file lookup.
+- A bare identifier after `from` names a module in the same directory. `from lights` means `from "./lights.vela"`. The compiler resolves it relative to the importing file without reading a variable of that name or searching other directories. Both forms share a single initialization when they resolve to the same file.
+- For imports across directories, filenames with hyphens or names matching reserved words, use quoted relative paths such as `from "../lib/lights.vela"` or `from "./night-sky.vela"`. A `modulePath` uses single or double quotes with no escapes, begins with `./` or `../`, ends with `.vela` and uses `/` as its directory separator. The host restricts access to the allowed project scope.
+- `export` can modify top-level `const`, `function` and `macro` declarations. Multiple bindings and destructuring declarations export all their names. Other declarations stay private to the file. Imported names share a namespace with top-level declarations and cannot collide. Inner scopes may shadow imports.
+- Imported bindings are read-only. Their arrays and objects retain the reference semantics of section 4. This syntax excludes default imports, namespace imports, re-exports and dynamic imports.
 
-### 11.2 初始化和调用
+### 11.2 Initialization and calls
 
-编译器先检查所有依赖的语法和导出名，再开始求值。入口或任一依赖导入 `std:3d` 时，链接阶段即加载 C++ 三维扩展。即便导入列表为空或没有调用导入的函数，扩展不可用时也会在导入处报 `E_BACKEND`。沿各文件中导入的书写顺序深度优先访问，先初始化依赖，最后执行入口。循环导入报错。同一模块在单次编译中只初始化一次，多条路径导入同一模块的绑定共享值。不同编译之间不共享模块状态。
+Before evaluation the compiler checks syntax and export names across all dependencies. If the entry or a dependency imports `std:3d`, linking loads the C++ 3D extension. An unavailable extension raises `E_BACKEND` at the import even with an empty list or no calls to the imported functions. The compiler visits imports depth first in each file's written order, initializes dependencies first and runs the entry last. Circular imports are errors. Each module initializes once per compilation. Bindings imported from the same module through multiple paths share their values. Separate compilations share no module state.
 
-库顶层只接受导入及 `const`、函数和宏声明。库的初始化器及其调用的函数不能执行 `!seed`、`Math.random()`、`getCTM()`、`getLocalMatrix()` 或 `camera.project()`。将这类计算放在入口执行期间调用的函数或宏中。从 `std:audio` 导入的 `noise(n,seed)` 和 `mdct(data)` 可用于初始化。
+A library allows only imports and declarations of `const`, functions and macros at the top level. Library initializers and the functions they call cannot execute `!seed`, `Math.random()`, `getCTM()`, `getLocalMatrix()` or `camera.project()`. Put these operations in functions or macros called during entry execution. Initializers can use `noise(n,seed)` and `mdct(data)` from `std:audio`.
 
-函数与宏捕获声明处的词法环境。例中 `lamp` 可以访问 `glow` 和 `radius`，即使入口没有导入它们。宏调用继承当前位置的时间轴、变换、三维空间和音轨上下文。直接把相互遮挡的几何宏放在同一个 `!space3d` 中。宏只在调用时产生节点或声音事件，每次调用独立展开。输出的 ID 和本地引用在整份 SVG 中统一解析，重复调用时可用参数区分 ID。
+Functions and macros capture the lexical environment of their declaration. In the example, `lamp` can access `glow` and `radius` even though the entry does not import them. Macro calls inherit the timeline, transforms, 3D space and audio track context at the call site. Place geometry macros that occlude one another directly in the same `!space3d`. Macros emit nodes or sound events only when called. Each call expands independently. IDs and local references resolve across the entire SVG. Use parameters to give repeated calls distinct IDs.
 
-## 附录 文法摘要
+## Appendix Grammar summary
 
-方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。`space`、`setting` 和空间图元遵守第 9 节的位置限制。
+Square brackets mark optional items, braces mark repetition and double quotes mark terminals. See section 4 for `expr` operators and precedence. A `computationBlock` contains only computation statements. Nested branches and loops inherit this restriction. The patterns below apply to declarations and parameters. Destructuring assignment can also replace binding targets with writable properties or indexed elements. Parameters, destructuring patterns and jumps must meet the contextual rules in sections 5 and 6. Section 9 restricts where `space`, `setting` and spatial primitives can appear.
 
 ```ebnf
 file       = "!vela" version ";"

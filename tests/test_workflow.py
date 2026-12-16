@@ -41,23 +41,35 @@ def documented_programs(text):
 
 class ConversionTests(unittest.TestCase):
     def test_documented_examples(self):
-        for name in ("README.md", "docs/model-guide.md", "docs/spec.md", "docs/usage.md"):
-            text = (ROOT / name).read_text(encoding="utf-8")
-            samples = documented_programs(text)
+        seen = set()
+        for name in (
+            "README.md", "README_CN.md",
+            "docs/model-guide.md",
+            "docs/spec.md", "docs/spec_CN.md",
+            "docs/usage.md", "docs/usage_CN.md",
+        ):
+            samples = documented_programs((ROOT / name).read_text(encoding="utf-8"))
             self.assertTrue(samples, name)
             for index, (source, modules) in enumerate(samples):
-                with self.subTest(document=name, example=index + 1), compiling_sample(self, source):
-                    svg = compile_svg(source, modules=modules, strict_refs=True, seed=42)
-                    for compact in (False, True):
-                        formatted = format_source(source, compact=compact)
-                        formatted_modules = modules and {
-                            path: format_source(code, compact=compact) for path, code in modules.items()
-                        }
-                        self.assertEqual(
-                            compile_svg(formatted, modules=formatted_modules, strict_refs=True, seed=42),
-                            svg,
-                        )
-                    self.assertEqual(ElementTree.fromstring(svg).tag, f"{{{SVG}}}svg")
+                key = source, tuple((modules or {}).items())
+                if key in seen:
+                    continue
+                seen.add(key)
+                self.check_documented_program(name, index, source, modules)
+
+    def check_documented_program(self, name, index, source, modules):
+        with self.subTest(document=name, example=index + 1), compiling_sample(self, source):
+            svg = compile_svg(source, modules=modules, strict_refs=True, seed=42)
+            for compact in (False, True):
+                formatted = format_source(source, compact=compact)
+                formatted_modules = modules and {
+                    path: format_source(code, compact=compact) for path, code in modules.items()
+                }
+                self.assertEqual(
+                    compile_svg(formatted, modules=formatted_modules, strict_refs=True, seed=42),
+                    svg,
+                )
+            self.assertEqual(ElementTree.fromstring(svg).tag, f"{{{SVG}}}svg")
 
     def test_vela_skill(self):
         skill = ROOT / "skills" / "vela"
@@ -175,11 +187,16 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(projection_options({"case_id": name, **options}), options)
 
     def test_example_index_and_gallery(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for name, heading in (("README.md", "Examples and documentation"),
+                              ("README_CN.md", "示例与文档")):
+            with self.subTest(document=name):
+                self.check_example_index((ROOT / name).read_text(encoding="utf-8"), heading)
+
+    def check_example_index(self, readme, heading):
         files = {p.name for p in EXAMPLES.glob("*") if p.suffix in (".vela", ".svg")}
-        index = readme.split("## 示例与文档", 1)[1]
+        index = readme.split("## " + heading, 1)[1]
         self.assertCountEqual(re.findall(r"\(examples/([\w-]+\.(?:vela|svg))\)", index), files)
-        gallery = readme.split("## 实际效果", 1)[1].split("</table>", 1)[0]
+        gallery = readme.split("<table>", 1)[1].split("</table>", 1)[0]
         rows = re.findall("<tr>(.*?)</tr>", gallery, re.DOTALL)
         self.assertTrue(rows)
         for row in rows:
