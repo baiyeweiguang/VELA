@@ -1,5 +1,6 @@
 """Public std:audio contracts, reference samples and optimized graph execution."""
 
+import gc
 import importlib.util
 import math
 import struct
@@ -305,6 +306,46 @@ class StandardAudioTests(unittest.TestCase):
         with self.assertRaises(VelaError) as caught:
             compile_svg(scene("const f=lowpass(white(),800); f(0); f(3/sampleRate);"))
         self.assertEqual(caught.exception.code, "E_TYPE")
+
+    def test_recursive_direct_reads_preserve_outer_inputs(self):
+        pcm = self.render("""
+            const w=mix(sample([.125,.125,.25,.5]),
+                        (s,n)=>n ? w((n-1)/sampleRate) : 0);
+            !sound $(4/sampleRate) $(s=>w(s));
+        """)
+        self.assertEqual(pcm, [(x, x) for x in (.125, .25, .5, 1)])
+
+    def test_nested_restart_does_not_replace_outer_delay(self):
+        pcm = self.render("""
+            const echo=delay((s,n)=>n===1 ? .5+echo(0) : .25,1/sampleRate,0,1);
+            !sound $(3/sampleRate) $(s=>echo(s));
+        """)
+        self.assertEqual(pcm, [(0, 0), (.25, .25), (.5, .5)])
+
+    def test_temporary_callback_waves_release_their_readers(self):
+        src = scene("""
+            function probe(i){ const w=delay(s=>i,.1); return w(0); }
+            const live=delay(s=>.25,1/sampleRate,0,1);
+            live(0);
+            for(let i=0;i<12;i++){ probe(i); }
+            circle $(live(1/sampleRate)) 0 1;
+        """)
+        for backend in BACKENDS:
+            with self.subTest(backend=backend):
+                vm = Compiler(src, backend=backend)
+                self.assertIn(b'cx="0.25"', vm.compile())
+                # The VM stays alive. Its weak cache must not keep a callback's
+                # local environment, wave and delay buffers alive through a cycle.
+                gc.collect()
+                self.assertEqual(len(vm.audio_readers), 0)
+
+    def test_direct_read_error_uses_current_call_site(self):
+        src = scene("const w=sine(s=>s===0?440:-1);\nw(0);\nw(1/sampleRate);\n")
+        for backend in BACKENDS:
+            with self.assertRaises(VelaError) as caught:
+                compile_svg(src, backend=backend)
+            self.assertEqual(caught.exception.code, "E_AUDIO_SAMPLE")
+            self.assertEqual(caught.exception.diagnostic(src)["snippet"], "w(1/sampleRate);")
 
     def test_mdct_as_signal_source(self):
         pcm = self.render("""

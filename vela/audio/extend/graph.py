@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 from array import array
+from collections.abc import Callable
+from dataclasses import dataclass
+from weakref import ref
 
 from ...common.errors import VelaError
 from ...vm.runtime import Closure
@@ -56,12 +59,16 @@ def _lower(vm, wave, rate, at):
     return nodes, cost
 
 
-def _callback(vm, fn, at):
+def _callback(vm, target):
     stereo = None
-    numeric = vm.numeric_call if isinstance(fn, Closure) else None
+    numeric = vm.numeric_call if isinstance(target, Closure) else None
+    # The wave owns its callbacks. Keeping a closure here would let a cached
+    # reader reach its own weak key through the closure's environment.
+    callback = ref(target)
 
-    def call(s, n, _):
+    def call(s, n, at):
         nonlocal stereo
+        fn = callback()
         args = [s, float(n)]
         # Other inputs can mutate captured cells between samples. Use the
         # guarded per-call optimizer here, never a closed batch plan.
@@ -77,12 +84,12 @@ def _callback(vm, fn, at):
     return call
 
 
-def _bind(vm, nodes, rate, at):
+def _bind(vm, nodes, rate):
     """Build the interruptible reference loop, also used for mixed VELA graphs."""
     steps = []
     for op, args, data in nodes:
         if op == "call":
-            kernel = _callback(vm, data, at)
+            kernel = _callback(vm, data)
             checks = ()
         else:
             kernel = make_kernel(op, args, data, rate)
@@ -91,9 +98,8 @@ def _bind(vm, nodes, rate, at):
                       if isinstance(arg, int) and (k == "mono" or k in PARAMS)]
         steps.append((op, kernel, list(args), checks,
                       [(i, a) for i, a in enumerate(args) if isinstance(a, int)]))
-    slots = [None] * len(steps)
 
-    def tick(s, n):
+    def tick(s, n, at, slots):
         for index, (op, kernel, values, checks, refs) in enumerate(steps):
             for i, slot in refs:
                 values[i] = slots[slot]
@@ -102,7 +108,7 @@ def _bind(vm, nodes, rate, at):
                 if not (finite(x) if kind == "mono" else valid(kind, x, rate)):
                     raise VelaError(at, f"{op} 输入 {kind} 无效，需要有效的单声道数值", "E_AUDIO_SAMPLE")
             try:
-                x = kernel(s, n, values)
+                x = kernel(s, n, at) if op == "call" else kernel(s, n, values)
             except VelaError:
                 raise
             except (ValueError, ArithmeticError) as exc:
@@ -162,14 +168,15 @@ def render(vm, wave, frames, rate, at):
         elif frames > 1:
             expressions = _expressions(vm, nodes)
 
-    tick = _bind(vm, nodes, rate, at)
+    tick = _bind(vm, nodes, rate)
+    slots = [None] * len(nodes)
     pcm = array("f")
     before = vm.steps, vm.allocated
     for n in range(frames):
         try:
             if vm.cancel is not None and not n % 256:
                 vm.charge(at, 0)
-            x = tick(n / rate, n)
+            x = tick(n / rate, n, at, slots)
             if isinstance(x, tuple):
                 append_sample(pcm, x[0], at, 0)
                 append_sample(pcm, x[1], at, 1)
@@ -191,6 +198,15 @@ def render(vm, wave, frames, rate, at):
     return len(pcm) // frames, pcm
 
 
+@dataclass(slots=True)
+class _Reader:
+    tick: Callable
+    cost: int
+    slots: list
+    next_n: int = 0
+    active: bool = False
+
+
 def read(vm, wave, args, at):
     """Direct wave(s[,n]) expressions. Stateful DSP needs contiguous samples."""
     if not 1 <= len(args) <= 2 or not finite(args[0]):
@@ -202,19 +218,31 @@ def read(vm, wave, args, at):
         n = int(args[1])
     else:
         n = math.floor(s * rate + .5) if abs(s) < 2**53 / rate else 2**53
-    cursor = vm.audio_readers.get(wave)
+    reader = vm.audio_readers.get(wave)
     if wave.sequential:
-        if not 0 <= n < 2**53 or s != n / rate or n and (not cursor or n != cursor[0]):
+        if (not 0 <= n < 2**53 or s != n / rate
+                or n and (reader is None or reader.active or n != reader.next_n)):
             raise VelaError(at, "有状态波形须从 0 按采样率连续读取", "E_TYPE")
-        if not n:
-            cursor = None
-    if cursor is None:
+    if reader is None or (wave.sequential and not n):
         nodes, cost = _lower(vm, wave, rate, at)
-        cursor = [0, _bind(vm, nodes, rate, at), cost]
-        vm.audio_readers[wave] = cursor
-    vm.charge(at, cursor[2])
-    value = cursor[1](s, n)
-    cursor[0] = n + 1
+        fresh = _Reader(_bind(vm, nodes, rate), cost, [None] * len(nodes))
+        # Restarting at zero inside a callback must not reset the outer DSP.
+        if reader is None or not reader.active:
+            vm.audio_readers[wave] = fresh
+        reader = fresh
+    if reader.active:
+        # Stateless kernels can be reused, but the outer call still needs
+        # the node outputs it computed before entering this callback.
+        vm.charge(at, reader.cost, 64 + 8 * len(reader.slots))
+        value = reader.tick(s, n, at, [None] * len(reader.slots))
+    else:
+        vm.charge(at, reader.cost)
+        reader.active = True
+        try:
+            value = reader.tick(s, n, at, reader.slots)
+            reader.next_n = n + 1
+        finally:
+            reader.active = False
     if isinstance(value, tuple):
         vm.capacity(2, at, 2)
         return list(value)

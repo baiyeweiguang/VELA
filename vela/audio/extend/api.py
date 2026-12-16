@@ -11,7 +11,7 @@ from ...vm.values import UNDEFINED
 from .dsp import noise
 
 # Bump when an operation changes its result or logical budget.
-REVISION = 1
+REVISION = 2
 OSCILLATORS = {"sine", "saw", "square", "triangle"}
 FILTERS = {"lowpass", "highpass", "bandpass", "notch"}
 # Argument kinds are shared by constructor and sample-time validation. Trailing
