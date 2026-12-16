@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError
 from vela.incremental import IncrementalCompiler
-from vela.std3d import EXPORTS
+from vela.space3d.extend.api import EXPORTS
 
 from .test_motion import BACKENDS
 from .test_native3d import NATIVE

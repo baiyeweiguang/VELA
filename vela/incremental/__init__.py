@@ -7,8 +7,8 @@ from contextlib import contextmanager
 from dataclasses import astuple
 
 from ..compiler import Compiler
-from ..parser import binding_names, run_blocks
-from ..runtime import Closure
+from ..syntax.parser import binding_names, run_blocks
+from ..vm.runtime import Closure
 from . import tree
 from .inputs import DECLINE, Syntax, binding, detached
 from .query import Meter, Query

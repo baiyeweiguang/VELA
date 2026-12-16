@@ -21,12 +21,12 @@ from . import (
     optimize,
     serialize,
 )
-from .audio import TRACK_COUNT
+from .audio.core.pcm import TRACK_COUNT
 from .compiler import VERSION
-from .media import compiled_media
+from .media.compile import compiled_media
 from .modules import FileModules
-from .native3d import BACKENDS
-from .runtime import BUDGET_M, budget_text, validate_seed
+from .space3d.backend import BACKENDS
+from .vm.runtime import BUDGET_M, budget_text, validate_seed
 
 
 def parse_seed(text):
@@ -333,11 +333,11 @@ def build(args, text, filename):
     for warning in vm.warnings:
         report(warning, text, filename, "warning", args.json_errors)
     if args.command in ("export", "build"):
-        from .export import export_files
+        from .media.export import export_files
 
         media = compiled_media(vm, output)
         if args.manifest:
-            from .bench import provenance
+            from .tools.bench import provenance
 
             media.manifest.update({**provenance(), **media.manifest, "source": filename})
         store = getattr(vm, "store", None)
@@ -409,7 +409,7 @@ def build(args, text, filename):
                 print("  Chromium " + message, file=sys.stderr)
         atomic(args.output, image)
     if args.manifest:
-        from .bench import provenance
+        from .tools.bench import provenance
 
         manifest = {**provenance(), **vm.manifest(output)}
         manifest["source"] = filename
@@ -428,7 +428,7 @@ def main(argv=None):
             clean()
             return 0
         if args.command == "bench":
-            from .bench import run
+            from .tools.bench import run
 
             return run(args)
         if args.input != "-":

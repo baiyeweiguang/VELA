@@ -10,8 +10,9 @@ from collections import defaultdict
 from io import BytesIO
 from urllib.parse import unquote
 
-from .model import SVG, Element, VelaError
-from .references import References
+from .common.errors import VelaError
+from .svg.model import SVG, Element
+from .svg.references import References
 
 URL = "https://vela.invalid/frame.svg"
 CSP = (

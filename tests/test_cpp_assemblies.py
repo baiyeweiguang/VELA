@@ -4,12 +4,12 @@ import importlib.util
 import unittest
 from unittest.mock import patch
 
-from vela.assemblies import Island, assemblies, separate_islands
-from vela.geometry import IDENTITY
-from vela.model import VelaError
-from vela.native3d import Backend3D
-from vela.runtime import Limits, Runtime
-from vela.space import Scene, Shape
+from vela.common.errors import VelaError
+from vela.space3d.backend import Backend3D
+from vela.space3d.core.assemblies import Island, assemblies, separate_islands
+from vela.space3d.core.geometry import IDENTITY
+from vela.space3d.core.scene import Scene, Shape
+from vela.vm.runtime import Limits, Runtime
 
 
 def segment(at, x, y, end, *, width="1", **kwargs):
@@ -49,8 +49,8 @@ class NativeAssemblies(unittest.TestCase):
 
         expected = run("python")
         with (
-            patch("vela.assemblies.Components", side_effect=AssertionError("Python links")),
-            patch("vela.matrix.Matrix.inverse", side_effect=AssertionError("Python inverse")),
+            patch("vela.space3d.core.assemblies.Components", side_effect=AssertionError("Python links")),
+            patch("vela.svg.matrix.Matrix.inverse", side_effect=AssertionError("Python inverse")),
         ):
             self.assertEqual(run("cpp"), expected)
         return expected[0]

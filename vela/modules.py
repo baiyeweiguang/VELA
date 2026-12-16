@@ -8,11 +8,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .lexer import Token
-from .model import VelaError
-from .parser import Block, Expr, Import, Parser, run_blocks
-from .sources import Source
-from .stdlib import Native
+from .common.errors import VelaError
+from .common.sources import Source
+from .syntax.lexer import Token
+from .syntax.parser import Block, Expr, Import, Parser, run_blocks
+from .vm.builtins import Native
 
 DECLARATIONS = {"function", "macro", "const"}
 
@@ -205,11 +205,14 @@ class Project:
                 # Built-ins are immutable bindings, never files, source units
                 # or extra levels of user-defined module initialization.
                 if ref.path.startswith("std:"):
-                    if ref.path != "std:3d":
+                    if ref.path == "std:audio":
+                        from .audio.extend.api import EXPORTS
+                    elif ref.path == "std:3d":
+                        # Resolve even empty imports before any initializer or cache hit.
+                        vm.backend3d.require_stdlib(at)
+                        from .space3d.extend.api import EXPORTS
+                    else:
                         raise VelaError(at, f"未知标准模块 {ref.path!r}", "E_IMPORT_NOT_FOUND")
-                    # Resolve even empty imports before any initializer or cache hit.
-                    vm.backend3d.require_stdlib(at)
-                    from .std3d import EXPORTS
 
                     for name, local, pos in ref.names:
                         if name not in EXPORTS:

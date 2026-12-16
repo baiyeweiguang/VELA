@@ -157,7 +157,7 @@ class ExportTests(unittest.TestCase):
                 raise PermissionError("test")
             replace(src, dest)
 
-        with patch("vela.export.os.replace", side_effect=fail_second), self.assertRaises(VelaError) as caught:
+        with patch("vela.media.export.os.replace", side_effect=fail_second), self.assertRaises(VelaError) as caught:
             export_assets(scene, self.folder / "out")
         self.assertEqual(set(caught.exception.details["written"]), {"svg"})
         self.assertEqual(wav.read_bytes(), b"old wav")

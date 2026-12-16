@@ -3,10 +3,10 @@
 import unittest
 from dataclasses import replace
 
-from vela.geometry import IDENTITY, ZERO, Camera, Lens, X, Y, transform
-from vela.model import SVG, Element
-from vela.posemix import mix
-from vela.space import Scene, Shape
+from vela.space3d.core.geometry import IDENTITY, ZERO, Camera, Lens, X, Y, transform
+from vela.space3d.core.posemix import mix
+from vela.space3d.core.scene import Scene, Shape
+from vela.svg.model import SVG, Element
 
 
 def matrix(spec):

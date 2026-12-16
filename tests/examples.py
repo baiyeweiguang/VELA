@@ -20,7 +20,7 @@ def missing_modeling_import(source):
     if NATIVE_3D or "std:3d" not in source:
         return None
 
-    from vela.parser import Parser
+    from vela.syntax.parser import Parser
 
     parser = Parser(source)
     parser.parse()

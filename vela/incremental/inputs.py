@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from dataclasses import astuple
 
-from ..audio_dependencies import _walk
-from ..geometry_api import QUERIES
-from ..lexer import Token
-from ..matrix import Matrix
-from ..parser import Block, Expr
-from ..path_metrics import Path2D
-from ..runtime import Closure
-from ..stdlib import Native, is_curve
-from ..values import UNDEFINED, UNSET
+from ..audio.extend.api import Wave
+from ..space3d.extend.api import is_curve
+from ..svg.geometry_api import QUERIES
+from ..svg.matrix import Matrix
+from ..svg.path_metrics import Path2D
+from ..syntax.lexer import Token
+from ..syntax.parser import Block, Expr
+from ..syntax.walk import walk
+from ..vm.builtins import Native
+from ..vm.runtime import Closure
+from ..vm.values import UNDEFINED, UNSET
 from .store import fingerprint
 
 
@@ -66,7 +68,7 @@ class Syntax:
                 return item
 
             code = fingerprint(flatten((params, node)))
-            names = dict.fromkeys(n.args[0] for n in _walk((params, node))
+            names = dict.fromkeys(n.args[0] for n in walk((params, node))
                                   if n.kind in ("id", "new"))
             self.memo[key] = code, positions, tuple(names)
         return self.memo[key]
@@ -142,7 +144,7 @@ class Snapshot:
         if isinstance(value, Matrix):
             return ["matrix", value.values]
         if is_curve(self.vm, value):
-            from ..std3d import REVISION
+            from ..space3d.extend.api import REVISION
 
             return ["curve", REVISION, value._snapshot()]
         if isinstance(value, Closure):
@@ -151,8 +153,20 @@ class Snapshot:
                 self.anchors.add(at)
             return ["fn", value.name, value.macro, value.scope, code,
                     [(name, self.cell(value.env, name)) for name in names]]
+        if isinstance(value, Wave) or (type(value) is Native and value.name.startswith("std:audio.")):
+            from ..audio.extend.api import REVISION
+
+            # Event-local state is recreated. Direct calls outside an event
+            # may have advanced a reader whose history cannot be replayed.
+            rate = self.vm.audio_options.sample_rate
+            if isinstance(value, Wave):
+                if value in self.vm.audio_readers:
+                    raise Uncacheable
+                return ["audio", REVISION, rate, value.op, value.data,
+                        [self.value(arg) for arg in value.args]]
+            return ["native", value.name, REVISION, rate]
         if type(value) is Native and value.name.startswith("std:3d."):
-            from ..std3d import REVISION
+            from ..space3d.extend.api import REVISION
 
             # project() can derive intrinsics and clipping from the current
             # canvas even when called through an alias or a captured closure.

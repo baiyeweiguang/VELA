@@ -43,8 +43,8 @@ class VMSelectionTests(unittest.TestCase):
     def test_missing_or_broken_extension(self):
         missing = ModuleNotFoundError(name="_vela_nativevm")
         with (
-            patch("vela.nativevm.import_module", side_effect=missing),
-            patch("vela.nativevm.find_spec", return_value=None),
+            patch("vela.vm.backend.import_module", side_effect=missing),
+            patch("vela.vm.backend.find_spec", return_value=None),
         ):
             for mode in ("python", "auto"):
                 vm = Compiler(SAMPLE, backend=mode)
@@ -54,8 +54,8 @@ class VMSelectionTests(unittest.TestCase):
             self.assertEqual(error.exception.code, "E_BACKEND")
         for problem in (missing, ImportError("missing dependency"), OSError("broken binary")):
             with (
-                patch("vela.nativevm.import_module", side_effect=problem),
-                patch("vela.nativevm.find_spec", return_value=object()),
+                patch("vela.vm.backend.import_module", side_effect=problem),
+                patch("vela.vm.backend.find_spec", return_value=object()),
                 self.assertRaises(VelaError) as error,
             ):
                 compile_svg(SAMPLE, backend="auto")
@@ -209,7 +209,7 @@ class VMParityTests(unittest.TestCase):
             raise AssertionError("native execution re-entered the reference interpreter")
 
         with patch.multiple(
-            "vela.runtime.Runtime",
+            "vela.vm.runtime.Runtime",
             eval=unexpected,
             statement=unexpected,
             execute=unexpected,

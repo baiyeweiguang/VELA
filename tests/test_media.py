@@ -34,14 +34,14 @@ PROGRAM = f'!vela 0.4; svg "0 0 100 50" {{ {SOUND} }}'
 
 class IntegrationTests(unittest.TestCase):
     def test_noise_shadowing_and_silent_output(self):
-        src = "!vela 0.4; const noise=42; svg x=$noise;"
+        src = '!vela 0.4; import {noise} from "std:audio"; svg {const noise=42; rect $noise 0 1 1;}'
         self.assertIn(b'x="42"', compile_svg(src))
         self.assertIsNone(compile_media(src).audio)
 
     def test_geometry_and_sound_share_a_timeline(self):
         with self.assertRaises(ValueError):
             Compiler(PROGRAM, audio=44100)
-        source = """!vela 0.4; const p=new Path2D("M0 0L3 4");
+        source = """!vela 0.4; import {noise} from "std:audio"; const p=new Path2D("M0 0L3 4");
         svg $([0,0,40,40]) {
             !timeline dur=1s samples=2 {
                 g transform=$(t=>matrix([1,0,0,1,t*p.getTotalLength(),0])) {
@@ -95,13 +95,13 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(optimized.svg, compile_svg(TILES, **PORTABLE))
 
     def test_source_compaction_checks_pcm_too(self):
-        with patch("vela.optimizer.tokenizer", return_value=(len, {})):
+        with patch("vela.tools.optimizer.tokenizer", return_value=(len, {})):
             compact = optimize(PROGRAM)
             self.assertEqual(compact, format_source(PROGRAM, compact=True))
             self.assertEqual(compile_media(compact).audio, compile_media(PROGRAM).audio)
             for changed in (PROGRAM.replace(".125", ".25"), PROGRAM.replace("!sound ", "!sound 2 ")):
                 with (
-                    patch("vela.optimizer.format_source", return_value=changed),
+                    patch("vela.tools.optimizer.format_source", return_value=changed),
                     self.assertRaisesRegex(VelaError, "格式化改变了输出"),
                 ):
                     optimize(PROGRAM)

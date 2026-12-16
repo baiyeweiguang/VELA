@@ -9,7 +9,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from vela.rotation import sincos
+from vela.common.rotation import sincos
 
 
 @unittest.skipUnless(importlib.util.find_spec("_vela_nativevm"), "optional computation VM")

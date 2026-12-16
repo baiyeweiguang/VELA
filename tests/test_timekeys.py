@@ -4,7 +4,7 @@ import unittest
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
-from vela.tracks import optimize_track
+from vela.svg.tracks import optimize_track
 
 from .test_dynamic3d import BACKENDS, MOVE, animated, tracks
 from .test_space import document, space

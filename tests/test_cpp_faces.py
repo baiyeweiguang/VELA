@@ -4,10 +4,10 @@ import unittest
 from types import SimpleNamespace
 
 from vela import Compiler, Limits, VelaError
-from vela.geometry import IDENTITY, ZERO, X, Y, Z
-from vela.panels import triangles
-from vela.space import OVAL_RING, Shape, collect_faces
-from vela.spatial_motion import ColorTrack
+from vela.space3d.core.geometry import IDENTITY, ZERO, X, Y, Z
+from vela.space3d.core.motion import ColorTrack
+from vela.space3d.core.panels import triangles
+from vela.space3d.core.scene import OVAL_RING, Shape, collect_faces
 
 from .test_native3d import NATIVE
 

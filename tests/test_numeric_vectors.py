@@ -3,7 +3,7 @@
 import importlib.util
 import unittest
 
-from vela import Compiler, Limits, VelaError
+from vela import Compiler, Limits, VelaError, compile_media
 from vela.__main__ import arguments
 
 from .test_numeric_engine import BACKENDS
@@ -99,6 +99,26 @@ class Vectors(unittest.TestCase):
             });
             circle $p 1 2;
         """)
+
+    def test_vector_callback_inside_audio_graph(self):
+        source = """!vela 0.5;
+            import {dot,normalize} from "std:3d";
+            import {gain,noise} from "std:audio";
+            svg {
+                const wave=(s,n)=>dot(normalize([s,1,n]),[noise(n,4),.1,.2]);
+                !sound 2ms $(gain(wave,.25));
+            }"""
+        for backend in BACKENDS:
+            with self.subTest(backend=backend):
+                ref = compile_media(source, backend=backend, numeric=False)
+                fast = compile_media(source, backend=backend)
+                self.assertEqual(fast.audio, ref.audio)
+                self.assertEqual(fast.manifest["budget_used"], ref.manifest["budget_used"])
+                for media in (ref, fast):
+                    calls = media.manifest["backend3d"]["counters"]["model_calls"]
+                    self.assertEqual(calls, 2 * media.audio.frames)
+                self.assertEqual(ref.manifest["numeric"]["vector_calls"], 0)
+                self.assertGreater(fast.manifest["numeric"]["vector_calls"], 0)
 
     def test_ordinary_call_rechecks_captured_lists(self):
         self.compare("""

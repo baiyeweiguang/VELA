@@ -1,16 +1,15 @@
 """Compare numeric specialization with ordinary calls, including VM costs."""
 
-import importlib.util
 import unittest
 
 from vela import Compiler, Limits, VelaError
 
-BACKENDS = ("python", "cpp") if importlib.util.find_spec("_vela_nativevm") else ("python",)
+from .test_audio import BACKENDS, document
 
 
 class NumericEngineTests(unittest.TestCase):
-    def compare(self, body, *, accelerated=True, limits=None, error=None):
-        src = "!vela 0.4; svg {" + body + "}"
+    def compare(self, body, *, accelerated=True, limits=None, error=None, imports=""):
+        src = document(body, imports=imports)
         reference = None
         for backend in BACKENDS:
             for level, numeric in ((0, False), (0, True), (1, True), (2, True)):
@@ -103,7 +102,7 @@ class NumericEngineTests(unittest.TestCase):
             !sound 1ms $wave;
             !sound 1ms $wave begin=1ms;
             text { !text $(p+","+q); }
-        """)
+        """, imports="noise")
 
     def test_table_coercion_does_not_double_apply_state(self):
         self.compare("""

@@ -1,4 +1,4 @@
-name: Native VM and 3D
+name: Native VM, audio and 3D
 
 on:
   push:
@@ -28,6 +28,7 @@ jobs:
 
           assert find_spec("_vela_native3d") is None
           assert find_spec("_vela_nativevm") is None
+          assert find_spec("_vela_nativeaudio") is None
           source = '!vela 0.5;svg "0 0 100 100" { !space3d { line 0 0 0 1 1 1; } }'
           vm = Compiler(source, backend="auto", backend3d="auto")
           svg = vm.compile()
@@ -71,7 +72,7 @@ jobs:
           CIBW_BEFORE_TEST: 'python -m pip install "{project}"'
           CIBW_TEST_SOURCES: "tests examples docs skills README.md"
           CIBW_TEST_COMMAND: >-
-            python -I -c "import _vela_native3d as native;
+            python -I -c "import _vela_native3d as native, _vela_nativeaudio;
             from pathlib import Path; from vela import Compiler;
             info = native.build_info(); print(native.__file__, info);
             assert info['build_type'] == 'Release';

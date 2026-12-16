@@ -7,7 +7,7 @@ import unittest
 from dataclasses import asdict
 
 from vela import Limits
-from vela.paths import fmt
+from vela.svg.path_encoding import fmt
 
 
 @unittest.skipUnless(importlib.util.find_spec("_vela_native3d"), "optional native extension")

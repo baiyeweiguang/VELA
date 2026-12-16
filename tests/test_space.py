@@ -18,7 +18,7 @@ from vela import (
     parse,
     serialize,
 )
-from vela.model import SVG
+from vela.svg.model import SVG
 
 CAMERA = "!camera 0 0 10 0 0 0;"
 ORTHO = "!intrinsic ortho 10 10 50 50;"

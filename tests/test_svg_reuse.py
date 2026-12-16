@@ -11,8 +11,8 @@ from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, parse, serialize
 from vela.__main__ import main
-from vela.model import SVG
 from vela.preview import SourceMap, inspect_frames
+from vela.svg.model import SVG
 
 from .test_preview import AVAILABLE
 from .test_space import document

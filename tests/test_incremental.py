@@ -136,7 +136,7 @@ class IncrementalTests(unittest.TestCase):
             reset = src.replace("g {circle", "g {!seed 777;circle")
             self.check(reset, backend=backend, seed=3)
             self.assertEqual(self.check(reset, backend=backend, seed=3)["visual_hits"], 1)
-        with patch("vela.runtime.secrets.randbits", return_value=77):
+        with patch("vela.vm.runtime.secrets.randbits", return_value=77):
             self.check(src)
             self.assertFalse(self.check(src)["visual_hits"])
 
@@ -165,7 +165,7 @@ class IncrementalTests(unittest.TestCase):
 
     def test_mdct_snapshot_and_clip(self):
         src = document("""const data=[[48000,16,2],[0,-30,[[0,[1,1,2]]]]];
-            const tone=mdct(data); data[1][1]=-60; !sound 1ms $tone;""")
+            const tone=mdct(data); data[1][1]=-60; !sound 1ms $tone;""", imports="mdct")
         self.check(src)
         self.assertEqual(self.check(src)["mdct_hits"], 1)
         self.assertFalse(self.check(src.replace("-30", "-40"))["mdct_hits"])

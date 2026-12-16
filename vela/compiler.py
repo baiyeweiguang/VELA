@@ -11,29 +11,34 @@ from dataclasses import asdict, dataclass, field, replace
 from itertools import count
 from time import perf_counter
 from types import SimpleNamespace
-from weakref import WeakValueDictionary
+from weakref import WeakKeyDictionary, WeakValueDictionary
 
-from .audio import AudioOptions, audio_summary, emit_sound, mix_audio
-from .audio_dependencies import AudioDependencies
-from .geometry_api import TransformContext
-from .lexer import Token, check_name
-from .model import SVG, XML, XMLNS, Attribute, Document, Element, Literal, VelaError
+from .audio.core.mixer import audio_summary, mix_audio
+from .audio.core.pcm import AudioOptions
+from .audio.dependencies import AudioDependencies
+from .audio.dispatch import emit_sound
+from .audio.extend import api as stdaudio
+from .common.errors import VelaError
+from .common.sources import Sources
 from .modules import DECLARATIONS, Module, Project
-from .motion import Timeline, make_element, timeline
-from .native3d import Backend3D
-from .nativevm import execution, select_backend
-from .numeric import try_call
-from .parser import VERSION, Parser
-from .projection import render
-from .references import References
-from .runtime import RANDOM_ALGORITHM, Cell, Jump, Runtime
-from .serializer import ATTRIBUTE, _markup, serialize
-from .sources import Sources
-from .space import Scene, SpaceContext
-from .structure import declaration
-from .svg_checks import validate_tree
-from .svg_output import finish_svg
-from .values import decimal
+from .space3d.backend import Backend3D
+from .space3d.core.projection import render
+from .space3d.core.scene import Scene, SpaceContext
+from .space3d.extend import api as std3d
+from .svg.checks import validate_tree
+from .svg.geometry_api import TransformContext
+from .svg.model import SVG, XML, XMLNS, Attribute, Document, Element, Literal
+from .svg.motion import Timeline, make_element, timeline
+from .svg.output import finish_svg
+from .svg.references import References
+from .svg.serializer import ATTRIBUTE, _markup, serialize
+from .svg.structure import declaration
+from .syntax.lexer import Token, check_name
+from .syntax.parser import VERSION, Parser
+from .vm.backend import execution, select_backend
+from .vm.numeric import try_call
+from .vm.runtime import RANDOM_ALGORITHM, Cell, Jump, Runtime
+from .vm.values import decimal
 
 BACKEND = f"vela-interpreter/4 {platform.python_implementation()}/{platform.python_version()}"
 TOP = {"xml": XML, "": SVG}
@@ -93,6 +98,19 @@ def reconcile(node, parent):
 
 
 class Compiler(Runtime):
+    # Both VM backends resolve extension calls through this compiler instance.
+    extension_method = std3d.method
+    numeric_extensions = stdaudio.NUMERIC
+
+    def invoke_extension(self, name, args, receiver, at):
+        if name == "camera.project":
+            return self.backend3d.model(self, name, args, at)
+        if name.startswith("std:3d.") or name in std3d.CURVE_METHODS:
+            return std3d.invoke(self, name, args, receiver, at)
+        if name.startswith(("std:audio.", "audio[", "mdct[")) or name in ("mdct", "noise"):
+            return stdaudio.invoke(self, name, args, at)
+        return super().invoke_extension(name, args, receiver, at)
+
     def __init__(
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
@@ -119,6 +137,7 @@ class Compiler(Runtime):
             raise ValueError("audio 需要 AudioOptions")
         self.waveforms = WeakValueDictionary()
         self.waveform_ids = count()
+        self.audio_readers = WeakKeyDictionary()
         self.audio_options = audio or AudioOptions()
         self.globals["sampleRate"] = Cell(float(self.audio_options.sample_rate))
         self.audio_dependencies = None

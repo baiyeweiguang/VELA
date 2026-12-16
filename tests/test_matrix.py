@@ -4,7 +4,7 @@ import math
 import unittest
 from dataclasses import FrozenInstanceError
 
-from vela.matrix import (
+from vela.svg.matrix import (
     Matrix,
     MatrixError,
     compose_transforms,

@@ -1,0 +1,685 @@
+"""Evaluate one !space3d block into immutable world-space geometry."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field, replace
+
+from ...common.errors import VelaError
+from ...common.rotation import sincos
+from ...svg.matrix import Matrix
+from .geometry import (
+    IDENTITY,
+    Camera,
+    Lens,
+    Vec,
+    Y,
+    add,
+    apply,
+    cross,
+    dot,
+    invalid,
+    mul,
+    normal,
+    scalar,
+    unit,
+    vector,
+)
+from .motion import (
+    ColorTrack,
+    clock,
+    face_key,
+    sample_track,
+    transform_value,
+    transforms,
+)
+from .render_options import bind_options, lights, require_renderer
+
+DEFAULT_DISTANCE = 10.0
+# Fix tan(30°) at the nearest binary64 value, as in native/src/vela3d/extend/queries.cpp.
+# Host libm implementations differ by one ulp for tan(radians(30)).
+TAN_HALF_FOV = float.fromhex("0x1.279a74590331cp-1")
+DEFAULT_NEAR, DEFAULT_FAR = 0.01, 1e9
+DEFAULT_EYE = (0.0, 0.0, DEFAULT_DISTANCE)
+ORIGIN = (0.0, 0.0, 0.0)
+OVAL_RING = tuple(range(64))
+
+# Establish the clock before sampling any dynamic camera, lens or light.
+HEADER_GROUPS = {
+    "!orbit": ("orbit", "dur", "samples", "keyTimes", "repeatCount"),
+    "!camera": ("eye", "target", "up", "near", "far"),
+    "!intrinsic": ("mode", "fx", "fy", "cx", "cy"),
+    "!light": ("light", "ambient", "lights"),
+}
+HEADER_FIELDS = {key: group for group, keys in HEADER_GROUPS.items() for key in keys}
+
+SIGNATURES = {
+    "line": "x1 y1 z1 x2 y2 z2",
+    "polyline": "points",
+    "polygon": "points",
+    "mesh": "vertices faces",
+    "rect": "x y z width height",
+    "plane": "x y z width height",
+    "circle": "cx cy cz r",
+    "ellipse": "cx cy cz rx ry",
+    "point": "x y z",
+    "text": "x y z",
+    "g": "",
+}
+PAINT = {
+    "fill",
+    "stroke",
+    "stroke-width",
+    "stroke-linejoin",
+    "stroke-linecap",
+    "stroke-miterlimit",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-opacity",
+    "opacity",
+    "color",
+    "class",
+    "id",
+    "vector-effect",
+    "font-size",
+    "font-family",
+    "font-weight",
+    "font-style",
+    "text-anchor",
+    "dominant-baseline",
+    "letter-spacing",
+}
+
+
+def bind(name, signature, args, attrs, at, defaults=None):
+    keys = signature.split()
+    if len(args) > len(keys):
+        if not keys:
+            raise invalid(at, f"{name} 不支持位置参数，请使用具名属性")
+        raise invalid(
+            at, f"{name} 最多接受 {len(keys)} 个位置参数 ({signature})，实际收到 {len(args)} 个"
+        )
+    for k, v in zip(keys, args):
+        if k in attrs:
+            raise VelaError(at, f"属性 {k} 与位置参数冲突", "E_DUP_ATTR")
+        attrs[k] = v
+    if defaults is not None:
+        return tuple(scalar(attrs.pop(k, v), at) for k, v in zip(keys, defaults))
+    missing = [k for k in keys if k not in attrs]
+    if missing:
+        raise invalid(at, f"{name} 缺少必填字段 {' '.join(missing)}")
+    return [attrs.pop(k) for k in keys]
+
+
+def reject(attrs, at):
+    if attrs:
+        raise invalid(at, f"不支持的三维属性 {next(iter(attrs))}")
+
+
+def count(value, minimum, maximum, at):
+    n = scalar(value, at)
+    if not n.is_integer() or not minimum <= n <= maximum:
+        raise invalid(at, f"需要 {minimum} 到 {maximum} 的整数")
+    return int(n)
+
+
+@dataclass
+class Shape:
+    at: int
+    calls: tuple
+    kind: str
+    style: dict
+    vertices: list[Vec]
+    faces: list = field(default_factory=list)
+    paths: list = field(default_factory=list)
+    label: str = ""
+    oval: tuple[Vec, Vec, Vec] | None = None
+    simple_stroke: bool = True
+    motion: tuple | None = None
+    panel: object | None = None
+    clip_id: str | None = None
+    motion_group: object | None = None
+    scopes: tuple = ()
+
+    groups: list[int] | None = None
+    materials: tuple | None = None
+    contours: tuple = ()
+    crease_angle: float = 30.0
+    hidden_style: dict | None = None
+    shadow: bool = False
+    receiver: bool = False
+
+    def samples(self, vm):
+        """Materialize the fallback perimeter only if some view needs it."""
+        if self.oval and not self.vertices:
+            c, a, b = self.oval
+            n = len(OVAL_RING)
+            vm.charge(self.at, n, n * 128)
+            for i in OVAL_RING:
+                t = math.tau * i / n
+                self.vertices.append(add(c, add(mul(a, math.cos(t)), mul(b, math.sin(t)))))
+        return self.vertices
+
+
+def oval_axes(values, matrix, at):
+    x, y, z, rx, *tail = vector(values, at, len(values))
+    ry = tail[0] if tail else rx
+    if min(rx, ry) <= 0:
+        raise invalid(at, "半径必须为正")
+    c = apply(matrix, (x, y, z), at)
+    a, b = mul(matrix[0], rx), mul(matrix[1], ry)
+    if any(abs(o) + math.hypot(u, v) > 1e24 for o, u, v in zip(c, a, b)):
+        raise invalid(at, "变换结果超出三维坐标范围")
+    return c, a, b
+
+
+def paint(shape, normal, light):
+    color = shape.style.get("fill", "#000")
+    if color == "none":
+        return None
+    if (
+        color.lower() == "transparent"
+        or color.startswith(("rgba(", "hsla("))
+        or color.startswith("#")
+        and len(color) in (5, 9)
+    ):
+        raise invalid(shape.at, "遮挡面需要不透明填色")
+    if light is None:
+        return color
+    if not re.fullmatch(r"#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})", color):
+        raise invalid(shape.at, "方向光需要 #rgb 或 #rrggbb 填色")
+    rgb = color[1:]
+    if len(rgb) == 3:
+        rgb = "".join(c * 2 for c in rgb)
+    direction, ambient = light
+    strength = ambient + (1 - ambient) * max(0.0, min(1.0, dot(normal, direction)))
+    return "#" + "".join(f"{round(int(rgb[i : i + 2], 16) * strength):02x}" for i in range(0, 6, 2))
+
+
+def canvas_size(value, at):
+    if re.fullmatch(r"(?:\d+(?:\.\d*)?|\.\d+)(?:px)?", value):
+        return scalar(value.removesuffix("px"), at)
+    return None
+
+
+class Scene:
+    def __init__(self, camera, lens, canvas, at, timeline=None, *, view_box=None, native=None):
+        self.native = native
+        self.at = at
+        self.camera = camera or Camera(DEFAULT_EYE, ORIGIN, Y, DEFAULT_NEAR, DEFAULT_FAR, at)
+        attrs = {a.name: a.value for a in canvas.attributes} if canvas is not None else {}
+        if view_box is not None:
+            attrs["viewBox"] = view_box
+        self.inherited_dash = attrs.get("stroke-dasharray", "none")
+        self.inherited_join = attrs.get("stroke-linejoin", "round")
+        self.styled = "class" in attrs or "style" in attrs
+        if "viewBox" in attrs:
+            x, y, width, height = self.viewport = vector(attrs["viewBox"], at, 4)
+        else:
+            x = y = 0.0
+            width, height = (canvas_size(attrs.get(k, ""), at) for k in ("width", "height"))
+            # Fallback sizes set the lens, never an artificial clipping rectangle.
+            self.viewport = (x, y, width, height) if None not in (width, height) else None
+            width = 300.0 if width is None else width
+            height = 150.0 if height is None else height
+        if min(width, height) <= 0:
+            raise invalid(at, "三维画布宽高必须为正")
+        focal = height / (2 * TAN_HALF_FOV)
+        self.default_lens = Lens(focal, focal, x + width / 2, y + height / 2, False)
+        self.lens = lens or self.default_lens
+        self.light = None
+        self.sources = self.source_tracks = None
+        self.orbit = None
+        self.timeline = timeline
+        self.dynamic = False
+        self.cameras = self.lenses = self.lights = self.sample_index = None
+        self.palette, self.colors = {}, {}
+        self.seen = set()
+        self.started = False
+        self.shapes = []
+        self.mesh_cache = None
+
+    def pose(self, i):
+        camera = self.cameras[i] if self.cameras else self.camera
+        lens = self.lenses[i] if self.lenses else self.lens
+        if i and self.orbit and self.orbit.angle:
+            angle = self.orbit.degrees(i)
+            camera = self.native.orbit_camera(camera, angle) if self.native else camera.orbit(angle)
+        return camera, lens
+
+    def bind_track(self, vm, fn, at):
+        clock = self.orbit or self.timeline
+        return vm.bind_callback(fn, at, clock.samples + 1 if clock else 0)
+
+    def configure_header(self, vm, fields, env):
+        """Evaluate the header once, then apply the usual scene declarations."""
+        groups = {}
+        for key, value, pos in vm.fields(fields, env):
+            if key is None:
+                raise invalid(pos, "!space3d 只接受具名属性和属性展开")
+            group = HEADER_FIELDS.get(key.value)
+            if group is None:
+                raise key.error(f"!space3d 不支持属性 {key.value}", "E_3D")
+            _, attrs = groups.setdefault(group, (key.offset, {}))
+            name = {"orbit": "angle", "light": "direction"}.get(key.value, key.value)
+            if name in attrs:
+                raise key.error(f"重复属性 {key.value}", "E_DUP_ATTR")
+            if name == "keyTimes":
+                from ...svg.motion import key_times
+
+                value = key_times(vm, value, pos)
+            attrs[name] = value
+        for group in HEADER_GROUPS:
+            if group in groups:
+                at, attrs = groups[group]
+                if group == "!orbit":
+                    # Timing fields alone animate the scene with a stationary eye.
+                    attrs.setdefault("angle", 0.0)
+                self.configure(vm, group, [], attrs, at)
+
+    def configure(self, vm, name, args, attrs, at):
+        if self.started:
+            raise invalid(at, f"{name} 必须先于三维图元")
+        if name in self.seen:
+            raise invalid(at, f"同一 !space3d 重复声明 {name}")
+        self.seen.add(name)
+        if name == "!light" and "lights" in attrs:
+            require_renderer(self, at, "lights")
+            value = attrs.pop("lights")
+            if attrs or args:
+                raise invalid(at, "lights 不能与单个方向光或 ambient 同时指定")
+            if vm.is_callable(value):
+                call = self.bind_track(vm, value, at)
+                self.source_tracks = sample_track(
+                    vm, self, at, "lights", lambda i, args: lights(vm, self, call(args), at)
+                )
+                self.sources = self.source_tracks[0]
+            else:
+                self.sources = lights(vm, self, value, at)
+            return
+        callbacks = [v for v in (*args, *attrs.values()) if vm.is_callable(v)]
+        if callbacks and name == "!orbit":
+            raise invalid(at, "!orbit 接受固定角度，任意轨迹请使用 !camera 函数")
+        if not callbacks:
+            self.set_values(name, args, attrs, at)
+            if name == "!camera":
+                self.camera = replace(self.camera, calls=tuple(vm.stack))
+            return
+        field = {"!camera": "camera", "!intrinsic": "lens", "!light": "light"}[name]
+        # A second callback could mutate the first one's captures between frames.
+        call = self.bind_track(vm, callbacks[0], at) if len(callbacks) == 1 else None
+
+        # A callback may reuse one array for all samples. Snapshot its return
+        # before evaluating the next field or advancing the clock.
+        def pose(i, params):
+            def get(v):
+                if vm.is_callable(v):
+                    v = call(params) if call else vm.call(v, params, at)
+                if isinstance(v, list):
+                    if len(v) not in (3, 6):
+                        raise invalid(at, "三维采样只接受三分量向量或六分量相机")
+                    v = tuple(v)
+                return v
+
+            a = [get(v) for v in args]
+            fields = {k: get(v) for k, v in attrs.items()}
+            original = getattr(self, field)
+            try:
+                self.set_values(name, a, fields, at)
+                value = getattr(self, field)
+            finally:
+                setattr(self, field, original)
+            return replace(value, calls=tuple(vm.stack)) if name == "!camera" else value
+
+        poses = sample_track(vm, self, at, name, pose)
+        setattr(self, field, poses[0])
+        setattr(self, {"camera": "cameras", "lens": "lenses", "light": "lights"}[field], poses)
+
+    def set_values(self, name, args, attrs, at):
+        def direction(values):
+            p = vector(values, at)
+            return self.native.direction(at, p) if self.native else unit(p, at)
+
+        def expand(key, keys):
+            if key in attrs:
+                data = vector(attrs.pop(key), at)
+                for k, v in zip(keys, data):
+                    if k in attrs:
+                        raise VelaError(at, f"属性 {key} 与 {k} 重复", "E_DUP_ATTR")
+                    attrs[k] = v
+
+        if name == "!camera":
+            if len(args) == 1 and isinstance(args[0], (list, tuple)):
+                args = list(vector(args[0], at, 6 if len(args[0]) == 6 else 3))
+            expand("eye", ("ex", "ey", "ez"))
+            expand("target", ("tx", "ty", "tz"))
+            values = bind(name, "ex ey ez tx ty tz", args, attrs, at, DEFAULT_EYE + ORIGIN)
+            eye, target = values[:3], values[3:]
+            up = direction(attrs.pop("up", Y))
+            near = scalar(attrs.pop("near", DEFAULT_NEAR), at)
+            far = scalar(attrs.pop("far", DEFAULT_FAR), at)
+            if not 1e-15 <= near < far:
+                raise invalid(at, "需要 1e-15 ≤ near < far")
+            self.camera = Camera(eye, target, up, near, far, at)
+            if self.native:
+                self.native.check_camera(at, eye, target, up)
+            else:
+                self.camera.basis()
+        elif name == "!intrinsic":
+            if args and args[0] in ("ortho", "perspective"):
+                if "mode" in attrs:
+                    raise VelaError(at, "属性 mode 与位置参数冲突", "E_DUP_ATTR")
+                mode = args.pop(0)
+            else:
+                mode = attrs.pop("mode", "perspective")
+            if mode not in ("ortho", "perspective"):
+                raise invalid(at, "!intrinsic 模式需要 ortho 或 perspective")
+            default = self.default_lens
+            f = default.fx / DEFAULT_DISTANCE if mode == "ortho" else default.fx
+            fx, fy, cx, cy = bind(
+                name, "fx fy cx cy", args, attrs, at, (f, f, default.cx, default.cy)
+            )
+            if min(fx, fy) <= 0:
+                raise invalid(at, "焦距或正交比例必须为正")
+            self.lens = Lens(fx, fy, cx, cy, mode == "ortho")
+        elif name == "!light":
+            if len(args) == 1 and isinstance(args[0], (list, tuple)):
+                args = list(vector(args[0], at))
+            expand("direction", ("x", "y", "z"))
+            axis = direction(bind(name, "x y z", args, attrs, at))
+            ambient = scalar(attrs.pop("ambient", 0.25), at)
+            if not 0 <= ambient <= 1:
+                raise invalid(at, "ambient 需要在 0 到 1 之间")
+            self.light = (axis, ambient)
+        elif name == "!orbit":
+            angle = (
+                scalar(bind(name, "angle", args, attrs, at)[0], at)
+                if args or "angle" in attrs
+                else 360.0
+            )
+            self.orbit = clock(self, angle, attrs, at)
+        reject(attrs, at)
+
+
+def points(value, vm, at):
+    if isinstance(value, str):
+        vm.charge(at, len(value), len(value) * 32)
+        value = re.split(r"[\s,]+", value.strip())
+    if not isinstance(value, list) or not value:
+        raise invalid(at, "需要非空 XYZ 点列")
+    vm.charge(at, len(value), len(value) * 112)
+    if not isinstance(value[0], list):
+        if len(value) % 3:
+            raise invalid(at, "XYZ 点列长度必须为 3 的倍数")
+        value = [value[i : i + 3] for i in range(0, len(value), 3)]
+    return [vector(p, at) for p in value]
+
+
+def geometry(kind, values, attrs, vm, at):
+    """Return vertices, convex face index lists, and original line strips."""
+    if kind in ("text", "point"):
+        return [vector(values, at)], [], []
+    if kind == "line":
+        return [vector(values[:3], at), vector(values[3:], at)], [], [(0, 1)]
+    if kind == "mesh":
+        vertices = points(values[0], vm, at)
+        rows = values[1]
+        if not isinstance(rows, list) or not rows:
+            raise invalid(at, "mesh faces 需要非空索引面数组")
+        faces = []
+        edges = {}
+        for row in rows:
+            if not isinstance(row, list) or len(row) < 3:
+                raise invalid(at, "mesh 每个面至少需要三个顶点索引")
+            vm.charge(at, len(row), len(row) * 224)
+            face = tuple(count(v, 0, len(vertices) - 1, at) for v in row)
+            if len(set(face)) != len(face):
+                raise invalid(at, "mesh 面内不能重复顶点索引")
+            faces.append(face)
+            for i, j in zip(face, face[1:] + face[:1]):
+                edges.setdefault((min(i, j), max(i, j)), (i, j))
+        if "edges" in attrs:
+            # Generated geometry can triangulate a face for visibility while
+            # keeping only the model's original edges for stroking.
+            selected = attrs.pop("edges")
+            if not isinstance(selected, list):
+                raise invalid(at, "mesh edges 需要索引对数组")
+            vm.charge(at, 2 * len(selected), 160 * len(selected))
+            visible = {}
+            for edge in selected:
+                if not isinstance(edge, list) or len(edge) != 2:
+                    raise invalid(at, "mesh edges 每条边需要两个顶点索引")
+                i, j = (count(v, 0, len(vertices) - 1, at) for v in edge)
+                key = min(i, j), max(i, j)
+                if key not in edges:
+                    raise invalid(at, "mesh edges 必须是 faces 中的边")
+                visible.setdefault(key, (i, j))
+            edges = visible
+        return vertices, faces, list(edges.values())
+    if kind in ("polygon", "polyline"):
+        vertices = points(values[0], vm, at)
+        if kind == "polyline":
+            if len(vertices) < 2:
+                raise invalid(at, "折线至少需要两个顶点")
+            return vertices, [], [tuple(range(len(vertices)))]
+        vertices = [v for i, v in enumerate(vertices) if not i or v != vertices[i - 1]]
+        if vertices[-1] == vertices[0]:
+            vertices.pop()
+        if len(vertices) < 3:
+            raise invalid(at, "面至少需要三个顶点")
+    elif kind in ("rect", "plane"):
+        x, y, z, w, h = vector(values, at, 5)
+        if min(w, h) <= 0:
+            raise invalid(at, "矩形宽高必须为正")
+        vertices = [(x, y, z), (x + w, y, z), (x + w, y + h, z), (x, y + h, z)]
+    else:
+        x, y, z, rx, *tail = vector(values, at, len(values))
+        ry = tail[0] if tail else rx
+        if min(rx, ry) <= 0:
+            raise invalid(at, "半径必须为正")
+        n = count(attrs.pop("segments"), 3, 4096, at)
+        vm.charge(at, n, n * 128)
+        vertices = []
+        for i in range(n):
+            s, c = sincos(math.tau * i / n)
+            vertices.append((x + rx * c, y + ry * s, z))
+    ring = tuple(range(len(vertices)))
+    return vertices, [ring], [ring + (0,)]
+
+
+@dataclass
+class SpaceContext:
+    scene: Scene
+    world: tuple = (IDENTITY,)
+    local: tuple = (IDENTITY,)
+    style: dict = field(default_factory=dict)
+    text: list | None = None
+    group: bool = False
+    motion_group: object | None = None
+    scopes: tuple = ()
+
+    def current_matrix(self, local: bool) -> Matrix:
+        poses = self.local if local else self.world
+        i = self.scene.sample_index
+        x, y, z, p = poses[i if i is not None and len(poses) > 1 else 0]
+        return Matrix((*x, 0.0, *y, 0.0, *z, 0.0, *p, 1.0))
+
+    def execute(self, vm, children, env, sink):
+        previous = vm.spatial_context
+        vm.spatial_context = self
+        try:
+            vm.execute(children, env, replace(sink, space=self))
+        finally:
+            vm.spatial_context = previous
+
+    def emit(self, vm, stmt, env, sink):
+        at = stmt.at
+        if self.text is not None:
+            if stmt.kind != "literal" or stmt.args[0] != "text":
+                raise invalid(at, "三维 text 内只允许 !text 与计算语句")
+            self.text.append(vm.svg_value(vm.eval(stmt.args[2], env), at).value)
+            return
+        if stmt.kind not in ("element", "setting"):
+            raise invalid(at, "!space3d 内只允许三维图元，不能嵌套空间或直接输出文本")
+        tag, fields, *rest = stmt.args
+        kind = tag.value
+        args, attrs = [], {}
+        for key, value, pos in vm.fields(fields, env):
+            if key is None:
+                args.append(value)
+            elif key.value in attrs:
+                raise key.error(f"重复属性 {key.value}", "E_DUP_ATTR")
+            else:
+                if kind == "!orbit" and key.value == "keyTimes":
+                    from ...svg.motion import key_times
+
+                    value = key_times(vm, value, pos)
+                elif key.value == "transform" and kind in SIGNATURES and not vm.is_callable(value):
+                    value = transform_value(vm, value, pos)
+                elif key.value == "stroke-dasharray" and isinstance(value, list):
+                    from ...svg.arrays import array_value
+
+                    value = array_value(vm, kind, key.value, value, pos)
+                attrs[key.value] = value
+        if stmt.kind == "setting":
+            if self.group:
+                raise invalid(at, f"{kind} 不能放在三维 g 内")
+            self.scene.configure(vm, kind, args, attrs, at)
+            return
+        if kind not in SIGNATURES:
+            raise invalid(at, f"不支持的三维图元 {kind}")
+        self.scene.started = True
+        vm.charge(at, size=384)
+        values = bind(kind, SIGNATURES[kind], args, attrs, at)
+        world, local = self.world, (IDENTITY,)
+        if "transform" in attrs:
+            world, local = transforms(vm, self.scene, world, attrs.pop("transform"), at)
+        motion = world if len(world) > 1 else None
+        style = self.style.copy()
+        for k in list(attrs):
+            if k in PAINT:
+                style[k] = vm.svg_value(attrs.pop(k), at).value
+        children = rest[0]
+        if kind == "g":
+            reject(attrs, at)
+            if children is None or "id" in style:
+                raise invalid(at, "三维 g 需要子块，id 请放在具体图元上")
+            # Use one identity for all parts of the outermost moving group.
+            group = self.motion_group or (object() if motion else None)
+            scope = SpaceContext(
+                self.scene, world, local, style, group=True, motion_group=group,
+                scopes=self.scopes + (object(),),
+            )
+            scope.execute(vm, children, env, sink)
+            return
+        textured = kind == "mesh" and ("uv" in attrs or children is not None)
+        if children is not None and kind not in ("text", "plane", "mesh"):
+            raise invalid(at, f"三维 {kind} 不支持子节点")
+        mode = attrs.pop("mode", "solid") if kind == "mesh" else "solid"
+        if mode not in ("solid", "wireframe", "hidden"):
+            raise invalid(at, "mesh mode 需要 solid、hidden 或 wireframe")
+        if textured and (mode != "solid" or "uv" not in attrs or children is None):
+            raise invalid(at, "mesh 贴图需要 mode=solid、uv 和二维 SVG 子块")
+        shape = Shape(
+            at, tuple(vm.stack), kind, style, [], motion=motion, motion_group=self.motion_group,
+            scopes=self.scopes,
+        )
+        # Animated geometry stays in local coordinates. Apply absolute poses,
+        # never compound the previous sample's transform.
+        matrix = IDENTITY if motion else world[0]
+        if kind == "plane":
+            from .panels import collect
+
+            shape.panel = collect(vm, sink, env, children, values, style, attrs, at)
+        shape.simple_stroke = (
+            not self.scene.styled
+            and "class" not in style
+            and style.get("stroke-dasharray", self.scene.inherited_dash) == "none"
+        )
+        if (
+            kind == "mesh"
+            and style.get("stroke-linecap") == "round"
+            and style.get("stroke-linejoin", self.scene.inherited_join) != "round"
+        ):
+            shape.simple_stroke = False
+        native = self.scene.native
+        if kind in ("circle", "ellipse") and "segments" not in attrs:
+            shape.oval = native.oval_axes(vm, at, values, matrix) if native else oval_axes(values, matrix, at)
+            faces, paths = [OVAL_RING], [OVAL_RING + (0,)]
+        elif native:
+            if kind == "mesh" and vm.cancel is None:
+                if self.scene.mesh_cache is None:
+                    self.scene.mesh_cache = native.MeshCache()
+                vertices, faces, paths = self.scene.mesh_cache.collect(vm, at, values, attrs, matrix)
+            else:
+                vertices, faces, paths = native.geometry(vm, at, kind, values, attrs, matrix)
+            shape.vertices = vertices
+        else:
+            vertices, faces, paths = geometry(kind, values, attrs, vm, at)
+            vm.charge(at, len(vertices), len(vertices) * 112)
+            shape.vertices = [apply(matrix, v, at) for v in vertices]
+        bind_options(vm, self.scene, shape, attrs, faces, textured, mode)
+        if textured:
+            from .panels import collect, triangles
+
+            shape.panel = collect(vm, sink, env, children, values, style, attrs, at, len(vertices))
+            faces = triangles(vm, faces, shape.panel.uv, at)
+        if kind == "point":
+            radius = scalar(attrs.pop("r", 2.0), at)
+            if radius <= 0:
+                raise invalid(at, "point 的 r 必须为正")
+            style["r"] = vm.svg_value(radius, at).value
+        if kind == "text":
+            parts = []
+            if children is not None:
+                scope = SpaceContext(self.scene, world, local, style, text=parts)
+                scope.execute(vm, children, env, sink)
+            shape.label = vm.join(parts, "", at)
+        if "clipId" in attrs:
+            if not faces or mode != "solid" or style.get("fill") == "none":
+                raise invalid(at, "clipId 需要有填充的三维图元")
+            name = vm.svg_value(attrs.pop("clipId"), at).value
+            if not name or name.startswith("#") or any(c.isspace() for c in name):
+                raise invalid(at, "clipId 需要不带 # 前缀和空白的非空 ID")
+            shape.clip_id = name
+        reject(attrs, at)
+        if mode != "solid":
+            style["fill"] = "none"
+        if kind in ("line", "polyline") or kind == "mesh" and style.get("fill") == "none":
+            style.setdefault("stroke", "currentColor")
+        if style.get("stroke", "none") != "none" or shape.hidden_style is not None:
+            shape.paths = paths
+        if faces and mode != "wireframe" and (kind == "mesh" or style.get("fill") != "none"):
+            if "opacity" in style and scalar(style["opacity"], at) != 1:
+                raise invalid(at, "三维遮挡面要求不透明")
+            if native:
+                shape.faces = native.painted_faces(vm, at, self.scene, shape, faces)
+            else:
+                collect_faces(vm, self.scene, shape, faces, textured)
+        self.scene.shapes.append(shape)
+
+
+def collect_faces(vm, scene, shape, faces, textured):
+    """Reference path. Consume UV triangles in order so budget errors keep their source."""
+    at = shape.at
+    tracks = {}
+    for indices in faces:
+        if shape.oval:
+            n = unit(cross(*shape.oval[1:]), at)
+        else:
+            vm.charge(at, len(indices), 128)
+            n = normal([shape.vertices[i] for i in indices], at)
+        color = face_key(vm, scene, shape, n, paint)
+        if textured:
+            # Visibility merges equal paints. Distinct UV triangles need
+            # their own clip even when all faces have the same colour.
+            if isinstance(color, ColorTrack):
+                color = ColorTrack(color.values)
+            else:
+                if color not in tracks:
+                    count = scene.orbit.samples + 1 if scene.orbit else 1
+                    vm.charge(at, count, count * 8)
+                    tracks[color] = (color,) * count
+                color = ColorTrack(tracks[color])
+        shape.faces.append((indices, color))

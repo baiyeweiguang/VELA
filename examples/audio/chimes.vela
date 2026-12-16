@@ -1,0 +1,41 @@
+!vela 0.5;
+import {envelope,gain,hz,mix,pan,sine} from "std:audio";
+
+// Each point gives local seconds and amplitude. The same curve lights the bell.
+const strike=[[0,0],[.006,.24],[.09,.12],[.32,.04],[.84,0]];
+const level=envelope(strike);
+
+svg "0 0 512 260" width=512 height=260 {
+  title { !text "星铃"; }
+  defs {
+    linearGradient 0 0 0 1 id=sky {
+      stop 0 #101734; stop 1 #215574;
+    }
+    radialGradient id=gold {
+      stop 0 #fffacf; stop .75 #ffc562; stop 1 #cf713b;
+    }
+  }
+  rect 0 0 512 260 fill="url(#sky)";
+  for(let i=0;i<94;i++){
+    circle $(i*193%512) $((i*i*73+19)%260) $(i%4 ? .6 : 1.1) fill=#b5e4f9;
+  }
+  for(const [i,[note,at]] of [[69,.1],[72,.68],[76,.39],[79,1.33],[81,.97]].entries()){
+    const x=64+96*i, y=182-6*(note-69), f=hz(note);
+    const ts=strike.map(([s])=>at+s);
+    const bell=mix(sine(f),gain(sine(f*2.01),.3),gain(sine(f*3.08),.12));
+    !sound $ts $(pan(gain(bell,level),(x-256)/240));
+
+    line $x 0 $x $y stroke=#9cbadb;
+    circle $x $(y-29) 3 fill=#fff1ae;
+    circle $x $y 22 fill=#143153 stroke=#9fdadf;
+    !timeline $ts {
+      circle $x $y 22 fill=none stroke=#ffe89a opacity=0 {
+        animate r values=$(t=>22+36*t);
+        animate opacity values=$((t,j)=>4*strike[j][1]);
+      }
+      circle $x $y 9 fill="url(#gold)" {
+        animate r values=$((t,j)=>9+40*strike[j][1]);
+      }
+    }
+  }
+}

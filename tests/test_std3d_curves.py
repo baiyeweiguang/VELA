@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg
-from vela.geometry import cross, dot
 from vela.incremental import IncrementalCompiler
+from vela.space3d.core.geometry import cross, dot
 
 from .test_motion import BACKENDS
 from .test_native3d import NATIVE

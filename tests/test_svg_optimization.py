@@ -18,10 +18,10 @@ from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, parse, serialize
 from vela.__main__ import main
-from vela.path_encoding import encode, read_path
-from vela.projection import animation
-from vela.spatial_motion import Orbit
-from vela.tracks import optimize_track
+from vela.space3d.core.motion import Orbit
+from vela.space3d.core.projection import animation
+from vela.svg.path_encoding import encode, read_path
+from vela.svg.tracks import optimize_track
 
 from .test_space import document, space, xml
 

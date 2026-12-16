@@ -22,8 +22,8 @@ from vela import (
     serialize,
 )
 from vela.__main__ import main
-from vela.bench import BENCH_SEED, verify
-from vela.importer import read_xml
+from vela.tools.bench import BENCH_SEED, verify
+from vela.tools.importer import read_xml
 
 from .test_compiler import EXAMPLES, HEADER
 from .test_execution import calculate
@@ -303,7 +303,7 @@ class RandomTests(unittest.TestCase):
         )
 
     def test_auto_seed_and_replay(self):
-        with patch("vela.runtime.secrets.randbits", side_effect=[42, 7]) as entropy:
+        with patch("vela.vm.runtime.secrets.randbits", side_effect=[42, 7]) as entropy:
             untouched = Compiler(HEADER + "false&&Math.random();svg;")
             self.assertIsNone(untouched.manifest(untouched.compile())["seed"])
             first, second = Compiler(self.scene), Compiler(self.scene)
@@ -336,7 +336,7 @@ class RandomTests(unittest.TestCase):
         svg a=$(a.join()) b=$(b.join()) c=$(c.join());
         """
         )
-        with patch("vela.runtime.secrets.randbits") as entropy:
+        with patch("vela.vm.runtime.secrets.randbits") as entropy:
             vm = Compiler(src)
             out = vm.compile()
             self.assertEqual(vm.random_calls, 24)
@@ -386,7 +386,7 @@ class RandomTests(unittest.TestCase):
         """
         )
         events = []
-        with patch("vela.runtime.secrets.randbits", return_value=0) as entropy:
+        with patch("vela.vm.runtime.secrets.randbits", return_value=0) as entropy:
             vm = Compiler(src, on_step=lambda e, d: events.append(e))
             out = vm.compile()
             entropy.assert_called_once()
@@ -424,7 +424,7 @@ class RandomTests(unittest.TestCase):
 
     def test_failed_compile_seed(self):
         source = HEADER + "const r=Math.random();svg x=$(r<.5?null:1);"
-        with patch("vela.runtime.secrets.randbits", return_value=3):
+        with patch("vela.vm.runtime.secrets.randbits", return_value=3):
             with self.assertRaises(VelaError) as error:
                 compile_svg(source)
         info = error.exception.diagnostic(source)
@@ -456,7 +456,7 @@ class RandomTests(unittest.TestCase):
 
     @unittest.skipUnless(READY, "requires the optional tokenizer")
     def test_optimizer_and_benchmark(self):
-        with patch("vela.runtime.secrets.randbits", return_value=13) as entropy:
+        with patch("vela.vm.runtime.secrets.randbits", return_value=13) as entropy:
             compact = optimize(self.scene)
             entropy.assert_called_once()
         self.assertEqual(compile_svg(self.scene, seed=13), compile_svg(compact, seed=13))

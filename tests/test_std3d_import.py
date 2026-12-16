@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from vela import Compiler, VelaError, compile_svg, format_source
 from vela.incremental import IncrementalCompiler
-from vela.native3d import MODULE, load_backend
+from vela.space3d.backend import MODULE, load_backend
 
 HEADER = "!vela 0.5;\n"
 LIB = HEADER + 'import {box} from "std:3d";\nexport const shape=box();'
@@ -85,7 +85,7 @@ class ModelingDependency(unittest.TestCase):
         for compact in (True, False):
             with self.subTest(compact=compact):
                 vm = Compiler(format_source(source, compact=compact), backend="python", backend3d="python")
-                with patch("vela.native3d.load_backend", wraps=load_backend) as loader:
+                with patch("vela.space3d.backend.load_backend", wraps=load_backend) as loader:
                     data = vm.compile()
                 loader.assert_called_once()
                 self.assertIn(b"<path", data)

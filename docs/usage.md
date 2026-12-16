@@ -39,9 +39,9 @@ python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest c
 
 文件输入默认以入口所在目录为模块根。项目跨目录时，使用 `--module-root .` 允许访问当前目录内的文件。编译器会检查实际路径，拒绝越界的符号链接、绝对导入路径、网络地址与输出文件冲突。标准输入默认关闭文件导入，显式指定 `--module-root` 时从该目录解析入口的相对路径。`--no-imports` 可用于单文件测评。
 
-[三维建模标准库](spec.md#99-三维建模标准库)由 C++ 扩展提供。`--no-imports` 只禁止文件导入。安装扩展后，`import {box} from "std:3d";` 在标准输入、`--no-imports` 和未传 `modules` 的 Python 调用中都可用。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
+通过标准输入编译、启用 `--no-imports` 或在 Python 调用中省略 `modules` 时，仍可导入标准模块。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
 
-链接时会检查入口及所有依赖中的标准库导入。即使没有调用导入的函数，或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
+链接时会检查入口及所有依赖中的标准库导入。[音频标准库](spec.md#105-音频标准库) `std:audio` 可以用纯 Python 运行。[三维建模标准库](spec.md#99-三维建模标准库) `std:3d` 需要 C++ 扩展，即使未调用三维建模函数或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
 
 `check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
 
@@ -106,6 +106,12 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 音画导出
 
+可直接把手写波形传给 `!sound`，也可从 [`std:audio`](spec.md#105-音频标准库) 导入振荡器、包络、滤波器和效果器。迁移使用全局 `noise` 或 `mdct` 的旧程序时，在每个用到这些函数的文件中，紧接版本声明添加 `import {noise,mdct} from "std:audio";`，按需保留名称。调用方式不变。
+
+运行 `python -m pip install ./native` 可安装可选的 C++ 音频内核。只用标准库振荡器、包络和效果器等构建的波形可自动加速，无需指定 `--backend cpp`。默认还会将部分纯数值回调与处理链一起执行，可通过 `--no-numeric` 关闭回调加速。其他手写回调保留逐帧求值顺序。密集 MDCT 频谱的逆变换使用随扩展提供的 [PocketFFT](../native/third_party/pocketfft/README.md)，与纯 Python 变换可能有浮点舍入差异。
+
+安装扩展后，在仓库根目录运行 `python -m tests.bench_audio` 可对比两套音频内核。默认固定 Python 虚拟机、48 kHz 和 `-O1`，每种实现预热一次后交替测量五次，报告完整 `compile_media` 耗时中位数和最大 PCM 误差。
+
 对包含[声音事件](spec.md#10-声音事件)的作品，`compile` 只写 SVG，并给出 `W_AUDIO_OMITTED` 提示。`compile`、`render`、`diff` 跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
 
 | 命令 | 产物 |
@@ -113,6 +119,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 | `python -m vela export examples/beats.vela --format assets -o build/beats` | 完整的 `build/beats.svg` 和双声道 PCM16 `build/beats.wav`。无声时只写 SVG |
 | `python -m vela export examples/beats.vela -o beats.wav` | 单独的 WAV，默认到最后一段声音结束。无声作品须用 `--duration` 指定静音长度 |
 | `python -m vela export examples/beats.vela -O1 -o beats.html` | 自包含的离线播放器。默认到画面和声音中较晚的结束时间，无限或未知时长需指定 `--duration` |
+| `python -m vela export examples/audio/chimes.vela -O1 -o build/chimes.html` | 用 `std:audio` 合成铃声，让声音和动画共用时间标记 |
 | `python -m vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | 暮色山行，14 秒 |
 | `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | 湖心晚照，24 秒 |
 
@@ -191,7 +198,7 @@ python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 
 ## 数值计算优化
 
-数值加速默认开启，独立于 SVG 编码级别。支持定长循环、查表、标量递推、定长数组解构和三维向量运算。用 `--no-numeric`（Python 参数 `numeric=False`）可关闭加速，核对普通虚拟机的计算结果。
+数值加速默认开启，独立于 SVG 编码级别。支持定长循环、查表、标量递推、定长数组解构和三维向量运算。用 `--no-numeric`（Python 参数 `numeric=False`）可关闭数值加速，核对普通虚拟机的计算结果。此选项不影响 `std:audio` 内置处理器和 MDCT 的原生实现。
 
 C++ 三维内核自动并行采样。`--jobs N`（Python 参数 `jobs=N`）指定线程上限，取 1–64，默认最多 4 个。`--jobs 1` 强制串行。
 

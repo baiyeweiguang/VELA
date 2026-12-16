@@ -17,5 +17,6 @@ vela = "vela.__main__:main"
 render = ["Pillow", "playwright"]
 bench = ["tiktoken==0.14.0", "tokenizers==0.23.3"]
 
-[tool.setuptools]
-packages = ["vela", "vela.incremental"]
+[tool.setuptools.packages.find]
+include = ["vela", "vela.*"]
+namespaces = false

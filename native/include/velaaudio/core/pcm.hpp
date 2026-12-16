@@ -1,0 +1,33 @@
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstring>
+
+namespace velaaudio::core {
+
+// Allow the VM to retry a pure render and report the exact sample that failed.
+struct Decline {};
+inline void require(bool ok) {
+    if (!ok) throw Decline{};
+}
+
+using Frame = std::array<double, 2>;
+inline Frame mono(double x) { return {x, x}; }
+
+inline void validate(const Frame& frame) {
+    require(std::isfinite(frame[0]) && std::isfinite(frame[1]));
+}
+
+// Keep computations in binary64 until a frame reaches the interleaved PCM
+// buffer. A finite double can still overflow at the binary32 boundary.
+inline void write_frame(char*& pcm, const Frame& frame, int channels) {
+    for (int c = 0; c < channels; ++c) {
+        const float value = static_cast<float>(frame[c]);
+        require(std::isfinite(value));
+        std::memcpy(pcm, &value, sizeof(value));
+        pcm += sizeof(value);
+    }
+}
+
+} // namespace velaaudio::core
