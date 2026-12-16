@@ -4,7 +4,7 @@
 
 ## 安装与首次编译
 
-主包需要 Python 3.10 或更高版本。程序导入 `std:3d` 时，另需[安装 C++ 扩展](native-3d_CN.md#安装与检查)。以下命令从项目根目录运行。运行 `python -m pip install .` 后也可将 `python -m vela` 替换为 `vela`。
+主包需要 Python 3.10 或更高版本。程序导入 `std:3d` 时，另需[安装 C++ 扩展](std-3d_CN.md#安装与检查)。以下命令从项目根目录运行。运行 `python -m pip install .` 后也可将 `python -m vela` 替换为 `vela`。
 
 将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec_CN.md)。
 
@@ -43,7 +43,7 @@ python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest c
 
 通过标准输入编译、启用 `--no-imports` 或在 Python 调用中省略 `modules` 时，仍可导入标准模块。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
 
-链接时会检查入口及所有依赖中的标准库导入。[音频标准库](spec_CN.md#105-音频标准库) `std:audio` 可以用纯 Python 运行。[三维建模标准库](spec_CN.md#99-三维建模标准库) `std:3d` 需要 C++ 扩展，即使未调用三维建模函数或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
+链接时会检查入口及所有依赖中的标准库导入。[音频标准库](std-audio_CN.md) `std:audio` 可以用纯 Python 运行。[三维建模标准库](std-3d_CN.md) `std:3d` 需要 C++ 扩展，即使未调用三维建模函数或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
 
 `check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
 
@@ -97,7 +97,7 @@ python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.js
 
 ## 选择计算后端
 
-`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d_CN.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
+`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](std-3d_CN.md#安装与检查) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
 
 ```bash
 python -m pip install ./native
@@ -108,7 +108,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 音画导出
 
-可直接把手写波形传给 `!sound`，也可从 [`std:audio`](spec_CN.md#105-音频标准库) 导入振荡器、包络、滤波器和效果器。迁移使用全局 `noise` 或 `mdct` 的旧程序时，在每个用到这些函数的文件中，紧接版本声明添加 `import {noise,mdct} from "std:audio";`，按需保留名称。调用方式不变。
+可直接把手写波形传给 `!sound`，也可从 [`std:audio`](std-audio_CN.md) 导入振荡器、包络、滤波器和效果器。迁移使用全局 `noise` 或 `mdct` 的旧程序时，在每个用到这些函数的文件中，紧接版本声明添加 `import {noise,mdct} from "std:audio";`，按需保留名称。调用方式不变。
 
 运行 `python -m pip install ./native` 可安装可选的 C++ 音频内核。只用标准库振荡器、包络和效果器等构建的波形可自动加速，无需指定 `--backend cpp`。默认还会将部分纯数值回调与处理链一起执行，可通过 `--no-numeric` 关闭回调加速。其他手写回调保留逐帧求值顺序。密集 MDCT 频谱的逆变换使用随扩展提供的 [PocketFFT](../native/third_party/pocketfft/README.md)，与纯 Python 变换可能有浮点舍入差异。
 
@@ -204,7 +204,7 @@ python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 
 C++ 三维内核自动并行采样。`--jobs N`（Python 参数 `jobs=N`）指定线程上限，取 1–64，默认最多 4 个。`--jobs 1` 强制串行。
 
-`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数，`numeric.vector_calls` 记录加速的 `dot`、`cross` 和 `normalize` 调用次数。使用 C++ 后端时，可通过 [`vm.capabilities`](native-3d_CN.md#安装与检查) 检查已安装扩展提供的加速能力。
+`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数，`numeric.vector_calls` 记录加速的 `dot`、`cross` 和 `normalize` 调用次数。使用 C++ 后端时，可通过 [`vm.capabilities`](std-3d_CN.md#安装与检查) 检查已安装扩展提供的加速能力。
 
 ## 压缩 SVG 动画
 

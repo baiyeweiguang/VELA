@@ -316,7 +316,7 @@ Constants include `Math.PI`, `Math.E`, `Math.SQRT2` (√2) and `Math.SQRT1_2` (�
 | Call | Result |
 | --- | --- |
 | `Math.random()` | Next compile-time pseudorandom value in [0,1). Arguments evaluate without setting a seed. See [section 5.4](#54-random-sequences). |
-| `sampleRate` | Read-only global Number giving the audio sampling rate in Hz, default 48000, alternatively 44100 |
+| `sampleRate` | Read-only global Number giving the [audio sample rate](#102-waveform-sampling) in Hz |
 | `Math.abs(x)` | Absolute value |
 | `Math.sign(x)` | 1 for positive values, −1 for negative values. Preserves signed zeros and `NaN`. |
 | `Math.imul(x,y)` | Convert to 32-bit integers and return the low 32 bits of the product as a signed integer. |
@@ -574,7 +574,7 @@ The preceding sections define the syntax and built-ins available at compile time
 
 ## 9 3D space
 
-Use `!space3d` to draw 3D primitives. Import the [3D modeling library](#99-3d-modeling-library) to generate solids, extrude profiles, sample surfaces or project points with a separate camera.
+Use `!space3d` to draw 3D primitives. Import the [3D modeling library](std-3d.md) to generate solids, extrude profiles, sample surfaces or project points with a separate camera.
 
 ### 9.1 Scope and inheritance
 
@@ -729,7 +729,7 @@ Visibility is resolved per segment and face over regions of projected overlap. P
 
 #### Contours and hidden lines
 
-`contours`, `creaseAngle` and `hiddenStyle` apply only to `solid` and `hidden` meshes. These features, along with `lights`, materials and planar shadows below, require the [C++ 3D renderer](native-3d.md#installation-and-verification). No standard library import is needed.
+`contours`, `creaseAngle` and `hiddenStyle` apply only to `solid` and `hidden` meshes. These features, along with `lights`, materials and planar shadows below, require the [C++ 3D renderer](std-3d.md#installation-and-verification). No standard library import is needed.
 
 `contours` selects the union of the following categories among stroke candidates. Supply a nonempty whitespace-separated string such as `contours="silhouette crease"` or an array of strings. Omitting it keeps all candidate edges. A textured mesh may duplicate vertices on opposite sides of a seam. Classification treats vertices at exactly the same position as one point while keeping their texture coordinates independent.
 
@@ -924,129 +924,23 @@ svg "0 0 240 140" {
 }
 ```
 
-### 9.9 3D modeling library
-
-Use [named imports](#111-imports-and-exports) from `std:3d`. The module requires the [C++ 3D extension](native-3d.md#installation-and-verification). Drawing primitives directly in `!space3d` and calling `camera.project` require no import.
-
-Modeling functions build geometry objects at compile time. Spread an object onto a `mesh` in `!space3d` to draw it. Each use of the same object can have a separate style and transform.
-
-```vela
-!vela 0.5;
-import {lathe, box} from "std:3d";
-
-const post=lathe([[0,-1],[.32,-1],[.32,-.8],[.2,-.7],[.2,1],[0,1]],16);
-svg "0 0 320 200" {
-  !space3d eye="3 2 7" light="-2 5 4" {
-    for(const x of [-2,0,2]) {
-      mesh ...post transform=$(`translate(${x} 0 0)`) fill=#a54532;
-    }
-    mesh ...(box(5,.3,1)) transform="translate(0 1.15 0)" fill=#dbad68;
-  }
-}
-```
-
-A geometry object has nonempty `vertices` (an array of XYZ triples) and `faces` (an array of index arrays). Optional `edges`, `groups` and `uv` record stroke candidates, per-face groups and per-vertex texture coordinates. Spreading the whole object retains these fields. With `uv`, also provide the 2D child block from section 9.8. Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
-
-#### Primitives
-
-These primitives are centered at the origin with faces wound counterclockwise as seen from outside. Values after equals signs are defaults for omitted arguments.
-
-| Function | Geometry |
-| --- | --- |
-| `box(w=1,h=w,d=w)` | Width, height and depth along X, Y and Z. `box(2)` is a cube with edge length 2. |
-| `sphere(r=1,n=24,m=12)` | Radius `r`, `n` segments around Y and `m` segments from south to north pole, with `m≥2`. |
-| `cylinder(r=1,h=1,n=24)` | Cylinder along Y with radius `r`, height `h`, `n` segments around the circumference and caps at both ends. |
-| `cone(r=1,h=1,n=24)` | Cone with base radius `r`, height `h`, `n` segments around the circumference, a closed base and the tip toward positive Y. |
-| `torus(R=1,r=.25,n=36,m=16)` | Ring in the XZ plane with major radius `R` greater than tube radius `r`. Uses `n` segments around the ring and `m` around the tube. |
-| `icosahedron(edge=2)` | Regular icosahedron with edge length `edge` |
-
-#### 3D curves
-
-`bezier(points)` builds a quadratic or cubic Bézier curve from 3 or 4 XYZ control points. `catmullRom(points,closed=false)` builds a centripetal Catmull–Rom spline through at least two XYZ points. Adjacent points must differ. `closed` is a boolean. A closed curve may repeat its first point at the end and must retain at least three points after removing that repetition.
-
-Curves are immutable, copy their control points at construction and must have positive length. Below, `u` is a fraction of arc length in [0,1]. Numerical integration approximates arc length. On a closed curve, `u=1` and `u=0` give the same point, tangent and frame.
-
-| Method | Return value |
-| --- | --- |
-| `c.getLength()` | Total curve length |
-| `c.getPointAt(u)`, `c.getTangentAt(u)` | XYZ position or unit tangent |
-| `c.getFrameAt(u)` | 3D matrix with its local origin on the curve, positive Z along the tangent and X and Y parallel transported along the curve. Closed curves correct twist at the seam. |
-| `c.getSpacedPoints(n)` | `n+1` points dividing the curve into n equal arc lengths, including both endpoints. `n` is an integer from 1 to 4096. |
-
-```vela
-!vela 0.5;
-import {bezier,box} from "std:3d";
-const rail=bezier([[-3,-1,0],[0,3,1],[3,-1,0]]);
-svg "0 0 320 180" {
-  !space3d dur=3s samples=24 light="-1 2 3" {
-    polyline $(rail.getSpacedPoints(48)) stroke=#627890;
-    mesh ...(box(.4,.4,.8)) transform=$(t=>rail.getFrameAt(t)) fill=#df8732;
-  }
-}
-```
-
-#### Profiles and surfaces
-
-- `extrude(profile,depth)` extrudes from `z=0` to `z=depth`, generating two caps and side faces. `profile` accepts one or more lists of `[x,y]` points. Each ring needs at least three distinct points and uses Y up. Rings close automatically and may repeat their first point at the end. An SVG path string or `Path2D` also works if every subpath closes with `Z` or `z`. Path conversion negates Y and samples each Bézier segment or nondegenerate arc into 16 line segments at equal parameter intervals. Concave profiles are allowed. Multiple rings form holes by the even-odd rule. Contours cannot cross themselves or each other, touch tangentially or double back and overlap.
-- `lathe(profile,n=32)` revolves a polyline of at least two `[r,y]` points once around Y. Each ring starts at `[r,y,0]` and samples toward positive Z. Radius `r` is nonnegative. Adjacent points must differ and cannot both lie on the axis. A zero-radius endpoint closes on the axis. Other ends stay open. Repeating the first point at the end closes the profile, which then needs at least three distinct points.
-- `loft(rings)` connects corresponding vertices of at least two successive XYZ rings without caps. Each ring must have the same number of points, at least 3, with corresponding starting points and winding. Each ring closes automatically. Do not repeat its first point.
-- `sweep(radius,path,n=16)` sweeps a circular tube of radius `radius` along an XYZ polyline with `n` segments around the circumference. `sweep(profile,path)` uses an automatically closed 2D profile with at least three points and nonzero area. The section is perpendicular to the path tangent and oriented by parallel transport. The path needs at least two points, with no coincident neighbors or immediate reversals. Open paths have no caps. Repeating the first point at the end closes the path and requires at least three distinct points. Both forms accept a curve object for `path`, equivalent to passing `path.getSpacedPoints(64)`.
-- `surface(fn,nu,nv,options={})` samples the unit square. For each row `v=j/nv` it visits `u=i/nu` from left to right, calls `fn(u,v)` and copies the returned `[x,y,z]`. The cross product of the u and v directions defines the front. By default, each direction needs at least one segment and includes parameters 0 and 1. Boolean options `closedU` and `closedV` default to `false`. A closed direction requires at least 3 segments, skips parameter 1 and connects the last column or row to the first.
-
-`loft`, `sweep` and `surface` split nonplanar or concave quads when generating meshes. Internal diagonals receive no stroke. Avoid coincident adjacent samples and degenerate cells.
-
-#### Transforming, joining and texturing geometry
-
-The functions below return independent geometry objects. They preserve input face order and leave the original arrays unchanged.
-
-- `transform(geometry,matrix)` applies a 3D affine matrix object or a column-major 16-element array from section 9.3 to the vertices. Indices, `edges`, `groups` and `uv` stay unchanged. Reflection reverses face orientation.
-- `join(geometries)` concatenates a nonempty array in order. It offsets vertex indices by the total vertex count of preceding inputs without welding coincident points. Groups receive consecutive numbers starting at 0 in order of first appearance within each input. Inputs never share group numbers. Each ungrouped input gets one group. If any input specifies `edges`, others receive their default edge sets. Either all inputs must supply `uv` or all must omit it.
-- `uv(geometry,mode="auto")` generates or replaces per-vertex `[u,v]` pairs. `"box"` uses planar projection along each face's dominant normal axis. `"cylinder"` and `"sphere"` use cylindrical and spherical mappings around Y. `"auto"` recognizes uniformly segmented surfaces of revolution around Y, including spheres and tori, and uses `"box"` elsewhere. It duplicates vertices at seams and poles as needed, remapping face and stroke indices while preserving each original edge's stroke selection. Degenerate mappings fall back to planar projection. A second degeneracy is an error. Use the result directly, as in `mesh ...(uv(box(2))) { circle .5 .5 .3 fill=red; }`.
-
-#### Queries and vector operations
-
-| Function | Return value |
-| --- | --- |
-| `bounds(geometry)` | Local axis-aligned bounding box `{min,max,center,size}` of the nonempty XYZ list in `geometry.vertices`. Each field is a three-component array. |
-| `faceNormal(geometry,faceIndex)` | Unit normal from vertex winding for the face at the given zero-based index |
-| `raycast(geometry,origin,direction)` | Nearest double-sided hit from `origin` along nonzero `direction`, as `{point,distance,normal,faceIndex}`, or `null` on a miss |
-| `dot(a,b)` | Dot product of two three-component vectors |
-| `cross(a,b)` | Right-handed cross product |
-| `normalize(v)` | Unit vector in the direction of the three-component vector `v`. A zero vector is an error. |
-| `project(view,point)` | Projection of world `point` through an explicit camera, with the same return format and clipping rules as `camera.project` in [section 9.6](#96-compile-time-projection-queries) |
-
-Face queries use the geometry's own coordinate system. Queried faces must be planar convex polygons. Ray directions are normalized automatically and `distance` is actual distance. Hits on a boundary or at the ray origin count. Parallel faces are skipped. Equal distances favor the earlier face. The `normal` follows face winding.
-
-`project` works independently in 2D SVG without reading or changing the current 3D camera. `view` is a plain object accepting three-component arrays for `eye`, `target` and `up` along with `near`, `far`, `mode`, `fx`, `fy`, `cx` and `cy`. See section 9.2 for meanings and defaults. Specify the viewport with a `viewBox` array or string, or omit it to use the root canvas. Outside a canvas, provide `viewBox` or all four `fx fy cx cy` fields. With only complete intrinsics and no canvas, clipping checks just the near and far planes.
-
-```vela
-!vela 0.5;
-import {project} from "std:3d";
-
-svg "0 0 240 160" {
-  const view={eye:[3,2,7],fx:180,fy:180};
-  for(const point of [[0,0,0],[0,1,0],[0,2,0]]) {
-    const p=project(view,point);
-    if(p && p[5]) {
-      circle $(p[0]) $(p[1]) $(.1*p[2]) fill=#168197;
-    }
-  }
-}
-```
-
 ## 10 Sound events
 
-`!sound [track_id] duration wave [begin=time];` emits a sound in 2D content inside the root `svg`. Two positional arguments use track 0. With three, the first is an integer track ID from 0 to 255. Use `const` to name tracks. The only named argument is `begin`. An attribute spread can also supply it. Write a waveform function directly or compose one with the [audio library](#105-audio-library).
+`!sound [track_id] duration wave [begin=time];` declares a compile-time audio event in 2D content inside the root `svg`. Each event contributes to the [audio output](usage.md#media-export) and adds no SVG node.
+
+Two positional arguments use track 0. With three, the first is an integer track ID from 0 to 255. Use `const` to name tracks. The only named argument is `begin`. An attribute spread can also supply it.
+
+`wave(s,n)` receives local time in seconds and the sample index. Write it directly, as below, or build it with [`std:audio`](std-audio.md).
 
 ```vela
 !vela 0.5;
-import {noise} from "std:audio";
 svg "0 0 40 40" {
-  const ts=[.5,.54,.66], drum=1;
+  const ts=[.5,.54,.66], bell=1;
+  const tone=s=>.2*Math.sin(2*Math.PI*660*s)*Math.exp(-30*s);
   !timeline $ts {
     circle 20 20 6 { animate r values=$((t,i)=>[6,12,6][i]); }
   }
-  !sound $drum $ts $((s,n)=>.2*noise(n,42)*Math.exp(-40*s));
+  !sound $bell $ts $tone;
 }
 ```
 
@@ -1060,14 +954,14 @@ svg "0 0 40 40" {
 
 ### 10.2 Waveform sampling
 
-Let `Fs=sampleRate` and `Q(x)=floor(x×Fs+0.5)` with time in seconds. An event occupies the global frame interval `[K,K+N)` with length `N` of at least 1.
+The read-only global `sampleRate` gives the output sample rate in Hz (48000 by default, or 44100). Let `Fs=sampleRate` and `Q(x)=floor(x×Fs+0.5)` with time in seconds. An event occupies the global frame interval `[K,K+N)` with length `N` of at least 1.
 
 - For an explicit duration, `K=Q(begin)` and `N=Q(duration)`. Independent rounding of the start and length can cause a one-frame overlap or gap between adjacent events.
 - For time markers, `K=Q(ts[0])` and `N=Q(ts.at(-1))-K`. Adjacent events sharing an endpoint meet exactly.
 
 Fields evaluate from left to right. At the declaration, `wave(s,n)` runs for `n=0…N−1` in order, where `s=n/Fs` is local time in seconds. Return a finite number or a pair of finite numbers `[left,right]`. Keep the same form throughout the event. Each frame is immediately copied as finite float32 values. Visual callbacks use normalized time `t`. Sound and visuals can [share a beat table](../examples/beats.vela) by multiplying `t` by the animation duration in seconds to obtain a time offset.
 
-Waveform functions follow the usual closure and side effect rules. Changing the sample rate changes the call count. Writes to enclosing variables or calls to `Math.random()` may affect subsequent graphics. Import `noise` from `std:audio` for reproducible noise.
+Waveform functions follow the usual closure and side effect rules. Changing the sample rate changes the call count. Writes to enclosing variables or calls to `Math.random()` may affect subsequent graphics.
 
 Visual-only compilation still evaluates and checks sound declaration arguments in order. When the compiler can prove that sampling cannot affect later evaluation, it skips waveform callbacks and their sampling budget. With observable or uncertain side effects, sampling runs in order. Visual-only compilation omits mixing. Full media compilation, `check` and `steps` execute all sound events and check the samples and mix.
 
@@ -1076,120 +970,6 @@ Visual-only compilation still evaluates and checks sound declaration arguments i
 All tracks share a timeline. By default, all events enter the mix. Track selection changes only which events are mixed, preserving evaluation, sampling and original order for every event. All tracks extend to the latest end frame across all events. Unused tracks are silent. Peak checks apply only to the selected mix.
 
 Audio frame 0 coincides with SVG time 0. Gaps are silent. A scalar feeds both channels equally. Each channel accumulates in binary64 in event submission order. Individual sources may exceed `[-1,1]`. The mix peak is checked before final float32 conversion. Out-of-range values raise `E_AUDIO_CLIP` by default. With `clip=hard`, values clamp to the bounds and affected frames are counted. WAV export quantizes each sample `x` to `floor(x×32768+0.5)` and clamps it to `[-32768,32767]`.
-
-### 10.4 MDCT waveforms
-
-`mdct(data)` from `std:audio` validates and captures spectral data at call time and returns a reusable mono waveform function. Later input array mutations have no effect. The first in-range read performs the inverse transform and caches the result. Visual code can also read the waveform directly. `!sound` sets the track, start and duration.
-
-```vela
-!vela 0.5;
-import {mdct} from "std:audio";
-const frames=[-9,0,-12].map(d=>[d,[27,9,-9]]);
-const bands=[[92,104,[0,-24],[2,-48]]];
-const voiceData=[
-  [16000,512,9],
-  [1,-12,frames,bands],
-  [6,-18,frames]
-];
-const voice=mdct(voiceData);
-svg { !sound 1 288ms $voice begin=1s; }
-```
-
-`data` is an array `[[rate,hop,quant],...groups]`. The first item holds three positive integers giving the source sample rate in Hz, the number of source samples between adjacent frame centers and the maximum absolute quantized coefficient. Frames below are spectral frames numbered from 0. With `H=hop`, frame `m` is centered `m*H/rate` seconds after the event starts. The window spans `2*H` source samples.
-
-| Item | Array | Meaning |
-| --- | --- | --- |
-| Group | `[start,gainDb,frames,bands]` | Starts at frame `start` within the event and shares base gain `gainDb`. The data determines the group length. Optional `bands` defaults to `[]`. |
-| Frame | `[gainOffsetDb,...runs]` | `frames[i]` represents frame `start+i`. The gain offset applies only to this frame's main spectrum. `[0]` occupies one frame with a zero main spectrum. |
-| Run of bins | `[k,...q]` | Writes one or more signed integers in `[-quant,quant]` starting at bin `k`. Unwritten bins are zero. |
-| Noise band | `[lo,hi,...points]` | Fills bins in `[lo,hi)` with noise wherever the main spectral coefficient is zero. |
-| Control point | `[i,db]` | Frame index relative to the group start and decibels relative to the group's base gain. Each band needs at least one point, with strictly increasing frame indices. |
-
-In the example, frames are 32 ms apart. `[27,9,-9]` sets bins 27 and 28 to 9 and −9 respectively. Both groups reuse the same three frames. The second starts 160 ms later, attenuates the main spectrum by 6 dB and omits noise bands.
-
-`groups`, `frames` and `bands` are lists of groups, frames and noise bands respectively. Each can be empty. Frame and bin indices are nonnegative integers. Each frame has `H` bins. Runs within one frame must stay in bounds and cannot overlap. Bands satisfy `0≤lo<hi≤H` and cannot overlap within a group.
-
-All decibel values, sums of group gain and offsets in decibels, converted gains and accumulated coefficients for any frame and bin must be finite. Integer magnitudes cannot exceed 9007199254740991, including absolute frame indices `start+i` and noise indices `m*H+k`. Invalid structure, type or range raises `E_TYPE`. The array length budget limits window length.
-
-**Coefficients** Bin `k` has center frequency `(k+0.5)*rate/(2*H)` Hz. Let `G(d)=10**(d/20)`. A quantized value `q` gives the following main spectral coefficient.
-
-```text
-G(gainDb + gainOffsetDb) × q × |q| / quant²
-```
-
-**Noise** Each band interpolates decibels linearly by frame index between the first and last control points, with no fill outside that interval. A band may extend past the end of `frames`. Missing frames act as `[0]`. Let `d` be the interpolated value. For each bin to fill in the band, take `noise(m*H+k,42)`. Scale the resulting values uniformly so their Euclidean norm equals `G(gainDb+d)`. An all-zero set stays zero.
-
-**Synthesis** Compute the main spectrum and noise independently for each group. Sum all groups' coefficients by absolute frame `m` and bin `k` to obtain `a[m,k]`, then perform an inverse transform for that frame. Add the following value to source sample `(m−1)H+r` for `0≤r<2H`, discarding negative indices. Windows extend across group boundaries.
-
-```text
-w(r) = sin(π(r+0.5)/(2H))
-x(r) = w(r) × Σₖ a[m,k] cos(π(r+0.5+H/2)(k+0.5)/H)
-```
-
-The returned function reads only its first argument `s`, a finite local time in seconds. Negative times return 0. Other times map to source position `s*rate`. Fractional positions interpolate linearly between adjacent samples. Samples with no contribution are zero. `!sound` still samples at `sampleRate` and discards everything beyond the event duration.
-
-### 10.5 Audio library
-
-Use [named imports](#111-imports-and-exports) from `std:audio`. The three circles below expand and sound in sequence. Horizontal position controls stereo panning. Each note's time markers control both the radius change and the sound's start and end.
-
-```vela
-!vela 0.5;
-import {sine,fade,gain,pan} from "std:audio";
-svg "0 0 160 40" {
-  for(const [at,x,f] of [[0,20,440],[.3,80,554],[.6,140,660]]){
-    const ts=[at,at+.02,at+.2];
-    !timeline $ts {
-      circle $x 20 5 fill=#168197 {
-        animate r values=$((t,i)=>[5,14,5][i]);
-      }
-    }
-    const note=fade(gain(sine(f),.15),.2);
-    !sound $ts $(pan(note,x/80-1));
-  }
-}
-```
-
-In the tables, `w` denotes a [waveform function](#102-waveform-sampling), either a handwritten callback or a library waveform. Apart from `noise` and unit conversions, all functions below return waveform functions. Construction captures parameters and input data. Handwritten callbacks evaluate during sampling. All time parameters use seconds and frequencies use Hz. Numbers must be finite. Equals signs indicate default values.
-
-**Dynamic parameters** Oscillator frequency `freq`, duty cycle `duty`, gain `value`, pan `p`, filter frequency `f` and quality factor `q` accept either numbers or mono functions `(s,n)=>number`. Constants are checked at construction and callback results at each frame. For example, `sine(s=>440+8*Math.sin(32*s))` produces vibrato. `lowpass(saw(110),envelope([[0,3000],[.2,500]]))` progressively filters out high frequencies over 0.2 seconds.
-
-**State and channels** Each `!sound` event starts the library oscillators, filters and delay lines from their initial state. Repeated references to one library waveform within a composition, as in `stereo(w,w)`, evaluate that waveform once per frame. Handwritten callbacks retain their normal closure and side effect semantics. Using the same handwritten callback as two inputs calls it twice per frame. Processors preserve the input channel count unless specified otherwise. Fades, delay and reverb never extend an event. Allow enough duration in `!sound` to retain the tail.
-
-**Direct sampling** Fixed-frequency oscillators, `envelope`, `sample` and similar sources accept direct reads at local times. For example, `sine(1)(.25)` returns 1. Dynamic-frequency oscillators, pink noise, filters, delays, reverb, compressors and waveforms containing these processors depend on earlier samples. For direct calls, start at `n=0` and pass `s=n/sampleRate` in order. The second argument `n` is optional. Starting again at 0 restarts sampling. Direct reads inside and outside events keep separate state.
-
-#### Sources and units
-
-| Function | Result |
-| --- | --- |
-| `sine(freq)`, `saw(freq)`, `square(freq,duty=.5)`, `triangle(freq)` | Mono sine, sawtooth, pulse and triangle waves. Phase starts at 0 cycles. At fixed frequency it equals `s*freq`. A frequency function advances it by `freq/sampleRate` each frame. Require `0≤freq≤sampleRate/2` and `0<duty<1`. PolyBLEP smooths sawtooth and pulse discontinuities. PolyBLAMP smooths triangle corners. |
-| `noise(n,seed=0)` | One deterministic noise value in [−1,1). `n` and `seed` are integers from 0 to 9007199254740991. Take value `n+1` of the seeded SplitMix64 sequence, multiply by 2 and subtract 1. Independent of `Math.random()` and `!seed`. |
-| `white(seed=0)`, `pink(seed=0)` | Mono white or pink noise with the same seed range as `noise`. White sample `n` equals `noise(n,seed)`. Pink noise sums noise sources updated at different rates. |
-| `sample(data,rate=sampleRate)` | Copies a nonempty PCM array of all numbers or all `[left,right]` pairs. `rate` is a positive safe integer. Equal rates read original frames directly. Otherwise the function linearly interpolates adjacent samples at `s*rate`, with out-of-range samples set to 0. |
-| `mdct(data)` | Decodes grouped spectra. See [section 10.4](#104-mdct-waveforms). |
-| `hz(midi)`, `amp(db)`, `db(amp)` | Numeric conversions. `hz` uses equal temperament, `440*2**((midi-69)/12)`. `amp` converts decibels to a linear amplitude ratio with `10**(db/20)`. `db` inverts this for positive ratios. |
-
-#### Envelopes and composition
-
-| Function | Result |
-| --- | --- |
-| `fade(w,d,a=.005,r=.02)` | Linear fade in over `a` seconds and fade out over `r` seconds within duration `d>0`. Overlap uses the smaller gain. Both fade times are nonnegative and 0 skips the respective fade. Silence outside the interval. |
-| `adsr(d,a,decay,sustain,r)` | Mono linear envelope suitable as the second argument of `gain`. Rises from 0 to 1 over `a` seconds, falls to `sustain` over `decay` seconds, holds and drops to 0 over the final `r` seconds. Duration `d>0`. The three stage durations are nonnegative and sum to at most `d`. Sustain lies in [0,1]. The envelope is zero outside the interval. |
-| `envelope(points)` | Mono envelope linearly interpolated from a nonempty list of `[[seconds,value],...]` points copied at construction. Times are nonnegative and strictly increasing. Holds the nearest endpoint outside the interval. |
-| `gain(w,value)` | Multiplies each channel by linear amplitude ratio `value`. |
-| `mix(...waves)` | Adds one or more waveforms per channel in argument order without normalization. If any waveform is stereo, mono values feed both channels. |
-| `pan(w,p)` | Distributes a mono waveform between channels with equal-power gains `sqrt((1-p)/2)` and `sqrt((1+p)/2)`. −1 is hard left, 0 center and 1 hard right. |
-| `stereo(left,right)` | Two mono waveforms as the left and right channels |
-
-#### Filters and effects
-
-| Function | Processing |
-| --- | --- |
-| `lowpass(w,f,q=.707)`, `highpass(w,f,q=.707)`, `bandpass(w,f,q=1)`, `notch(w,f,q=1)` | Low-pass, high-pass, band-pass and notch filters. A second-order state-variable filter processes each channel separately. Require `0<f<sampleRate/2` and `0.001≤q≤1000`. |
-| `delay(w,time,feedback=0,mix=.5)` | Delay of `0<time≤10` seconds rounded to the nearest sample, with at least one sample. Feedback lies in (−1,1). Wet fraction `mix` ranges from 0 for dry only to 1 for delayed only. |
-| `reverb(w,decay=1.5,mix=.25)` | Four parallel feedback delay lines generate reverb. The time for a 60 dB decay satisfies `0<decay≤60`. `mix` works as in `delay`. |
-| `compress(w,threshold=-18,ratio=4,attack=.01,release=.1)` | Compresses amplitudes above the threshold. Stereo channels share gain based on the larger peak. Threshold lies in [−300,0] dB, ratio is at least 1 and attack and release times are positive. |
-| `limit(w,ceiling=1)` | Clamps each sample to `[-ceiling,ceiling]` with a positive ceiling. The final mix still undergoes peak checks under [section 10.3](#103-mixing). |
-| `distort(w,drive=1)` | Applies `tanh(drive*x)` to each sample `x` with positive drive. |
 
 ## 11 Modules
 
@@ -1224,7 +1004,7 @@ svg "0 0 100 40" {
 ```
 
 - `import` statements immediately follow the version declaration and precede other top-level statements. A file import needs at least one name in braces. Named lists allow a trailing comma. `as` gives a local alias. Without it, the exported name is used. Other statements can still use `as` and `from` as identifiers.
-- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](#99-3d-modeling-library) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](#105-audio-library). Other names starting with `std:` are errors. Both standard modules allow empty lists and use no file lookup.
+- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](std-3d.md) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](std-audio.md). Other names starting with `std:` are errors. Both standard modules allow empty lists and use no file lookup.
 - A bare identifier after `from` names a module in the same directory. `from lights` means `from "./lights.vela"`. The compiler resolves it relative to the importing file without reading a variable of that name or searching other directories. Both forms share a single initialization when they resolve to the same file.
 - For imports across directories, filenames with hyphens or names matching reserved words, use quoted relative paths such as `from "../lib/lights.vela"` or `from "./night-sky.vela"`. A `modulePath` uses single or double quotes with no escapes, begins with `./` or `../`, ends with `.vela` and uses `/` as its directory separator. The host restricts access to the allowed project scope.
 - `export` can modify top-level `const`, `function` and `macro` declarations. Multiple bindings and destructuring declarations export all their names. Other declarations stay private to the file. Imported names share a namespace with top-level declarations and cannot collide. Inner scopes may shadow imports.
@@ -1234,7 +1014,7 @@ svg "0 0 100 40" {
 
 Before evaluation the compiler checks syntax and export names across all dependencies. If the entry or a dependency imports `std:3d`, linking loads the C++ 3D extension. An unavailable extension raises `E_BACKEND` at the import even with an empty list or no calls to the imported functions. The compiler visits imports depth first in each file's written order, initializes dependencies first and runs the entry last. Circular imports are errors. Each module initializes once per compilation. Bindings imported from the same module through multiple paths share their values. Separate compilations share no module state.
 
-A library allows only imports and declarations of `const`, functions and macros at the top level. Library initializers and the functions they call cannot execute `!seed`, `Math.random()`, `getCTM()`, `getLocalMatrix()` or `camera.project()`. Put these operations in functions or macros called during entry execution. Initializers can use `noise(n,seed)` and `mdct(data)` from `std:audio`.
+A library allows only imports and declarations of `const`, functions and macros at the top level. Library initializers and the functions they call cannot execute `!seed`, `Math.random()`, `getCTM()`, `getLocalMatrix()` or `camera.project()`. Put these operations in functions or macros called during entry execution. Initializers may call `noise` and `mdct` from [`std:audio`](std-audio.md).
 
 Functions and macros capture the lexical environment of their declaration. In the example, `lamp` can access `glow` and `radius` even though the entry does not import them. Macro calls inherit the timeline, transforms, 3D space and audio track context at the call site. Place geometry macros that occlude one another directly in the same `!space3d`. Macros emit nodes or sound events only when called. Each call expands independently. IDs and local references resolve across the entire SVG. Use parameters to give repeated calls distinct IDs.
 

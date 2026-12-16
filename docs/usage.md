@@ -4,7 +4,7 @@
 
 ## Installation and first compile
 
-The main package requires Python 3.10 or later. Programs that import `std:3d` also need the [C++ extension](native-3d.md#installation-and-verification). Run the commands below from the project root. After `python -m pip install .` you can substitute `vela` for `python -m vela`.
+The main package requires Python 3.10 or later. Programs that import `std:3d` also need the [C++ extension](std-3d.md#installation-and-verification). Run the commands below from the project root. After `python -m pip install .` you can substitute `vela` for `python -m vela`.
 
 Save this program as `dots.vela`. See the [language specification](spec.md) for syntax and SVG mapping.
 
@@ -43,7 +43,7 @@ The module root defaults to the directory containing the entry file. Use `--modu
 
 Standard modules remain available with stdin, `--no-imports` or a Python call without `modules`. They consume no file count, import depth or dependency source bytes. Execution still consumes computation and allocation budgets.
 
-Linking checks standard imports in the entry and all dependencies. [`std:audio`](spec.md#105-audio-library) works in pure Python. [`std:3d`](spec.md#99-3d-modeling-library) requires the C++ extension. Without it the import raises `E_BACKEND` even for unused functions or `import {} from "std:3d";`. File imports require at least one name.
+Linking checks standard imports in the entry and all dependencies. [`std:audio`](std-audio.md) works in pure Python. [`std:3d`](std-3d.md) requires the C++ extension. Without it the import raises `E_BACKEND` even for unused functions or `import {} from "std:3d";`. File imports require at least one name.
 
 `check` accepts library files with exports, validates dependencies and runs initialization. Check the entry to catch errors that require a macro call. `fmt` reads only the current file. `optimize` preserves imports, so keep relative paths valid for the compact entry.
 
@@ -97,7 +97,7 @@ Reuse operates on individual results. Library functions and macros are rebound t
 
 ## Selecting the VM
 
-`compile`, `export`, `build`, `check`, `steps`, `render` and `diff` default to the Python reference interpreter. Install the [C++20 extension](native-3d.md) and use `--backend cpp` for compute-intensive programs. `--backend auto` prefers the native VM when available. An explicit flag overrides `VELA_BACKEND`.
+`compile`, `export`, `build`, `check`, `steps`, `render` and `diff` default to the Python reference interpreter. Install the [C++20 extension](std-3d.md#installation-and-verification) and use `--backend cpp` for compute-intensive programs. `--backend auto` prefers the native VM when available. An explicit flag overrides `VELA_BACKEND`.
 
 ```bash
 python -m pip install ./native
@@ -108,7 +108,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## Media export
 
-Pass a waveform directly to `!sound` or import oscillators, envelopes, filters and effects from [`std:audio`](spec.md#105-audio-library). To migrate programs that used the global `noise` or `mdct`, add `import {noise,mdct} from "std:audio";` immediately after the version header in each file that uses them. Keep just the names you need. Calls stay the same.
+Pass a waveform directly to `!sound` or import oscillators, envelopes, filters and effects from [`std:audio`](std-audio.md). To migrate programs that used the global `noise` or `mdct`, add `import {noise,mdct} from "std:audio";` immediately after the version header in each file that uses them. Keep just the names you need. Calls stay the same.
 
 `python -m pip install ./native` installs the optional C++ audio kernels. Graphs built from library oscillators, envelopes and effects accelerate automatically with either VM. Some pure numeric callbacks run together with the processing chain by default. `--no-numeric` disables callback acceleration. Other callbacks retain their per-frame evaluation order. Dense inverse MDCT uses the bundled [PocketFFT](../native/third_party/pocketfft/README.md) and may round differently from pure Python.
 
@@ -204,7 +204,7 @@ Numeric acceleration defaults to on, independently of SVG encoding. It handles f
 
 The C++ 3D kernel samples frames in parallel automatically. `--jobs N` (`jobs=N` in Python) limits workers to 1–64, with a default cap of 4. Use `--jobs 1` for serial execution.
 
-In `--manifest`, `numeric.calls` counts avoided VM calls, `numeric.batches` counts execution plans used and `numeric.vector_calls` counts accelerated `dot`, `cross` and `normalize` calls. Check the installed C++ extension’s [`vm.capabilities`](native-3d.md#installation-and-verification) for available features.
+In `--manifest`, `numeric.calls` counts avoided VM calls, `numeric.batches` counts execution plans used and `numeric.vector_calls` counts accelerated `dot`, `cross` and `normalize` calls. Check the installed C++ extension’s [`vm.capabilities`](std-3d.md#installation-and-verification) for available features.
 
 ## Compressing SVG animation
 

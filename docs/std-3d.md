@@ -1,10 +1,122 @@
-# Accelerating VELA compilation
+# `std:3d` · 3D modeling
 
-**English** · [简体中文](native-3d_CN.md)
+**English** · [简体中文](std-3d_CN.md)
 
-`vela-svg-native` provides a compile-time virtual machine (VM), a 3D kernel and optional [audio kernels](usage.md#media-export). The VM and 3D backend can be selected independently. Importing `std:3d` requires the C++ 3D kernel. Basic 3D primitives and `camera.project` work in pure Python.
+[Primitives](#primitives) · [3D curves](#3d-curves) · [Profiles and surfaces](#profiles-and-surfaces) · [Transforming, joining and texturing geometry](#transforming-joining-and-texturing-geometry) · [Queries and vector operations](#queries-and-vector-operations) · [Native extension](#native-extension)
 
-## Installation and verification
+Use [named imports](spec.md#111-imports-and-exports) from `std:3d` to build meshes, sample curves and query geometry. The module requires the [C++ extension](#installation-and-verification). The [`!space3d` block](spec.md#9-3d-space), basic primitives and [`camera.project`](spec.md#96-compile-time-projection-queries) work without importing the module.
+
+Modeling functions build geometry objects at compile time. Spread an object onto a `mesh` in `!space3d` to draw it. Each use of the same object can have a separate style and transform.
+
+```vela
+!vela 0.5;
+import {lathe, box} from "std:3d";
+
+const post=lathe([[0,-1],[.32,-1],[.32,-.8],[.2,-.7],[.2,1],[0,1]],16);
+svg "0 0 320 200" {
+  !space3d eye="3 2 7" light="-2 5 4" {
+    for(const x of [-2,0,2]) {
+      mesh ...post transform=$(`translate(${x} 0 0)`) fill=#a54532;
+    }
+    mesh ...(box(5,.3,1)) transform="translate(0 1.15 0)" fill=#dbad68;
+  }
+}
+```
+
+A geometry object has nonempty `vertices` (an array of XYZ triples) and `faces` (an array of index arrays). Optional `edges`, `groups` and `uv` record stroke candidates, per-face groups and per-vertex texture coordinates. Spreading the whole object retains these fields. With `uv`, also provide the 2D child block from [section 9.8](spec.md#98-mesh-textures). Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
+
+## Primitives
+
+These primitives are centered at the origin with faces wound counterclockwise as seen from outside. Values after equals signs are defaults for omitted arguments.
+
+| Function | Geometry |
+| --- | --- |
+| `box(w=1,h=w,d=w)` | Width, height and depth along X, Y and Z. `box(2)` is a cube with edge length 2. |
+| `sphere(r=1,n=24,m=12)` | Radius `r`, `n` segments around Y and `m` segments from south to north pole, with `m≥2`. |
+| `cylinder(r=1,h=1,n=24)` | Cylinder along Y with radius `r`, height `h`, `n` segments around the circumference and caps at both ends. |
+| `cone(r=1,h=1,n=24)` | Cone with base radius `r`, height `h`, `n` segments around the circumference, a closed base and the tip toward positive Y. |
+| `torus(R=1,r=.25,n=36,m=16)` | Ring in the XZ plane with major radius `R` greater than tube radius `r`. Uses `n` segments around the ring and `m` around the tube. |
+| `icosahedron(edge=2)` | Regular icosahedron with edge length `edge` |
+
+## 3D curves
+
+`bezier(points)` builds a quadratic or cubic Bézier curve from 3 or 4 XYZ control points. `catmullRom(points,closed=false)` builds a centripetal Catmull–Rom spline through at least two XYZ points. Adjacent points must differ. `closed` is a boolean. A closed curve may repeat its first point at the end and must retain at least three points after removing that repetition.
+
+Curves are immutable, copy their control points at construction and must have positive length. Below, `u` is a fraction of arc length in [0,1]. Numerical integration approximates arc length. On a closed curve, `u=1` and `u=0` give the same point, tangent and frame.
+
+| Method | Return value |
+| --- | --- |
+| `c.getLength()` | Total curve length |
+| `c.getPointAt(u)`, `c.getTangentAt(u)` | XYZ position or unit tangent |
+| `c.getFrameAt(u)` | 3D matrix with its local origin on the curve, positive Z along the tangent and X and Y parallel transported along the curve. Closed curves correct twist at the seam. |
+| `c.getSpacedPoints(n)` | `n+1` points dividing the curve into n equal arc lengths, including both endpoints. `n` is an integer from 1 to 4096. |
+
+```vela
+!vela 0.5;
+import {bezier,box} from "std:3d";
+const rail=bezier([[-3,-1,0],[0,3,1],[3,-1,0]]);
+svg "0 0 320 180" {
+  !space3d dur=3s samples=24 light="-1 2 3" {
+    polyline $(rail.getSpacedPoints(48)) stroke=#627890;
+    mesh ...(box(.4,.4,.8)) transform=$(t=>rail.getFrameAt(t)) fill=#df8732;
+  }
+}
+```
+
+## Profiles and surfaces
+
+- `extrude(profile,depth)` extrudes from `z=0` to `z=depth`, generating two caps and side faces. `profile` accepts one or more lists of `[x,y]` points. Each ring needs at least three distinct points and uses Y up. Rings close automatically and may repeat their first point at the end. An SVG path string or `Path2D` also works if every subpath closes with `Z` or `z`. Path conversion negates Y and samples each Bézier segment or nondegenerate arc into 16 line segments at equal parameter intervals. Concave profiles are allowed. Multiple rings form holes by the even-odd rule. Contours cannot cross themselves or each other, touch tangentially or double back and overlap.
+- `lathe(profile,n=32)` revolves a polyline of at least two `[r,y]` points once around Y. Each ring starts at `[r,y,0]` and samples toward positive Z. Radius `r` is nonnegative. Adjacent points must differ and cannot both lie on the axis. A zero-radius endpoint closes on the axis. Other ends stay open. Repeating the first point at the end closes the profile, which then needs at least three distinct points.
+- `loft(rings)` connects corresponding vertices of at least two successive XYZ rings without caps. Each ring must have the same number of points, at least 3, with corresponding starting points and winding. Each ring closes automatically. Do not repeat its first point.
+- `sweep(radius,path,n=16)` sweeps a circular tube of radius `radius` along an XYZ polyline with `n` segments around the circumference. `sweep(profile,path)` uses an automatically closed 2D profile with at least three points and nonzero area. The section is perpendicular to the path tangent and oriented by parallel transport. The path needs at least two points, with no coincident neighbors or immediate reversals. Open paths have no caps. Repeating the first point at the end closes the path and requires at least three distinct points. Both forms accept a curve object for `path`, equivalent to passing `path.getSpacedPoints(64)`.
+- `surface(fn,nu,nv,options={})` samples the unit square. For each row `v=j/nv` it visits `u=i/nu` from left to right, calls `fn(u,v)` and copies the returned `[x,y,z]`. The cross product of the u and v directions defines the front. By default, each direction needs at least one segment and includes parameters 0 and 1. Boolean options `closedU` and `closedV` default to `false`. A closed direction requires at least 3 segments, skips parameter 1 and connects the last column or row to the first.
+
+`loft`, `sweep` and `surface` split nonplanar or concave quads when generating meshes. Internal diagonals receive no stroke. Avoid coincident adjacent samples and degenerate cells.
+
+## Transforming, joining and texturing geometry
+
+The functions below return independent geometry objects. They preserve input face order and leave the original arrays unchanged.
+
+- `transform(geometry,matrix)` applies a 3D affine matrix object or a column-major 16-element array from [section 9.3](spec.md#93-geometry-transforms-and-styles) to the vertices. Indices, `edges`, `groups` and `uv` stay unchanged. Reflection reverses face orientation.
+- `join(geometries)` concatenates a nonempty array in order. It offsets vertex indices by the total vertex count of preceding inputs without welding coincident points. Groups receive consecutive numbers starting at 0 in order of first appearance within each input. Inputs never share group numbers. Each ungrouped input gets one group. If any input specifies `edges`, others receive their default edge sets. Either all inputs must supply `uv` or all must omit it.
+- `uv(geometry,mode="auto")` generates or replaces per-vertex `[u,v]` pairs. `"box"` uses planar projection along each face's dominant normal axis. `"cylinder"` and `"sphere"` use cylindrical and spherical mappings around Y. `"auto"` recognizes uniformly segmented surfaces of revolution around Y, including spheres and tori, and uses `"box"` elsewhere. It duplicates vertices at seams and poles as needed, remapping face and stroke indices while preserving each original edge's stroke selection. Degenerate mappings fall back to planar projection. A second degeneracy is an error. Use the result directly, as in `mesh ...(uv(box(2))) { circle .5 .5 .3 fill=red; }`.
+
+## Queries and vector operations
+
+| Function | Return value |
+| --- | --- |
+| `bounds(geometry)` | Local axis-aligned bounding box `{min,max,center,size}` of the nonempty XYZ list in `geometry.vertices`. Each field is a three-component array. |
+| `faceNormal(geometry,faceIndex)` | Unit normal from vertex winding for the face at the given zero-based index |
+| `raycast(geometry,origin,direction)` | Nearest double-sided hit from `origin` along nonzero `direction`, as `{point,distance,normal,faceIndex}`, or `null` on a miss |
+| `dot(a,b)` | Dot product of two three-component vectors |
+| `cross(a,b)` | Right-handed cross product |
+| `normalize(v)` | Unit vector in the direction of the three-component vector `v`. A zero vector is an error. |
+| `project(view,point)` | Projection of world `point` through an explicit camera, with the same return format and clipping rules as `camera.project` in [section 9.6](spec.md#96-compile-time-projection-queries) |
+
+Face queries use the geometry's own coordinate system. Queried faces must be planar convex polygons. Ray directions are normalized automatically and `distance` is actual distance. Hits on a boundary or at the ray origin count. Parallel faces are skipped. Equal distances favor the earlier face. The `normal` follows face winding.
+
+`project` works independently in 2D SVG without reading or changing the current 3D camera. `view` is a plain object accepting three-component arrays for `eye`, `target` and `up` along with `near`, `far`, `mode`, `fx`, `fy`, `cx` and `cy`. See [section 9.2](spec.md#92-coordinates-extrinsics-and-intrinsics) for meanings and defaults. Specify the viewport with a `viewBox` array or string, or omit it to use the root canvas. Outside a canvas, provide `viewBox` or all four `fx fy cx cy` fields. With only complete intrinsics and no canvas, clipping checks just the near and far planes.
+
+```vela
+!vela 0.5;
+import {project} from "std:3d";
+
+svg "0 0 240 160" {
+  const view={eye:[3,2,7],fx:180,fy:180};
+  for(const point of [[0,0,0],[0,1,0],[0,2,0]]) {
+    const p=project(view,point);
+    if(p && p[5]) {
+      circle $(p[0]) $(p[1]) $(.1*p[2]) fill=#168197;
+    }
+  }
+}
+```
+
+## Native extension
+
+`vela-svg-native` provides a compile-time virtual machine (VM), a 3D kernel and optional [audio kernels](usage.md#media-export). The VM and 3D backend can be selected independently.
+
+### Installation and verification
 
 The main package requires only Python 3.10 or later. Run these commands from the repository root in one virtual environment.
 
@@ -28,7 +140,7 @@ In the resulting `orbit.json`, check that `vm.used`, `backend3d.used` and `backe
 
 With the C++ VM, `vm.version` reports the loaded extension version. `vm.capabilities.numeric_call` indicates whether regular calls can enter the numeric engine. `vm.capabilities.sincos` reports native sine and cosine support. For actual use, see [Numeric optimization](usage.md#numeric-optimization).
 
-## Selecting backends
+### Selecting backends
 
 | Stage | CLI flag | Python argument | Environment variable | Default |
 | --- | --- | --- | --- | --- |
@@ -59,7 +171,7 @@ For repeated meshes within a space, C++ compares face index sequences and logica
 
 `counters.topology_hits` counts reused topologies. `vertex_hits` counts the subset that also reused vertices. Hits consume the same logical budget in the original order. Outline selection shares mesh adjacency and static normals within a batch. Camera changes trigger silhouette updates and primitive transforms update the affected normals.
 
-## Compile-time computation
+### Compile-time computation
 
 Both backends start with the same Python syntax tree. The reference interpreter runs it directly. The C++ VM compiles blocks and expressions on demand and caches them for one compilation. Expressions use stack instructions with source offsets. Branches and optional chains jump over unselected operations, so short-circuiting skips their random draws and assignments.
 
@@ -69,7 +181,7 @@ Numeric plans split fixed-length arrays into scalar registers. Consecutive `dot`
 
 Blocks and nested XML use explicit stacks. Recursive calls remain subject to `--max-depth` and the host thread’s available stack. Very deep expressions and recursion may hit host limits at different points on each backend. Both report `E_BUDGET`.
 
-## 3D execution and diagnostics
+### 3D execution and diagnostics
 
 The linker loads the 3D extension as soon as the entry file or a dependency imports `std:3d`. Unused functions and empty imports such as `import {} from "std:3d";` also trigger the check. Missing support raises `E_BACKEND` at the import.
 
@@ -98,7 +210,7 @@ Projection, clipping and visibility run without the GIL. Cancellation callbacks 
 
 Geometry errors use `E_3D`. Native errors map source IDs back to scenes, cameras, primitives and macro stacks. Diagnostics may include the zero-based `frame`. On a refinement failure, `frame` and `interval_end_frame` identify the source interval endpoints and `refinement_time` gives the normalized sample time within the cycle. The native kernel leaves the document untouched. A space commits only after all frames have been computed and assembled, so a failure leaves no partial nodes, references or completion events.
 
-## Building and testing
+### Building and testing
 
 ```sh
 python -m pip wheel --no-deps --wheel-dir wheelhouse .

@@ -11,7 +11,7 @@
 
 **Twilight Beacon · 12 seconds** `lathe` revolves the tower profile, with alternating colors for groups of faces. `loft` joins the hull sections and `surface` shapes the billowing sail. The point light in the lantern room rotates with the beam, changing how the railing catches the light.
 
-The SVGs play in a browser. To rebuild them, install the [C++ extension](../../docs/native-3d.md) and run these commands from the repository root.
+The SVGs play in a browser. To rebuild them, install the [C++ extension](../../docs/std-3d.md#installation-and-verification) and run these commands from the repository root.
 
 ```bash
 python -m pip install ./native
