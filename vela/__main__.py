@@ -65,7 +65,7 @@ def report(exc, text, filename, level="error", as_json=False):
     if as_json:
         print(json.dumps({**d, "level": level}, ensure_ascii=False), file=sys.stderr)
         return
-    col = d["column"] - 1
+    col = d["column"] - d.get("snippet_column", 1)
     start = max(0, col - 60)
     snippet = d["snippet"][start : col + 80].expandtabs(4)
     prefix = d["snippet"][start:col].expandtabs(4)
@@ -75,12 +75,22 @@ def report(exc, text, filename, level="error", as_json=False):
         if not unicodedata.combining(c)
     )
     print(
-        f"{d['file']}:{d['line']}:{col + 1}: {level}: {exc.code} {exc}\n  {snippet}\n  {' ' * width}^",
+        f"{d['file']}:{d['line']}:{d['column']}: {level}: {exc.code} {d['message']}\n  {snippet}\n  {' ' * width}^",
         file=sys.stderr,
     )
-    for item in d.get("imports", []):
+
+    def frames(key):
+        gap = d.get(key + "_omitted")
+        for i, item in enumerate(d.get(key, [])):
+            if gap and i == gap["after"]:
+                print(f"  … {gap['count']} {key} omitted", file=sys.stderr)
+            yield item
+        if key == "calls" and d["node"]:
+            yield d["node"]
+
+    for item in frames("imports"):
         print(f"  import {item['file']}:{item['line']}:{item['column']}", file=sys.stderr)
-    for item in d["calls"] + ([d["node"]] if d["node"] else []):
+    for item in frames("calls"):
         print(f"  → {item['name']} ({item.get('file', filename)}:{item['line']}:{item['column']})",
               file=sys.stderr)
     if "frame" in d and "keyframe" not in d:
@@ -312,6 +322,7 @@ def build(args, text, filename):
         print(json.dumps(event, ensure_ascii=False), flush=True)
 
     compiler, extra = Compiler, {}
+    svg_only = args.command in ("compile", "render", "diff")
     if args.command == "build":
         from .incremental.project import check_paths
 
@@ -320,6 +331,15 @@ def build(args, text, filename):
             from .incremental import IncrementalCompiler
 
             compiler, extra = IncrementalCompiler, {"directory": args.directory}
+    elif svg_only and args.input != "-":
+        from .incremental.project import preview_store
+
+        # Revalidate the source, modules and settings. A build's final SVG may
+        # be stale or include side effects from sampling its sound events.
+        if store := preview_store(args.input):
+            from .incremental import IncrementalCompiler
+
+            compiler, extra = IncrementalCompiler, {"store": store}
     vm = compiler(
         text, filename=filename, modules=module_files(args), **extra,
         strict_refs=args.strict_refs,
@@ -338,9 +358,7 @@ def build(args, text, filename):
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
         on_step=step if args.command == "steps" else None,
     )
-    output = vm.check() if args.command == "check" else vm.compile(
-        svg_only=args.command in ("compile", "render", "diff")
-    )
+    output = vm.check() if args.command == "check" else vm.compile(svg_only=svg_only)
     for warning in vm.warnings:
         report(warning, text, filename, "warning", args.json_errors)
     if args.command in ("export", "build"):

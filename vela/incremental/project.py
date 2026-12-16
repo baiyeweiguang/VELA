@@ -4,7 +4,7 @@ import json
 from contextlib import suppress
 from pathlib import Path
 
-from .store import atomic, digest, encode, object_names, read_index
+from .store import Store, atomic, digest, encode, object_names, read_index
 
 BUILD = Path("build")
 RELEASE = Path("release")
@@ -32,6 +32,10 @@ def safe(path):
 
 def read_record(marker):
     try:
+        # The record contains at most four product hashes. Ignore unrelated
+        # files, pipes and oversized metadata when probing for a prior build.
+        if not marker.is_file() or marker.stat().st_size > 4096:
+            return {}
         data = json.loads(marker.read_bytes())
         if data.get("format") == FORMAT and all(
             isinstance(data.get(name, {}), dict) for name in ("build", "release")
@@ -40,6 +44,23 @@ def read_record(marker):
     except (OSError, ValueError, AttributeError, RecursionError):
         pass
     return {}
+
+
+def preview_store(source):
+    """Read an existing project cache without creating or publishing files."""
+    try:
+        _, directory = paths(source, False)
+        marker = directory / RECORD
+        safe(marker)
+        if not read_record(marker):
+            return None
+        safe(directory / "objects")
+        safe(directory / "dep-graph.bin")
+        store = Store(directory, read_only=True)
+        return store if store.graph else None
+    except (OSError, RuntimeError, ValueError):
+        # Unsafe paths and unavailable caches must not block an ordinary preview.
+        return None
 
 
 def check_paths(prefix, directory, manifest):

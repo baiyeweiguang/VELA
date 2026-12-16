@@ -10,6 +10,7 @@ from xml.parsers import expat
 
 from ..common.errors import VelaError
 from ..common.sources import Source
+from ..provenance import describe
 from ..syntax.lexer import XML_NAME
 
 
@@ -159,7 +160,7 @@ def locate(svg: Path, manifest: Path | None = None, *, element_id=None, index=No
             raise ValueError("Whole-document !raw-svg has no element-level source map")
         data = _checked(svg, meta["output_sha256"])
         node, origin = _element(data, meta["origins"], element_id, index, path)
-        return {**node, **_trace(meta, origin)}
+        return describe({**node, **_trace(meta, origin)}, meta.get("inspection"), node["index"])
     except (KeyError, TypeError, IndexError, AttributeError) as exc:
         raise VelaError(0, f"Invalid compiler manifest {manifest} ({exc})", "E_LOCATE") from None
     except (OSError, ValueError, expat.ExpatError) as exc:

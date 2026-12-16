@@ -79,6 +79,10 @@ python -m vela clean
 
 每次构建都解析源码，按输入复用函数、宏、循环、图形片段、三维投影、MDCT 解码和音频块。无法安全重放的状态会重新计算。依赖随机数的计算可用 `!seed` 或 `--seed` 固定序列。首次构建或大范围修改可能增加耗时。
 
+只改 `plane` 或带 UV 贴图的 `mesh` 内部的 SVG 图形时，编译器可以复用投影，重新挂载本次的图形及其源码位置。改变几何、UV 坐标或贴图的 `viewBox` 会使投影缓存失效。贴图内容仍计入执行预算并接受正常校验。
+
+从文件读取入口时，`compile`、`render` 和 `diff` 会自动读取该入口已有的 `build` 缓存，复用兼容的结果。这也适用于 `build --release` 建立的缓存。这三个命令重新检查源码、依赖和选项，遇到缺失或失效的条目就重新计算，不创建或更新缓存。请在同一工程根目录运行，在清单的 `incremental` 中查看复用统计。
+
 ### 修改导入的模块
 
 多文件项目始终对入口执行 `build`。例如先构建[夜风铃](../examples/modules/main.vela)，再修改 [chimes.vela](../examples/modules/chimes.vela) 中的铃身颜色，重复执行同一条命令。
@@ -93,7 +97,7 @@ python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.js
 
 `--stats` 中的 `module_const_hits` 统计复用的库常量声明，`macro_hits`、`projection_hits` 和 `pcm_hits` 分别统计复用的宏展开、三维投影和波形采样。清单里的 `audio.cache_hits` 只统计音频内核在本次运行中的复用。增量构建直接读到 PCM 时会跳过该内核，两个计数可以不同。
 
-`clean` 按 `build/` 内的记录删除中间数据和两个目录中未被手动改动的成品。`compile` 和 `export` 保持全量编译。
+`clean` 按 `build/` 内的记录删除中间数据和两个目录中未被手动改动的成品。`export` 始终全量编译。
 
 ## 选择计算后端
 
@@ -254,6 +258,8 @@ python -m vela fmt smil.vela --compact -o compact.vela
 
 诊断含错误码、文件、行列、片段和可用的调用链及输出节点。`--json-errors` 以 JSON Lines 写入标准错误。位置按 Unicode 码点计算，行列从 1 开始，源码偏移从 0 开始。
 
+源码行超过 240 个码点时，`snippet_column` 给出截取片段的起始列，错误在片段内的下标为 `column - snippet_column`。调用链或导入链超过 12 帧时保留首尾各 6 帧，`calls_omitted` 或 `imports_omitted` 给出省略前的帧数（`after`）及省略的帧数（`count`）。过长的名称和消息可能被缩写，`bindings_omitted` 统计因名称过长而省略的绑定数。
+
 | 错误码 | 检查项 |
 | --- | --- |
 | `E_VERSION`、`E_PARSE`、`E_UNSUPPORTED` | 版本声明格式、文法、未支持的构造 |
@@ -297,6 +303,22 @@ python -m vela locate filter.svg --index 3
 - 追加 `--path 2 1` 选择 `children[2].children[1]`，仅计算元素节点。上例选中第二个 `feMergeNode`。
 - 查询以编译时的树为准。脚本修改 DOM 后，编号或路径可能失效。运行时新增节点和整文 `!raw-svg` 没有元素级来源映射。
 
+当元素能关联到源码图元时，`locate` 会返回以下信息。渲染报告对隐藏后确实改变目标像素的图元提供这些详情。元素和实例编号仅对本次构建有效。
+
+| 字段 | 含义 |
+| --- | --- |
+| `instance` | 源码图元的一次展开。多个投影片段可以共用此编号。 |
+| `instances`、`callsite_instances` | 同一源码位置的展开实例数，以及其中最内层宏调用点相同的实例数。在 2D 模板合并前统计，同一次展开产生的多个投影片段只计一次。 |
+| `calls[].args` | 进入宏时的参数绑定。 |
+| `loops[]` | 循环位置、从 0 开始的迭代序号 `index`、本轮开始时的 `bindings` 及包围该循环的宏调用层数 `depth`。 |
+| `fields` | 各最终生效字段在图元所在源码文件内的位置。`kind` 区分位置参数 `positional`、具名字段 `named` 和展开项 `spread`。值表达式与字段位置不同时，`value_offset` 给出其偏移。`binding` 给出直接引用的变量名，`overrides` 统计被覆盖的同名字段数。 |
+
+[双峰索道](../examples/summit.vela) 中，`glazing` 的同一条 `rect` 语句绘制了两辆车上的八块玻璃。反查其中一块会得到 `instances=8` 和 `callsite_instances=2`。查看 `gondola` 的 `number` 参数即可区分两辆车。
+
+开启 2D 复用后，`defs` 中的共享模板只保留代表实例的来源。查询实际的 `use` 元素可获得对应的宏参数和循环信息。
+
+每层宏或循环检查前 16 个绑定，仅记录 `null`、布尔值、有限数和不超过 96 个字符的可打印字符串。名称超过 80 个字符的绑定会被略过。旧版原生 VM 的 `vm.capabilities.loop_context=false` 表示不提供循环信息。
+
 ## 渲染、差异检测与源码反查
 
 普通编译不依赖浏览器。以下命令在仓库根目录运行。已有系统 Chromium 时可跳过第二行。
@@ -328,9 +350,14 @@ python -m vela diff examples/pelican.vela --time 1.5 --against frame.png -o comp
 | `region`、`bbox` | 分析区域和差异包围盒，均为左、上、右、下，右下端点不计入。没有差异时 `bbox` 为 null |
 | `changed_pixels`、`max_delta` | 超阈值的像素数和区域内最大通道差 |
 | `nodes` | 候选图元的名称、行列、偏移、宏调用链、相关 SMIL 动画及直接引用的定义。CSS 动画附名称和可能关联的样式节点 |
+| `nodes[].projection` | 投影贴图的来源。显示同一贴图元素的多个投影片段合并探测，隐藏一次该元素即可测量各片段上的变化。 |
+| `nodes[].fragments` | 合并探测的片段数。仅有一个片段时省略。 |
+| `nodes[].content_candidates` | 普通 `use` 引用分组时，按几何位置筛选的候选子元素，每帧最多四个。像素统计针对该 `use` 实例。 |
 | `overlap_pixels` | 候选包围框覆盖的目标像素数。单帧时目标是选区，双帧时目标是超阈值的像素 |
 | `affected_pixels` | 隐藏候选图元后，至少一帧变化超过阈值的目标像素数 |
 | `resolved_pixels` | 隐藏后两帧差值回到阈值以内的原差异像素数。该值只衡量此次干预的效果 |
+
+例如，两个相同的不透明红色矩形完全重叠时，隐藏上层不会改变任何像素。`affected_pixels` 衡量隐藏元素产生的变化，无法据此推断可见比例。
 
 ## 随机生成与复现
 
@@ -387,6 +414,8 @@ python -m vela steps stars.vela --seed 42 --snapshot-dir snapshots
 | `seed`、`random_algorithm`、`random_calls` | 初始种子、算法版本（`splitmix64-v1`）和累计取样次数。未指定种子且没有取样时 `seed` 为 `null` |
 | `active_seed`、`random_position` | 结束时的种子及自上次重置以来的取样次数 |
 | `origins` | 按前序排列的节点名、源码偏移和调用链 |
+| `inspection` | `elements` 将元素编号映射到 `instances` 中的实例编号，无对应实例时为 `null`。实例的 `header` 指向 `headers` 中共享的字段来源表。`frame` 指向 `frames` 中从 1 开始编号的 `[父帧编号, 绑定信息]`，0 表示链结束。 |
+| `incremental` | 启用增量缓存时的复用统计 |
 | `pending`、`duplicates` | 未解析引用与重复 ID |
 | `opaque`、`runtime_checked` | 是否整文直出、是否验证了浏览器运行效果。编译清单中的后者始终为 `false`。浏览器观测数据单独写入 `--report` |
 

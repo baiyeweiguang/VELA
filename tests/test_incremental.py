@@ -34,7 +34,7 @@ class IncrementalTests(unittest.TestCase):
         self.assertEqual(full.audio, vm.audio)
         self.assertEqual(full.byte_count, vm.byte_count)
         a, b = full.manifest(expected), vm.manifest(actual)
-        for key in ("budget_used", "origins", "pending", "duplicates", "svg_optimization",
+        for key in ("budget_used", "origins", "inspection", "pending", "duplicates", "svg_optimization",
                     "random_position", "random_calls", "seed", "active_seed"):
             self.assertEqual(a[key], b[key], key)
         self.assertEqual(a["backend3d"]["counters"], b["backend3d"]["counters"])

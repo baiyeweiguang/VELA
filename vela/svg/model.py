@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..provenance import Drawing
+
 SVG = "http://www.w3.org/2000/svg"
 XML = "http://www.w3.org/XML/1998/namespace"
 XMLNS = "http://www.w3.org/2000/xmlns/"
@@ -33,6 +35,7 @@ class Element:
     attributes: list[Attribute]
     offset: int
     children: list[Element | Literal] = field(default_factory=list)
+    drawing: Drawing | None = field(default=None, repr=False, compare=False)
 
     @property
     def local(self) -> str:

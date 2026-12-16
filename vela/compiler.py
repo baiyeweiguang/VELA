@@ -21,6 +21,7 @@ from .audio.extend import api as stdaudio
 from .common.errors import VelaError
 from .common.sources import Sources
 from .modules import DECLARATIONS, Module, Project
+from .provenance import bindings, inspection
 from .space3d.backend import Backend3D
 from .space3d.core.projection import render
 from .space3d.core.scene import Scene, SpaceContext
@@ -56,9 +57,15 @@ class Sink:
     timeline: Timeline | None = None
     parent: Element | None = None
     events: list = field(default_factory=list)
+    trace: tuple = ()
 
     def batch(self):
         return replace(self, nodes=[], events=[], visible=False)
+
+    def iteration(self, at, index, env, names):
+        batch = self.batch()
+        batch.trace = (*self.trace, (at, index, bindings(env, names)))
+        return batch
 
 
 def special(kind, target, value, at, root):
@@ -182,6 +189,7 @@ class Compiler(Runtime):
         self.document = Document()
         self.references = References()
         self.origins = {}
+        self.expansion_counts = None
         self.locations = {}
         self.root_count = self.node_count = self.byte_count = 0
         self.opaque = False
@@ -236,8 +244,9 @@ class Compiler(Runtime):
         token.check_xml()
         return token
 
-    def _field_values(self, fields, env):
+    def _field_values(self, fields, env, drawing, signature):
         """Evaluate every expression exactly once, including superseded fields."""
+        arg = 0
         for source, key, expr in fields:
             v = self.eval(expr, env)
             if source == "spread":
@@ -247,8 +256,16 @@ class Compiler(Runtime):
                 for key, value in v.items():
                     name = Token("word", key, expr.at)
                     check_name(name)
+                    if drawing is not None:
+                        drawing.record(key, "spread", expr.at, expr)
                     yield name, value, expr.at
             else:
+                if drawing is not None:
+                    if key is not None:
+                        drawing.record(key.value, "named", key.offset, expr)
+                    elif arg < len(signature):
+                        drawing.record(signature[arg], "positional", expr.at, expr)
+                        arg += 1
                 yield key, v, expr.at
 
     def _snapshot_field(self, value, at):
@@ -277,14 +294,14 @@ class Compiler(Runtime):
                     dest[key] = capture(child)
         return result
 
-    def fields(self, fields, env, *, capture=None):
+    def fields(self, fields, env, *, capture=None, drawing=None, signature=()):
         """Capture fields as read. Consumers validate and sample only the winners.
 
         Positional arguments precede all names. Replacing a dict entry keeps its
         original slot but replaces both the name and value source locations.
         """
         named = {}
-        for key, value, at in self._field_values(fields, env):
+        for key, value, at in self._field_values(fields, env, drawing, signature):
             if key is not None:
                 if key.value in named and declaration(key.value):
                     raise key.error(f"Duplicate declaration of {key.value}", "E_NAMESPACE")
@@ -353,6 +370,7 @@ class Compiler(Runtime):
 
     def expand(self, fn, env, sink, at):
         batch = sink.batch()
+        batch.trace = (*sink.trace, (at, None, bindings(env, env)))
         batch.lexical = fn.scope if fn.scope is not None else TOP
         if batch.space is not None:
             # Repeated calls at the same source location are distinct assemblies.
@@ -500,6 +518,7 @@ class Compiler(Runtime):
                             timeline=sink.timeline,
                             parent=node,
                             events=sink.events,
+                            trace=sink.trace,
                         ),
                     )
                 except VelaError:
@@ -671,6 +690,7 @@ class Compiler(Runtime):
 
     def manifest(self, output):
         origins = []
+        elements = []
         stack = list(reversed(self.document.nodes))
         while stack:
             node = stack.pop()
@@ -679,8 +699,10 @@ class Compiler(Runtime):
                 {"name": name, **self.origin(node.offset, self.origins.get(id(node), ()))}
             )
             if isinstance(node, Element):
+                elements.append(node)
                 stack.extend(reversed(node.children))
         return {
+            "inspection": inspection(self, elements),
             "syntax": self.version,
             "numeric": {"enabled": self.numeric_enabled, **self.numeric_stats},
             "audio": {

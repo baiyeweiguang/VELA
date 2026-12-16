@@ -79,6 +79,10 @@ python -m vela clean
 
 Every build parses the source. It reuses functions, macros, loops, drawing fragments, 3D projections, MDCT decoding and audio blocks by input. State that cannot be replayed safely is recomputed. Fix random sequences with `!seed` or `--seed`. Initial builds and large changes can incur extra overhead.
 
+When only the SVG artwork inside a `plane` or UV-mapped `mesh` changes, the compiler can reuse the projection and attach the current artwork with its source locations. Changes to the geometry, UV coordinates or texture `viewBox` invalidate the projection. Artwork still counts toward execution budgets and undergoes the usual validation.
+
+For file inputs, `compile`, `render` and `diff` automatically read compatible results from the same entry’s existing `build` cache, including after `build --release`. They recheck sources, dependencies and options without creating or updating the cache. Missing or invalid entries are recomputed. Run from the same project root and check `incremental` in the manifest for reuse statistics.
+
 ### Editing imported modules
 
 Always build the entry file. For [Night Chimes](../examples/modules/main.vela), change the bell color in [chimes.vela](../examples/modules/chimes.vela) between two runs of the same command.
@@ -93,7 +97,7 @@ Reuse operates on individual results. Library functions and macros are rebound t
 
 `--stats` reports reused library declarations in `module_const_hits`, macro expansions in `macro_hits`, 3D projections in `projection_hits` and waveform samples in `pcm_hits`. The manifest’s `audio.cache_hits` counts only reuse inside the audio kernel during this run. An incremental PCM hit bypasses the kernel, so the counts can differ.
 
-`clean` uses records in `build/` to remove intermediate data and unmodified outputs in both directories. `compile` and `export` always perform full builds.
+`clean` uses records in `build/` to remove intermediate data and unmodified outputs in both directories. `export` always performs a full build.
 
 ## Selecting the VM
 
@@ -254,6 +258,8 @@ Commands that accept an optional input file read stdin when it is omitted. Witho
 
 Diagnostics include a code, file, line, column, snippet and any available call chain and output node. `--json-errors` writes JSON Lines to stderr. Positions count Unicode code points. Lines and columns start at 1, offsets at 0.
 
+For lines longer than 240 code points, `snippet_column` gives the first column of the excerpt. The error’s index within it is `column - snippet_column`. Call and import chains longer than 12 frames keep the first and last six. `calls_omitted` or `imports_omitted` gives the number of preceding frames (`after`) and the number skipped (`count`). Long names and messages may be shortened. `bindings_omitted` counts bindings omitted due to long names.
+
 | Code | Checks |
 | --- | --- |
 | `E_VERSION`, `E_PARSE`, `E_UNSUPPORTED` | Version header, grammar or unsupported construct |
@@ -297,6 +303,22 @@ python -m vela locate filter.svg --index 3
 - Append `--path 2 1` to select `children[2].children[1]`. Only elements count. In the example this selects the second `feMergeNode`.
 - Use the tree as compiled. Scripts can invalidate indices and paths by editing the DOM. Runtime-created nodes and whole-document `!raw-svg` have no element mapping.
 
+When the manifest links an element to an authored primitive, `locate` includes the following details. Render reports include them for elements whose removal changes target pixels. Element and instance numbers apply only to this build.
+
+| Field | Meaning |
+| --- | --- |
+| `instance` | One expansion of the source primitive. Several projected fragments can share this number. |
+| `instances`, `callsite_instances` | Distinct expansions at this source location and the subset sharing the innermost macro call site. Counts precede 2D template sharing and include each expansion only once across projection fragments. |
+| `calls[].args` | Parameter bindings at macro entry. |
+| `loops[]` | Loop location, zero-based iteration `index`, initial `bindings` for that iteration and number of enclosing macro calls (`depth`). |
+| `fields` | Source of each final header field in the primitive’s file. `kind` is `positional`, `named` or `spread`. Optional `value_offset` locates a separate value expression, `binding` names a direct variable reference and `overrides` counts earlier occurrences. |
+
+In [The Summit Line](../examples/summit.vela), one `rect` in `glazing` paints eight panes across two cars. Look up a pane to see `instances=8` and `callsite_instances=2`. Use the `number` argument of `gondola` to identify the car.
+
+With 2D reuse enabled, a shared template in `defs` retains one representative origin. Look up a specific `use` element for that instance’s macro arguments and loop context.
+
+Each macro or loop frame inspects its first 16 bindings and records only `null`, booleans, finite numbers and printable strings up to 96 characters. Names over 80 characters are omitted. Older native VMs with `vm.capabilities.loop_context=false` omit loop data.
+
 ## Rendering, comparison and source lookup
 
 Compilation needs no browser. Run these commands from the repository root. Skip the second line if system Chromium is available.
@@ -328,9 +350,14 @@ With `--against frame.png`, provide one time. The reference must match output di
 | `region`, `bbox` | Region and difference bounds in left, top, right, bottom order. Right and bottom are exclusive. `bbox` is null if identical. |
 | `changed_pixels`, `max_delta` | Pixel count above threshold and largest channel difference in the region |
 | `nodes` | Candidate names, line, column, offset, macro stack, associated SMIL animations and directly referenced definitions. CSS animations include names and possible style nodes. |
+| `nodes[].projection` | Source of the projected texture. Probes group tiles that display the same artwork element and hide that element once across the tiles. |
+| `nodes[].fragments` | Number of fragments probed together. Omitted for a single fragment. |
+| `nodes[].content_candidates` | For an ordinary `use` referencing a group, up to four possible children per frame based on geometry. Pixel counts apply to the `use` instance. |
 | `overlap_pixels` | Target pixels covered by candidate bounds. Targets are the region for one frame or pixels above threshold for two frames. |
 | `affected_pixels` | Target pixels that change beyond threshold in at least one frame when the candidate is hidden |
 | `resolved_pixels` | Original differing pixels brought within threshold by hiding the candidate. This measures that intervention only. |
+
+For example, hiding an opaque red rectangle over another identical one changes no pixels. `affected_pixels` measures the effect of hiding the element. It cannot establish how much of the element is visible.
 
 ## Reproducible randomness
 
@@ -387,6 +414,8 @@ Use `--manifest FILE` with `compile`, `export`, `build`, `check`, `steps`, `rend
 | `seed`, `random_algorithm`, `random_calls` | Initial seed, algorithm (`splitmix64-v1`) and total draws. `seed` is `null` when no seed or draws were requested. |
 | `active_seed`, `random_position` | Final seed and draws since the last reset |
 | `origins` | Node names, source offsets and call chains in preorder |
+| `inspection` | `elements` maps element indices to `instances` or `null` where no source instance is available. Each instance’s `header` indexes the shared field maps in `headers`. Its `frame` points to a one-based `[parent, bindings]` row in `frames`, with 0 marking the end of a chain. |
+| `incremental` | Reuse counters when an incremental cache is active |
 | `pending`, `duplicates` | Unresolved references and duplicate IDs |
 | `opaque`, `runtime_checked` | Whole-document pass-through and browser verification flags. `runtime_checked` is always `false` in a compile manifest. Browser observations go to `--report`. |
 

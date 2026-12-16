@@ -73,7 +73,8 @@ struct Loop {
     py::object parent, sink, env;
     std::string kind;
     py::tuple names;
-    py::object iterator, batch;
+    py::object iterator, batch, iteration;
+    std::size_t index = 0;
     bool writable = false;
     bool per_iteration = false;
 };
@@ -233,7 +234,7 @@ struct Flow {
         const auto& a = stmt.args;
         Loop loop{stmt, py::reinterpret_borrow<py::object>(parent),
                   py::reinterpret_borrow<py::object>(sink), m.env_type(parent),
-                  a[0].cast<std::string>(), py::tuple(), {}, {}};
+                  a[0].cast<std::string>(), py::tuple(), {}, {}, {}};
         if (!a[1].is_none()) {
             const Statement init(a[1]);
             if (init.op == Op::declaration) {
@@ -250,6 +251,8 @@ struct Flow {
             loop.env = m.vm.attr("next_iteration")(loop.env, loop.names, stmt.at);
         if (loop.kind == "of")
             loop.iterator = m.vm.attr("iterable")(m.eval(a[2], loop.env), stmt.at);
+        if (!sink.is_none())
+            loop.iteration = py::getattr(sink, "iteration", py::none());
         begin(std::move(loop));
     }
 
@@ -272,7 +275,14 @@ struct Flow {
             computed(loop.stmt, loop.sink);
             return;
         }
-        loop.batch = loop.sink.is_none() ? py::none() : loop.sink.attr("batch")();
+        if (loop.sink.is_none()) {
+            loop.batch = py::none();
+        } else if (loop.iteration.is_none()) {
+            // Older Python packages expose only the generic batch factory.
+            loop.batch = loop.sink.attr("batch")();
+        } else {
+            loop.batch = loop.iteration(at, loop.index++, loop.env, loop.names);
+        }
         stack.emplace_back(std::move(loop));
         auto& active = std::get<Loop>(stack.back());
         push(a[4], active.env, active.batch);

@@ -11,6 +11,7 @@ from io import BytesIO
 from urllib.parse import unquote
 
 from .common.errors import VelaError
+from .provenance import describe, inspection
 from .svg.model import SVG, Element
 from .svg.references import References
 
@@ -43,24 +44,105 @@ _SEEK = """t => {
     s.getBoundingClientRect();
     return s.getCurrentTime();
 }"""
-_BOXES = """() => {
-    const boxes = [];
+_BOXES = r"""([region, panels]) => {
     const all = document.querySelectorAll("*");
-    for(let i=0;i<all.length;i++){
-        const e = all[i];
-        if (!(e instanceof SVGGraphicsElement) || e.closest('defs,mask,clipPath,marker,pattern,symbol')) continue;
-        if (!['path','use','circle','ellipse','polygon','polyline','rect','line','text','image','foreignObject'].includes(e.localName)) continue;
+    const ids = new Map([...all].map((e,i)=>[e,i]));
+    const boxes = new Map(), artwork = new Map(), projections = new Map(), content = [];
+    const [x,y,right,bottom] = region;
+    const point = right-x===1 && bottom-y===1 ? new DOMPoint(x+.5,y+.5) : null;
+    // Hit testing respects clips and stacking order. Use it as a hint only:
+    // artwork with pointer-events="none" can still contribute pixels.
+    const layers = new Map(point ? document.elementsFromPoint(point.x,point.y).map((e,i)=>[e,all.length-i]) : []);
+    const shapes = "path,use,circle,ellipse,polygon,polyline,rect,line,text,image,foreignObject";
+    const defs = "defs,mask,clipPath,marker,pattern,symbol";
+
+    function visible(e) {
         const s = getComputedStyle(e);
-        if(s.display==='none' || s.visibility!=='visible' || +s.opacity===0) continue;
+        return s.display!=='none' && s.visibility==='visible' && +s.opacity!==0;
+    }
+    function bounds(e, m, r) {
+        const s = getComputedStyle(e);
+        const scale=m && s.vectorEffect!=='non-scaling-stroke' ? Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d)) : 1;
+        const pad=1+(s.stroke==='none' ? 0 : (parseFloat(s.strokeWidth)||0)*scale/2);
+        return [Math.floor(r.left-pad), Math.floor(r.top-pad),
+                Math.ceil(r.right+pad), Math.ceil(r.bottom+pad)];
+    }
+    function projected(e, m) {
+        const {x,y,width:w,height:h}=e.getBBox();
+        const p=[[x,y],[x+w,y],[x,y+h],[x+w,y+h]].map(([x,y])=>new DOMPoint(x,y).matrixTransform(m));
+        const xs=p.map(q=>q.x), ys=p.map(q=>q.y);
+        return bounds(e,m,{left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)});
+    }
+    function intersects([l,t,r,b]) {
+        return l<right && t<bottom && x<r && y<b;
+    }
+    // Definitions have no client rect. Keep transforms below their original
+    // parent and prepend the visible instance's CTM at the current playhead.
+    function children(group) {
+        if (!artwork.has(group)) {
+            const parent = group.parentElement.getScreenCTM?.();
+            const inverse = parent && DOMMatrix.fromMatrix(parent).inverse();
+            const entries = [], container = group.closest(defs);
+            if (inverse) for (const e of group.querySelectorAll(shapes)) {
+                if (!(e instanceof SVGGraphicsElement) || e.closest(defs)!==container || !visible(e)) continue;
+                const m=e.getScreenCTM();
+                if (m) entries.push([e,inverse.multiply(m)]);
+            }
+            artwork.set(group,entries.reverse());
+        }
+        return artwork.get(group);
+    }
+    for(let i=0;i<all.length;i++){
+        const e=all[i];
+        if (!(e instanceof SVGGraphicsElement) || !e.matches(shapes) || e.closest(defs) || !visible(e)) continue;
         const r=e.getBoundingClientRect();
         if(!r.width && !r.height) continue;
         const m=e.getScreenCTM();
-        const scale=m && s.vectorEffect!=='non-scaling-stroke' ? Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d)) : 1;
-        const pad=1+(s.stroke==='none' ? 0 : (parseFloat(s.strokeWidth)||0)*scale/2);
-        boxes.push([i,Math.floor(r.left-pad),Math.floor(r.top-pad),
-                       Math.ceil(r.right+pad),Math.ceil(r.bottom+pad)]);
+        const box=bounds(e,m,r);
+        if(!intersects(box)) continue;
+        const href=e instanceof SVGUseElement && e.href.animVal;
+        // A UV face can add a private backing between the tile and the art.
+        const panel=panels && href && /^#(__vela_plane_\d+_)(?:content|\d+_backed)$/.exec(href);
+        const group=href && href.startsWith('#') && document.getElementById(panel?panel[1]+"content":href.slice(1));
+        const rank=layers.get(e)||0;
+        if(!panel || !group || !m) boxes.set(i,[...box,rank]);
+        if(!(group instanceof SVGGElement) || !m) continue;
+        const local=DOMMatrix.fromMatrix(m).translate(e.x.animVal.value,e.y.animVal.value);
+        const clip=panel && /^url\(#(.+)\)$/.exec(e.getAttribute("clip-path"));
+        const tile=clip && document.getElementById(clip[1])?.firstElementChild;
+        if(tile && point && !tile.isPointInFill(point.matrixTransform(local.inverse()))) continue;
+        const crop=tile ? projected(tile,local) : box;
+        if(!intersects(crop)) continue;
+        const matches=[];
+        let covered=false;
+        for(const [child,relative] of children(group)){
+            const transform=local.multiply(relative);
+            const [l,t,r,b]=projected(child,transform);
+            const rect=[Math.max(l,crop[0]),Math.max(t,crop[1]),Math.min(r,crop[2]),Math.min(b,crop[3])];
+            if(!intersects(rect) || rect[0]>=rect[2] || rect[1]>=rect[3]) continue;
+            if(point && child instanceof SVGGeometryElement){
+                const p=point.matrixTransform(transform.inverse());
+                const s=getComputedStyle(child);
+                if((s.fill==='none' || !child.isPointInFill(p)) && (s.stroke==='none' || !child.isPointInStroke(p))) continue;
+            }
+            const j=ids.get(child);
+            if (!panel) {
+                matches.push(j);
+                if(matches.length===4) break;
+                continue;
+            }
+            // Probe the source once across all its projected tiles, never sum
+            // per-triangle pixel counts (tile edges intentionally overlap).
+            const prev=boxes.get(j);
+            boxes.set(j,prev ? [Math.min(prev[0],rect[0]),Math.min(prev[1],rect[1]),
+                                Math.max(prev[2],rect[2]),Math.max(prev[3],rect[3]),Math.max(prev[4],rank)] : [...rect,rank]);
+            projections.set(j,ids.get(group));
+            covered=true;
+        }
+        if(panel && !covered) boxes.set(i,[...crop,rank]);
+        if(matches.length) content.push([i,matches]);
     }
-    return boxes;
+    return [[...boxes].map(([i,box])=>[i,...box]),[...projections],content];
 }"""
 _STYLES = """() => {
     const ids = new Map([...document.querySelectorAll("*")].map((e,i)=>[e,i]));
@@ -71,14 +153,19 @@ _STYLES = """() => {
     }
     return found;
 }"""
-_HIDE = """i => {
-    const e = document.querySelectorAll("*")[i], old = e.getAttribute("style");
-    e.style.setProperty('opacity','0','important');
-    return old;
+_HIDE = """indices => {
+    const all = document.querySelectorAll("*");
+    return indices.map(i => {
+        const e=all[i], old=e.getAttribute("style");
+        e.style.setProperty("opacity","0","important");
+        return [i,old];
+    });
 }"""
-_RESTORE = """([i,old]) => {
-    const e = document.querySelectorAll("*")[i];
-    if(old===null) e.removeAttribute('style'); else e.setAttribute('style',old);
+_RESTORE = """states => {
+    const all = document.querySelectorAll("*");
+    for (const [i,old] of states) {
+        if(old===null) all[i].removeAttribute("style"); else all[i].setAttribute("style",old);
+    }
 }"""
 
 
@@ -127,6 +214,7 @@ class SourceMap:
         self.targets = defaultdict(list)
         self.css = defaultdict(set)
         self.styles = {}
+        self.inspection = None
         stack = [(n, None) for n in reversed(vm.document.nodes)]
         while stack:
             n, parent = stack.pop()
@@ -158,17 +246,19 @@ class SourceMap:
             position.pop("file")
         return {"name": name, **position}
 
-    def summary(self, i):
+    def summary(self, i, *, brief=False):
         node = self.nodes[i]
         result = dict(index=i, **self.where(node.name, node.offset))
         result["calls"] = [self.where(*c) for c in self.vm.origins.get(id(node), ())]
         for a in node.attributes:
             if a.name in ("id", "xml:id"):
                 result["id"] = a.value
-        return result
+        if self.inspection is None:
+            self.inspection = inspection(self.vm, self.nodes)
+        return describe(result, self.inspection, i, brief=brief)
 
-    def trace(self, i):
-        result = self.summary(i)
+    def trace(self, i, *, brief=False):
+        result = self.summary(i, brief=brief)
         animations = []
         css = set()
         links = set()
@@ -181,7 +271,7 @@ class SourceMap:
             links.update(refs.pending)
             for a in node.attributes:
                 if a.name in ("id", "xml:id"):
-                    animations.extend(self.summary(j) for j in self.targets.get(a.value, ()))
+                    animations.extend(self.summary(j, brief=True) for j in self.targets.get(a.value, ()))
             for child in node.children:
                 if (
                     isinstance(child, Element)
@@ -189,18 +279,18 @@ class SourceMap:
                     and child.local in MOTION
                     and not any(a.name in ("href", "xlink:href") for a in child.attributes)
                 ):
-                    animations.append(self.summary(self.indices[id(child)]))
+                    animations.append(self.summary(self.indices[id(child)], brief=True))
             current = self.parents[current]
         result["animations"] = animations
         if css:
             result["css_animations"] = sorted(css)
             result["styles"] = [
-                self.summary(j)
+                self.summary(j, brief=True)
                 for j, text in self.styles.items()
                 if any(name in text for name in css)
             ]
         result["references"] = [
-            self.summary(self.by_id[k]) for k in sorted(links) if k in self.by_id
+            self.summary(self.by_id[k], brief=True) for k in sorted(links) if k in self.by_id
         ]
         return result
 
@@ -226,18 +316,30 @@ def _capture(page, seconds, playheads=None):
     return Image.open(BytesIO(page.screenshot(type="png", omit_background=True))).convert("RGBA")
 
 
-def _candidates(frames, mask, limit):
+def _candidates(frames, mask, limit, nodes):
     """Rank by changed pixels and spatial specificity, using each pose's bounds."""
     area = mask.getbbox()
     if not area or not limit:
         return []
-    hits = {}
+    hits, owners, fragments = {}, {}, defaultdict(dict)
     for boxes in frames:
-        for i, x, y, r, b in boxes:
+        # One author primitive can produce several paths or animated pieces.
+        # Hide those intersecting the query together, and merge their bounds
+        # before counting coverage so overlapping fragments never double count.
+        combined = {}
+        for j, x, y, r, b, rank in boxes:
+            drawing = nodes[j].drawing
+            i = owners.setdefault(drawing, j) if drawing is not None else j
+            fragments[i][j] = None
+            if i in combined:
+                l, t, right, bottom, old = combined[i]
+                x, y, r, b, rank = min(x, l), min(y, t), max(r, right), max(b, bottom), max(rank, old)
+            combined[i] = x, y, r, b, rank
+        for i, (x, y, r, b, rank) in combined.items():
             rect = max(x, area[0]), max(y, area[1]), min(r, area[2]), min(b, area[3])
             if rect[2] <= rect[0] or rect[3] <= rect[1]:
                 continue
-            hits.setdefault(i, []).append((rect, max(1, (r - x) * (b - y))))
+            hits.setdefault(i, []).append((rect, max(1, (r - x) * (b - y)), rank))
     # A coarse integral image bounds work even with many overlapping layers.
     w, h = mask.size
     grid = min(w, 160), min(h, 160)
@@ -254,15 +356,15 @@ def _candidates(frames, mask, limit):
         sums.append(row)
 
     def score(box):
-        (x, y, r, b), size = box
+        (x, y, r, b), size, rank = box
         x, y = x * grid[0] // w, y * grid[1] // h
         r, b = math.ceil(r * grid[0] / w), math.ceil(b * grid[1] / h)
-        return (sums[b][r] - sums[y][r] - sums[b][x] + sums[y][x]) / math.sqrt(size)
+        return rank, (sums[b][r] - sums[y][r] - sums[b][x] + sums[y][x]) / math.sqrt(size)
 
     best = sorted(hits, key=lambda i: max(map(score, hits[i])), reverse=True)
     found = []
     for i in best[: limit * 6]:
-        rects = [rect for rect, _ in hits[i]]
+        rects = [rect for rect, _, _ in hits[i]]
         count = sum(_count(mask.crop(rect)) for rect in rects)
         if len(rects) == 2:
             a, b = rects
@@ -270,7 +372,7 @@ def _candidates(frames, mask, limit):
             if common[2] > common[0] and common[3] > common[1]:
                 count -= _count(mask.crop(common))
         if count:
-            found.append((i, count))
+            found.append((list(fragments[i]), count))
             if len(found) == limit:
                 break
     return found
@@ -280,10 +382,15 @@ def _analyze(page, mapping, times, size, region, threshold, probe, baseline):
     from PIL import Image, ImageChops, ImageOps
 
     frames, boxes, playheads = [], [], []
+    projections, content = {}, defaultdict(dict)
     for t in times:
         frames.append(_capture(page, t, playheads))
         if probe:
-            boxes.append(page.evaluate(_BOXES))
+            found, panels, groups = page.evaluate(_BOXES, [region, mapping.vm.panel_count])
+            boxes.append(found)
+            projections.update(panels)
+            for index, matches in groups:
+                content[index].update(dict.fromkeys(matches))
             if mapping.styles:
                 for target, name in page.evaluate(_STYLES):
                     mapping.css[target].add(name)
@@ -312,19 +419,26 @@ def _analyze(page, mapping, times, size, region, threshold, probe, baseline):
             bbox=mask.getbbox(),
             max_delta=delta.getextrema()[1],
         )
-    for index, overlap in _candidates(boxes, mask, probe):
-        old = page.evaluate(_HIDE, index)
+    for indices, overlap in _candidates(boxes, mask, probe, mapping.nodes):
+        index = indices[0]
+        old = page.evaluate(_HIDE, indices)
         try:
             hidden = [_capture(page, t) for t in times]
         finally:
-            page.evaluate(_RESTORE, [index, old])
+            page.evaluate(_RESTORE, old)
         change = _delta(frames[0], hidden[0])
         if baseline is not None:
             hidden.append(baseline)
         elif diff:
             change = ImageChops.lighter(change, _delta(frames[1], hidden[1]))
         affected = _count(ImageChops.multiply(mask, change.point(lut)))
-        entry = dict(mapping.trace(index), overlap_pixels=overlap, affected_pixels=affected)
+        entry = dict(mapping.trace(index, brief=not affected), overlap_pixels=overlap, affected_pixels=affected)
+        if len(indices) > 1:
+            entry["fragments"] = len(indices)
+        if index in projections:
+            entry["projection"] = mapping.summary(projections[index], brief=True)
+        if index in content:
+            entry["content_candidates"] = [mapping.summary(j, brief=True) for j in content[index]]
         if diff:
             remaining = _delta(*hidden).point(lut)
             entry["resolved_pixels"] = _count(ImageChops.subtract(mask, remaining))

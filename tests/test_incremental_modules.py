@@ -52,7 +52,7 @@ class IncrementalModuleTests(unittest.TestCase):
         self.assertTrue(self.build(*options, "--no-cache")["disabled"])
         self.assertEqual(products, self.products())
         full = json.loads(report.read_bytes())
-        for key in ("sources", "project_sha256", "origins", "budget_used"):
+        for key in ("sources", "project_sha256", "origins", "inspection", "budget_used"):
             self.assertEqual(actual[key], full[key], key)
         # Replaying PCM bypasses the audio kernel's per-run sample cache.
         for key, value in full["audio"].items():

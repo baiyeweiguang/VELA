@@ -758,6 +758,7 @@ class Runtime(Library):
             env = self.next_iteration(env, names, at)
         if kind == "of":
             iterator = self.iterable(self.eval(cond, env), at)
+        index = 0
         while True:
             self.charge(at)
             if kind == "of":
@@ -771,7 +772,10 @@ class Runtime(Library):
                 self.bind(init.args[0][0], x, env)
             elif kind != "do" and cond and not truth(self.eval(cond, env)):
                 break
-            batch = sink.batch() if sink is not None else None
+            batch = None
+            if sink is not None:
+                batch = sink.iteration(at, index, env, names)
+                index += 1
             control = None
             try:
                 yield self.execute_block(body, env, batch)

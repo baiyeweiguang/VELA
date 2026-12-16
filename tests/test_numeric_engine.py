@@ -145,6 +145,7 @@ class NumericEngineTests(unittest.TestCase):
         self.assertEqual(info["capabilities"], {
             "numeric_call": report["numeric"]["calls"] > 0,
             "sincos": callable(getattr(_vela_nativevm, "sincos", None)),
+            "loop_context": getattr(_vela_nativevm, "LOOP_CONTEXT", False),
         })
 
     @unittest.skipUnless("cpp" in BACKENDS, "optional computation VM")

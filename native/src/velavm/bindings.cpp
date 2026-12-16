@@ -10,6 +10,7 @@ PYBIND11_MODULE(_vela_nativevm, m) {
     });
     m.attr("API_VERSION") = 2;
     m.attr("NUMERIC_CALL") = true;
+    m.attr("LOOP_CONTEXT") = true;
     m.attr("__version__") = VELA_NATIVE_VERSION;
     py::class_<Machine>(m, "Machine")
         .def(py::init<py::object>())

@@ -228,6 +228,7 @@ def make_node(vm, shape, name, attrs, children=None):
         vm.reserve(at, len(key) + 4 + len(value.translate(ATTRIBUTE).encode()))
         attributes.append(Attribute(key, token.value, at))
     node = Element(name, SVG, attributes, at, children or [])
+    node.drawing = getattr(shape, "drawing", None)
     vm.origins[id(node)] = shape.calls
     vm.locations[at] = (shape.kind, at, shape.calls)
     return node

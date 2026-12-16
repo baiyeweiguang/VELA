@@ -141,6 +141,8 @@ class Query:
             self.vm.active_query = previous
 
     def publish(self, produce, *, loop=False):
+        if self.vm.store.read_only:
+            return
         try:
             if self.reads.unchanged(loop):
                 meta = self.meter.delta()
