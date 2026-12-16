@@ -19,7 +19,7 @@ _CSS = re.compile(r"""@import\b|image-set\s*\(|url\(\s*['"]?([^'"\s)]+)""", re.I
 
 
 def _unsupported(feature):
-    raise VelaError(0, f"HTML 受控播放不支持{feature}，可导出原始资产", "E_EXPORT_UNSUPPORTED")
+    raise VelaError(0, f"The HTML player does not support {feature}. Export the original assets instead", "E_EXPORT_UNSUPPORTED")
 
 
 def _seekable(time):
@@ -31,57 +31,57 @@ def _seekable(time):
 def _style(text):
     # Capability diagnostics. Actual isolation is enforced by CSP and sandbox.
     if "\\" in text or re.search(r":(?:active|hover|focus|target)\b", text, re.IGNORECASE):
-        _unsupported("交互样式或转义 CSS")
+        _unsupported("interactive styles or escaped CSS")
     for match in _CSS.finditer(text):
         if not (match[1] or "").startswith(("#", "data:image/", "data:font/")):
-            _unsupported("外部 CSS 资源")
+            _unsupported("external CSS resources")
 
 
 def validate_svg(data, opaque):
     if opaque or b"<!DOCTYPE" in data or b"<?xml-stylesheet" in data:
-        _unsupported("非结构化 SVG 或外部样式表")
+        _unsupported("unstructured SVG or external stylesheets")
     try:
         root = ElementTree.fromstring(data)
     except ElementTree.ParseError:
-        _unsupported("无效 SVG")
+        _unsupported("invalid SVG")
     if root.tag != f"{{{SVG}}}svg":
-        _unsupported("非 SVG 根节点")
+        _unsupported("a non-SVG root element")
     for node in root.iter():
         if not node.tag.startswith(f"{{{SVG}}}"):
-            _unsupported("外部命名空间元素")
+            _unsupported("elements from other namespaces")
         tag = node.tag.rsplit("}", 1)[-1]
         if tag.lower() in ("script", "foreignobject", "iframe", "audio", "video", "a"):
-            _unsupported(f"元素 {tag}")
+            _unsupported(f"the {tag} element")
         if tag == "style":
             _style("".join(node.itertext()))
         for attr, value in node.attrib.items():
             name = attr.rsplit("}", 1)[-1].lower()
             if name.startswith("on") or name == "base":
-                _unsupported(f"属性 {name}")
+                _unsupported(f"the {name} attribute")
             if name in ("src", "href"):
                 if value.startswith("#") or (tag in ("image", "feImage") and value.startswith("data:image/")):
                     continue
-                _unsupported("外部资源")
+                _unsupported("external resources")
             if name == "attributename":
                 target = value.split(":")[-1].strip().lower()
                 if target.startswith("on") or target in ("href", "src", "base", "style"):
-                    _unsupported(f"对 {value} 的动画")
+                    _unsupported(f"animation of {value}")
             if (name in ("begin", "end") and (tag in MOTION or tag == "animateColor")
                     and any(not _seekable(t.strip()) for t in value.split(";"))):
-                _unsupported("事件驱动的动画")
+                _unsupported("event-driven animation")
             if name == "style" or "url(" in value.lower():
                 _style(value)
     try:
         attrs = [Attribute(k, v, 0) for k, v in root.attrib.items()]
         return viewport(Element("svg", SVG, attrs, 0), None, None)
     except ValueError as exc:
-        raise VelaError(0, f"无法确定播放器尺寸 {exc}", "E_EXPORT_UNSUPPORTED") from exc
+        raise VelaError(0, f"Cannot determine player dimensions ({exc})", "E_EXPORT_UNSUPPORTED") from exc
 
 
 # Only numeric settings enter the shell. Keep both SVG and audio base64 encoded
 # outside the executable script, including when the SVG contains HTML end tags.
 _SHELL = """<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@hash@'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
@@ -104,15 +104,15 @@ input{margin:0;accent-color:#86ddcc;cursor:pointer}
 output{font-variant-numeric:tabular-nums;margin-right:auto;font-size:14px}
 @media(max-width:600px){footer{gap:8px}button{padding:6px 10px}output{font-size:12px}}
 </style>
-<main><iframe title="VELA 画面" sandbox="allow-same-origin" tabindex="-1" inert></iframe></main>
+<main><iframe title="VELA animation" sandbox="allow-same-origin" tabindex="-1" inert></iframe></main>
 <footer hidden>
-  <input id="seek" type="range" aria-label="时间" min="0" step="any" value="0">
-  <button id="play">播放</button>
+  <input id="seek" type="range" aria-label="Time" min="0" step="any" value="0">
+  <button id="play">Play</button>
   <output id="time"></output>
-  <button id="replay">重播</button>
-  <button id="loop" aria-pressed="false">循环</button>
-  <button id="mute" aria-pressed="false">静音</button>
-  <input id="volume" type="range" aria-label="音量" min="0" max="1" step=".01" value="1">
+  <button id="replay">Replay</button>
+  <button id="loop" aria-pressed="false">Loop</button>
+  <button id="mute" aria-pressed="false">Mute</button>
+  <input id="volume" type="range" aria-label="Volume" min="0" max="1" step=".01" value="1">
 </footer>
 <script type="application/json" id="config">@config@</script>
 <script type="application/octet-stream" id="image">@image@</script>
@@ -208,7 +208,7 @@ function stop(t) {
   cancelAnimationFrame(raf);
   if (node) { node.stop(); node.disconnect(); node = null; }
   playing = false;
-  play.textContent = "播放";
+  play.textContent = "Play";
   show(t);
 }
 function tick() {
@@ -232,7 +232,7 @@ function run(t) {
   elapsed = 0;
   if (node) node.start(startedAt, offset);
   playing = true;
-  play.textContent = "暂停";
+  play.textContent = "Pause";
   tick();
 }
 play.onclick = () => playing ? stop(now()) : run(position);

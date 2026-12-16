@@ -101,7 +101,7 @@ def viewport(root, width, height):
     vw, vh = (float(view[2]), float(view[3])) if len(view) == 4 else (300, 150)
     w, h = px(attrs.get("width", "")), px(attrs.get("height", ""))
     if not all(math.isfinite(x) and x > 0 for x in (vw, vh)):
-        raise ValueError("viewBox 宽高需要有限正数")
+        raise ValueError("viewBox width and height must be finite positive numbers")
     if not w and h:
         w = h * vw / vh
     if not h and w:
@@ -109,11 +109,11 @@ def viewport(root, width, height):
     w, h = w or vw, h or vh
     ratio = w / h
     if not math.isfinite(ratio) or ratio <= 0:
-        raise ValueError("无效的画布宽高比")
+        raise ValueError("Invalid canvas aspect ratio")
     W = width if width is not None else height * ratio if height is not None else w
     H = height if height is not None else width / ratio if width is not None else h
     if not (1 <= W <= 8192 and 1 <= H <= 8192 and W * H <= 16_777_216):
-        raise ValueError("输出宽高应在 1 至 8192 之间，总像素不超过 16777216")
+        raise ValueError("Output width and height must each be between 1 and 8192, with at most 16,777,216 pixels in total")
     return round(W), round(H)
 
 
@@ -340,13 +340,13 @@ def inspect_frames(
 ):
     """Capture one pose, compare two poses or compare a pose to PNG bytes."""
     if vm.opaque:
-        raise VelaError(0, "渲染需要结构化 VELA 源码", "E_RENDER")
+        raise VelaError(0, "Rendering requires structured VELA source", "E_RENDER")
     if len(times) not in (1, 2) or any(not math.isfinite(t) or t < 0 or t > 3.4e38 for t in times):
-        raise ValueError("需要一个或两个非负、有限的秒数")
+        raise ValueError("Expected one or two finite nonnegative times in seconds")
     if reference is not None and len(times) != 1:
-        raise ValueError("对照参考图时只指定一个时刻")
+        raise ValueError("Specify one time when comparing against a reference image")
     if not 0 <= threshold <= 255 or not 0 <= probe <= 64:
-        raise ValueError("threshold 需要 0 至 255，probe 需要 0 至 64")
+        raise ValueError("threshold must be between 0 and 255 and probe between 0 and 64")
     mapping = SourceMap(vm)
     size = viewport(mapping.nodes[0], width, height)
     if region is None:
@@ -356,22 +356,22 @@ def inspect_frames(
     else:
         x, y, w, h = region
         if min(x, y) < 0 or min(w, h) <= 0 or x + w > size[0] or y + h > size[1]:
-            raise ValueError("反查区域需在截图内，格式为 x y width height")
+            raise ValueError("The region must lie inside the screenshot. Specify x y width height")
         region = (x, y, x + w, y + h)
     try:
         from PIL import Image
         from playwright.sync_api import Error, sync_playwright
     except ImportError as exc:
-        raise VelaError(0, "渲染需要安装 vela-svg[render] 和 Chromium", "E_RENDER") from exc
+        raise VelaError(0, "Rendering requires vela-svg[render] and Chromium", "E_RENDER") from exc
     baseline = None
     if reference is not None:
         try:
             with Image.open(BytesIO(reference), formats=("PNG",)) as img:
                 if img.size != size:
-                    raise ValueError(f"参考 PNG 需要与输出尺寸相同 ({size[0]} × {size[1]})")
+                    raise ValueError(f"The reference PNG must match the output size ({size[0]} x {size[1]})")
                 baseline = img.convert("RGBA")
         except (OSError, Image.DecompressionBombError) as exc:
-            raise VelaError(0, "无法读取参考 PNG", "E_RENDER") from exc
+            raise VelaError(0, "Cannot read the reference PNG", "E_RENDER") from exc
     messages = []
 
     def log(line):
@@ -413,7 +413,7 @@ def inspect_frames(
                 page.goto(URL, wait_until="load")
                 names = page.evaluate(_INIT, size)
                 if names != [node.name for node in mapping.nodes]:
-                    raise VelaError(0, "浏览器节点结构与编译结果不一致，停止源码反查", "E_RENDER")
+                    raise VelaError(0, "The browser DOM differs from the compiled tree. Source lookup stopped", "E_RENDER")
                 image, report = _analyze(
                     page, mapping, list(times), size, region, threshold, probe, baseline
                 )
@@ -433,4 +433,4 @@ def inspect_frames(
             finally:
                 browser.close()
     except Error as exc:
-        raise VelaError(0, f"Chromium 渲染失败 {exc}", "E_RENDER") from exc
+        raise VelaError(0, f"Chromium rendering failed ({exc})", "E_RENDER") from exc

@@ -62,7 +62,7 @@ class MatrixTests(unittest.TestCase):
         for actual, expected in zip(m.inverse() * result, point):
             self.assertAlmostEqual(actual, expected, places=12)
         self.assertEqual(m * [0, 0, -2, 1], [3, 4, 3, 0])
-        with self.assertRaisesRegex(MatrixError, "无穷远"):
+        with self.assertRaisesRegex(MatrixError, "at infinity"):
             _ = m * [0, 0, -2]
         for i, value in enumerate((m * m.inverse()).values):
             self.assertAlmostEqual(value, float(i % 5 == 0), places=12)
@@ -72,10 +72,10 @@ class MatrixTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(MatrixError):
                 Matrix.from_array(data)
         for values in ([0] * 6, [1, 2, 2, 4, 5, 6], [7, 21, 29, 87, 0, 0], [0] * 16):
-            with self.assertRaisesRegex(MatrixError, "不可逆"):
+            with self.assertRaisesRegex(MatrixError, "not invertible"):
                 Matrix.from_array(values).inverse()
         self.assertEqual(parse_svg_transform("scale(1e-200)").inverse() * [1, 1], [1e200] * 2)
-        with self.assertRaisesRegex(MatrixError, "超出"):
+        with self.assertRaisesRegex(MatrixError, "exceeds the finite numeric range"):
             parse_svg_transform("scale(5e-324)").inverse()
         large = parse_svg_transform("scale(1e308)")
         for arg in (

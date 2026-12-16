@@ -27,6 +27,50 @@ def xml(body, **options):
 
 
 class TimelineTests(unittest.TestCase):
+    def test_overridden_timing_and_values(self):
+        body = """
+          const keys=[0,.25,1];
+          let n=0;
+          !timeline ...({samples:n++,dur:"-1s",keyTimes:[1,0]})
+              dur=2s keyTimes=$keys samples=$((keys[1]=.75)*4) {
+            g {animate opacity values=$(t=>++n) values=$(t=>t);}
+          }
+          g data-count=$n;
+        """
+        for backend in BACKENDS:
+            root = xml(body, backend=backend)
+            self.assertEqual(root[0][0].get("dur"), "2s")
+            self.assertEqual(root[0][0].get("keyTimes"), "0;0.25;1")
+            self.assertEqual(root[0][0].get("values"), "0;0.25;1")
+            self.assertEqual(root[1].get("data-count"), "1")
+
+    def test_timing_override_errors(self):
+        for backend in BACKENDS:
+            for fields, code in (
+                ("samples=$missing samples=2", "E_NAME"),
+                ("samples=$(undefined) samples=2", "E_SVG_VALUE"),
+                ("samples=2\nsamples=0", "E_TIMELINE"),
+                ("dur=1s\ndur=-1s", "E_TIMELINE"),
+                ("keyTimes=$([0,1])\nkeyTimes=$([1,0])", "E_SVG_ANIMATION"),
+            ):
+                source = document("!timeline " + fields + " {}")
+                with self.subTest(backend=backend, fields=fields):
+                    with self.assertRaises(VelaError) as err:
+                        compile_svg(source, backend=backend)
+                    self.assertEqual(err.exception.code, code)
+                    self.assertEqual(err.exception.diagnostic(source)["line"], 1 + fields.count("\n"))
+
+    def test_svg_sampling_uses_first_slot_and_last_callback(self):
+        body = """
+          let calls=0;
+          !timeline samples=1 {
+            g {animate opacity transform=none values=$(t=>calls)
+               transform=$(t=>[1,0,0,1,++calls,0]);}
+          }
+        """
+        for backend in BACKENDS:
+            self.assertEqual(xml(body, backend=backend)[0][0].get("values"), "2;2")
+
     def test_array_values_vector_and_keys(self):
         root = xml("""
           polygon $([[0,0],[0,10],[12,4]]);
@@ -136,6 +180,25 @@ class TimelineTests(unittest.TestCase):
             reports.append(d)
         self.assertEqual(reports[0], reports[-1])
 
+    def test_only_winning_fields_are_sampled(self):
+        body = """
+          let calls=0;
+          const old=t=>{calls++; return t;};
+          !timeline dur=1s samples=1 ...({samples:2,dur:"2s"}) {
+            g ...({transform:old}) transform="translate(3)" {
+              animate opacity values=$old values="0;1";
+              animate x values=$old ...({values:t=>2*t});
+            }
+          }
+          g data-calls=$calls;
+        """
+        for backend in BACKENDS:
+            root = xml(body, backend=backend, strict_svg=True)
+            self.assertEqual(root[0].get("transform"), "translate(3)")
+            self.assertEqual([a.get("values") for a in root[0]], ["0;1", "0;1;2"])
+            self.assertEqual(root[0][1].get("dur"), "2s")
+            self.assertEqual(root[1].get("data-calls"), "0")
+
     def test_disallowed_sequences_and_clocks(self):
         for body in (
             "path $([1,2]);",
@@ -149,7 +212,6 @@ class TimelineTests(unittest.TestCase):
             "animateTransform transform translate values=$([[1,2],[1,2,3]]);",
             "!timeline samples=0 {}",
             "!timeline samples=2049 {}",
-            "!timeline samples=1 samples=2 {}",
             "!timeline dur=-2s {}",
             "!timeline src=1 {}",
             "!space3d { !timeline dur=1s {} }",

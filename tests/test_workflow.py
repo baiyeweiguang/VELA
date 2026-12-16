@@ -46,6 +46,8 @@ class ConversionTests(unittest.TestCase):
             "README.md", "README_CN.md",
             "docs/model-guide.md",
             "docs/spec.md", "docs/spec_CN.md",
+            "docs/std-3d.md", "docs/std-3d_CN.md",
+            "docs/std-audio.md", "docs/std-audio_CN.md",
             "docs/usage.md", "docs/usage_CN.md",
         ):
             samples = documented_programs((ROOT / name).read_text(encoding="utf-8"))
@@ -59,7 +61,10 @@ class ConversionTests(unittest.TestCase):
 
     def check_documented_program(self, name, index, source, modules):
         with self.subTest(document=name, example=index + 1), compiling_sample(self, source):
-            svg = compile_svg(source, modules=modules, strict_refs=True, seed=42)
+            media = compile_media(source, modules=modules, strict_refs=True, seed=42)
+            if name.startswith("docs/std-audio"):
+                self.assertIsNotNone(media.audio)
+                self.assertTrue(any(media.audio.pcm))
             for compact in (False, True):
                 formatted = format_source(source, compact=compact)
                 formatted_modules = modules and {
@@ -67,9 +72,9 @@ class ConversionTests(unittest.TestCase):
                 }
                 self.assertEqual(
                     compile_svg(formatted, modules=formatted_modules, strict_refs=True, seed=42),
-                    svg,
+                    media.svg,
                 )
-            self.assertEqual(ElementTree.fromstring(svg).tag, f"{{{SVG}}}svg")
+            self.assertEqual(ElementTree.fromstring(media.svg).tag, f"{{{SVG}}}svg")
 
     def test_vela_skill(self):
         skill = ROOT / "skills" / "vela"

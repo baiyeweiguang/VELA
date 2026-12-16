@@ -10,7 +10,7 @@ const pen={fill:"url(#sky)",stroke:"#13465c","stroke-width":2};
 function radius(i){return 4+2*i;}
 macro row(n){
   for(let i=0;i<n;i++){
-    circle $(16+26*i) 18 $(radius(i)) ...pen;
+    circle $(16+26*i) 18 $(radius(i)) ...pen stroke-width=$(i+1);
   }
 }
 svg "0 0 110 54" {
@@ -30,7 +30,7 @@ svg "0 0 110 54" {
 
 - Use `tag key=value;` for a leaf or `tag key=value { children }`. Separate fields with spaces. Preserve SVG names, case and units. Quote ambiguous XML names, e.g. `"class"=label`.
 - Named attributes work for every SVG element. Positional values may cover any **leading** fields below. Put them first, then named attributes in any order. To skip a field, name the rest. `rect 10 20 height=40 width=80;` is valid. Use named attributes alone for unlisted elements.
-- Each attribute can occur once across positions, named fields and spreads. Merge overrides inside the object, as in `circle 20 20 8 ...({...pen,stroke:"blue"});`. Remove keys you want omitted. A value of `undefined` does not omit a key.
+- Header expressions run once from left to right. A repeated name keeps its first position and last value, as in `circle 20 20 8 ...pen stroke=blue;`. Only the final callback is sampled. Keep positional fields and namespace declarations unique. Remove unwanted keys before spreading. `undefined` does not omit them.
 
 ```text
 svg viewBox
@@ -57,6 +57,23 @@ animateMotion path
 - The first `|}` closes the block even inside a string. If the text contains it, use `{=|…|=}` with matching counts of `=`, adding more as needed.
 - For computed text or mixed children use an ordinary block, e.g. `text 5 20 { !text $label; tspan {|!|} }`. Use `!text " ";` for an explicit space and `!cdata` for an actual CDATA section.
 - Bind namespace prefixes with `xmlns:prefix`. Macros capture namespaces where declared. Forward references work. Keep IDs unique after expansion and ensure all local references resolve.
+
+## Share data with a browser script
+
+`script {|…|}` runs in the browser and cannot read VELA bindings. Use `JSON.stringify` at compile time and `!text` to emit a JavaScript declaration before the script that uses it. The browser gets a snapshot of the JSON data.
+
+```vela
+!vela 0.5;
+const colors=["#168197","#e86f47"];
+svg "0 0 40 40" {
+  circle 20 20 16 id=dot fill=$(colors[0]);
+  script { !text $("const cfg="+JSON.stringify({colors})+";"); }
+  script {|
+    const dot=document.getElementById("dot");
+    dot.onclick=()=>dot.setAttribute("fill",cfg.colors[1]);
+  |}
+}
+```
 
 ## Compute and emit
 

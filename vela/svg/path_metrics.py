@@ -50,7 +50,7 @@ def _arc(start, end, rx, ry, degrees, large, sweep, at):
     chord = complex(d.real / rx, d.imag / ry)
     h = _norm(chord)
     if not h or not math.isfinite(h):
-        raise VelaError(at, "Path2D 椭圆弧超出数值范围", "E_SVG_PATH")
+        raise VelaError(at, "Path2D arc exceeds the numeric range", "E_SVG_PATH")
     unit = chord / h
     if h > 1:
         rx, ry, h = rx * h, ry * h, 1.0
@@ -97,7 +97,7 @@ def _intervals(vm, at, speed, a, b, length, depth=0):
     m = (a + b) / 2
     left, right = _integral(speed, a, m), _integral(speed, m, b)
     if not math.isfinite(length) or not math.isfinite(left + right):
-        raise VelaError(at, "Path2D 曲线长度超出数值范围", "E_SVG_PATH")
+        raise VelaError(at, "Path2D curve length exceeds the numeric range", "E_SVG_PATH")
     if depth == 22 or abs(length - (left + right)) <= max(1e-10 * length, 4 * math.ulp(length)):
         yield a, m, left
         yield m, b, right
@@ -128,7 +128,7 @@ def _parameter(speed, a, b, length, fraction):
 class Path2D:
     def __init__(self, vm, d: str, at: int):
         if not isinstance(d, str):
-            raise VelaError(at, "Path2D 需要 SVG 路径字符串", "E_TYPE")
+            raise VelaError(at, "Path2D expects an SVG path string", "E_TYPE")
         self.source = d
         vm.charge(at, 1 + len(d) // 8, 256)
         self._first = None
@@ -148,7 +148,7 @@ class Path2D:
             else:
                 end = origin + complex(*args[-2:])
             if not isfinite(end):
-                raise VelaError(at, "Path2D 坐标超出数值范围", "E_SVG_PATH")
+                raise VelaError(at, "Path2D coordinates exceed the numeric range", "E_SVG_PATH")
 
             curve = None
             if cmd == "M":
@@ -184,7 +184,7 @@ class Path2D:
     def _append(self, vm, at, length, start, end, point=None, speed=None, a=0, b=1):
         total = self._lengths[-1] + length
         if not math.isfinite(total):
-            raise VelaError(at, "Path2D 路径长度超出数值范围", "E_SVG_PATH")
+            raise VelaError(at, "Path2D path length exceeds the numeric range", "E_SVG_PATH")
         if total > self._lengths[-1]:
             vm.capacity(len(self._pieces) + 1, at)
             vm.charge(at, size=192)
@@ -196,9 +196,9 @@ class Path2D:
 
     def getPointAtLength(self, s: float, at=0) -> dict:
         if type(s) not in (int, float) or not math.isfinite(s):
-            raise VelaError(at, "getPointAtLength 需要有限距离", "E_TYPE")
+            raise VelaError(at, "getPointAtLength expects a finite distance", "E_TYPE")
         if self._first is None:
-            raise VelaError(at, "getPointAtLength 无法在空路径上取点", "E_TYPE")
+            raise VelaError(at, "getPointAtLength cannot sample an empty path", "E_TYPE")
         p = self._first
         s = min(s, self.getTotalLength())
         if s > 0:
@@ -214,5 +214,5 @@ class Path2D:
             else:
                 p = point(_parameter(speed, a, b, length, fraction))
             if not isfinite(p):
-                raise VelaError(at, "Path2D 采样坐标超出数值范围", "E_SVG_PATH")
+                raise VelaError(at, "Path2D sample coordinates exceed the numeric range", "E_SVG_PATH")
         return {"x": p.real, "y": p.imag}

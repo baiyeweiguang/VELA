@@ -28,7 +28,7 @@ struct Input {
     }
 
     Vec point(const py::list &row, size_t start) {
-        if (start + 3 > row.size()) ctx.error("需要 3 个坐标分量", "E_3D");
+        if (start + 3 > row.size()) ctx.error("Expected 3 coordinate components", "E_3D");
         return {scalar(row[start]), scalar(row[start + 1]), scalar(row[start + 2])};
     }
 
@@ -39,13 +39,13 @@ struct Input {
             value = py::module_::import("re").attr("split")(R"([\s,]+)", value.attr("strip")());
         }
         if (!py::isinstance<py::list>(value) || !py::len(value))
-            ctx.error("需要非空 XYZ 点列", "E_3D");
+            ctx.error("Expected a nonempty sequence of XYZ points", "E_3D");
         auto data = py::reinterpret_borrow<py::list>(value);
         const Count n = data.size();
         ctx.charge(n, n * 112);
         Polygon vertices;
         if (!py::isinstance<py::list>(data[0])) {
-            if (n % 3) ctx.error("XYZ 点列长度必须为 3 的倍数", "E_3D");
+            if (n % 3) ctx.error("XYZ coordinate count must be a multiple of 3", "E_3D");
             vertices.reserve(n / 3);
             for (size_t i = 0; i < n; i += 3)
                 vertices.push_back(point(data, i));
@@ -64,18 +64,18 @@ struct Input {
     }
 
     Oval oval(const py::list &values) {
-        if (values.size() != 4 && values.size() != 5) ctx.error("需要圆心和半径", "E_3D");
+        if (values.size() != 4 && values.size() != 5) ctx.error("Expected a center and radius", "E_3D");
         const auto center = point(values, 0);
         const double rx = scalar(values[3]);
         const double ry = values.size() == 4 ? rx : scalar(values[4]);
-        if (std::min(rx, ry) <= 0) ctx.error("半径必须为正", "E_3D");
+        if (std::min(rx, ry) <= 0) ctx.error("Radius must be positive", "E_3D");
         return {center, {rx, 0, 0}, {0, ry, 0}};
     }
 
     size_t index(py::handle value, size_t count) {
         const double x = scalar(value);
         if (x < 0 || x >= static_cast<double>(count) || std::trunc(x) != x)
-            ctx.error("需要 0 到 " + std::to_string(count - 1) + " 的整数", "E_3D");
+            ctx.error("Expected an integer from 0 to " + std::to_string(count - 1), "E_3D");
         return static_cast<size_t>(x);
     }
 };
@@ -93,7 +93,7 @@ Vec apply(Context &ctx, const Matrix &m, const Vec &p) {
     const auto linear = add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2]));
     const auto q = add(linear, m[3]);
     for (double x : q)
-        if (!(std::abs(x) <= 1e24)) ctx.error("变换结果超出三维坐标范围", "E_3D");
+        if (!(std::abs(x) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
     return q;
 }
 
@@ -158,7 +158,7 @@ py::tuple mesh(Context &ctx, py::list values, py::dict attrs, py::tuple matrix,
     auto vertices = input.points(values[0]);
     py::object rows = values[1];
     if (!py::isinstance<py::list>(rows) || !py::len(rows))
-        ctx.error("mesh faces 需要非空索引面数组", "E_3D");
+        ctx.error("mesh faces must be a nonempty array of vertex index lists", "E_3D");
 
     const Matrix m = matrix.cast<Matrix>();
     if (cache) {
@@ -196,7 +196,7 @@ py::tuple mesh(Context &ctx, py::list values, py::dict attrs, py::tuple matrix,
     for (size_t f = 0; f < polygons.size(); ++f) {
         py::object item = polygons[f];
         if (!py::isinstance<py::list>(item) || py::len(item) < 3)
-            ctx.error("mesh 每个面至少需要三个顶点索引", "E_3D");
+            ctx.error("Each mesh face needs at least three vertex indices", "E_3D");
         auto row = py::reinterpret_borrow<py::list>(item);
         const Count n = row.size();
         ctx.charge(n, n * 224);
@@ -211,7 +211,7 @@ py::tuple mesh(Context &ctx, py::list values, py::dict attrs, py::tuple matrix,
             seen[v] = f + 1;
         }
         // A malformed index takes precedence over a repeated one in this row.
-        if (duplicate) ctx.error("mesh 面内不能重复顶点索引", "E_3D");
+        if (duplicate) ctx.error("A mesh face cannot repeat a vertex index", "E_3D");
         faces.append(indices);
         for (size_t k = 0; k < n; ++k) {
             const auto i = face[k], j = face[(k + 1) % n];
@@ -222,19 +222,19 @@ py::tuple mesh(Context &ctx, py::list values, py::dict attrs, py::tuple matrix,
     if (logical) {
         auto selected = attrs.attr("pop")("edges");
         if (!py::isinstance<py::list>(selected))
-            ctx.error("mesh edges 需要索引对数组", "E_3D");
+            ctx.error("mesh edges must be an array of index pairs", "E_3D");
         auto list = py::reinterpret_borrow<py::list>(selected);
         const Count n = list.size();
         ctx.charge(2 * n, 160 * n);
         for (size_t k = 0; k < n; ++k) {
             py::object item = list[k];
             if (!py::isinstance<py::list>(item) || py::len(item) != 2)
-                ctx.error("mesh edges 每条边需要两个顶点索引", "E_3D");
+                ctx.error("Each mesh edge needs two vertex indices", "E_3D");
             auto edge = py::reinterpret_borrow<py::list>(item);
             const auto i = input.index(edge[0], vertices.size());
             const auto j = input.index(edge[1], vertices.size());
             auto found = edges.find(std::minmax(i, j));
-            if (found == edges.end()) ctx.error("mesh edges 必须是 faces 中的边", "E_3D");
+            if (found == edges.end()) ctx.error("Each mesh edge must belong to a face in faces", "E_3D");
             if (!found->second) {
                 paths.append(py::make_tuple(ids[i], ids[j]));
                 found->second = true;
@@ -259,7 +259,7 @@ void bind_mesh_cache(py::module_ &m) {
         .def("collect", [](MeshCache &cache, py::object vm, Py_ssize_t at,
                            py::list values, py::dict attrs, py::tuple matrix) {
             Context ctx{vm, at};
-            if (values.size() != 2) ctx.error("mesh 需要顶点和面", "E_3D");
+            if (values.size() != 2) ctx.error("mesh requires vertices and faces", "E_3D");
             return mesh(ctx, values, attrs, matrix, &cache);
         });
 }
@@ -272,7 +272,7 @@ py::tuple oval_axes(Context &ctx, py::list values, py::tuple matrix) {
     const auto a = mul(m[0], oval.a[0]), b = mul(m[1], oval.b[1]);
     for (size_t i = 0; i < 3; ++i)
         if (!(std::abs(center[i]) + norm(a[i], b[i]) <= 1e24))
-            ctx.error("变换结果超出三维坐标范围", "E_3D");
+            ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
     return py::make_tuple(point_tuple(center), point_tuple(a), point_tuple(b));
 }
 
@@ -281,39 +281,39 @@ py::tuple geometry(Context &ctx, std::string_view kind, py::list values, py::dic
     // The compiler binds positional and named fields before this call.
     // Guard the private extension entry point as well.
     if (kind == "mesh") {
-        if (values.size() != 2) ctx.error("mesh 需要顶点和面", "E_3D");
+        if (values.size() != 2) ctx.error("mesh requires vertices and faces", "E_3D");
         return mesh(ctx, values, attrs, matrix);
     }
     Input input{ctx, {}};
     Polygon vertices;
     py::list faces, paths;
     if (kind == "polygon" || kind == "polyline") {
-        if (values.size() != 1) ctx.error("需要非空 XYZ 点列", "E_3D");
+        if (values.size() != 1) ctx.error("Expected a nonempty sequence of XYZ points", "E_3D");
         vertices = input.points(values[0]);
         if (kind == "polyline") {
-            if (vertices.size() < 2) ctx.error("折线至少需要两个顶点", "E_3D");
+            if (vertices.size() < 2) ctx.error("A polyline needs at least two vertices", "E_3D");
         } else {
             vertices.erase(std::unique(vertices.begin(), vertices.end()), vertices.end());
             if (vertices.front() == vertices.back()) vertices.pop_back();
-            if (vertices.size() < 3) ctx.error("面至少需要三个顶点", "E_3D");
+            if (vertices.size() < 3) ctx.error("A face needs at least three vertices", "E_3D");
         }
     } else if (kind == "point" || kind == "text" || kind == "line") {
         vertices.push_back(input.point(values, 0));
         if (kind == "line") vertices.push_back(input.point(values, 3));
     } else if (kind == "plane" || kind == "rect") {
-        if (values.size() != 5) ctx.error("需要 5 个坐标分量", "E_3D");
+        if (values.size() != 5) ctx.error("Expected 5 coordinate components", "E_3D");
         const auto [x, y, z] = input.point(values, 0);
         const double w = input.scalar(values[3]), h = input.scalar(values[4]);
-        if (std::min(w, h) <= 0) ctx.error("矩形宽高必须为正", "E_3D");
+        if (std::min(w, h) <= 0) ctx.error("Rectangle width and height must be positive", "E_3D");
         vertices = {{x, y, z}, {x + w, y, z}, {x + w, y + h, z}, {x, y + h, z}};
     } else if (kind == "circle" || kind == "ellipse") {
-        if (values.size() != (kind == "circle" ? 4 : 5)) ctx.error("需要圆心和半径", "E_3D");
-        if (!attrs.contains("segments")) ctx.error("缺少 segments", "E_3D");
+        if (values.size() != (kind == "circle" ? 4 : 5)) ctx.error("Expected a center and radius", "E_3D");
+        if (!attrs.contains("segments")) ctx.error("Missing segments", "E_3D");
         const auto oval = input.oval(values);
         const auto [x, y, z] = oval.center;
         const double count = input.scalar(attrs.attr("pop")("segments"));
         if (count < 3 || count > 4096 || std::trunc(count) != count)
-            ctx.error("需要 3 到 4096 的整数", "E_3D");
+            ctx.error("Expected an integer from 3 to 4096", "E_3D");
         const auto n = static_cast<size_t>(count);
         ctx.charge(n, n * 128);
         vertices.reserve(n);
@@ -322,7 +322,7 @@ py::tuple geometry(Context &ctx, std::string_view kind, py::list values, py::dic
             vertices.push_back({x + oval.a[0] * c, y + oval.b[1] * s, z});
         }
     } else {
-        ctx.error("不支持的三维图元 " + std::string(kind), "E_3D");
+        ctx.error("Unsupported 3D primitive " + std::string(kind), "E_3D");
     }
 
     if (vertices.size() > 1) {

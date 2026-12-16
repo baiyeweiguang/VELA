@@ -40,7 +40,7 @@ class AudioTests(unittest.TestCase):
     def test_delayed_sine_and_manifest(self):
         source = document("""
             const tone=s=>.5*Math.sin(2*Math.PI*660*s);
-            !sound 2ms $tone ...({begin:.001});
+            !sound 2ms $tone begin=-1s ...({begin:.001});
         """)
         for backend in BACKENDS:
             result = compile_media(source, backend=backend)
@@ -217,7 +217,7 @@ class AudioTests(unittest.TestCase):
 
     def test_signature_and_channel_errors(self):
         for fields in ("", "1ms", "1ms $(s=>0) 0", "1ms $(s=>0) end=1s",
-                       "1ms $(s=>0) begin=0 ...({begin:1})"):
+                       "1ms $(s=>0) begin=0 ...({end:1})"):
             with self.subTest(fields=fields):
                 self.error(f"!sound {fields};", "E_SOUND_SYNTAX")
         self.error("!sound 1ms $(42);", "E_AUDIO_SAMPLE")

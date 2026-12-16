@@ -28,4 +28,5 @@ Read [Core](references/core.md) once for SVG syntax, raw text blocks, compile-ti
    ```
 
 4. When rendering is available, inspect placement, clipping and contrast. For motion, sample key poses and both sides of the loop boundary with `python -m vela render scene.vela --time 1 -o frame.png`, varying the time in seconds.
-5. Follow the requested output format. For raw source, return only the VELA program without Markdown or commentary. Otherwise provide the editable `.vela` source, requested outputs and any verification limits.
+5. To trace a DOM element, compile with `--manifest scene.json` and run `python -m vela locate scene.svg --id panel`. Append `--path 2 1` for `children[2].children[1]`. Use the original SVG tree before runtime edits. The JSON includes the source location and macro calls.
+6. Follow the requested output format. For raw source, return only the VELA program without Markdown or commentary. Otherwise provide the editable `.vela` source, requested outputs and any verification limits.

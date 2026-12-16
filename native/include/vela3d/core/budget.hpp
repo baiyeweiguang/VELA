@@ -38,12 +38,12 @@ struct Budget {
         if (--until_check == 0) {
             until_check = 2048;
             if (cancelled && cancelled())
-                throw Failure(ErrorCode::budget, at, "已取消编译");
+                throw Failure(ErrorCode::budget, at, "Compilation canceled");
         }
     }
 
     [[noreturn]] static void exceeded(SourceId at, const char* metric, Count used) {
-        Failure failure(ErrorCode::budget, at, std::string("超出预算 ") + metric);
+        Failure failure(ErrorCode::budget, at, std::string("Budget exceeded for ") + metric);
         failure.metric = metric;
         failure.used = used;
         throw failure;
@@ -52,7 +52,7 @@ struct Budget {
     void charge(SourceId at, Count work = 1, Count bytes = 0) {
         constexpr auto max = std::numeric_limits<Count>::max();
         if (work > max - steps || bytes > max - allocated)
-            throw Failure(ErrorCode::budget, at, "三维执行计数溢出");
+            throw Failure(ErrorCode::budget, at, "3D operation counter overflow");
         steps += work;
         allocated += bytes;
         if (steps > limits.steps) exceeded(at, "steps", steps);

@@ -62,7 +62,7 @@ class StructureTests(unittest.TestCase):
                     elem = xml(f"svg {{ {tag} {fields}; }}").documentElement.firstChild
                     self.assertEqual(dict(elem.attributes.items()), dict(zip(names, args)))
             src = HEADER + f"svg {{ {tag} {' '.join(args)} extra; }}"
-            with self.subTest(tag=tag), self.assertRaisesRegex(VelaError, "最多接受") as error:
+            with self.subTest(tag=tag), self.assertRaisesRegex(VelaError, "accepts at most") as error:
                 parse(src)
             self.assertEqual(error.exception.offset, src.index("extra"))
 
@@ -104,6 +104,28 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(outer.namespaceURI, "urn:one")
         self.assertIsNone(group.firstChild.firstChild.namespaceURI)
         self.assertEqual(group.lastChild.namespaceURI, SVG)
+
+    def test_named_override_order_and_origin(self):
+        src = HEADER + """
+        const lineArt={"stroke-width":2.8,fill:"none"};
+        let i=0;
+        svg a=2 a=3 {
+          g ...lineArt stroke=gold stroke-width=2.2;
+          g fill=red ...lineArt ...({fill:"blue"}) data-i=$(++i) data-i=$(++i);
+          g xmlns:p="urn:x" p:a=1 ...({"p:a":2});
+          use href=#missing href=#target;
+          g id=shadowed id=target;
+          g id=shadowed;
+        }"""
+        vm = Compiler(src, strict_refs=True, strict_svg=True)
+        self.assertEqual(
+            vm.compile().decode(),
+            f'<svg xmlns="{SVG}" a="3"><g stroke-width="2.2" fill="none" stroke="gold"/>'
+            '<g fill="blue" stroke-width="2.8" data-i="2"/><g xmlns:p="urn:x" p:a="2"/>'
+            '<use href="#target"/><g id="target"/><g id="shadowed"/></svg>',
+        )
+        attrs = vm.document.nodes[0].children[0].attributes
+        self.assertEqual(attrs[0].offset, src.index("stroke-width=2.2"))
 
     def test_no_defaults_or_rewrites(self):
         source = """svg "-25 1 1e2 50" {
@@ -220,7 +242,6 @@ class StructureTests(unittest.TestCase):
                     'svg { circle 1 2 3 xmlns="urn:other"; }',
                     'svg { "s" }',
                     "svg { 7; }",
-                    "svg a=2 a=3;",
                     "svg p:a=3;",
                     "svg { a:b:c; }",
                     "svg { ☃; }",
@@ -294,6 +315,17 @@ class CliTests(unittest.TestCase):
             [sys.executable, "-m", "vela", *args], input=text.encode(), capture_output=True
         )
 
+    def test_english_diagnostics_preserve_source_text(self):
+        line = 'svg { text {|琴键|} circle 1 2 3 r=5; }'
+        result = self.cli(HEADER + line, "check", "--json-errors")
+        self.assertEqual(result.returncode, 1)
+        error = json.loads(result.stderr)
+        self.assertEqual(error["code"], "E_DUP_ATTR")
+        self.assertIn("conflicts with a positional argument", error["message"])
+        self.assertEqual(error["snippet"], line)
+        self.assertEqual(error["column"], line.index("r=5") + 1)
+        self.assertIn(b"Trace a compiled SVG element", self.cli("", "--help").stdout)
+
     def test_budget_units(self):
         for options, steps, allocation in (
             ([], 200_000_000, 4 * 1024**3),
@@ -346,6 +378,7 @@ class CliTests(unittest.TestCase):
         result = self.cli(text, "steps")
         self.assertEqual(result.returncode, 0)
         self.assertIn(b"warning", result.stderr)
+        self.assertIn(b"Unresolved reference #missing", result.stderr)
         self.assertEqual(json.loads(result.stdout.splitlines()[-1])["pending"], ["missing"])
         for source in [text, HEADER + "svg { g id=a; g id=a; }"]:
             result = self.cli(source, "compile", "--strict-refs")

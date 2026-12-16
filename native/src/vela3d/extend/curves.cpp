@@ -115,7 +115,7 @@ struct Curve {
         } else {
             for (size_t i = 0; i < n; ++i) {
                 if (points[i] == points[(i + 1) % points.size()])
-                    ctx.error("catmullRom 相邻控制点不能重合");
+                    ctx.error("Adjacent catmullRom control points cannot coincide");
             }
         }
         for (size_t i = 0; i < n; ++i) {
@@ -134,7 +134,7 @@ struct Curve {
                 samples.push_back({d, t, carry(ctx, prev, t)});
             }
         }
-        if (!(samples.back().distance > 0)) ctx.error("曲线长度必须为正");
+        if (!(samples.back().distance > 0)) ctx.error("Curve length must be positive");
         if (closed) {
             const auto &start = samples.front();
             const Vec end = carry(ctx, samples.back(), start.tangent);
@@ -180,7 +180,7 @@ struct Curve {
     Vec point(const Context &ctx, const Location &loc) const {
         const auto p = loc.span.point(loc.t);
         for (double v : p)
-            if (!(std::abs(v) <= 1e24)) ctx.error("曲线采样点超出三维坐标范围");
+            if (!(std::abs(v) <= 1e24)) ctx.error("Curve sample exceeds the 3D coordinate range");
         return p;
     }
 
@@ -210,7 +210,7 @@ struct Curve {
             return out;
         }
         double u = ctx.number(args[0]);
-        if (u < 0 || u > 1) ctx.error("曲线弧长比例必须在 [0,1] 内");
+        if (u < 0 || u > 1) ctx.error("Arc length fraction must be in [0,1]");
         if (closed && u == 1) u = 0;
         if (name == "getFrameAt") ctx.charge(176, 768);
         else {
@@ -221,7 +221,7 @@ struct Curve {
         if (name == "getPointAt") return xyz(point(ctx, loc));
         const Vec t = loc.span.tangent(ctx, loc.t);
         if (name == "getTangentAt") return xyz(t);
-        if (name != "getFrameAt") ctx.error("未知三维曲线方法");
+        if (name != "getFrameAt") ctx.error("Unknown 3D curve method");
         const Vec x = twist_axis(carry(ctx, loc.base, t), t, twist * u);
         const Vec y = cross(t, x), p = point(ctx, loc);
         // Reuse VELA's column-major matrix value for multiplication, inverse
@@ -239,22 +239,22 @@ py::object curves(const Context &ctx, std::string_view name, py::list args) {
     ctx.arity(args, name, 1, bezier ? 1 : 2);
     bool closed = false;
     if (!bezier && !ctx.missing(args, 1)) {
-        if (!py::isinstance<py::bool_>(args[1])) ctx.error("catmullRom 的 closed 必须是布尔值");
+        if (!py::isinstance<py::bool_>(args[1])) ctx.error("The closed argument of catmullRom must be a boolean");
         closed = args[1].ptr() == Py_True;
     }
-    if (!py::isinstance<py::list>(args[0])) ctx.error("曲线需要三维控制点数组");
+    if (!py::isinstance<py::list>(args[0])) ctx.error("Expected an array of 3D control points");
     const auto input = py::reinterpret_borrow<py::list>(args[0]);
     const size_t n = input.size();
-    if (bezier && n != 3 && n != 4) ctx.error("bezier 需要 3 或 4 个控制点");
-    if (!bezier && n < 2) ctx.error("catmullRom 至少需要两个控制点");
+    if (bezier && n != 3 && n != 4) ctx.error("bezier requires 3 or 4 control points");
+    if (!bezier && n < 2) ctx.error("catmullRom requires at least two control points");
     ctx.charge(4 * n, 128 * n);
     Polygon points;
     points.reserve(n);
     for (auto item : input) points.push_back(ctx.point(item));
     if (closed && points.front() == points.back()) points.pop_back();
-    if (closed && points.size() < 3) ctx.error("闭合 catmullRom 至少需要三个控制点");
+    if (closed && points.size() < 3) ctx.error("A closed catmullRom curve requires at least three control points");
     if (bezier && std::all_of(points.begin(), points.end(),
-            [&](const Vec &p) { return p == points.front(); })) ctx.error("曲线长度必须为正");
+            [&](const Vec &p) { return p == points.front(); })) ctx.error("Curve length must be positive");
     return py::cast(Curve(ctx, bezier, closed, std::move(points)));
 }
 

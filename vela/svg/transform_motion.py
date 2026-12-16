@@ -143,7 +143,7 @@ def sample_transform(vm, fn, at, clock, node):
     if duration is None:
         timing.append(Attribute("dur", "8s", at))
     elif duration.value.strip() in ("media", "indefinite"):
-        raise VelaError(duration.offset, "transform 采样需要有限的 dur", "E_TIMELINE")
+        raise VelaError(duration.offset, "Sampling transform requires a finite dur", "E_TIMELINE")
 
     count = clock.samples + 1
     vm.capacity(count, at, count)

@@ -22,17 +22,17 @@ Split diagonal(Context &ctx, const Vec &a, const Vec &b, const Vec &c, const Vec
     const auto bc = sub(c, b), bd = sub(d, b), cd = sub(d, c);
     const auto [shortest, longest] = std::minmax(
         {dot(ab, ab), dot(bc, bc), dot(cd, cd), dot(ad, ad)});
-    if (shortest < 1e-30) ctx.error("曲面相邻顶点重合");
+    if (shortest < 1e-30) ctx.error("Adjacent surface vertices coincide");
 
     const auto abc = cross(ab, ac), acd = cross(ac, ad);
     const auto abd = cross(ab, ad), bcd = cross(bc, bd);
     const double along_ac = dot(abc, acd), along_bd = dot(abd, bcd);
     const double area2 = std::max({dot(abc, abc), dot(acd, acd), dot(abd, abd), dot(bcd, bcd)});
-    if (area2 < 1e-60) ctx.error("曲面网格单元退化");
+    if (area2 < 1e-60) ctx.error("Degenerate surface mesh cell");
     const double volume = dot(abc, ad);
     if (volume * volume <= 1e-20 * area2 * longest) {
         if (std::min(along_ac, along_bd) > 0) return Split::quad;
-        if (std::max(along_ac, along_bd) <= 0) ctx.error("曲面网格单元自交或退化");
+        if (std::max(along_ac, along_bd) <= 0) ctx.error("Self-intersecting or degenerate surface mesh cell");
     }
     return along_ac >= along_bd ? Split::ac : Split::bd;
 }
@@ -101,15 +101,15 @@ py::dict grid(Context &ctx, const Polygon &points, size_t cols, size_t rows,
 
 py::dict loft(Context &ctx, py::list args) {
     ctx.arity(args, "loft", 1);
-    if (!py::isinstance<py::list>(args[0])) ctx.error("loft 至少需要两个截面环");
+    if (!py::isinstance<py::list>(args[0])) ctx.error("loft requires at least two cross-section rings");
     const auto rings = py::reinterpret_borrow<py::list>(args[0]);
     const size_t rows = rings.size();
-    if (rows < 2 || !py::isinstance<py::list>(rings[0])) ctx.error("loft 至少需要两个截面环");
+    if (rows < 2 || !py::isinstance<py::list>(rings[0])) ctx.error("loft requires at least two cross-section rings");
     const size_t cols = py::len(rings[0]);
     ctx.charge(rows);
     for (auto ring : rings) {
         if (cols < 3 || !py::isinstance<py::list>(ring) || py::len(ring) != cols) {
-            ctx.error("loft 每环顶点数须相同且至少为三个");
+            ctx.error("All loft rings must have the same vertex count and at least three vertices each");
         }
     }
     ctx.reserve(cols * rows, cols * (rows - 1));
@@ -126,7 +126,7 @@ py::dict surface(Context &ctx, py::list args) {
     ctx.vm.attr("require_callback")(args[0], ctx.at);
     bool u = false, v = false;
     if (!ctx.missing(args, 3)) {
-        constexpr auto invalid = "surface 选项仅支持布尔值 closedU、closedV";
+        constexpr auto invalid = "surface accepts only the boolean options closedU and closedV";
         if (!py::isinstance<py::dict>(args[3])) ctx.error(invalid);
         const auto opts = py::reinterpret_borrow<py::dict>(args[3]);
         if (opts.size() > 2) ctx.error(invalid);
@@ -195,7 +195,7 @@ public:
 template <size_t Dim>
 auto read_points(Context &ctx, py::handle values) {
     if (!py::isinstance<py::list>(values) || py::len(values) < 2) {
-        ctx.error("需要至少两个 " + std::to_string(Dim) + " 维点");
+        ctx.error("Expected at least two " + std::to_string(Dim) + "D points");
     }
     const size_t n = py::len(values);
     ctx.charge(4 * n, 128 * n);
@@ -215,7 +215,7 @@ bool close_ring(Context &ctx, Points &points) {
     if (points.size() < 3 || std::all_of(points.begin(), points.end(), [&](const auto &p) {
             return p == points[0] || p == points[1];
         })) {
-        ctx.error("闭合轮廓或路径至少需要三个点");
+        ctx.error("A closed contour or path needs at least three points");
     }
     return true;
 }
@@ -230,7 +230,7 @@ Polygon sweep_points(Context &ctx, const Polygon &path, bool closed, const Profi
     for (size_t i = 0; i < count; ++i) {
         const Vec part = sub(path[(i + 1) % n], path[i]);
         const double length = norm(part[0], part[1], part[2]);
-        if (length < 1e-15) ctx.error("sweep 路径相邻顶点不能重合");
+        if (length < 1e-15) ctx.error("Adjacent sweep path points cannot coincide");
         lengths[i] = length;
         dirs[i] = mul(part, 1 / length);
         if (closed) total.push(length);
@@ -240,7 +240,7 @@ Polygon sweep_points(Context &ctx, const Polygon &path, bool closed, const Profi
             tangents[i] = i == 0 ? dirs.front() : dirs.back();
         } else {
             const Vec t = add(dirs[(i + n - 1) % n], dirs[i]);
-            if (norm(t[0], t[1], t[2]) < 1e-12) ctx.error("sweep 路径不能原路折返");
+            if (norm(t[0], t[1], t[2]) < 1e-12) ctx.error("The sweep path cannot double back on itself");
             tangents[i] = ctx.unit(t);
         }
     }
@@ -264,7 +264,7 @@ Polygon sweep_points(Context &ctx, const Polygon &path, bool closed, const Profi
         for (auto [u, v] : profile) {
             const Vec point = add(path[i], add(mul(x, u), mul(y, v)));
             for (double value : point) {
-                if (!(std::abs(value) <= 1e24)) ctx.error("三维参数需要绝对值不超过 1e24 的有限数值");
+                if (!(std::abs(value) <= 1e24)) ctx.error("3D parameters must be finite numbers with absolute value at most 1e24");
             }
             points.push_back(point);
         }
@@ -280,7 +280,7 @@ py::dict sweep(Context &ctx, py::list args) {
     Profile profile;
     bool flip = false;
     if (py::isinstance<py::list>(args[0])) {
-        if (args.size() != 2) ctx.error("sweep 仅使用圆管半径时可以指定分段数");
+        if (args.size() != 2) ctx.error("sweep accepts a segment count only with a circular tube radius");
         profile = read_points<2>(ctx, args[0]);
         close_ring(ctx, profile);
         const auto [x0, y0] = profile.front();
@@ -292,7 +292,7 @@ py::dict sweep(Context &ctx, py::list args) {
             prev = point;
         }
         const double winding = area.value();
-        if (profile.size() < 3 || winding == 0) ctx.error("sweep 截面需要至少三个点且面积非零");
+        if (profile.size() < 3 || winding == 0) ctx.error("A sweep profile needs at least three points and nonzero area");
         flip = winding < 0;
     } else {
         const double radius = ctx.positive(args[0]);
@@ -316,7 +316,7 @@ py::object surfaces(Context &ctx, std::string_view name, py::list args) {
     if (name == "loft") return loft(ctx, args);
     if (name == "sweep") return sweep(ctx, args);
     if (name == "surface") return surface(ctx, args);
-    ctx.error("未知 std:3d 曲面函数");
+    ctx.error("Unknown std:3d surface function");
 }
 
 }  // namespace vela3d::extend

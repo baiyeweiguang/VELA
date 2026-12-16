@@ -4,7 +4,7 @@
 
 ## 安装与首次编译
 
-主包需要 Python 3.10 或更高版本。程序导入 `std:3d` 时，另需[安装 C++ 扩展](native-3d_CN.md#安装与检查)。以下命令从项目根目录运行。运行 `python -m pip install .` 后也可将 `python -m vela` 替换为 `vela`。
+主包需要 Python 3.10 或更高版本。程序导入 `std:3d` 时，另需[安装 C++ 扩展](std-3d_CN.md#安装与检查)。以下命令从项目根目录运行。运行 `python -m pip install .` 后也可将 `python -m vela` 替换为 `vela`。
 
 将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec_CN.md)。
 
@@ -43,7 +43,7 @@ python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest c
 
 通过标准输入编译、启用 `--no-imports` 或在 Python 调用中省略 `modules` 时，仍可导入标准模块。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
 
-链接时会检查入口及所有依赖中的标准库导入。[音频标准库](spec_CN.md#105-音频标准库) `std:audio` 可以用纯 Python 运行。[三维建模标准库](spec_CN.md#99-三维建模标准库) `std:3d` 需要 C++ 扩展，即使未调用三维建模函数或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
+链接时会检查入口及所有依赖中的标准库导入。[音频标准库](std-audio_CN.md) `std:audio` 可以用纯 Python 运行。[三维建模标准库](std-3d_CN.md) `std:3d` 需要 C++ 扩展，即使未调用三维建模函数或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
 
 `check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
 
@@ -97,7 +97,7 @@ python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.js
 
 ## 选择计算后端
 
-`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](native-3d_CN.md) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
+`compile`、`export`、`build`、`check`、`steps`、`render` 和 `diff` 默认使用 Python 参考解释器。安装 [C++20 扩展](std-3d_CN.md#安装与检查) 后，计算密集的程序可以通过 `--backend cpp` 使用 C++ 虚拟机。指定 `--backend auto` 时优先选择可用的原生扩展。显式选项优先于环境变量 `VELA_BACKEND`。
 
 ```bash
 python -m pip install ./native
@@ -108,7 +108,7 @@ python -m vela compile examples/pelican.vela --backend cpp -o pelican.svg --mani
 
 ## 音画导出
 
-可直接把手写波形传给 `!sound`，也可从 [`std:audio`](spec_CN.md#105-音频标准库) 导入振荡器、包络、滤波器和效果器。迁移使用全局 `noise` 或 `mdct` 的旧程序时，在每个用到这些函数的文件中，紧接版本声明添加 `import {noise,mdct} from "std:audio";`，按需保留名称。调用方式不变。
+可直接把手写波形传给 `!sound`，也可从 [`std:audio`](std-audio_CN.md) 导入振荡器、包络、滤波器和效果器。迁移使用全局 `noise` 或 `mdct` 的旧程序时，在每个用到这些函数的文件中，紧接版本声明添加 `import {noise,mdct} from "std:audio";`，按需保留名称。调用方式不变。
 
 运行 `python -m pip install ./native` 可安装可选的 C++ 音频内核。只用标准库振荡器、包络和效果器等构建的波形可自动加速，无需指定 `--backend cpp`。默认还会将部分纯数值回调与处理链一起执行，可通过 `--no-numeric` 关闭回调加速。其他手写回调保留逐帧求值顺序。密集 MDCT 频谱的逆变换使用随扩展提供的 [PocketFFT](../native/third_party/pocketfft/README.md)，与纯 Python 变换可能有浮点舍入差异。
 
@@ -204,7 +204,7 @@ python -m vela diff sign.vela --time 1 3 -o change.png --report change.json
 
 C++ 三维内核自动并行采样。`--jobs N`（Python 参数 `jobs=N`）指定线程上限，取 1–64，默认最多 4 个。`--jobs 1` 强制串行。
 
-`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数，`numeric.vector_calls` 记录加速的 `dot`、`cross` 和 `normalize` 调用次数。使用 C++ 后端时，可通过 [`vm.capabilities`](native-3d_CN.md#安装与检查) 检查已安装扩展提供的加速能力。
+`--manifest` 中的 `numeric.calls` 记录省去的虚拟机调用次数，`numeric.batches` 记录命中的执行计划数，`numeric.vector_calls` 记录加速的 `dot`、`cross` 和 `normalize` 调用次数。使用 C++ 后端时，可通过 [`vm.capabilities`](std-3d_CN.md#安装与检查) 检查已安装扩展提供的加速能力。
 
 ## 压缩 SVG 动画
 
@@ -248,7 +248,7 @@ python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize`、`render`、`diff` 省略 `-o` 时写标准输出。文件输出逐个原子替换。多文件导出中途失败时，`written` 列出已写入的文件。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec_CN.md#32-id-与本地引用)。
+输入文件可选的命令在省略文件名时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize`、`render`、`diff` 省略 `-o` 时写标准输出。文件输出逐个原子替换。多文件导出中途失败时，`written` 列出已写入的文件。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec_CN.md#32-id-与本地引用)。
 
 `--strict-svg` 在节点提交前检查路径命令及参数、坐标有限性、点对、常用长度、文本逐字坐标、viewBox、图形与渐变和图案变换、滤镜矩阵尺寸、SMIL 时长、关键值、时间点、样条和连续插值的路径结构。三维投影结果也接受检查。整文 `!raw-svg` 不支持该选项。静态检查不解析完整 CSS、脚本或全部 SVG 属性语义。`--strict-refs` 独立控制本地引用。普通字符串默认保持透传，使用属性数组、变换矩阵对象或采样函数时自动检查相应节点。严格模式还会提示普通 `animate` 的变换动画存在播放兼容性问题，可使用 `animateTransform` 或时间轴内的 `transform=$(fn)`。
 
@@ -262,7 +262,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_IMPORT_CYCLE` | 依赖图中出现循环 |
 | `E_NAME`、`E_UNINITIALIZED`、`E_TYPE` | 绑定、初始化、数据类型 |
 | `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
-| `E_SVG_VALUE`、`E_DUP_ATTR` | 插入值和重复属性 |
+| `E_SVG_VALUE`、`E_DUP_ATTR` | SVG 值无效、位置参数冲突或 XML 属性名冲突 |
 | `E_SVG_PATH`、`E_SVG_ANIMATION` | 路径数据、动画值及插值约束 |
 | `E_TIMELINE` | 时间轴位置、参数及采样方式 |
 | `E_SOUND_SYNTAX`、`E_AUDIO_CONTEXT` | 声音参数或声明位置 |
@@ -270,6 +270,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_AUDIO_SAMPLE`、`E_AUDIO_CLIP` | 波形函数、采样值、声道形式或混音峰值 |
 | `E_EXPORT_TIME`、`E_EXPORT_UNSUPPORTED`、`E_EXPORT_IO` | 导出区间无效、HTML 不支持该内容或文件写入失败 |
 | `E_RENDER` | 浏览器环境、渲染输入或 DOM 与来源映射不匹配 |
+| `E_LOCATE` | 来源映射缺失或过期、ID 不唯一或元素位置无效 |
 | `E_NAMESPACE`、`E_XML`、`E_REFERENCE` | 前缀、XML 合法性、静态引用 |
 | `E_3D` | 空间块位置、镜头参数、索引、面几何、变换及投影错误 |
 | `E_BACKEND` | 三维扩展缺失、版本不兼容、加载或执行失败 |
@@ -280,6 +281,21 @@ python -m vela fmt smil.vela --compact -o compact.vela
 声音诊断中的 `track`、`event_index`、`sample_index`、`global_frame` 和 `channel` 分别表示声轨、事件序号、片段内采样序号、全局音频帧和声道，从 0 开始。`sample_time` 是片段内的秒数。
 
 `mdct()` 解码错误可包含组号 `mdct_group`、组内帧号 `mdct_frame`、波形内的绝对频谱帧号 `mdct_absolute_frame` 和频点下标 `mdct_bin`，均从 0 开始。绝对频谱帧号等于组起点加组内帧号，与 `!sound` 的播放起点无关。
+
+## SVG 元素反查
+
+```bash
+python -m vela compile examples/filter.vela -o filter.svg --manifest filter.json
+python -m vela locate filter.svg --id shadow
+python -m vela locate filter.svg --id shadow --path 2 1
+python -m vela locate filter.svg --index 3
+```
+
+`locate` 读取编译得到的 SVG、配套清单和源码文件。`filter.svg` 默认使用同目录的 `filter.json`，可用 `--manifest FILE` 指定其他路径。源码路径为相对路径时，在编译时的工作目录运行。命令校验 SHA-256 摘要，返回一个 JSON 对象，包含 `index`、`name`、可选的 `id`、`file`、`line`、`column`、`offset` 和宏调用链 `calls`。无需重新编译或启动浏览器，也不执行脚本。
+
+- 默认从根元素开始。可用 `--id` 指定唯一的 `id` 或 `xml:id`（不带 `#`），或用 `--index N` 指定元素前序编号，根为 0。
+- 追加 `--path 2 1` 选择 `children[2].children[1]`，仅计算元素节点。上例选中第二个 `feMergeNode`。
+- 查询以编译时的树为准。脚本修改 DOM 后，编号或路径可能失效。运行时新增节点和整文 `!raw-svg` 没有元素级来源映射。
 
 ## 渲染、差异检测与源码反查
 

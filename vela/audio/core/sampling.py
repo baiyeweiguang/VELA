@@ -11,7 +11,7 @@ def append_sample(pcm, value, at, channel):
         pcm.append(value)
         if math.isfinite(pcm[-1]):
             return
-    exc = VelaError(at, "声音采样值需要可表示为 float32 的有限数", "E_AUDIO_SAMPLE")
+    exc = VelaError(at, "Audio samples must be finite numbers representable as float32", "E_AUDIO_SAMPLE")
     exc.details["channel"] = channel
     raise exc
 
@@ -32,7 +32,7 @@ def sample_callback(vm, fn, frames, rate, at):
             if not n:
                 channels = 2 if stereo else 1
             if stereo != (channels == 2) or (stereo and len(value) != 2):
-                raise VelaError(at, "波形返回值须始终为数值或始终为 [L,R]", "E_AUDIO_SAMPLE")
+                raise VelaError(at, "The waveform must consistently return numbers or [L,R] pairs", "E_AUDIO_SAMPLE")
             if stereo:
                 append_sample(pcm, value[0], at, 0)
                 append_sample(pcm, value[1], at, 1)

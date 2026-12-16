@@ -86,7 +86,7 @@ struct Contours {
 
     void add_ring(py::handle raw) {
         if (!py::isinstance<py::list>(raw) || py::len(raw) < 3)
-            ctx.error("extrude 每个轮廓至少需要三个点");
+            ctx.error("Each extrude contour needs at least three points");
         const Count count = py::len(raw);
         ctx.capacity(3 * (xy.size() + count - 1));
         ctx.charge(count, 160 * count);
@@ -94,7 +94,7 @@ struct Contours {
         for (py::handle p : raw) xy.push_back(ctx.point2(p));
         if (xy.back() == xy[start]) xy.pop_back();
         const Count n = xy.size() - start;
-        if (n < 3) ctx.error("extrude 每个轮廓至少需要三个不同的点");
+        if (n < 3) ctx.error("Each extrude contour needs at least three distinct points");
         ctx.charge(4 * n * (2 * start + n), 1024 * n);
         auto& ring = rings.emplace_back();
         ring.reserve(n);
@@ -116,7 +116,7 @@ struct Contours {
             auto sample = py::module_::import("vela.std3d_extrude").attr("_svg_rings");
             for (py::handle ring : sample(ctx.vm, profile, ctx.at)) add_ring(ring);
         } else {
-            ctx.error("extrude 需要非空点列、轮廓数组或闭合 SVG 路径");
+            ctx.error("extrude expects a nonempty point sequence, an array of contours or a closed SVG path");
         }
     }
 
@@ -137,7 +137,7 @@ struct Contours {
 
     void validate() const {
         if (std::set<Point>(xy.begin(), xy.end()).size() != xy.size())
-            ctx.error("extrude 轮廓顶点重复或相接");
+            ctx.error("extrude contour vertices repeat or touch");
         std::vector<std::pair<size_t, size_t>> edges;
         edges.reserve(xy.size());
         for (const auto& ring : rings) {
@@ -145,7 +145,7 @@ struct Contours {
                 const auto a = prev(ring, i), b = ring[i], c = next(ring, i);
                 if (!orient(a, b, c) &&
                     !(std::min(xy[a], xy[c]) < xy[b] && xy[b] < std::max(xy[a], xy[c])))
-                    ctx.error("extrude 轮廓含折返或重叠边");
+                    ctx.error("extrude contour contains backtracking or overlapping edges");
                 edges.emplace_back(a, b);
             }
         }
@@ -156,7 +156,7 @@ struct Contours {
                 const auto [c, d] = edges[j];
                 if (a != c && a != d && b != c && b != d &&
                     intersect(xy[a], xy[b], xy[c], xy[d]))
-                    ctx.error("extrude 不支持自交、相交或相切轮廓");
+                    ctx.error("extrude does not support self-intersecting, crossing or touching contours");
             }
         }
     }
@@ -216,7 +216,7 @@ struct Contours {
             shell.insert(shell.begin() + i + 1, chord.begin(), chord.end());
             return;
         }
-        ctx.error("extrude 无法连接内孔与边界");
+        ctx.error("extrude could not connect a hole to the boundary");
     }
 
     void triangulate(Ring work) {
@@ -245,7 +245,7 @@ struct Contours {
                 clipped = true;
                 break;
             }
-            if (!clipped) ctx.error("extrude 无法三角化轮廓");
+            if (!clipped) ctx.error("extrude could not triangulate the contour");
         }
     }
 

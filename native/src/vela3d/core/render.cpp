@@ -151,7 +151,7 @@ Vec apply_pose(const Matrix& m, const Vec& p, SourceId at) {
     const auto result = add(linear(m, p), m[3]);
     for (double x : result)
         if (!(std::abs(x) <= 1e24))
-            throw Failure(ErrorCode::geometry, at, "变换结果超出三维坐标范围");
+            throw Failure(ErrorCode::geometry, at, "Transformed coordinates exceed the 3D coordinate range");
     return result;
 }
 
@@ -171,7 +171,7 @@ void update(const Scene& scene, Pose& pose, std::size_t i, Budget& budget) {
             Oval oval{apply_pose(m,src.center,shape.at),linear(m,src.a),linear(m,src.b)};
             for (int j=0; j<3; ++j)
                 if (!(std::abs(oval.center[j])+norm(oval.a[j],oval.b[j]) <= 1e24))
-                    throw Failure(ErrorCode::geometry, shape.at, "变换结果超出三维坐标范围");
+                    throw Failure(ErrorCode::geometry, shape.at, "Transformed coordinates exceed the 3D coordinate range");
             geometry.oval = oval;
         } else {
             geometry.vertices.reserve(count);
@@ -457,7 +457,7 @@ void render_tail(const Scene& scene, Budget& budget, WorkerPool& pool, Workspace
     }
     const auto poll = [&] {
         if (budget.cancelled && budget.cancelled())
-            throw Failure(ErrorCode::budget, scene.at, "已取消编译");
+            throw Failure(ErrorCode::budget, scene.at, "Compilation canceled");
     };
     // Bound both speculative work and memory. Unusually expensive individual
     // frames may exceed this slice even though the scene as a whole fits.

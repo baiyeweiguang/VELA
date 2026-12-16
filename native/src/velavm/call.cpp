@@ -126,7 +126,7 @@ py::object Machine::call(py::handle fn, py::handle args, Py_ssize_t at, py::hand
                          py::handle sink) {
     charge(at, 1, 64);
     const bool native = py::isinstance(fn, native_type);
-    if (!native && !py::isinstance(fn, closure_type)) fail(at, "调用目标不是函数", "E_TYPE");
+    if (!native && !py::isinstance(fn, closure_type)) fail(at, "Call target is not a function", "E_TYPE");
 
     py::list stack = vm.attr("stack");
     const auto depth = PyList_Size(stack.ptr());
@@ -153,7 +153,7 @@ py::object Machine::call(py::handle fn, py::handle args, Py_ssize_t at, py::hand
 
         auto local = bind_parameters(*this, fn, args, at);
         if (fn.attr("macro").cast<bool>()) {
-            if (sink.is_none()) fail(at, "宏只能在视觉块中调用", "E_MACRO_CONTEXT");
+            if (sink.is_none()) fail(at, "Macros can only be called inside visual blocks", "E_MACRO_CONTEXT");
             vm.attr("expand")(fn, local, sink, at);
             return undefined;
         }
@@ -171,7 +171,7 @@ py::object Machine::call(py::handle fn, py::handle args, Py_ssize_t at, py::hand
         } catch (py::error_already_set& exc) {
             if (!exc.matches(jump_type)) throw;
             if (!py::object(exc.value().attr("kind")).equal(py::str("return"))) {
-                fail(at, "非法的跨函数跳转", "E_CONTROL_FLOW");
+                fail(at, "Control flow cannot cross a function boundary", "E_CONTROL_FLOW");
             }
             return exc.value().attr("value");
         }

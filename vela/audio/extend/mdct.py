@@ -37,30 +37,30 @@ def _finite(x):
 
 def _gain(db, at):
     # Finite operands can sum to -inf, which exponentiation turns into zero.
-    _require(math.isfinite(db), at, "合计分贝值需要有限数")
+    _require(math.isfinite(db), at, "Total gain in dB must be finite")
     try:
         value = 10.0 ** (db / 20)
     except OverflowError:
         value = math.inf
-    _require(math.isfinite(value), at, "增益超出有限数范围")
+    _require(math.isfinite(value), at, "Gain is out of range")
     return value
 
 
 def _frame(vm, frame, base, hop, quant, at):
     _require(isinstance(frame, list) and frame and _finite(frame[0]), at,
-             "帧需要 [gainOffsetDb,...runs]")
+             "Expected a frame of the form [gainOffsetDb,...runs]")
     vm.charge(at, len(frame), 96 + 8 * len(frame))
     gain = _gain(base + frame[0], at)
     weights = {}
     for run in frame[1:]:
         _require(isinstance(run, list) and len(run) >= 2 and _integer(run[0]), at,
-                 "连续频点需要 [k,...q]")
+                 "Expected a run of the form [k,...q]")
         k = int(run[0])
-        _require(k + len(run) - 1 <= hop, at, "连续频点超出帧范围")
+        _require(k + len(run) - 1 <= hop, at, "Bin run exceeds the frame bounds")
         vm.charge(at, len(run), len(run) * 112)
         for q in run[1:]:
-            _require(_integer(q, -quant) and q <= quant, at, "量化系数需要在 [-quant,quant] 内的整数")
-            _require(k not in weights, at, "同帧的连续频点段不能重叠")
+            _require(_integer(q, -quant) and q <= quant, at, "Quantized coefficients must be integers in [-quant,quant]")
+            _require(k not in weights, at, "Bin runs within a frame cannot overlap")
             x = q / quant
             weights[k] = gain * x * abs(x)
             k += 1
@@ -71,24 +71,24 @@ def _bands(vm, bands, hop, at):
     vm.charge(at, len(bands), len(bands) * 96)
     intervals = []
     for band in bands:
-        _require(isinstance(band, list) and len(band) >= 3, at, "频带需要 [lo,hi,...points]")
+        _require(isinstance(band, list) and len(band) >= 3, at, "Expected a band of the form [lo,hi,...points]")
         lo, hi = band[:2]
         _require(_integer(lo) and _integer(hi) and lo < hi <= hop, at,
-                 "频带范围需要 0 ≤ lo < hi ≤ hop")
+                 "Band limits must satisfy 0 <= lo < hi <= hop")
         vm.charge(at, len(band), len(band) * 8)
         points = band[2:]
         last = -1
         for point in points:
             _require(isinstance(point, list) and len(point) == 2
                      and _integer(point[0]) and _finite(point[1]), at,
-                     "频带控制点需要 [frame,db]")
-            _require(point[0] > last, at, "频带控制点的帧号须严格递增")
+                     "Band control points must have the form [frame,db]")
+            _require(point[0] > last, at, "Band control point frame indices must be strictly increasing")
             last = point[0]
         intervals.append((int(lo), int(hi), points))
     intervals.sort(key=lambda item: item[0])
     end = 0
     for lo, hi, _ in intervals:
-        _require(lo >= end, at, "同组的噪声频带不能重叠")
+        _require(lo >= end, at, "Noise bands within a group cannot overlap")
         end = hi
     return intervals
 
@@ -107,17 +107,17 @@ def _levels(lo, hi, points):
 
 def _group(vm, index, group, hop, at):
     _require(isinstance(group, list) and len(group) in (3, 4), at,
-             "组需要 [start,gainDb,frames] 和可选的频带数组")
+             "A group requires [start,gainDb,frames] with an optional fourth array of bands")
     start, base, frames = group[:3]
     bands = group[3] if len(group) == 4 else []
-    _require(_integer(start) and _finite(base), at, "组起点需要非负整数，增益需要有限数")
-    _require(isinstance(frames, list) and isinstance(bands, list), at, "frames 和 bands 需要数组")
+    _require(_integer(start) and _finite(base), at, "Group start must be a nonnegative integer and gain must be finite")
+    _require(isinstance(frames, list) and isinstance(bands, list), at, "frames and bands must be arrays")
     start = int(start)
-    _require(start + len(frames) <= 2**53, at, "绝对帧号超出安全整数范围")
+    _require(start + len(frames) <= 2**53, at, "Absolute frame index exceeds the safe integer range")
     envelopes = []
     for lo, hi, points in _bands(vm, bands, hop, at):
         first, last = int(points[0][0]), int(points[-1][0])
-        _require((start + last) * hop + hi <= 2**53, at, "频带的噪声序号超出安全整数范围")
+        _require((start + last) * hop + hi <= 2**53, at, "Band noise index exceeds the safe integer range")
         # Charge the expanded envelope before traversing a possibly huge interval.
         count = (last - first + 1) * (hi - lo)
         vm.charge(at, count, 192 * count)
@@ -183,7 +183,7 @@ def _combine(vm, rows, hop, quant, at):
         try:
             weights[k] = _sum_bin(values)
         except OverflowError as exc:
-            error = VelaError(at, "mdct 合计频谱系数超出有限数范围", "E_TYPE")
+            error = VelaError(at, "The sum of mdct spectral coefficients is out of range", "E_TYPE")
             error.details["mdct_bin"] = k
             raise error from exc
     # Zero coefficients, including exact cancellation, need no transform.
@@ -314,10 +314,10 @@ def decode(vm, spectra, hop, at):
 
 def prepare(vm, data, at):
     """Validate and snapshot spectral values now. Defer the IMDCT until playback."""
-    _require(isinstance(data, list) and data, at, "需要 [[rate,hop,quant],...groups]")
+    _require(isinstance(data, list) and data, at, "Expected [[rate,hop,quant],...groups]")
     header = data[0]
     _require(isinstance(header, list) and len(header) == 3 and all(_integer(x, 1) for x in header),
-             at, "rate、hop、quant 需要正整数")
+             at, "rate, hop and quant must be positive integers")
     rate, hop, quant = map(int, header)
     vm.capacity(2 * hop, at, 0)
     vm.charge(at, len(data), 256 + len(data) * 8)
@@ -350,7 +350,7 @@ def prepare(vm, data, at):
 
     def sample(runtime, seconds, call_at):
         nonlocal blocks
-        _require(_finite(seconds), call_at, "波形需要有限的局部秒数")
+        _require(_finite(seconds), call_at, "The waveform expects a finite local time in seconds")
         x = seconds * rate
         if x < 0 or x >= end:
             return 0.0

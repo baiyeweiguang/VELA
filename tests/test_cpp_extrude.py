@@ -45,10 +45,10 @@ class NativeExtrudeTests(unittest.TestCase):
 
     def test_diagnostics_and_budget_accounting(self):
         for profile, message in (
-            ("[[0,0],[1,1],[0,1],[1,0]]", "自交"),
-            ("[[0,0],[2,0],[1,0],[2,1]]", "折返"),
-            ('"M0 0H4V4H0Z M1 0H2V1H1Z"', "相切"),
-            ('"M0 0L2 1L2 2"', "以 Z 闭合"),
+            ("[[0,0],[1,1],[0,1],[1,0]]", "self-intersecting"),
+            ("[[0,0],[2,0],[1,0],[2,1]]", "backtracking"),
+            ('"M0 0H4V4H0Z M1 0H2V1H1Z"', "touching"),
+            ('"M0 0L2 1L2 2"', "closed with Z"),
         ):
             with self.subTest(profile=profile), self.assertRaises(VelaError) as caught:
                 self.build(profile)

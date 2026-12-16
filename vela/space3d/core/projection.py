@@ -408,7 +408,7 @@ def posed_shape(vm, shape, i):
         c, a, b = shape.oval
         c, a, b = apply(m, c, shape.at), linear(m, a), linear(m, b)
         if any(abs(o) + math.hypot(u, v) > 1e24 for o, u, v in zip(c, a, b)):
-            raise invalid(shape.at, "变换结果超出三维坐标范围")
+            raise invalid(shape.at, "Transformed coordinates exceed the 3D coordinate range")
         return replace(shape, vertices=[], oval=(c, a, b))
     return replace(shape, vertices=[apply(m, p, shape.at) for p in shape.vertices])
 

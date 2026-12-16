@@ -54,7 +54,7 @@ class ModelingDependency(unittest.TestCase):
         ):
             compile_svg(source, backend="python", backend3d="auto")
         self.assertEqual(caught.exception.code, "E_BACKEND")
-        self.assertIn("接口版本不匹配", str(caught.exception))
+        self.assertIn("API version mismatch", str(caught.exception))
 
     def test_core_geometry_remains_standalone(self):
         source = HEADER + """

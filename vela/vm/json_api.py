@@ -32,7 +32,7 @@ def parse(vm, source, reviver, at):
         return False
 
     def invalid():
-        return VelaError(at, f"无效的 JSON，字符偏移 {pos}", "E_TYPE")
+        return VelaError(at, f"Invalid JSON at character offset {pos}", "E_TYPE")
 
     def scalar():
         nonlocal pos
@@ -84,7 +84,7 @@ def parse(vm, source, reviver, at):
             for i, item in enumerate(value):
                 updated = revive(str(i), item)
                 if updated is UNDEFINED:
-                    raise VelaError(at, "JSON.parse 回调不能在数组中产生空位", "E_UNSUPPORTED")
+                    raise VelaError(at, "A JSON.parse callback cannot create array holes", "E_UNSUPPORTED")
                 value[i] = updated
         elif isinstance(value, dict):
             for k, item in vm.own_items(value, at):
@@ -160,7 +160,7 @@ def stringify(vm, value, replacer, space, at):
             yield "null"
         else:
             if id(item) in active:
-                raise VelaError(at, "JSON.stringify 遇到循环引用", "E_TYPE")
+                raise VelaError(at, "JSON.stringify encountered a circular reference", "E_TYPE")
             if depth >= vm.limits.depth:
                 raise vm.exceeded(at, "depth", depth + 1)
             active.add(id(item))

@@ -100,19 +100,19 @@ def valid(kind, x, rate):
 
 def _table(vm, op, data, at):
     if not isinstance(data, list) or not data:
-        raise VelaError(at, f"{op} 需要非空数组", "E_TYPE")
+        raise VelaError(at, f"{op} expects a nonempty array", "E_TYPE")
     pairs = op == "envelope" or isinstance(data[0], list)
     vm.charge(at, len(data), (96 if pairs else 16) * len(data))
     if not pairs:
         if not all(map(finite, data)):
-            raise VelaError(at, "sample 需要一致的单声道或双声道有限采样", "E_TYPE")
+            raise VelaError(at, "sample requires finite samples with a consistent mono or stereo layout", "E_TYPE")
         return tuple(data)
     result = []
     for row in data:
         if not isinstance(row, list) or len(row) != 2 or not all(map(finite, row)):
-            raise VelaError(at, f"{op} 每项需要两个有限数", "E_TYPE")
+            raise VelaError(at, f"Each {op} entry must contain two finite numbers", "E_TYPE")
         if op == "envelope" and (row[0] < 0 or result and row[0] <= result[-1][0]):
-            raise VelaError(at, "envelope 时间必须非负并严格递增", "E_TYPE")
+            raise VelaError(at, "Envelope times must be nonnegative and strictly increasing", "E_TYPE")
         result.append(tuple(row))
     return tuple(result)
 
@@ -128,7 +128,7 @@ def _convert(op, x, at):
             return result
     except OverflowError:
         pass
-    raise VelaError(at, f"{op} 转换结果超出有限数范围", "E_TYPE")
+    raise VelaError(at, f"{op} conversion produced a non-finite value", "E_TYPE")
 
 
 def construct(vm, op, args, at):
@@ -138,7 +138,7 @@ def construct(vm, op, args, at):
         kinds *= len(args)
     required = len(kinds) - len(defaults)
     if not required <= len(args) <= len(kinds):
-        raise VelaError(at, f"{op} 参数数量不正确", "E_TYPE")
+        raise VelaError(at, f"Incorrect number of arguments to {op}", "E_TYPE")
     rate = vm.audio_options.sample_rate
     data = None
     values = []
@@ -155,14 +155,14 @@ def construct(vm, op, args, at):
         if kind in ("wave", "mono"):
             vm.require_callback(x, at)
         elif not (kind in PARAMS and vm.is_callable(x)) and not valid(kind, x, rate):
-            raise VelaError(at, f"{op} 的第 {i+1} 个参数 {kind} 无效", "E_TYPE")
+            raise VelaError(at, f"Invalid argument {i+1} ({kind}) to {op}", "E_TYPE")
         values.append(x)
     if op in ("hz", "amp", "db"):
         return _convert(op, values[0], at)
     if op == "adsr":
         d, a, decay, _, r = values
         if a + decay + r > d and not math.isclose(a + decay + r, d, rel_tol=1e-15):
-            raise VelaError(at, "adsr 起音、衰减、释放之和不能超过时长", "E_TYPE")
+            raise VelaError(at, "The sum of adsr attack, decay and release times cannot exceed the duration", "E_TYPE")
     sequential = (
         op in FILTERS or op in ("pink", "delay", "reverb", "compress")
         or op in OSCILLATORS and not isinstance(values[0], float)
@@ -186,7 +186,7 @@ def invoke(vm, name, args, at):
         from .mdct import Waveform, prepare
 
         if len(args) != 1:
-            raise VelaError(at, "mdct 需要一份频谱数据", "E_TYPE")
+            raise VelaError(at, "mdct expects one spectral data set", "E_TYPE")
         # Both VMs dispatch by name. The wave owns its spectra
         # and cached PCM. Neither side keeps the other alive.
         wave = Waveform(f"mdct[{next(vm.waveform_ids)}]", prepare(vm, v, at))
@@ -196,9 +196,9 @@ def invoke(vm, name, args, at):
         return vm.waveforms[name].sample(vm, v, at)
     if name == "noise":
         if not 1 <= len(args) <= 2:
-            raise VelaError(at, "noise 需要采样序号和可选种子", "E_TYPE")
+            raise VelaError(at, "noise expects a sample index and an optional seed", "E_TYPE")
         try:
             return noise(*args)
         except ValueError as exc:
             raise VelaError(at, str(exc), "E_TYPE") from exc
-    raise VelaError(at, f"未知音频函数 {name}", "E_TYPE")
+    raise VelaError(at, f"Unknown audio function {name}", "E_TYPE")

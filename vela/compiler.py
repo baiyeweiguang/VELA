@@ -63,13 +63,13 @@ class Sink:
 
 def special(kind, target, value, at, root):
     if kind in ("comment", "pi", "cdata") and "\r" in value:
-        raise VelaError(at, f"!{kind} 不允许 CR", "E_XML")
+        raise VelaError(at, f"!{kind} cannot contain carriage returns", "E_XML")
     if kind == "comment" and ("--" in value or value.endswith("-")):
-        raise VelaError(at, "XML 注释不能含 -- 或以 - 结尾", "E_XML")
+        raise VelaError(at, "XML comments cannot contain -- or end with -", "E_XML")
     if kind == "pi" and "?>" in value or kind == "cdata" and "]]>" in value:
-        raise VelaError(at, f"!{kind} 含非法终结符", "E_XML")
+        raise VelaError(at, f"!{kind} contains a forbidden closing delimiter", "E_XML")
     if root and (kind == "cdata" or kind == "text" and value.strip(" \n\t\r")):
-        raise VelaError(at, "根外只能出现 XML 空白、注释或 PI", "E_XML")
+        raise VelaError(at, "Only XML whitespace, comments and processing instructions are allowed outside the root", "E_XML")
     return Literal(kind, value, at, target)
 
 
@@ -86,11 +86,11 @@ def reconcile(node, parent):
         elif ":" in attr.name:
             prefix = attr.name.split(":")[0]
             if required.setdefault(prefix, attr.namespace) != attr.namespace:
-                raise VelaError(attr.offset, f"前缀 {prefix} 冲突", "E_NAMESPACE")
+                raise VelaError(attr.offset, f"Conflicting namespace prefix {prefix}", "E_NAMESPACE")
     for prefix, uri in required.items():
         if actual.get(prefix, "") != uri:
             if prefix in declared:
-                raise VelaError(node.offset, f"前缀 {prefix} 冲突", "E_NAMESPACE")
+                raise VelaError(node.offset, f"Conflicting namespace prefix {prefix}", "E_NAMESPACE")
             key = "xmlns" + (":" + prefix if prefix else "")
             node.attributes.append(Attribute(key, uri, node.offset, XMLNS))
             actual[prefix] = uri
@@ -119,22 +119,22 @@ class Compiler(Runtime):
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
-            raise ValueError("projection_digits 需要 0 到 6 的整数")
+            raise ValueError("projection_digits must be an integer from 0 to 6")
         if type(optimization) is not int or optimization not in (0, 1, 2):
-            raise ValueError("optimization 需要 0、1 或 2")
+            raise ValueError("optimization must be 0, 1 or 2")
         if visual_error is not None:
             if optimization != 2:
-                raise ValueError("--visual-error 仅适用于 -O2")
+                raise ValueError("--visual-error requires -O2")
             if type(visual_error) not in (int, float) or not 0 < visual_error <= sys.float_info.max:
-                raise ValueError("visual_error 需要有限正数")
+                raise ValueError("visual_error must be a finite positive number")
         if type(optimize_2d) is not bool or (optimize_2d and not optimization):
-            raise ValueError("--optimize-2d 需要 -O1 或 -O2")
+            raise ValueError("--optimize-2d requires -O1 or -O2")
         if svg_target not in ("portable", "chromium"):
-            raise ValueError("svg_target 需要 portable 或 chromium")
+            raise ValueError("svg_target must be portable or chromium")
         if svg_target == "chromium" and (optimization != 2 or not optimize_2d):
-            raise ValueError("--svg-target chromium 需要 -O2 --optimize-2d")
+            raise ValueError("--svg-target chromium requires -O2 --optimize-2d")
         if audio is not None and not isinstance(audio, AudioOptions):
-            raise ValueError("audio 需要 AudioOptions")
+            raise ValueError("audio must be an AudioOptions instance")
         self.waveforms = WeakValueDictionary()
         self.waveform_ids = count()
         self.audio_readers = WeakKeyDictionary()
@@ -147,7 +147,7 @@ class Compiler(Runtime):
         self.numeric_cache = {}
         self.numeric_stats = {"batches": 0, "calls": 0, "vector_calls": 0}
         if type(numeric) is not bool:
-            raise ValueError("numeric 需要布尔值")
+            raise ValueError("numeric must be a boolean")
         self.numeric_enabled = numeric and cancel is None
         if self.numeric_enabled and on_step is None:
             self.numeric_call = try_call
@@ -227,7 +227,7 @@ class Compiler(Runtime):
         if isinstance(value, float) and math.isfinite(value):
             value = decimal(value)
         if not isinstance(value, str):
-            raise VelaError(at, "SVG 值必须是字符串或有限 Number", "E_SVG_VALUE")
+            raise VelaError(at, "SVG values must be strings or finite numbers", "E_SVG_VALUE")
         units = len(value) if value.isascii() else len(value.encode("utf-16-le", "surrogatepass")) // 2
         if units > self.limits.string:
             raise self.exceeded(at, "string", units)
@@ -236,13 +236,13 @@ class Compiler(Runtime):
         token.check_xml()
         return token
 
-    def fields(self, fields, env):
-        """Evaluate once, in source order, before choosing XML or spatial semantics."""
+    def _field_values(self, fields, env):
+        """Evaluate every expression exactly once, including superseded fields."""
         for source, key, expr in fields:
             v = self.eval(expr, env)
             if source == "spread":
                 if not isinstance(v, dict):
-                    raise VelaError(expr.at, "属性展开需要普通对象", "E_TYPE")
+                    raise VelaError(expr.at, "Attribute spread requires a plain object", "E_TYPE")
                 self.charge(expr.at, len(v), 96 * len(v))
                 for key, value in v.items():
                     name = Token("word", key, expr.at)
@@ -250,6 +250,53 @@ class Compiler(Runtime):
                     yield name, value, expr.at
             else:
                 yield key, v, expr.at
+
+    def _snapshot_field(self, value, at):
+        """Copy mutable data, leaving closures and immutable VM values intact."""
+        # A mesh or material may contain aliases or cycles. Visit each container
+        # once per field, without recursing through user-controlled data.
+        copies = {}
+        pending = []
+
+        def capture(item):
+            if type(item) not in (list, dict):
+                return item
+            identity = id(item)
+            if identity not in copies:
+                self.charge(at, 1 + len(item), 96 + len(item) * (8 if type(item) is list else 48))
+                copies[identity] = item.copy()
+                pending.append((item, copies[identity]))
+            return copies[identity]
+
+        result = capture(value)
+        while pending:
+            source, dest = pending.pop()
+            items = enumerate(source) if type(source) is list else source.items()
+            for key, child in items:
+                if type(child) in (list, dict):
+                    dest[key] = capture(child)
+        return result
+
+    def fields(self, fields, env, *, capture=None):
+        """Capture fields as read. Consumers validate and sample only the winners.
+
+        Positional arguments precede all names. Replacing a dict entry keeps its
+        original slot but replaces both the name and value source locations.
+        """
+        named = {}
+        for key, value, at in self._field_values(fields, env):
+            if key is not None:
+                if key.value in named and declaration(key.value):
+                    raise key.error(f"Duplicate declaration of {key.value}", "E_NAMESPACE")
+                if capture is not None:
+                    value = capture(key.value, value, at)
+            if type(value) in (list, dict):
+                value = self._snapshot_field(value, at)
+            if key is None:
+                yield None, value, at
+            else:
+                named[key.value] = key, value, at
+        yield from named.values()
 
     def reserve_head(self, node):
         self.reserve(node.offset, len(node.name.encode()) + 3)
@@ -262,7 +309,7 @@ class Compiler(Runtime):
         node, scope, motion = make_element(self, tag, fields, env, sink)
         actual = reconcile(node, sink.actual)
         if sink.root and (node.namespace, node.local) != (SVG, "svg"):
-            raise tag.error("需要 SVG 命名空间的 svg 根元素", "E_XML")
+            raise tag.error("Expected an svg root element in the SVG namespace", "E_XML")
         self.reserve_head(node)
         # Generated transform tracks are present even for a source leaf.
         for child in node.children:
@@ -291,7 +338,7 @@ class Compiler(Runtime):
         if sink.root and sink.visible:
             count = sum(isinstance(n, Element) for n in nodes)
             if self.root_count + count > 1:
-                raise VelaError(at, "只能输出一个根元素", "E_XML")
+                raise VelaError(at, "A document can have only one root element", "E_XML")
             self.root_count += count
 
     def commit(self, sink, batch, name, at):
@@ -314,7 +361,7 @@ class Compiler(Runtime):
             self.execute(fn.body, env, batch)
         except Jump as jump:
             if jump.kind != "return":
-                raise VelaError(at, "无效的跨宏跳转", "E_CONTROL_FLOW")
+                raise VelaError(at, "Control flow cannot cross a macro boundary", "E_CONTROL_FLOW")
         self.commit(sink, batch, fn.name, at)
 
     def count_node(self, at):
@@ -328,7 +375,7 @@ class Compiler(Runtime):
 
     def project(self, stmt, env, sink):
         if sink.canvas is None:
-            raise VelaError(stmt.at, "!space3d 必须直接位于根 svg 内", "E_3D")
+            raise VelaError(stmt.at, "!space3d must be a direct child of the root svg", "E_3D")
         timings = self.backend3d.timings
         start = perf_counter() if timings else 0
         scene = Scene(
@@ -390,12 +437,12 @@ class Compiler(Runtime):
         try:
             if stmt.kind == "setting" and name == "!sound":
                 if sink.root or sink.space is not None:
-                    raise VelaError(at, "!sound 需要位于二维 SVG 内容中", "E_AUDIO_CONTEXT")
+                    raise VelaError(at, "!sound must be inside 2D SVG content", "E_AUDIO_CONTEXT")
                 emit_sound(self, stmt, env, sink)
                 return
             if stmt.kind == "setting" and name == "!timeline":
                 if sink.root or sink.space is not None:
-                    raise VelaError(at, "!timeline 需要位于二维 SVG 内容中", "E_TIMELINE")
+                    raise VelaError(at, "!timeline must be inside 2D SVG content", "E_TIMELINE")
                 clock = timeline(self, args[1], env)
                 yield self.execute_block(args[2], env, replace(sink, timeline=clock))
                 return
@@ -406,7 +453,7 @@ class Compiler(Runtime):
                 self.project(stmt, env, sink)
                 return
             if stmt.kind == "setting":
-                raise VelaError(at, f"{name} 必须在 !space3d 内声明", "E_3D")
+                raise VelaError(at, f"Declare {name} inside !space3d", "E_3D")
             self.count_node(at)
             if stmt.kind == "literal":
                 kind, target, value = args
@@ -480,8 +527,8 @@ class Compiler(Runtime):
     @property
     def warnings(self):
         refs = self.references
-        issues = [(offset, f"重复 ID {name!r}") for name, offset in refs.duplicates]
-        issues.extend((offset, f"未解析引用 #{name}") for name, offset in refs.pending.items())
+        issues = [(offset, f"Duplicate ID {name!r}") for name, offset in refs.duplicates]
+        issues.extend((offset, f"Unresolved reference #{name}") for name, offset in refs.pending.items())
         results = []
         for offset, message in issues:
             error = VelaError(offset, message, "E_REFERENCE")
@@ -577,7 +624,7 @@ class Compiler(Runtime):
             if self.opaque:
                 raw = program.code[0]
                 if self.strict_svg:
-                    raise VelaError(raw.at, "整文 !raw-svg 无法进行结构化 SVG 校验", "E_SVG_VALUE")
+                    raise VelaError(raw.at, "Structured SVG validation is unavailable for whole-document !raw-svg", "E_SVG_VALUE")
                 self.document.nodes.append(Literal("raw-svg", raw.args[0], raw.at))
             else:
                 parent = self.globals
@@ -586,17 +633,17 @@ class Compiler(Runtime):
                 if library:
                     if check:
                         return b""
-                    raise VelaError(0, "库文件没有画布，请编译导入该库的入口文件", "E_MODULE")
+                    raise VelaError(0, "Library files have no canvas. Compile the entry file that imports this library", "E_MODULE")
                 self.execute(
                     program, parent,
                     Sink(self.document.nodes, None, {"xml": XML}, True, True, events=self.audio_events),
                 )
                 if self.root_count != 1:
-                    raise VelaError(len(self.source), "缺少 svg 根元素", "E_XML")
+                    raise VelaError(len(self.source), "Missing svg root element", "E_XML")
                 if self.panel_count:
                     for name,at in self.references.duplicates:
                         if name.startswith("__vela_plane_"):
-                            raise VelaError(at,f"ID {name!r} 与 plane 的内部引用冲突","E_REFERENCE")
+                            raise VelaError(at,f"ID {name!r} conflicts with an internal plane reference","E_REFERENCE")
                 if self.strict_refs and self.warnings:
                     raise self.warnings[0]
                 if self.projected or self.optimize_2d:
@@ -615,7 +662,7 @@ class Compiler(Runtime):
             self.event("document", "", len(self.source))
             return output
         except RecursionError:
-            raise VelaError(len(self.source), "超出解释器嵌套限制", "E_BUDGET") from None
+            raise VelaError(len(self.source), "Interpreter nesting limit exceeded", "E_BUDGET") from None
 
     def origin(self, at, calls):
         if self.module_graph:

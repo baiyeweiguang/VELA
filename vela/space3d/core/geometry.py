@@ -24,7 +24,7 @@ def scalar(value, at):
     if isinstance(value, str) and DECIMAL.fullmatch(value.strip()):
         value = float(value)
     if not isinstance(value, float) or not math.isfinite(value) or abs(value) > 1e24:
-        raise invalid(at, "三维参数需要绝对值不超过 1e24 的有限数值")
+        raise invalid(at, "3D parameters must be finite numbers with absolute value at most 1e24")
     return value
 
 
@@ -32,7 +32,7 @@ def vector(value, at, n=3):
     if isinstance(value, str):
         value = re.split(r"[\s,]+", value.strip())
     if not isinstance(value, (list, tuple)) or len(value) != n:
-        raise invalid(at, f"需要 {n} 个坐标分量")
+        raise invalid(at, f"Expected {n} coordinate components")
     return tuple(scalar(x, at) for x in value)
 
 
@@ -67,7 +67,7 @@ def lerp(a, b, t):
 def unit(v, at):
     length = math.hypot(*v)
     if length < 1e-30 or not math.isfinite(length):
-        raise invalid(at, "方向向量退化，请检查视线、up、光向量或面顶点")
+        raise invalid(at, "Degenerate direction vector. Check the view direction, up vector, light direction or face vertices")
     return mul(v, 1 / length)
 
 
@@ -83,7 +83,7 @@ def linear(m, p):
 def apply(m, p, at):
     q = add(linear(m, p), m[3])
     if not max(map(abs, q)) <= 1e24 or not all(map(math.isfinite, q)):
-        raise invalid(at, "变换结果超出三维坐标范围")
+        raise invalid(at, "Transformed coordinates exceed the 3D coordinate range")
     return q
 
 
@@ -102,7 +102,7 @@ def _matrix_values(values, at):
     if isinstance(values, str):
         values = re.split(r"\s*,\s*|\s+", values.strip(), maxsplit=16)
     elif len(values) != 16 or not all(isinstance(x, float) for x in values):
-        raise invalid(at, "三维变换矩阵需要按列排列的 16 个数值")
+        raise invalid(at, "A 3D transform matrix requires 16 numbers in column-major order")
     return vector(values, at, 16)
 
 
@@ -113,10 +113,10 @@ def affine(values, at):
 
 def _affine(data, at):
     if data[3::4] != (0, 0, 0, 1):
-        raise invalid(at, "三维仿射矩阵的最后一行必须是 0 0 0 1，不支持透视变换")
+        raise invalid(at, "The last row of a 3D affine matrix must be 0 0 0 1. Perspective transforms are unsupported")
     x, y, z, p = (data[i : i + 3] for i in range(0, 16, 4))
     if not dot(cross(_integer_column(x), _integer_column(y)), _integer_column(z)):
-        raise invalid(at, "三维仿射矩阵不可逆")
+        raise invalid(at, "3D affine matrix is not invertible")
     return x, y, z, p
 
 
@@ -125,7 +125,7 @@ def compose(parent, local, at):
         return local
     cols = tuple(linear(parent, v) for v in local[:3])
     if not all(abs(x) <= 1e24 for c in cols for x in c):
-        raise invalid(at, "变换矩阵超出范围")
+        raise invalid(at, "Transform matrix is out of range")
     return (*cols, apply(parent, local[3], at))
 
 
@@ -136,7 +136,7 @@ def transform_tokens(text, at):
         match = TRANSFORM.match(text, i)
         if not match:
             raise invalid(
-                at, "transform 支持 translate、scale、rotateX、rotateY、rotateZ、matrix3d"
+                at, "transform supports translate, scale, rotateX, rotateY, rotateZ and matrix3d"
             )
         i = match.end()
         op, body = match.groups()
@@ -162,13 +162,13 @@ def transform(parent, text, at):
             m = (*m[:3], apply(m, value, at))
         elif op == "scale":
             if 0 in value:
-                raise invalid(at, "三维缩放不能为零")
+                raise invalid(at, "3D scale factors cannot be zero")
             m = (*(mul(c, f) for c, f in zip(m, value)), m[3])
         else:
             axis = (X, Y, Z)["XYZ".index(op[-1])]
             m = (*(linear(m, rotate(v, axis, value)) for v in (X, Y, Z)), m[3])
         if not all(abs(x) <= 1e24 for c in m for x in c):
-            raise invalid(at, "变换矩阵超出范围")
+            raise invalid(at, "Transform matrix is out of range")
     return m
 
 
@@ -177,7 +177,7 @@ def normal(points, at):
     p = points[0]
     edges = [sub(b, a) for a, b in zip(points, points[1:] + points[:1])]
     if any(math.hypot(*e) < 1e-15 for e in edges):
-        raise invalid(at, "面含重合的相邻顶点")
+        raise invalid(at, "Adjacent face vertices coincide")
     n = unit(
         max(
             (cross(a, b) for a, b in zip(edges, edges[1:] + edges[:1])),
@@ -188,15 +188,15 @@ def normal(points, at):
     if len(points) > 3:
         size = max(math.hypot(*e) for e in edges)
         if any(abs(dot(n, sub(q, p))) > size * 1e-8 for q in points):
-            raise invalid(at, "面顶点不共面，请先三角化")
+            raise invalid(at, "Face vertices are not coplanar. Triangulate the face first")
         turn = 0.0
         for a, b in zip(edges, edges[1:] + edges[:1]):
             angle = math.atan2(dot(n, cross(a, b)), dot(a, b))
             if angle < -1e-9 or abs(angle) >= math.pi - 1e-12:
-                raise invalid(at, "需要凸面，请将凹面拆成三角形")
+                raise invalid(at, "Expected a convex face. Split concave faces into triangles")
             turn += angle
         if abs(turn - 2 * math.pi) > 1e-6:
-            raise invalid(at, "面顶点顺序自交")
+            raise invalid(at, "Face vertices form a self-intersecting boundary")
     return n
 
 
@@ -214,7 +214,7 @@ class Camera:
         f = unit(sub(self.target, self.eye), self.at)
         side = cross(f, self.up)
         if math.hypot(*side) < 1e-12:
-            raise invalid(self.at, "相机 up 不能与视线平行")
+            raise invalid(self.at, "Camera up vector cannot be parallel to the view direction")
         r = unit(side, self.at)
         return r, cross(r, f), f
 
@@ -293,7 +293,7 @@ class View:
         x, y, z = p
         lens = self.lens
         if z <= 0:
-            raise invalid(self.camera.at, "近裁剪面的数值精度不足，请调整坐标尺度")
+            raise invalid(self.camera.at, "Insufficient precision at the near clipping plane. Rescale the coordinates")
         k = 1.0 if lens.ortho else 1 / z
         return (
             lens.cx + lens.fx * x * k,

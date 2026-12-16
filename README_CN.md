@@ -15,9 +15,9 @@
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。用[编译期模块](docs/spec_CN.md#11-模块)跨文件复用函数、图形组件和音色。
-- **3D Graphics**　支持三维网格、相机、材质、多光源、投影阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。按需导入 [`std:3d`](docs/spec_CN.md#99-三维建模标准库)，沿空间曲线建模、组合几何体或规划运动轨迹。
+- **3D Graphics**　支持三维网格、相机、材质、多光源、投影阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。按需导入 [`std:3d`](docs/std-3d_CN.md)，沿空间曲线建模、组合几何体或规划运动轨迹。
 - **Animation**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
-- **Audio**　用 `!sound` 编排[多轨音频](examples/audio/)，可[按轨导出 WAV](docs/usage_CN.md#音画导出)。按需导入 [`std:audio`](docs/spec_CN.md#105-音频标准库)，组合振荡器、包络、滤波器与混响，让[声音和动画共用时间标记](examples/audio/chimes.vela)。
+- **Audio**　用 `!sound` 编排[多轨音频](examples/audio/)，可[按轨导出 WAV](docs/usage_CN.md#音画导出)。按需导入 [`std:audio`](docs/std-audio_CN.md)，组合振荡器、包络、滤波器与混响，让[声音和动画共用时间标记](examples/audio/chimes.vela)。
 - **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
 - **LLM Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，降低模型首次使用 VELA 的学习成本。支持[步骤级验证](docs/usage_CN.md#分步调试与来源追踪)，可将现有 SVG 工具链的[渲染反馈](docs/usage_CN.md#渲染差异检测与源码反查)用于模型后训练。
 
@@ -148,7 +148,7 @@ python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 
 绘制静态二维图案时，使用 `-O1 --optimize-2d` 可让编译器自动[复用重复的图形、路径和样式](docs/usage_CN.md#复用静态二维图形)。
 
-基础三维图元、`!space3d` 和 `camera.project` 都可以用纯 Python 运行。编译 [Orbit](examples/orbit.vela) 和[甜甜圈](examples/visibility.vela) 等导入 `std:3d` 的程序前，请运行 `python -m pip install ./native` 安装 [C++20 扩展](docs/native-3d_CN.md)。多光源、材质、阴影和轮廓线也需要该扩展。安装后，三维渲染默认使用 C++。添加 `--backend cpp` 可启用 C++ 虚拟机。
+基础三维图元、`!space3d` 和 `camera.project` 都可以用纯 Python 运行。编译 [Orbit](examples/orbit.vela) 和[甜甜圈](examples/visibility.vela) 等导入 `std:3d` 的程序前，请运行 `python -m pip install ./native` 安装 [C++20 扩展](docs/std-3d_CN.md#安装与检查)。多光源、材质、阴影和轮廓线也需要该扩展。安装后，三维渲染默认使用 C++。添加 `--backend cpp` 可启用 C++ 虚拟机。
 
 ## 示例与文档
 
@@ -182,4 +182,5 @@ python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
 | [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
 | [VELA 语言规范](docs/spec_CN.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec_CN.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec_CN.md#8-javascript-兼容边界) |
 | [编译器使用说明](docs/usage_CN.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与[测试](docs/usage_CN.md#测试与复现) |
-| [原生扩展](docs/native-3d_CN.md) | 安装、后端选择、性能分析与 wheel 构建 |
+| [`std:3d`](docs/std-3d_CN.md) | 网格、曲线、曲面、几何查询与[原生扩展](docs/std-3d_CN.md#安装与检查) |
+| [`std:audio`](docs/std-audio_CN.md) | 振荡器、包络、混音、效果器、PCM 和 MDCT |

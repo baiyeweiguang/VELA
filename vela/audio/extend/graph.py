@@ -77,7 +77,7 @@ def _callback(vm, target):
             x = vm.call(fn, args, at)
         pair = isinstance(x, list)
         if (stereo is not None and stereo != pair) or (pair and len(x) != 2):
-            raise VelaError(at, "输入波形须始终为数值或始终为 [L,R]", "E_AUDIO_SAMPLE")
+            raise VelaError(at, "The input waveform must consistently return numbers or [L,R] pairs", "E_AUDIO_SAMPLE")
         stereo = pair
         return tuple(x) if pair else x
 
@@ -106,15 +106,15 @@ def _bind(vm, nodes, rate):
             for i, kind in checks:
                 x = values[i]
                 if not (finite(x) if kind == "mono" else valid(kind, x, rate)):
-                    raise VelaError(at, f"{op} 输入 {kind} 无效，需要有效的单声道数值", "E_AUDIO_SAMPLE")
+                    raise VelaError(at, f"Invalid {kind} input to {op}. Expected a valid mono sample", "E_AUDIO_SAMPLE")
             try:
                 x = kernel(s, n, at) if op == "call" else kernel(s, n, values)
             except VelaError:
                 raise
             except (ValueError, ArithmeticError) as exc:
-                raise VelaError(at, f"{op} 采样计算超出范围", "E_AUDIO_SAMPLE") from exc
+                raise VelaError(at, f"{op} sample computation is out of range", "E_AUDIO_SAMPLE") from exc
             if not (all(map(finite, x)) if isinstance(x, tuple) else finite(x)):
-                raise VelaError(at, f"{op} 需要有限采样值", "E_AUDIO_SAMPLE")
+                raise VelaError(at, f"{op} requires finite samples", "E_AUDIO_SAMPLE")
             slots[index] = x
         return slots[-1]
 
@@ -210,11 +210,11 @@ class _Reader:
 def read(vm, wave, args, at):
     """Direct wave(s[,n]) expressions. Stateful DSP needs contiguous samples."""
     if not 1 <= len(args) <= 2 or not finite(args[0]):
-        raise VelaError(at, "波形需要有限的秒数和可选采样序号", "E_TYPE")
+        raise VelaError(at, "A waveform expects a finite time in seconds and an optional sample index", "E_TYPE")
     s, rate = args[0], vm.audio_options.sample_rate
     if len(args) == 2:
         if not valid("seed", args[1], rate):
-            raise VelaError(at, "采样序号需要非负安全整数", "E_TYPE")
+            raise VelaError(at, "Sample index must be a nonnegative safe integer", "E_TYPE")
         n = int(args[1])
     else:
         n = math.floor(s * rate + .5) if abs(s) < 2**53 / rate else 2**53
@@ -222,7 +222,7 @@ def read(vm, wave, args, at):
     if wave.sequential:
         if (not 0 <= n < 2**53 or s != n / rate
                 or n and (reader is None or reader.active or n != reader.next_n)):
-            raise VelaError(at, "有状态波形须从 0 按采样率连续读取", "E_TYPE")
+            raise VelaError(at, "Read stateful waveforms sequentially from time 0 at the sample rate", "E_TYPE")
     if reader is None or (wave.sequential and not n):
         nodes, cost = _lower(vm, wave, rate, at)
         fresh = _Reader(_bind(vm, nodes, rate), cost, [None] * len(nodes))

@@ -379,7 +379,7 @@ py::dict assembly_links(py::object vm, py::object scene, const py::set &pinned) 
             for (auto &p : vertices) {
                 p = add(add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2])), m[3]);
                 for (double x : p)
-                    if (!(std::abs(x) <= 1e24)) local.error("变换结果超出三维坐标范围", "E_3D");
+                    if (!(std::abs(x) <= 1e24)) local.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
             }
         }
 

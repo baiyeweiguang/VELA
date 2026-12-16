@@ -109,7 +109,7 @@ py::object Machine::read(py::handle obj, py::handle key, Py_ssize_t at, bool all
         auto value = attribute(obj, value_key);
         if (!allow_macro && Py_TYPE(value.ptr()) == reinterpret_cast<PyTypeObject*>(closure_type.ptr())
             && value.attr("macro").ptr() == Py_True) {
-            fail(at, "宏只能在视觉块中作为语句调用", "E_MACRO_CONTEXT");
+            fail(at, "Macros can only be called as statements inside visual blocks", "E_MACRO_CONTEXT");
         }
         return value;
     }

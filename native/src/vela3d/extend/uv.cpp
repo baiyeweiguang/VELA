@@ -55,7 +55,7 @@ struct Mapping {
             if (name.equal(py::str("cylinder"))) { mode = Mode::Cylinder; return; }
             if (name.equal(py::str("sphere"))) { mode = Mode::Sphere; return; }
             if (!name.equal(py::str("auto")))
-                ctx.error("uv 映射需要 auto、box、cylinder 或 sphere");
+                ctx.error("uv mapping must be auto, box, cylinder or sphere");
         }
 
         // Detect a regular Y revolution by its meridians, independent of face
@@ -185,7 +185,7 @@ py::object uv(const Context &ctx, py::list args) {
     Polygon points;
     points.reserve(n);
     for (auto p : vertices) points.push_back(ctx.point(p));
-    if (points.empty()) ctx.error("uv 需要非空点列");
+    if (points.empty()) ctx.error("uv requires a nonempty point sequence");
     const Mapping mapping(ctx, points, args);
     py::list coords(n), edges;
     std::vector<bool> used(n);
@@ -207,7 +207,7 @@ py::object uv(const Context &ctx, py::list args) {
         int chart = mapping.map(points, face, values);
         if (!valid(values)) {
             chart = mapping.planar(points, face, values);
-            if (!valid(values)) ctx.error("uv 无法展开退化三角形");
+            if (!valid(values)) ctx.error("uv cannot unwrap a degenerate triangle");
         }
         for (size_t i = 0; i < size; ++i) {
             const size_t index = face[i];
@@ -247,7 +247,7 @@ py::object uv(const Context &ctx, py::list args) {
             const size_t i = static_cast<size_t>(e[0].cast<double>());
             const size_t j = static_cast<size_t>(e[1].cast<double>());
             auto it = drawn.find(std::minmax(i, j));
-            if (it == drawn.end()) ctx.error("uv 的 edges 必须是 faces 中的边");
+            if (it == drawn.end()) ctx.error("Each edge in uv must belong to a face in faces");
             const auto [a, b] = it->second;
             edges.append(i < j ? pair(a, b) : pair(b, a));
         }

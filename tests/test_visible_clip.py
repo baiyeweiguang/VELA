@@ -145,7 +145,7 @@ class VisibleClip(unittest.TestCase):
         vm = Compiler(duplicate)
         vm.compile()
         self.assertEqual([w.code for w in vm.warnings], ["E_REFERENCE"])
-        with self.assertRaisesRegex(VelaError, "重复 ID"):
+        with self.assertRaisesRegex(VelaError, "Duplicate ID"):
             compile_svg(duplicate, strict_refs=True)
 
     def test_budget_charges_referenceable_geometry(self):

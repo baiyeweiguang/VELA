@@ -174,7 +174,7 @@ class CalculationTests(unittest.TestCase):
             with self.subTest(radix=radix), self.assertRaises(VelaError) as error:
                 calculate("", f"(255).toString({radix})")
             self.assertEqual(error.exception.code, "E_TYPE")
-            self.assertIn("2 至 36", str(error.exception))
+            self.assertIn("2 to 36", str(error.exception))
 
     def test_invalid_spread(self):
         for args in ["...", "...,1", "1,..."]:
@@ -221,7 +221,7 @@ class CalculationTests(unittest.TestCase):
             with self.subTest(code=code), self.assertRaises(VelaError) as error:
                 compile_svg(HEADER + code, limits=Limits(**opts))
             self.assertEqual(error.exception.code, "E_BUDGET")
-        with self.assertRaisesRegex(VelaError, "取消"):
+        with self.assertRaisesRegex(VelaError, "Compilation canceled"):
             compile_svg(HEADER + "while(true){}svg;", cancel=lambda: True)
 
 
@@ -240,10 +240,10 @@ class ExpansionTests(unittest.TestCase):
             macro dot(x,y,r){circle $x $y $r fill=$('#'+(255).toString(16)+'0000');}
             const pos=[10,20];
             const xs=[1,4,2];
-            svg { dot(...pos, Math.max(...xs)); }
+            svg { dot(...pos, Math.max(...xs)); g ...({x:2}) x=1; }
         """
         )
-        expected = compile_svg(HEADER + "svg {circle 10 20 4 fill=#ff0000;}")
+        expected = compile_svg(HEADER + "svg {circle 10 20 4 fill=#ff0000; g x=1;}")
         for source in (src, format_source(src), format_source(src, compact=True)):
             self.assertEqual(compile_svg(source, strict_refs=True), expected)
 
@@ -417,7 +417,6 @@ class ExpansionTests(unittest.TestCase):
                 "svg {stop 0 offset=1;}",
                 "svg {rect 1 2 ...({y:3});}",
                 "const a={r:1};svg{circle 1 2 3 ...a;}",
-                "svg ...({x:2}) x=1;",
                 'svg ...({"xmlns:a":"urn:x","a:k":1}) xmlns:b=urn:x b:k=2;',
             ],
             "E_XML": [

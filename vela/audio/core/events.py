@@ -45,9 +45,9 @@ def _frame(vm, value, at, name, inherited=False):
         if frame or name == "begin":
             return frame
     if inherited:
-        exc = VelaError(at, "无法继承 !timeline 的 begin，请显式指定声音开始时间", "E_AUDIO_TIMING")
+        exc = VelaError(at, "Cannot inherit begin from !timeline. Specify begin on !sound", "E_AUDIO_TIMING")
     else:
-        message = "begin 需要非负时间" if name == "begin" else "声音时长需要至少一个采样帧"
+        message = "begin must be a nonnegative time" if name == "begin" else "Audio duration must span at least one sample frame"
         exc = VelaError(at, message, "E_AUDIO_TIME")
     exc.details.update(parameter=name, sample_rate=rate)
     if isinstance(value, (str, float)):
@@ -62,7 +62,7 @@ def _track_id(vm, value, at):
             value = float(value)
     if isinstance(value, float) and value.is_integer() and 0 <= value < TRACK_COUNT:
         return int(value)
-    exc = VelaError(at, f"声轨编号需要 0 到 {TRACK_COUNT - 1} 的整数", "E_SOUND_SYNTAX")
+    exc = VelaError(at, f"Track ID must be an integer from 0 to {TRACK_COUNT - 1}", "E_SOUND_SYNTAX")
     exc.details["parameter"] = "track"
     raise exc
 
@@ -83,18 +83,18 @@ def _parameters(vm, stmt, env, timeline):
                     exc.details.update(parameter="duration", sample_rate=vm.audio_options.sample_rate)
                     raise
             positional.append((value, at))
-        elif key.value == "begin" and begin is None:
+        elif key.value == "begin":
             begin = (value, at)
         else:
-            exc = key.error("!sound 只接受一个具名参数 begin", "E_SOUND_SYNTAX")
+            exc = key.error("begin is the only named argument accepted by !sound", "E_SOUND_SYNTAX")
             exc.details["parameter"] = key.value
             raise exc
     if len(positional) not in (2, 3):
-        raise VelaError(stmt.at, "!sound 需要 [声轨编号] 时长 波形函数", "E_SOUND_SYNTAX")
+        raise VelaError(stmt.at, "Expected !sound [track] duration waveform", "E_SOUND_SYNTAX")
     track = _track_id(vm, *positional[0]) if len(positional) == 3 else 0
     if marks is not None:
         if begin is not None:
-            raise VelaError(begin[1], "声音时间标记不能与 begin 同用", "E_AUDIO_TIMING")
+            raise VelaError(begin[1], "Audio time marks cannot be combined with begin", "E_AUDIO_TIMING")
         begin = marks[0], positional[-2][1]
     start = _frame(vm, *begin, "begin") if begin else 0
     if timeline:
@@ -104,16 +104,16 @@ def _parameters(vm, stmt, env, timeline):
             if attr.name in ("repeatDur", "end") or (
                 attr.name == "repeatCount" and _seconds(attr.value) != 1
             ):
-                exc = VelaError(attr.offset, "声音不继承重复或结束条件，请用循环排列声音", "E_AUDIO_TIMING")
+                exc = VelaError(attr.offset, "Audio cannot inherit repeat or end conditions. Use a loop to schedule sounds", "E_AUDIO_TIMING")
                 exc.details["parameter"] = attr.name
                 raise exc
     (duration, at), (fn, wave_at) = positional[-2:]
     if not vm.is_callable(fn):
-        raise VelaError(wave_at, "!sound 的最后一个位置参数需要波形函数", "E_AUDIO_SAMPLE")
+        raise VelaError(wave_at, "The final positional argument to !sound must be a waveform function", "E_AUDIO_SAMPLE")
     if marks is not None:
         frames = _frame(vm, marks[-1], at, "duration") - start
         if frames <= 0:
-            exc = VelaError(at, "声音时间标记需覆盖至少一个采样帧", "E_AUDIO_TIME")
+            exc = VelaError(at, "Audio time marks must span at least one sample frame", "E_AUDIO_TIME")
             exc.details.update(parameter="duration", sample_rate=vm.audio_options.sample_rate)
             raise exc
         return track, start, frames, fn

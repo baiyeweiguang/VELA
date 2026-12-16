@@ -41,7 +41,7 @@ def budget_type(unit):
         try:
             return int(text[:-1]) * unit if text.endswith("M") else int(text)
         except ValueError:
-            raise argparse.ArgumentTypeError("需要整数，可加 M 后缀") from None
+            raise argparse.ArgumentTypeError("Expected an integer with an optional M suffix") from None
 
     return parse
 
@@ -84,77 +84,86 @@ def report(exc, text, filename, level="error", as_json=False):
         print(f"  → {item['name']} ({item.get('file', filename)}:{item['line']}:{item['column']})",
               file=sys.stderr)
     if "frame" in d and "keyframe" not in d:
-        print(f"  三维采样帧 {d['frame']}", file=sys.stderr)
+        print(f"  3D sample frame {d['frame']}", file=sys.stderr)
     if "global_frame" in d:
-        print(f"  声轨 {d['track']}，声音事件 {d['event_index']}，"
-              f"局部样本 {d['sample_index']}，全局帧 {d['global_frame']}",
+        print(f"  Track {d['track']}, audio event {d['event_index']}, "
+              f"local sample {d['sample_index']}, global frame {d['global_frame']}",
               file=sys.stderr)
     if d.get("bindings"):
         print("  " + "  ".join(f"{k}={v}" for k, v in d["bindings"].items()), file=sys.stderr)
     if "seed" in d:
-        print(f"  复现随机序列请使用 --seed {d['seed']}", file=sys.stderr)
+        print(f"  Replay the random sequence with --seed {d['seed']}", file=sys.stderr)
 
 
 def arguments(argv):
     cli = argparse.ArgumentParser(prog="vela", description=f"VELA {VERSION} → SVG / WAV / HTML")
     cli.add_argument("--version", action="version", version=f"VELA {VERSION}")
     commands = cli.add_subparsers(dest="command", required=True)
-    commands.add_parser("clean", help="清理本工程的 VELA 构建产物")
+    commands.add_parser("clean", help="Remove this project's VELA build outputs")
+    p = commands.add_parser("locate", help="Trace a compiled SVG element to its VELA source and macro call stack")
+    p.add_argument("input", metavar="SVG")
+    p.add_argument("--manifest", type=Path, help="Compiler manifest (default: a .json file next to the SVG with the same stem)")
+    anchor = p.add_mutually_exclusive_group()
+    anchor.add_argument("--id", help="Element id or xml:id without the leading #")
+    anchor.add_argument("--index", type=int, help="Element index in preorder, starting at 0 for the SVG root")
+    p.add_argument("--path", type=int, nargs="+", default=(), metavar="N",
+                   help="Zero-based child element indices relative to the selected element or SVG root")
+    p.add_argument("--json-errors", action="store_true")
     builds = ("build", "compile", "check", "steps", "render", "diff", "export")
     for name in (*builds, "import-svg", "fmt", "optimize"):
         p = commands.add_parser(name)
         p.add_argument("input", nargs="?", default="-")
         p.add_argument("--json-errors", action="store_true")
         if name == "build":
-            p.add_argument("--release", action="store_true", help="默认使用 -O2 优化并输出到 release/")
-            p.add_argument("--no-cache", action="store_true", help="全量构建，跳过增量数据的读写")
-            p.add_argument("--stats", action="store_true", help="向标准错误输出增量统计 JSON")
+            p.add_argument("--release", action="store_true", help="Write to release/ with -O2 by default")
+            p.add_argument("--no-cache", action="store_true", help="Build from scratch without reading or writing the incremental cache")
+            p.add_argument("--stats", action="store_true", help="Write incremental build statistics as JSON to stderr")
         if name not in ("check", "steps", "build"):
             p.add_argument("-o", "--output", required=name == "export")
         if name == "export":
             p.add_argument("--format", choices=("assets", "wav", "html"),
-                           help="由 .wav/.html 后缀推断。assets 同时导出 SVG 和可选 WAV")
-            p.add_argument("--start", type=float, default=0, help="源作品中的开始秒数")
-            p.add_argument("--duration", type=float, help="成品时长（秒）")
+                           help="Infer from .wav or .html. Use assets for SVG and optional WAV")
+            p.add_argument("--start", type=float, default=0, help="Start time in the source work, in seconds")
+            p.add_argument("--duration", type=float, help="Output duration in seconds")
         if name in (*builds, "optimize"):
-            p.add_argument("--seed", type=parse_seed, help="固定编译期 Math.random() 的随机种子")
+            p.add_argument("--seed", type=parse_seed, help="Set the compile-time Math.random() seed")
             group = p.add_mutually_exclusive_group()
-            group.add_argument("--module-root", type=Path, help="允许导入的项目目录，默认入口所在目录")
-            group.add_argument("--no-imports", action="store_true", help="禁用文件导入")
+            group.add_argument("--module-root", type=Path, help="Project directory for imports (default: entry file directory)")
+            group.add_argument("--no-imports", action="store_true", help="Disable file imports")
         if name in builds:
             p.add_argument("--sample-rate", type=int, choices=(44100, 48000), default=48000)
             p.add_argument("--track", type=int, action="append", default=[], metavar="ID",
-                           help=f"只混合指定声轨（0–{TRACK_COUNT - 1}），可重复指定，默认混合全部")
+                           help=f"Mix only this track (0 to {TRACK_COUNT - 1}). Repeat to select more tracks. Default is all tracks")
             p.add_argument("--clip", choices=("error", "hard"), default="error",
-                           help="混音超幅时出错或硬削波")
+                           help="Report an error or hard-clip samples when the mix exceeds [-1,1]")
             p.add_argument("--strict-refs", action="store_true")
-            p.add_argument("--strict-svg", action="store_true", help="校验 SVG 几何、路径与动画数据")
-            p.add_argument("--backend", choices=BACKENDS, help="编译期计算后端")
+            p.add_argument("--strict-svg", action="store_true", help="Validate SVG geometry, paths and animation data")
+            p.add_argument("--backend", choices=BACKENDS, help="Compile-time execution backend")
             p.add_argument("--3d-backend", dest="backend3d", choices=BACKENDS)
             p.add_argument("--jobs", type=int, choices=range(1, 65), metavar="N",
-                           help="C++ 三维采样的最大线程数（1–64），默认自动选择")
+                           help="Maximum threads for C++ 3D sampling (1 to 64, automatic by default)")
             p.add_argument("--no-numeric", dest="numeric", action="store_false",
-                           help="关闭数值加速，使用普通虚拟机执行")
+                           help="Run on the standard VM without numeric acceleration")
             p.add_argument(
                 "--projection-digits", type=int, choices=range(7), default=6,
-                help="三维投影坐标保留的小数位数，默认 6",
+                help="Decimal places for projected 3D coordinates (default: 6)",
             )
             p.add_argument("-O", "--optimization", type=int, choices=(0, 1, 2),
                            default=None if name == "build" else 0,
-                           help="SVG 编码：0 保留原输出，1 紧凑编码，2 自适应插值")
+                           help="SVG encoding (0 for original output, 1 for compact encoding, 2 for adaptive interpolation)")
             p.add_argument("--visual-error", type=float,
-                           help="-O2 投影顶点拟合阈值，单位为画布坐标，默认 0.15")
+                           help="Projected vertex fitting tolerance for -O2 in canvas units (default: 0.15)")
             p.add_argument("--optimize-2d", action="store_true",
-                           help="优化二维折线、线性 d 动画，复用静态图形和样式，需 -O1 或 -O2")
+                           help="Optimize 2D polylines and linear d animations and reuse static shapes and styles. Requires -O1 or -O2")
             p.add_argument("--svg-target", choices=("portable", "chromium"), default="portable",
-                           help="chromium 可用 CSS d 属性复用多层路径，需 -O2 --optimize-2d")
+                           help="The chromium target can share layered paths using the CSS d property. Requires -O2 --optimize-2d")
             p.add_argument("--manifest")
             for field in fields(Limits):
                 unit = BUDGET_M.get(field.name)
                 help_text = None
                 if unit:
-                    label = "步" if field.name == "steps" else "字节"
-                    help_text = f"默认 {budget_text(field.name, field.default)}，1M = {unit:,} {label}"
+                    label = "steps" if field.name == "steps" else "bytes"
+                    help_text = f"Default {budget_text(field.name, field.default)} (1M = {unit:,} {label})"
                 p.add_argument(
                     "--max-" + field.name.replace("_", "-"),
                     type=budget_type(unit) if unit else int,
@@ -168,7 +177,7 @@ def arguments(argv):
                 type=float,
                 default=[0.0] if name == "render" else None,
                 required=name == "diff",
-                help="从文档开始计算的秒数",
+                help="Time in seconds from the start of the document",
             )
             p.add_argument("--width", type=int)
             p.add_argument("--height", type=int)
@@ -177,16 +186,16 @@ def arguments(argv):
                 nargs=4,
                 type=int,
                 metavar=("X", "Y", "W", "H"),
-                help="像素反查区域，不裁剪原图",
+                help="Trace pixels in this region without cropping the image",
             )
             p.add_argument(
-                "--probe", type=int, default=8, help="最多逐个隐藏多少个候选图元，0 至 64"
+                "--probe", type=int, default=8, help="Maximum number of candidate shapes to hide one at a time (0 to 64)"
             )
-            p.add_argument("--report", help="保存源码反查 JSON，使用 - 写标准输出")
+            p.add_argument("--report", help="Save the source trace as JSON. Use - for stdout")
             if name == "diff":
-                p.add_argument("--against", type=Path, help="与同尺寸参考 PNG 比较，只需一个时刻")
+                p.add_argument("--against", type=Path, help="Compare one frame against a reference PNG of the same size")
                 p.add_argument(
-                    "--threshold", type=int, default=0, help="预乘 RGBA 单通道差值阈值，0 至 255"
+                    "--threshold", type=int, default=0, help="Per-channel difference threshold for premultiplied RGBA (0 to 255)"
                 )
         if name == "steps":
             p.add_argument("--snapshot-dir", type=Path)
@@ -208,20 +217,22 @@ def arguments(argv):
     p.add_argument("--config", type=Path, required=True)
     p.add_argument("--tasks", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--live", action="store_true", help="实际发送 API 请求，默认 dry-run")
+    p.add_argument("--live", action="store_true", help="Send API requests. The default is a dry run")
     args = cli.parse_args(argv)
+    if args.command == "locate":
+        return args
     if args.command in builds and any(not 0 <= t < TRACK_COUNT for t in args.track):
-        cli.error(f"--track 需要 0 到 {TRACK_COUNT - 1} 的整数")
+        cli.error(f"--track must be an integer from 0 to {TRACK_COUNT - 1}")
     if args.command in ("render", "diff") and args.report == "-" and args.output in (None, "-"):
-        cli.error("PNG 和 JSON 不能同时写入标准输出")
+        cli.error("PNG and JSON cannot both use stdout")
     if args.command == "diff" and len(args.time) != (1 if args.against else 2):
-        cli.error("diff 需要 --time T1 T2，或 --time T --against 参考.png")
+        cli.error("diff requires --time T1 T2 or --time T --against reference.png")
     outputs = [getattr(args, "output", None)]
     if args.command == "build":
         from .incremental.project import paths
 
         if args.input == "-":
-            cli.error("build 需要 .vela 文件路径")
+            cli.error("build requires a .vela file path")
         if args.optimization is None:
             args.optimization = 2 if args.release else 0
         if args.release and args.optimization:
@@ -233,14 +244,14 @@ def arguments(argv):
         outputs = [str(args.output) + ext for ext in (".svg", ".wav")]
     if args.command == "export":
         if args.output == "-":
-            cli.error("export 需要输出文件路径")
+            cli.error("export requires an output file path")
         if not args.format:
             args.format = Path(args.output).suffix[1:].lower()
             if args.format not in ("wav", "html"):
-                cli.error("export 请使用 .wav、.html 后缀或指定 --format")
+                cli.error("Use a .wav or .html extension or specify --format")
         if args.format == "assets":
             if args.start or args.duration is not None:
-                cli.error("assets 只导出完整资产，不接受 --start 或 --duration")
+                cli.error("The assets format exports the entire work. Omit --start and --duration")
             outputs = [args.output + ext for ext in (".svg", ".wav")]
     destinations = [
         Path(d).resolve()
@@ -255,7 +266,7 @@ def arguments(argv):
     if len(destinations) != len(set(destinations)) or any(
         path in other.parents for path in destinations for other in destinations
     ):
-        cli.error("输出路径冲突")
+        cli.error("Output paths conflict")
     for key in (
         "input",
         "against",
@@ -266,7 +277,7 @@ def arguments(argv):
     ):
         source = getattr(args, key, None)
         if source and source != "-" and Path(source).resolve() in destinations:
-            cli.error("输入与输出文件不能相同")
+            cli.error("Input and output files must be distinct")
     args.destinations = destinations
     return args
 
@@ -357,7 +368,7 @@ def build(args, text, filename):
                 print(json.dumps(dict(store.stats) if store else {"disabled": True}), file=sys.stderr)
         return
     elif args.command == "compile" and vm.audio_events:
-        warning = VelaError(vm.audio_events[0].at, "SVG 只包含画面，音画作品请使用 vela export",
+        warning = VelaError(vm.audio_events[0].at, "SVG contains visuals only. Use vela export to include audio",
                             "W_AUDIO_OMITTED")
         warning.stack = vm.audio_events[0].calls
         report(vm.locate_error(warning), text, filename, "warning", args.json_errors)
@@ -389,7 +400,7 @@ def build(args, text, filename):
         elif not args.json_errors and (args.command == "diff" or args.region):
             if args.command == "diff":
                 print(
-                    f"差异像素 {result['changed_pixels']}，最大通道差 {result['max_delta']}，范围 {result['bbox']}",
+                    f"Changed pixels {result['changed_pixels']}, maximum channel difference {result['max_delta']}, bounds {result['bbox']}",
                     file=sys.stderr,
                 )
             for node in result["nodes"]:
@@ -399,7 +410,7 @@ def build(args, text, filename):
                 )
                 print(
                     f"  {node.get('file', filename)}:{node['line']}:{node['column']}  "
-                    f"{chain}  影响 {node['affected_pixels']} 像素",
+                    f"{chain}  pixels affected {node['affected_pixels']}",
                     file=sys.stderr,
                 )
         for message in result["browser_messages"]:
@@ -431,6 +442,14 @@ def main(argv=None):
             from .tools.bench import run
 
             return run(args)
+        if args.command == "locate":
+            from .tools.locate import locate
+
+            filename = args.input
+            result = locate(Path(filename), args.manifest, element_id=args.id,
+                            index=args.index, path=args.path)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
         if args.input != "-":
             filename = args.input
         data = sys.stdin.buffer.read() if args.input == "-" else Path(filename).read_bytes()
@@ -451,10 +470,10 @@ def main(argv=None):
         report(exc, text, filename, as_json=getattr(args, "json_errors", False))
         return 1
     except RecursionError:
-        report(VelaError(0, "超出嵌套限制", "E_BUDGET"), text, filename)
+        report(VelaError(0, "Nesting limit exceeded", "E_BUDGET"), text, filename)
         return 1
     except KeyboardInterrupt:
-        print("vela: 已中断", file=sys.stderr)
+        print("vela: interrupted", file=sys.stderr)
         return 130
     except (OSError, ValueError, ImportError, KeyError) as error:
         print(f"vela: {error}", file=sys.stderr)

@@ -7,7 +7,7 @@ Bare, JSON or `"""raw"""`. XML escaped. `tag {|literal text|}` preserves whitesp
 Optional positions first.
 svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/linearGradient(x1 y1 x2 y2), ellipse(cx cy rx ry), radialGradient(cx cy r), path(d), polygon/polyline(points), text/tspan(x y), use/mpath/textPath(href), stop(offset stop-color), animate/set(attributeName), animateTransform(attributeName type), animateMotion(path).
 
-Unquoted $name or $(expr). Merge duplicates via ...({...pen,stroke:"blue"}).
+Unquoted $name or $(expr). Last value wins at first position (...pen stroke=blue).
 
 ```vela
 !vela 0.5;

@@ -31,7 +31,7 @@ py::dict bounds(const Context &ctx, py::list args) {
     py::object vertices = py::none();
     if (PyDict_Check(args[0].ptr())) vertices = args[0].attr("get")("vertices");
     if (!PyList_Check(vertices.ptr()) || !py::len(vertices))
-        ctx.error("bounds 需要含非空 vertices 点列的几何对象");
+        ctx.error("bounds expects a geometry object with a nonempty vertices list");
     const auto points = py::reinterpret_borrow<py::list>(vertices);
     ctx.capacity(3, 12);
     const auto size = points.size();
@@ -88,7 +88,7 @@ Canvas viewport(const Context &ctx, py::object box) {
 
 py::object project(const Context &ctx, py::list args) {
     ctx.arity(args, "project", 2);
-    if (!PyDict_Check(args[0].ptr())) ctx.error("project 的第一个参数需要相机配置对象");
+    if (!PyDict_Check(args[0].ptr())) ctx.error("The first argument to project must be a camera configuration object");
     ctx.charge(64, 2048);
     const Vec point = ctx.point(args[1]);
     const auto view = py::reinterpret_borrow<py::dict>(args[0]);
@@ -113,23 +113,23 @@ py::object project(const Context &ctx, py::list args) {
                 ctx.charge(size, 32 * size);
             } else {
                 if (!PyList_Check(value.ptr()) || py::len(value) != 4)
-                    ctx.error("需要 4 个坐标分量的数组");
+                    ctx.error("Expected an array of 4 coordinate components");
                 for (auto n : value) ctx.number(n);
             }
             box = py::reinterpret_borrow<py::object>(value);
         } else {
             const auto label = py::str(key)[py::slice(0, 64, 1)].cast<std::string>();
-            ctx.error("project 不支持相机字段 " + label);
+            ctx.error("project does not support camera field " + label);
         }
     }
     if (box.is_none() && ctx.vm.attr("canvas").is_none() && !(fx && fy && cx && cy))
-        ctx.error("画布外的 project 需要 viewBox 或完整的 fx、fy、cx、cy");
+        ctx.error("Outside a canvas, project requires viewBox or all four of fx, fy, cx and cy");
     const auto canvas = viewport(ctx, box);
     const auto [x, y, width, height] = canvas.box;
-    if (std::min(width, height) <= 0) ctx.error("三维画布宽高必须为正", "E_3D");
+    if (std::min(width, height) <= 0) ctx.error("3D canvas width and height must be positive", "E_3D");
     camera.up = unit_direction(camera.up, ctx.at);
     if (!(1e-15 <= camera.near && camera.near < camera.far))
-        ctx.error("需要 1e-15 ≤ near < far", "E_3D");
+        ctx.error("Expected 1e-15 <= near < far", "E_3D");
     const bool ortho = mode.equal(py::str("ortho"));
     // tan(radians(30)), rounded to binary64 as in Scene's default lens.
     double focal = height / (2 * 0x1.279a74590331cp-1);
@@ -139,11 +139,11 @@ py::object project(const Context &ctx, py::list args) {
     // View checks the camera basis first, before !intrinsic diagnostics.
     const View projection(camera, lens, canvas.clip ? std::optional(canvas.box) : std::nullopt);
     if (!ortho && !mode.equal(py::str("perspective")))
-        ctx.error("!intrinsic 模式需要 ortho 或 perspective", "E_3D");
+        ctx.error("!intrinsic mode must be ortho or perspective", "E_3D");
     if ((fx || fy || cx || cy || view.contains("mode")) &&
         (std::abs(lens.cx) > 1e24 || std::abs(lens.cy) > 1e24))
-        ctx.error("三维参数需要绝对值不超过 1e24 的有限数值", "E_3D");
-    if (std::min(lens.fx, lens.fy) <= 0) ctx.error("焦距或正交比例必须为正", "E_3D");
+        ctx.error("3D parameters must be finite numbers with absolute value at most 1e24", "E_3D");
+    if (std::min(lens.fx, lens.fy) <= 0) ctx.error("Focal lengths or orthographic scale factors must be positive", "E_3D");
     return project_point(ctx, projection, point);
 }
 
@@ -152,7 +152,7 @@ py::object project(const Context &ctx, py::list args) {
 py::object queries(Context &ctx, std::string_view name, py::list args) {
     if (name == "bounds") return bounds(ctx, args);
     if (name == "project") return project(ctx, args);
-    if (name != "dot" && name != "cross" && name != "normalize") ctx.error("不支持的三维查询");
+    if (name != "dot" && name != "cross" && name != "normalize") ctx.error("Unsupported 3D query");
     ctx.arity(args, name, name == "normalize" ? 1 : 2);
     vector_cost(name, [&](Count n) { ctx.capacity(n, n); },
                 [&](Count work, Count size) { ctx.charge(work, size); });

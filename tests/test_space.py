@@ -204,8 +204,55 @@ class SpaceTests(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(VelaError) as error:
                 compile_svg(space(body, ""))
             self.assertEqual(error.exception.code, "E_DUP_ATTR")
-        with self.assertRaisesRegex(VelaError, "缺少必填字段 y2 z2"):
+        with self.assertRaisesRegex(VelaError, "missing required fields y2 z2"):
             compile_svg(space("line 0 0 0 x2=1;"))
+
+    def test_named_overrides(self):
+        source = space(
+            'line 0 0 0 1 1 1 ...({stroke:"red"}) stroke=blue;',
+            '!camera eye="2 2 9" eye="1 2 7";',
+        )
+        self.assertEqual(
+            compile_svg(source),
+            compile_svg(space('line 0 0 0 1 1 1 stroke=blue;', '!camera 1 2 7;')),
+        )
+
+    def test_overridden_3d_styles_and_snapshots(self):
+        self.assertEqual(
+            compile_svg(space('const dash=[1,2]; line 0 0 0 1 1 1 stroke-dasharray=$dash '
+                              'stroke-width=$((dash[0]=3)) transform="bad" transform="";')),
+            compile_svg(space('line 0 0 0 1 1 1 stroke-dasharray="1 2" stroke-width=3;')),
+        )
+        with self.assertRaises(VelaError) as caught:
+            compile_svg(space('point 0 0 0 fill=$(undefined) fill=gold;'))
+        self.assertEqual(caught.exception.code, "E_SVG_VALUE")
+
+    def test_overridden_primitive_diagnostics(self):
+        for primitive, culprit, code in (
+            ("point 0 0 0 r=1\nr=-1;", "r=-1", "E_3D"),
+            ("rect 0 0 0 width=1\nwidth=-1 height=1;", "width=-1", "E_3D"),
+            ("circle 0 0 0 1 segments=5\nsegments=1;", "segments=1", "E_3D"),
+            ('polygon points="0 0 0 1 1 1 2 3 1"\npoints=bad;', "points=bad", "E_3D"),
+            ("line 0 0 0 0 0 0 x1=1\nx1=2;", "x1=2", "E_DUP_ATTR"),
+        ):
+            src = space(primitive)
+            with self.subTest(primitive=primitive), self.assertRaises(VelaError) as caught:
+                compile_svg(src)
+            self.assertEqual((caught.exception.code, caught.exception.offset), (code, src.index(culprit)))
+
+    def test_overridden_configuration_sample_diagnostics(self):
+        for setting, culprit in (
+            ('!camera far=20 near=1 near=$(t=>1-t)', 'near=$'),
+            ('!camera up="0 1 0" eye="0 0 10" eye=$(t=>[0,0,1-t])', 'eye=$'),
+            ('!intrinsic fy=40 fx=50 fx=$(t=>1-t)', 'fx=$'),
+            ('!light 1 2 3 ambient=.5 ambient=$(t=>2*t)', 'ambient=$'),
+        ):
+            src = document('!timeline samples=1 { !space3d { ' + setting + '; } }')
+            with self.subTest(setting=setting), self.assertRaises(VelaError) as caught:
+                compile_svg(src)
+            error = caught.exception
+            self.assertEqual((error.code, error.offset, error.frame), ("E_3D", src.index(culprit), 1))
+            self.assertEqual(error.details["attribute"], setting.split()[0])
 
     def test_execution_order_and_isolation(self):
         src = document("""

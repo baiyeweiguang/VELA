@@ -187,7 +187,7 @@ def optimize(source, encoding="o200k_base", *, report=None, seed=None, filename=
     compact = format_source(source, compact=True)
     check = Compiler(compact, seed=vm.seed, filename=filename, modules=modules)
     if check.compile() != output or not _same_audio(check, vm):
-        raise VelaError(0, "格式化改变了输出", "E_XML")
+        raise VelaError(0, "Formatting changed the output", "E_XML")
     baseline = min([source, compact], key=count)
     if vm.module_graph or vm.opaque or not static(Parser(source).parse()):
         return baseline

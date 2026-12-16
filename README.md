@@ -15,9 +15,9 @@
 - **Token efficiency** Compact syntax, positional arguments and keywords chosen with tokenizers in mind reduce repetition.
 - **Compile-time computation** Generate geometry and keyframes with variables, functions, loops, branches and recursion.
 - **Structural abstraction** Define styles and graphics once with attribute spreads and parameterized macros. Share functions, components and sounds across files with [modules](docs/spec.md#11-modules).
-- **3D graphics** Use meshes, cameras, materials, multiple lights, cast shadows, outlines and [vector textures](docs/spec.md#98-mesh-textures). Import [`std:3d`](docs/spec.md#99-3d-modeling-library) to model along curves, combine shapes and plan motion.
+- **3D graphics** Use meshes, cameras, materials, multiple lights, cast shadows, outlines and [vector textures](docs/spec.md#98-mesh-textures). Import [`std:3d`](docs/std-3d.md) to model along curves, combine shapes and plan motion.
 - **Animation** Synchronize keyframes and time-dependent functions on a [timeline](docs/spec.md#25-timelines-and-function-sampling).
-- **Audio** Schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export). Combine oscillators, envelopes, filters and reverb from [`std:audio`](docs/spec.md#105-audio-library) and [share time marks with animation](examples/audio/chimes.vela).
+- **Audio** Schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export). Combine oscillators, envelopes, filters and reverb from [`std:audio`](docs/std-audio.md) and [share time marks with animation](examples/audio/chimes.vela).
 - **SVG compatibility** Use the full range of SVG elements and attributes and compile directly to standard SVG.
 - **LLM support** Familiar JavaScript syntax and a small standard library keep the learning cost low. [Step through a program](docs/usage.md#step-debugging-and-source-tracing) and use [rendering feedback](docs/usage.md#rendering-comparison-and-source-lookup) from existing SVG tools for model post-training.
 
@@ -148,7 +148,7 @@ For 3D animation, `-O1` compresses SVG while keeping frame transition times. `-O
 
 For static 2D patterns, `-O1 --optimize-2d` lets the compiler [reuse shapes, paths and styles](docs/usage.md#reusing-static-2d-graphics).
 
-Basic 3D primitives, `!space3d` and `camera.project` work in pure Python. Install the [C++20 extension](docs/native-3d.md) with `python -m pip install ./native` for programs that import `std:3d`, such as [Orbit](examples/orbit.vela) and [Donut](examples/visibility.vela). Multiple lights, materials, shadows and outlines also require it. Once installed, C++ handles 3D rendering by default. Use `--backend cpp` to select the C++ virtual machine.
+Basic 3D primitives, `!space3d` and `camera.project` work in pure Python. Install the [C++20 extension](docs/std-3d.md#installation-and-verification) with `python -m pip install ./native` for programs that import `std:3d`, such as [Orbit](examples/orbit.vela) and [Donut](examples/visibility.vela). Multiple lights, materials, shadows and outlines also require it. Once installed, C++ handles 3D rendering by default. Use `--backend cpp` to select the C++ virtual machine.
 
 ## Examples and documentation
 
@@ -182,4 +182,5 @@ To reproduce Sunset over West Lake, pass `--projection-digits 2`. For Summit and
 | [Model Guide](docs/model-guide.md) | Compact instructions and complete examples for a model prompt |
 | [Language specification](docs/spec.md) | SVG mapping, compile-time semantics, [built-in APIs](docs/spec.md#7-built-in-apis) and [JavaScript compatibility](docs/spec.md#8-javascript-compatibility) |
 | [Compiler manual](docs/usage.md) | Installation, CLI, Python API, diagnostics, debugging, import, optimization and [tests](docs/usage.md#testing-and-reproduction) |
-| [Native extensions](docs/native-3d.md) | Installation, backend selection, profiling and wheel builds |
+| [`std:3d`](docs/std-3d.md) | Meshes, curves, surfaces, geometry queries and [native extensions](docs/std-3d.md#installation-and-verification) |
+| [`std:audio`](docs/std-audio.md) | Oscillators, envelopes, mixing, effects, PCM and MDCT |
