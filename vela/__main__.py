@@ -100,6 +100,15 @@ def arguments(argv):
     cli.add_argument("--version", action="version", version=f"VELA {VERSION}")
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("clean", help="清理本工程的 VELA 构建产物")
+    p = commands.add_parser("locate", help="从已编译的 SVG 元素反查 VELA 源码和宏调用链")
+    p.add_argument("input", metavar="SVG")
+    p.add_argument("--manifest", type=Path, help="编译清单，默认使用 SVG 同目录下的同名 .json")
+    anchor = p.add_mutually_exclusive_group()
+    anchor.add_argument("--id", help="元素的 id 或 xml:id，不带 #")
+    anchor.add_argument("--index", type=int, help="元素前序编号，SVG 根为 0")
+    p.add_argument("--path", type=int, nargs="+", default=(), metavar="N",
+                   help="从指定元素或 SVG 根开始的 children 下标序列，从 0 计数")
+    p.add_argument("--json-errors", action="store_true")
     builds = ("build", "compile", "check", "steps", "render", "diff", "export")
     for name in (*builds, "import-svg", "fmt", "optimize"):
         p = commands.add_parser(name)
@@ -210,6 +219,8 @@ def arguments(argv):
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--live", action="store_true", help="实际发送 API 请求，默认 dry-run")
     args = cli.parse_args(argv)
+    if args.command == "locate":
+        return args
     if args.command in builds and any(not 0 <= t < TRACK_COUNT for t in args.track):
         cli.error(f"--track 需要 0 到 {TRACK_COUNT - 1} 的整数")
     if args.command in ("render", "diff") and args.report == "-" and args.output in (None, "-"):
@@ -431,6 +442,14 @@ def main(argv=None):
             from .tools.bench import run
 
             return run(args)
+        if args.command == "locate":
+            from .tools.locate import locate
+
+            filename = args.input
+            result = locate(Path(filename), args.manifest, element_id=args.id,
+                            index=args.index, path=args.path)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
         if args.input != "-":
             filename = args.input
         data = sys.stdin.buffer.read() if args.input == "-" else Path(filename).read_bytes()

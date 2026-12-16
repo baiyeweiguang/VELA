@@ -248,7 +248,7 @@ python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-省略输入时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize`、`render`、`diff` 省略 `-o` 时写标准输出。文件输出逐个原子替换。多文件导出中途失败时，`written` 列出已写入的文件。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec_CN.md#32-id-与本地引用)。
+输入文件可选的命令在省略文件名时从标准输入读取。`compile`、`import-svg`、`fmt`、`optimize`、`render`、`diff` 省略 `-o` 时写标准输出。文件输出逐个原子替换。多文件导出中途失败时，`written` 列出已写入的文件。`check` 成功时不输出图形。默认以警告报告重复 ID 和未解析的本地引用。`--strict-refs` 将它们视为错误。检查范围见[ID 与本地引用](spec_CN.md#32-id-与本地引用)。
 
 `--strict-svg` 在节点提交前检查路径命令及参数、坐标有限性、点对、常用长度、文本逐字坐标、viewBox、图形与渐变和图案变换、滤镜矩阵尺寸、SMIL 时长、关键值、时间点、样条和连续插值的路径结构。三维投影结果也接受检查。整文 `!raw-svg` 不支持该选项。静态检查不解析完整 CSS、脚本或全部 SVG 属性语义。`--strict-refs` 独立控制本地引用。普通字符串默认保持透传，使用属性数组、变换矩阵对象或采样函数时自动检查相应节点。严格模式还会提示普通 `animate` 的变换动画存在播放兼容性问题，可使用 `animateTransform` 或时间轴内的 `transform=$(fn)`。
 
@@ -270,6 +270,7 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_AUDIO_SAMPLE`、`E_AUDIO_CLIP` | 波形函数、采样值、声道形式或混音峰值 |
 | `E_EXPORT_TIME`、`E_EXPORT_UNSUPPORTED`、`E_EXPORT_IO` | 导出区间无效、HTML 不支持该内容或文件写入失败 |
 | `E_RENDER` | 浏览器环境、渲染输入或 DOM 与来源映射不匹配 |
+| `E_LOCATE` | 来源映射缺失或过期、ID 不唯一或元素位置无效 |
 | `E_NAMESPACE`、`E_XML`、`E_REFERENCE` | 前缀、XML 合法性、静态引用 |
 | `E_3D` | 空间块位置、镜头参数、索引、面几何、变换及投影错误 |
 | `E_BACKEND` | 三维扩展缺失、版本不兼容、加载或执行失败 |
@@ -280,6 +281,21 @@ python -m vela fmt smil.vela --compact -o compact.vela
 声音诊断中的 `track`、`event_index`、`sample_index`、`global_frame` 和 `channel` 分别表示声轨、事件序号、片段内采样序号、全局音频帧和声道，从 0 开始。`sample_time` 是片段内的秒数。
 
 `mdct()` 解码错误可包含组号 `mdct_group`、组内帧号 `mdct_frame`、波形内的绝对频谱帧号 `mdct_absolute_frame` 和频点下标 `mdct_bin`，均从 0 开始。绝对频谱帧号等于组起点加组内帧号，与 `!sound` 的播放起点无关。
+
+## SVG 元素反查
+
+```bash
+python -m vela compile examples/filter.vela -o filter.svg --manifest filter.json
+python -m vela locate filter.svg --id shadow
+python -m vela locate filter.svg --id shadow --path 2 1
+python -m vela locate filter.svg --index 3
+```
+
+`locate` 读取编译得到的 SVG、配套清单和源码文件。`filter.svg` 默认使用同目录的 `filter.json`，可用 `--manifest FILE` 指定其他路径。源码路径为相对路径时，在编译时的工作目录运行。命令校验 SHA-256 摘要，返回一个 JSON 对象，包含 `index`、`name`、可选的 `id`、`file`、`line`、`column`、`offset` 和宏调用链 `calls`。无需重新编译或启动浏览器，也不执行脚本。
+
+- 默认从根元素开始。可用 `--id` 指定唯一的 `id` 或 `xml:id`（不带 `#`），或用 `--index N` 指定元素前序编号，根为 0。
+- 追加 `--path 2 1` 选择 `children[2].children[1]`，仅计算元素节点。上例选中第二个 `feMergeNode`。
+- 查询以编译时的树为准。脚本修改 DOM 后，编号或路径可能失效。运行时新增节点和整文 `!raw-svg` 没有元素级来源映射。
 
 ## 渲染、差异检测与源码反查
 

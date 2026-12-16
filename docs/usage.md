@@ -248,7 +248,7 @@ python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
 python -m vela fmt smil.vela --compact -o compact.vela
 ```
 
-Omit input to read stdin. Without `-o`, `compile`, `import-svg`, `fmt`, `optimize`, `render` and `diff` write stdout. Each output file is replaced atomically. If a multi-file export fails, `written` lists completed files. A successful `check` emits no graphics. Duplicate IDs and unresolved local references produce warnings by default. `--strict-refs` makes them errors. See [IDs and local references](spec.md#32-ids-and-local-references).
+Commands that accept an optional input file read stdin when it is omitted. Without `-o`, `compile`, `import-svg`, `fmt`, `optimize`, `render` and `diff` write stdout. Each output file is replaced atomically. If a multi-file export fails, `written` lists completed files. A successful `check` emits no graphics. Duplicate IDs and unresolved local references produce warnings by default. `--strict-refs` makes them errors. See [IDs and local references](spec.md#32-ids-and-local-references).
 
 `--strict-svg` checks path commands and arguments, finite coordinates, point pairs, common lengths, per-character positions, viewBox, graphic, gradient and pattern transforms, filter matrix sizes, SMIL durations, values, times, splines and path compatibility for continuous interpolation. Checks run before node commit and include projected 3D output. Whole-document `!raw-svg` is unsupported. Static checking covers only part of SVG attribute semantics and does not fully parse CSS or scripts. `--strict-refs` controls local references separately. Ordinary strings pass through by default. Arrays, matrix objects and sampling functions trigger relevant checks automatically. Strict mode also warns about transform playback with ordinary `animate`. Use `animateTransform` or `transform=$(fn)` in a timeline.
 
@@ -270,6 +270,7 @@ Diagnostics include a code, file, line, column, snippet and any available call c
 | `E_AUDIO_SAMPLE`, `E_AUDIO_CLIP` | Waveform, sample value, channel shape or mix peak |
 | `E_EXPORT_TIME`, `E_EXPORT_UNSUPPORTED`, `E_EXPORT_IO` | Invalid range, unsupported HTML content or write failure |
 | `E_RENDER` | Browser environment, input or mismatch between DOM and source map |
+| `E_LOCATE` | Missing or stale source map, ambiguous ID or invalid element location |
 | `E_NAMESPACE`, `E_XML`, `E_REFERENCE` | Prefix, XML validity or static reference |
 | `E_3D` | Space block placement, camera parameters, indices, faces, transforms or projection |
 | `E_BACKEND` | Missing or incompatible extension, loading or execution failure |
@@ -280,6 +281,21 @@ Runtime `bindings` lists up to 12 visible numeric bindings such as loop indices 
 Audio diagnostics use zero-based `track`, `event_index`, `sample_index`, `global_frame` and `channel` for the track, event, local sample, global audio frame and channel. `sample_time` is local seconds.
 
 `mdct()` errors may include zero-based `mdct_group`, `mdct_frame` within the group, `mdct_absolute_frame` within the waveform and `mdct_bin`. The absolute spectral frame equals group start plus frame in group and is independent of the `!sound` start.
+
+## SVG element lookup
+
+```bash
+python -m vela compile examples/filter.vela -o filter.svg --manifest filter.json
+python -m vela locate filter.svg --id shadow
+python -m vela locate filter.svg --id shadow --path 2 1
+python -m vela locate filter.svg --index 3
+```
+
+`locate` reads the original SVG, the matching manifest (default `filter.json` for `filter.svg`) and the source files. Use `--manifest FILE` for a different manifest path. Run from the compilation directory for relative paths. It verifies SHA-256 hashes and returns one JSON object with `index`, `name`, optional `id`, `file`, `line`, `column`, `offset` and the macro call chain `calls`. It runs no scripts and requires no browser or recompilation.
+
+- Start at the root, a unique `--id` (`id` or `xml:id` without `#`), or `--index N` in element preorder with the root at 0.
+- Append `--path 2 1` to select `children[2].children[1]`. Only elements count. In the example this selects the second `feMergeNode`.
+- Use the tree as compiled. Scripts can invalidate indices and paths by editing the DOM. Runtime-created nodes and whole-document `!raw-svg` have no element mapping.
 
 ## Rendering, comparison and source lookup
 
