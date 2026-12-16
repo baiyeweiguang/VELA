@@ -135,7 +135,7 @@ def _wave(media, clip, other_bytes=0, store=None):
     return buf.getvalue()
 
 
-def _publish(files, details):
+def publish_files(files, details=None):
     """Stage all files before replacing any. Report a partial rename explicitly."""
     staged = {}
     written = {}
@@ -147,9 +147,9 @@ def _publish(files, details):
             with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
                 staged[kind] = Path(tmp.name)
                 tmp.write(data)
-        for kind, (path, _) in files.items():
+        for kind, (path, data) in files.items():
             os.replace(staged[kind], path)
-            written[kind] = details[kind]
+            written[kind] = details[kind] if details is not None else _details(path, data)
     except OSError as error:
         partial = ". Files already written: " + ", ".join(f["path"] for f in written.values()) if written else ""
         exc = VelaError(0, f"Export failed ({error}){partial}", "E_EXPORT_IO")
@@ -164,7 +164,8 @@ def _details(path, data):
     return {"path": str(path), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None, manifest_stream=None, store=None):
+def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None, manifest_stream=None,
+                 store=None, mapping=None):
     """Encode and stage a complete export, including the optional CLI manifest."""
     if fmt == "html":
         size = validate_svg(media.svg, media.manifest.get("opaque"))
@@ -193,7 +194,12 @@ def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None
     if manifest_stream is not None:
         total += len(manifest)
     _check(media, "export_bytes", total)
-    _publish(files, details)
+    if mapping is not None:
+        # A project map is internal build data. Stage it alongside the outputs
+        # without listing it as a deliverable or charging it to export_bytes.
+        files["source_map"] = mapping
+        details = {**details, "source_map": _details(*mapping)}
+    publish_files(files, details)
     if manifest_stream is not None:
         manifest_stream.write(manifest)
     return result

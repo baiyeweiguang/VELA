@@ -15,7 +15,7 @@ vela = "vela.__main__:main"
 
 [project.optional-dependencies]
 render = ["Pillow", "playwright"]
-bench = ["tiktoken==0.14.0", "tokenizers==0.23.3"]
+optimize = ["tiktoken==0.14.0", "tokenizers==0.23.3"]
 
 [tool.setuptools.packages.find]
 include = ["vela", "vela.*"]

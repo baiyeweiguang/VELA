@@ -468,7 +468,7 @@ class DiagnosticTests(unittest.TestCase):
             out = Path(path) / "old.svg"
             src.write_text(document("const v=0/0;circle $v 0 1;"), encoding="utf-8")
             out.write_bytes(b"previous")
-            args = ["compile", str(src), "-o", str(out), "--strict-svg"]
+            args = ["build", str(src), "-o", str(out), "--strict-svg"]
             for extra in ([], ["--json-errors"]):
                 buf = io.StringIO()
                 with contextlib.redirect_stderr(buf):

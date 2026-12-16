@@ -22,9 +22,9 @@ from vela import (
     serialize,
 )
 from vela.__main__ import main
-from vela.tools.bench import BENCH_SEED, verify
 from vela.tools.importer import read_xml
 
+from .bench_repr import BENCH_SEED, verify
 from .test_compiler import EXAMPLES, HEADER
 from .test_execution import calculate
 from .test_workflow import READY
@@ -440,10 +440,8 @@ class RandomTests(unittest.TestCase):
             src = folder / "stars.vela"
             src.write_text(self.scene)
             svg, manifest = folder / "out.svg", folder / "build.json"
-            for cmd in ("compile", "check", "steps"):
-                args = [cmd, str(src), "--manifest", str(manifest), "--seed", "42"]
-                if cmd == "compile":
-                    args.extend(["-o", str(svg)])
+            for command in (("build", "-o", str(svg)), ("check",), ("check", "--steps")):
+                args = [*command, str(src), "--manifest", str(manifest), "--seed", "42"]
                 with redirect_stdout(StringIO()):
                     self.assertEqual(main(args), 0)
                 data = json.loads(manifest.read_text())

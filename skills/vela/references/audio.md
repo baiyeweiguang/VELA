@@ -32,4 +32,4 @@ Frequency, duty, gain, pan position, filter frequency and Q accept a number or a
 
 ## Export
 
-`compile` emits SVG and can skip waveform sampling. Use `check` for full audio validation. Use `python -m vela export scene.vela -o scene.html` for playback or change the suffix to `.wav` for audio. Set `--duration 6` for a six-second HTML export of an infinitely looping visual. For interactive SVG, scripts or external assets, export separate SVG and WAV files with `python -m vela export scene.vela --format assets -o build/scene`.
+`check` validates audio. `build scene.vela` writes SVG and WAV under `build/`. `-o scene.svg` emits SVG alone and may skip sampling. Use `vela export scene.vela -o scene.html` for playback or `-o scene.wav` for audio. Limit infinite HTML playback with `--duration 6` (seconds). For scripts, interaction or external assets, `--format assets -o build/scene` exports separate SVG and WAV.

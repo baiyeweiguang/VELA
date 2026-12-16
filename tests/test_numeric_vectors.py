@@ -31,7 +31,7 @@ class NumericOptions(unittest.TestCase):
                 self.assertEqual((vm.steps, vm.allocated), (ref.steps, ref.allocated))
                 self.assertEqual(ref.numeric_stats["calls"], 0)
                 self.assertEqual(vm.numeric_stats["calls"], 47)
-        args = arguments(["compile", "-", "--no-numeric", "--jobs", "1", "-O2"])
+        args = arguments(["build", "-", "--no-numeric", "--jobs", "1", "-O2"])
         self.assertEqual((args.numeric, args.jobs, args.optimization), (False, 1, 2))
         with self.assertRaises(ValueError):
             Compiler(source, numeric=1)

@@ -137,12 +137,17 @@ Run these commands from the repository root with Python 3.10 or later.
 
 ```bash
 python -m vela check examples/pelican.vela --strict-refs --strict-svg
-python -m vela compile examples/pelican.vela -o pelican.svg
-python -m vela build examples/modules/main.vela -O1 --stats
-python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
+python -m vela build examples/pelican.vela
 ```
 
-[Night Chimes](examples/modules/main.vela) imports its score from the adjacent [music.vela](examples/modules/music.vela) with `import { notes } from music;`. The same notes drive both the motion and the sound. Rerun `build` after editing either module for an [incremental build](docs/usage.md#incremental-builds). Use `python -m vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
+Open `build/examples/pelican.svg` in a browser. For just the SVG, use `python -m vela build examples/pelican.vela -o pelican.svg`. With [Playwright and Chromium](docs/usage.md#rendering-comparison-and-source-lookup), capture a frame or compare two times in seconds.
+
+```bash
+python -m vela render examples/pelican.vela --time 1.5 -o frame.png
+python -m vela diff examples/pelican.vela --time 0 0.25 -o delta.png
+```
+
+[Night Chimes](examples/modules/main.vela) imports its score from the adjacent [music.vela](examples/modules/music.vela) with `import { notes } from music;`. The same notes drive both the motion and the sound. Run `python -m vela build examples/modules/main.vela -O1 --stats` for an [incremental build](docs/usage.md#incremental-builds) of the SVG and WAV. Use `python -m vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
 
 For 3D animation, `-O1` compresses SVG while keeping frame transition times. `-O2` can also interpolate to reduce the number of keyframes. See [Compressing SVG animation](docs/usage.md#compressing-svg-animation).
 

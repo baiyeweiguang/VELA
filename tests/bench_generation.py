@@ -9,11 +9,12 @@ import os
 from time import perf_counter
 from urllib.request import Request, urlopen
 
-from ..common.errors import VelaError
-from ..compiler import Compiler
-from .bench import BENCH_SEED, lines, provenance
-from .importer import read_xml
-from .token_count import sha, tokenizer
+from vela import Compiler, VelaError
+from vela.tools.importer import read_xml
+from vela.tools.metadata import provenance
+from vela.tools.token_count import sha, tokenizer
+
+from .bench_repr import BENCH_SEED, lines
 
 
 def request(config, messages):

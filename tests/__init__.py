@@ -17,7 +17,7 @@ QUICK = (
     "execution.ExpansionTests.test_macro_spread_and_format",
     "modules.ModuleTests.test_names_aliases_closures_and_format",
     "modules.ModuleTests.test_link_errors_precede_execution",
-    "modules.ModuleCLITests.test_cli_compile_check_steps_and_source_hash",
+    "modules.ModuleCLITests.test_cli_build_check_steps_and_source_hash",
     "numeric_engine.NumericEngineTests.test_counted_loop_with_indexed_coefficients",
     "numeric_engine.NumericEngineTests.test_recurrence_preserves_assignment_order_and_final_state",
     "motion.TimelineTests",

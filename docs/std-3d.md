@@ -123,7 +123,7 @@ The main package requires only Python 3.10 or later. Run these commands from the
 ```sh
 python -m pip install .
 python -m pip install ./native
-python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
+python -m vela build examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
 The second command builds the extensions from source. This revision uses `vela-svg-native` 0.5.0, 3D API version 7 and VM API version 2. Reinstall `./native` in the same environment after upgrading. To use a prebuilt wheel, replace `./native` with the path to a `.whl` matching the OS, CPU architecture and CPython minor version. Installing a wheel requires no compiler, NumPy, GPU or display server. The compiler and native extensions ship separately. The extension version is independent of the language version.
@@ -147,7 +147,7 @@ With the C++ VM, `vm.version` reports the loaded extension version. `vm.capabili
 | Compile-time computation | `--backend` | `backend` | `VELA_BACKEND` | `python` |
 | `!space3d` and `camera.project` | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
 
-`compile`, `export`, `build`, `check`, `steps`, `render` and `diff` accept both flags. Explicit values take precedence over environment variables. `python` selects the reference implementation, `cpp` requires the native module, and `auto` falls back to Python only if the module is absent.
+`check`, `build`, `render`, `diff` and `export` accept both flags. Explicit values take precedence over environment variables. `python` selects the reference implementation, `cpp` requires the native module, and `auto` falls back to Python only if the module is absent.
 
 Both `auto` and `cpp` report missing shared libraries, API mismatches and initialization failures in installed extensions. Native execution errors are final. For loading problems, check the installation path with `python -m pip show vela-svg-native` and reinstall a compatible build with the same interpreter.
 

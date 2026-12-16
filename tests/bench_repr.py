@@ -3,52 +3,19 @@
 from __future__ import annotations
 
 import json
-import platform
-import subprocess
 from collections import Counter
 from pathlib import Path
 from time import perf_counter
 
-from .. import Compiler, VelaError, format_source, import_svg, optimize, serialize
-from ..compiler import BACKEND, VERSION
-from ..syntax.parser import Parser
-from .importer import read_xml, signature
-from .token_count import FILES, prepare, sha, tokenizer
+from vela import Compiler, VelaError, format_source, import_svg, optimize, serialize
+from vela.syntax.parser import Parser
+from vela.tools.importer import read_xml, signature
+from vela.tools.metadata import provenance
+from vela.tools.token_count import FILES, sha, tokenizer
 
-PACKAGE = Path(__file__).resolve().parents[1]
-ROOT = PACKAGE.parent
+ROOT = Path(__file__).resolve().parents[1]
 BENCH_SEED = 42
 VARIANTS = ("original", "canonical", "pretty", "compact", "optimized")
-
-
-def provenance():
-    digest = sha(b"".join(
-        path.relative_to(PACKAGE).as_posix().encode() + b"\0" + path.read_bytes()
-        for path in sorted(PACKAGE.rglob("*.py"))
-    ))
-    try:
-
-        def git(*args):
-            return (
-                subprocess.check_output(["git", *args], cwd=ROOT, stderr=subprocess.DEVNULL)
-                .decode()
-                .strip()
-            )
-
-        commit = (
-            git("log", "-1", "--format=%H", "--", "vela")
-            if not git("status", "--porcelain", "--", "vela")
-            else None
-        )
-    except (OSError, subprocess.CalledProcessError):
-        commit = None
-    return {
-        "compiler_commit": commit,
-        "compiler_sha256": digest,
-        "syntax": VERSION,
-        "backend": BACKEND,
-        "platform": platform.platform(),
-    }
 
 
 def lines(path):
@@ -252,16 +219,3 @@ def representations(args):
     args.out.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
     return int(any(r["failure"] for r in rows))
-
-
-def run(args):
-    if args.action == "prepare":
-        prepare()
-        for name in FILES:
-            print(json.dumps(tokenizer(name)[1]))
-        return 0
-    if args.action == "generate":
-        from .generation import generate
-
-        return generate(args)
-    return representations(args)

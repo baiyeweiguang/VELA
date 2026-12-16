@@ -13,7 +13,6 @@ from ..svg.model import Element
 from ..syntax.formatting import format_source
 from ..syntax.parser import RESERVED, Parser
 from .importer import Plan, attributes, key, quote, read_xml, signature
-from .token_count import tokenizer
 
 
 def static(block):
@@ -181,6 +180,8 @@ def _same_audio(a, b):
 
 
 def optimize(source, encoding="o200k_base", *, report=None, seed=None, filename=None, modules=None):
+    from .token_count import tokenizer
+
     count, _ = tokenizer(encoding)
     vm = Compiler(source, seed=seed, filename=filename, modules=modules)
     output = vm.compile()

@@ -15,6 +15,6 @@ The SVGs play in a browser. To rebuild them, install the [C++ extension](../../d
 
 ```bash
 python -m pip install ./native
-python -m vela compile examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
-python -m vela compile examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
+python -m vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
+python -m vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
 ```

@@ -264,7 +264,8 @@ class ReuseTests(unittest.TestCase):
             self.assertEqual(
                 main(
                     [
-                        "steps",
+                        "check",
+                        "--steps",
                         str(source),
                         "-O1",
                         "--optimize-2d",

@@ -1,1 +1,1 @@
-"""Source conversion, optimization and benchmarking."""
+"""Source conversion, optimization and inspection tools."""

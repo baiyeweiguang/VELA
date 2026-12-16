@@ -284,7 +284,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual({p.name for p in Path("release").iterdir()}, {"test.svg", "test.wav"})
         self.assertEqual(list(Path("build").iterdir()), [Path("build/test")])
         self.assertEqual({p.name for p in Path("build/test").iterdir()},
-                         {"dep-graph.bin", "objects", "vela-products.json"})
+                         {"dep-graph.bin", "objects", "vela-products.json", "release.map.json"})
         self.assertGreater(self.build("--release")["wav_hits"], 0)
         self.build()
         self.assertGreater(self.build()["pcm_hits"], 0)
@@ -345,9 +345,9 @@ class BuildTests(unittest.TestCase):
         self.build(expected=2)
         self.assertFalse(list(folder.iterdir()))
 
-    def test_entry_names_and_plain_compile(self):
+    def test_entry_names_and_standalone_svg_build(self):
         with redirect_stderr(StringIO()):
-            self.assertEqual(main(["compile", str(self.src), "-o", "x.svg"]), 0)
+            self.assertEqual(main(["build", str(self.src), "-o", "x.svg"]), 0)
         self.assertFalse(Path("build").exists())
         for directory in ("a", "b"):
             Path(directory).mkdir()

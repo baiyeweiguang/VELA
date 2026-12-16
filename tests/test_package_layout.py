@@ -8,10 +8,14 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import vela
-from vela.tools import bench
+from vela.tools import metadata
 
 
 class PackageLayoutTests(unittest.TestCase):
+    def test_evaluations_are_outside_the_compiler_package(self):
+        self.assertIsNone(find_spec("vela.tools.bench"))
+        self.assertIsNone(find_spec("vela.tools.generation"))
+
     def test_public_exports(self):
         exports = {
             "audio.core.pcm": "AudioBuffer AudioOptions",
@@ -68,14 +72,14 @@ class PackageLayoutTests(unittest.TestCase):
         self.assertEqual(vm.backend3d.counters["model_calls"], 1)
         self.assertNotIn("vector_calls", vm.numeric_stats)
 
-    def test_benchmark_digest_includes_nested_sources_and_paths(self):
-        with TemporaryDirectory() as tmp, patch.object(bench, "PACKAGE", Path(tmp)):
+    def test_compiler_digest_includes_nested_sources_and_paths(self):
+        with TemporaryDirectory() as tmp, patch.object(metadata, "PACKAGE", Path(tmp)):
             source = Path(tmp, "audio", "extend", "api.py")
             source.parent.mkdir(parents=True)
             source.write_text("REVISION = 1")
-            first = bench.provenance()["compiler_sha256"]
+            first = metadata.provenance()["compiler_sha256"]
             source.write_text("REVISION = 2")
-            second = bench.provenance()["compiler_sha256"]
+            second = metadata.provenance()["compiler_sha256"]
             self.assertNotEqual(first, second)
             source.rename(source.with_name("graph.py"))
-            self.assertNotEqual(second, bench.provenance()["compiler_sha256"])
+            self.assertNotEqual(second, metadata.provenance()["compiler_sha256"])

@@ -359,15 +359,15 @@ class CliTests(unittest.TestCase):
 
     def test_output_and_check(self):
         text = HEADER + "svg { circle r=5; }"
-        self.assertEqual(self.cli(text, "compile").stdout, compile_svg(text))
+        self.assertEqual(self.cli(text, "build").stdout, compile_svg(text))
         self.assertEqual(self.cli(text, "check").stdout, b"")
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "valid.vela"
             path.write_text(text)
             out = path.with_suffix(".svg")
-            self.assertEqual(self.cli("", "compile", str(path), "-o", str(out)).returncode, 0)
+            self.assertEqual(self.cli("", "build", str(path), "-o", str(out)).returncode, 0)
             self.assertEqual(out.read_bytes(), compile_svg(text))
-            result = self.cli(HEADER + "svg {\r\n  circle 1 2 3 r=5; }", "compile", "-o", str(out))
+            result = self.cli(HEADER + "svg {\r\n  circle 1 2 3 r=5; }", "build", "-o", str(out))
             self.assertEqual(result.returncode, 1)
             self.assertIn(b"<stdin>:3:16: error:", result.stderr)
             self.assertIn(b"^", result.stderr)
@@ -375,12 +375,12 @@ class CliTests(unittest.TestCase):
 
     def test_unresolved(self):
         text = HEADER + "svg { use #missing; }"
-        result = self.cli(text, "steps")
+        result = self.cli(text, "check", "--steps")
         self.assertEqual(result.returncode, 0)
         self.assertIn(b"warning", result.stderr)
         self.assertIn(b"Unresolved reference #missing", result.stderr)
         self.assertEqual(json.loads(result.stdout.splitlines()[-1])["pending"], ["missing"])
         for source in [text, HEADER + "svg { g id=a; g id=a; }"]:
-            result = self.cli(source, "compile", "--strict-refs")
+            result = self.cli(source, "build", "--strict-refs")
             self.assertEqual(result.returncode, 1)
             self.assertEqual(result.stdout, b"")

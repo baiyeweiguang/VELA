@@ -1,4 +1,4 @@
-"""Visual CLI commands can read a completed project build but never publish one."""
+"""Standalone SVG builds and previews can reuse a project build without modifying it."""
 
 import json
 import os
@@ -35,7 +35,7 @@ class PreviewReuseTests(unittest.TestCase):
         snapshot = {"nodes": [], "browser_messages": []}
         with patch("vela.preview.inspect_frames", return_value=(b"png", snapshot)) as inspect:
             self.command(name, "-o", "out", "--manifest", "meta.json", *options)
-        svg = Path("out").read_bytes() if name == "compile" else inspect.call_args.args[1]
+        svg = Path("out").read_bytes() if name == "build" else inspect.call_args.args[1]
         return svg, json.loads(Path("meta.json").read_bytes())
 
     def files(self):
@@ -52,7 +52,7 @@ class PreviewReuseTests(unittest.TestCase):
                 svg = Path("build/scene.svg").replace("saved.svg").read_bytes()
                 before = self.files()
                 for cmd, flags in (
-                    ("compile", ()),
+                    ("build", ()),
                     ("render", ()),
                     ("diff", ("--time", "0", "1", "--report", "d.json")),
                 ):
@@ -75,7 +75,7 @@ class PreviewReuseTests(unittest.TestCase):
         self.assertGreater(meta["incremental"]["visual_hits"], 0)
         self.assertFalse(any(k.endswith("_stores") for k in meta["incremental"]))
         shapes.write_text("!vela 0.5;", encoding="utf-8")
-        self.command("compile", "-o", "unwritten.svg", expected=1)
+        self.command("build", "-o", "unwritten.svg", expected=1)
         self.assertFalse(Path("unwritten.svg").exists())
         self.assertEqual(self.files(), before)
 
@@ -104,25 +104,25 @@ class PreviewReuseTests(unittest.TestCase):
         self.assertIn(b'cx="48"', svg)
         self.assertEqual(meta["audio"]["sample_calls"], 48)
         self.assertEqual(meta["incremental"]["visual_hits"], 1)
-        error = self.command("compile", "--max-steps", "4", "--json-errors", "-o", "out", expected=1)
+        error = self.command("build", "--max-steps", "4", "--json-errors", "-o", "out", expected=1)
         self.assertEqual(json.loads(error)["code"], "E_BUDGET")
         self.assertEqual(self.files(), before)
 
     def test_broken_objects_and_metadata_are_misses(self):
         self.command("build", "--release")
         options = ("-O2", "--optimize-2d")
-        expected, meta = self.preview("compile", *options)
+        expected, meta = self.preview("build", *options)
         self.assertEqual(meta["incremental"]["visual_hits"], 1)
         root = Path("build/scene")
         for obj in (root / "objects").iterdir():
             obj.write_bytes(b"damaged")
         before = self.files()
-        actual, meta = self.preview("compile", *options)
+        actual, meta = self.preview("build", *options)
         self.assertEqual(actual, expected)
         self.assertGreater(meta["incremental"]["invalid"], 0)
         self.assertEqual(self.files(), before)
         (root / "dep-graph.bin").write_bytes(b"bad index")
-        actual, meta = self.preview("compile", *options)
+        actual, meta = self.preview("build", *options)
         self.assertEqual(actual, expected)
         self.assertNotIn("incremental", meta)
 
@@ -133,6 +133,6 @@ class PreviewReuseTests(unittest.TestCase):
             Path("build").symlink_to("saved", target_is_directory=True)
         except OSError as exc:
             self.skipTest(str(exc))
-        actual, meta = self.preview("compile")
+        actual, meta = self.preview("build")
         self.assertEqual(actual, Path("saved/scene.svg").read_bytes())
         self.assertNotIn("incremental", meta)
