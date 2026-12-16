@@ -50,7 +50,7 @@ std::vector<Light> lights(const Context &ctx, py::object scene, py::int_ frame) 
             if (ambient < 1) result.push_back({direction, false});
         }
     }
-    if (!direct) ctx.error("阴影需要方向光或点光源", "E_3D");
+    if (!direct) ctx.error("Shadows require a directional or point light", "E_3D");
     return result;
 }
 
@@ -85,7 +85,7 @@ Polygon vertices(const Context &ctx, py::handle shape, py::int_ frame) {
         for (auto &p : points) {
             p = add(add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2])), m[3]);
             for (const double x : p)
-                if (!(std::abs(x) <= 1e24)) ctx.error("变换结果超出三维坐标范围", "E_3D");
+                if (!(std::abs(x) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
         }
     }
     return points;

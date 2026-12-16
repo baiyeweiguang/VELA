@@ -96,31 +96,31 @@ def bind(name, signature, args, attrs, at, defaults=None):
     keys = signature.split()
     if len(args) > len(keys):
         if not keys:
-            raise invalid(at, f"{name} 不支持位置参数，请使用具名属性")
+            raise invalid(at, f"{name} does not accept positional arguments. Use named attributes")
         raise invalid(
-            at, f"{name} 最多接受 {len(keys)} 个位置参数 ({signature})，实际收到 {len(args)} 个"
+            at, f"{name} accepts at most {len(keys)} positional arguments ({signature}), got {len(args)}"
         )
     for k, v in zip(keys, args):
         if k in attrs:
-            raise VelaError(at, f"属性 {k} 与位置参数冲突", "E_DUP_ATTR")
+            raise VelaError(at, f"Attribute {k} conflicts with a positional argument", "E_DUP_ATTR")
         attrs[k] = v
     if defaults is not None:
         return tuple(scalar(attrs.pop(k, v), at) for k, v in zip(keys, defaults))
     missing = [k for k in keys if k not in attrs]
     if missing:
-        raise invalid(at, f"{name} 缺少必填字段 {' '.join(missing)}")
+        raise invalid(at, f"{name} is missing required fields {' '.join(missing)}")
     return [attrs.pop(k) for k in keys]
 
 
 def reject(attrs, at):
     if attrs:
-        raise invalid(at, f"不支持的三维属性 {next(iter(attrs))}")
+        raise invalid(at, f"Unsupported 3D attribute {next(iter(attrs))}")
 
 
 def count(value, minimum, maximum, at):
     n = scalar(value, at)
     if not n.is_integer() or not minimum <= n <= maximum:
-        raise invalid(at, f"需要 {minimum} 到 {maximum} 的整数")
+        raise invalid(at, f"Expected an integer from {minimum} to {maximum}")
     return int(n)
 
 
@@ -166,11 +166,11 @@ def oval_axes(values, matrix, at):
     x, y, z, rx, *tail = vector(values, at, len(values))
     ry = tail[0] if tail else rx
     if min(rx, ry) <= 0:
-        raise invalid(at, "半径必须为正")
+        raise invalid(at, "Radius must be positive")
     c = apply(matrix, (x, y, z), at)
     a, b = mul(matrix[0], rx), mul(matrix[1], ry)
     if any(abs(o) + math.hypot(u, v) > 1e24 for o, u, v in zip(c, a, b)):
-        raise invalid(at, "变换结果超出三维坐标范围")
+        raise invalid(at, "Transformed coordinates exceed the 3D coordinate range")
     return c, a, b
 
 
@@ -184,11 +184,11 @@ def paint(shape, normal, light):
         or color.startswith("#")
         and len(color) in (5, 9)
     ):
-        raise invalid(shape.at, "遮挡面需要不透明填色")
+        raise invalid(shape.at, "Occluding faces require an opaque fill")
     if light is None:
         return color
     if not re.fullmatch(r"#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})", color):
-        raise invalid(shape.at, "方向光需要 #rgb 或 #rrggbb 填色")
+        raise invalid(shape.at, "Directional lighting requires a #rgb or #rrggbb fill")
     rgb = color[1:]
     if len(rgb) == 3:
         rgb = "".join(c * 2 for c in rgb)
@@ -224,7 +224,7 @@ class Scene:
             width = 300.0 if width is None else width
             height = 150.0 if height is None else height
         if min(width, height) <= 0:
-            raise invalid(at, "三维画布宽高必须为正")
+            raise invalid(at, "3D canvas width and height must be positive")
         focal = height / (2 * TAN_HALF_FOV)
         self.default_lens = Lens(focal, focal, x + width / 2, y + height / 2, False)
         self.lens = lens or self.default_lens
@@ -257,10 +257,10 @@ class Scene:
         groups = {}
         for key, value, pos in vm.fields(fields, env):
             if key is None:
-                raise invalid(pos, "!space3d 只接受具名属性和属性展开")
+                raise invalid(pos, "!space3d accepts only named attributes and attribute spreads")
             group = HEADER_FIELDS.get(key.value)
             if group is None:
-                raise key.error(f"!space3d 不支持属性 {key.value}", "E_3D")
+                raise key.error(f"!space3d does not support attribute {key.value}", "E_3D")
             _, attrs = groups.setdefault(group, (key.offset, {}))
             name = {"orbit": "angle", "light": "direction"}.get(key.value, key.value)
             if name == "keyTimes":
@@ -278,15 +278,15 @@ class Scene:
 
     def configure(self, vm, name, args, attrs, at):
         if self.started:
-            raise invalid(at, f"{name} 必须先于三维图元")
+            raise invalid(at, f"{name} must precede all 3D primitives")
         if name in self.seen:
-            raise invalid(at, f"同一 !space3d 重复声明 {name}")
+            raise invalid(at, f"Duplicate {name} declaration in the same !space3d block")
         self.seen.add(name)
         if name == "!light" and "lights" in attrs:
             require_renderer(self, at, "lights")
             value = attrs.pop("lights")
             if attrs or args:
-                raise invalid(at, "lights 不能与单个方向光或 ambient 同时指定")
+                raise invalid(at, "lights cannot be combined with a single directional light or ambient")
             if vm.is_callable(value):
                 call = self.bind_track(vm, value, at)
                 self.source_tracks = sample_track(
@@ -298,7 +298,7 @@ class Scene:
             return
         callbacks = [v for v in (*args, *attrs.values()) if vm.is_callable(v)]
         if callbacks and name == "!orbit":
-            raise invalid(at, "!orbit 接受固定角度，任意轨迹请使用 !camera 函数")
+            raise invalid(at, "!orbit expects a fixed angle. Use a !camera function for a custom trajectory")
         if not callbacks:
             self.set_values(name, args, attrs, at)
             if name == "!camera":
@@ -316,7 +316,7 @@ class Scene:
                     v = call(params) if call else vm.call(v, params, at)
                 if isinstance(v, list):
                     if len(v) not in (3, 6):
-                        raise invalid(at, "三维采样只接受三分量向量或六分量相机")
+                        raise invalid(at, "3D sampling accepts only three-component vectors or six-component camera values")
                     v = tuple(v)
                 return v
 
@@ -344,7 +344,7 @@ class Scene:
                 data = vector(attrs.pop(key), at)
                 for k, v in zip(keys, data):
                     if k in attrs:
-                        raise VelaError(at, f"属性 {key} 与 {k} 重复", "E_DUP_ATTR")
+                        raise VelaError(at, f"Attribute {key} duplicates {k}", "E_DUP_ATTR")
                     attrs[k] = v
 
         if name == "!camera":
@@ -358,7 +358,7 @@ class Scene:
             near = scalar(attrs.pop("near", DEFAULT_NEAR), at)
             far = scalar(attrs.pop("far", DEFAULT_FAR), at)
             if not 1e-15 <= near < far:
-                raise invalid(at, "需要 1e-15 ≤ near < far")
+                raise invalid(at, "Expected 1e-15 <= near < far")
             self.camera = Camera(eye, target, up, near, far, at)
             if self.native:
                 self.native.check_camera(at, eye, target, up)
@@ -367,19 +367,19 @@ class Scene:
         elif name == "!intrinsic":
             if args and args[0] in ("ortho", "perspective"):
                 if "mode" in attrs:
-                    raise VelaError(at, "属性 mode 与位置参数冲突", "E_DUP_ATTR")
+                    raise VelaError(at, "Attribute mode conflicts with a positional argument", "E_DUP_ATTR")
                 mode = args.pop(0)
             else:
                 mode = attrs.pop("mode", "perspective")
             if mode not in ("ortho", "perspective"):
-                raise invalid(at, "!intrinsic 模式需要 ortho 或 perspective")
+                raise invalid(at, "!intrinsic mode must be ortho or perspective")
             default = self.default_lens
             f = default.fx / DEFAULT_DISTANCE if mode == "ortho" else default.fx
             fx, fy, cx, cy = bind(
                 name, "fx fy cx cy", args, attrs, at, (f, f, default.cx, default.cy)
             )
             if min(fx, fy) <= 0:
-                raise invalid(at, "焦距或正交比例必须为正")
+                raise invalid(at, "Focal lengths or orthographic scale factors must be positive")
             self.lens = Lens(fx, fy, cx, cy, mode == "ortho")
         elif name == "!light":
             if len(args) == 1 and isinstance(args[0], (list, tuple)):
@@ -388,7 +388,7 @@ class Scene:
             axis = direction(bind(name, "x y z", args, attrs, at))
             ambient = scalar(attrs.pop("ambient", 0.25), at)
             if not 0 <= ambient <= 1:
-                raise invalid(at, "ambient 需要在 0 到 1 之间")
+                raise invalid(at, "ambient must be between 0 and 1")
             self.light = (axis, ambient)
         elif name == "!orbit":
             angle = (
@@ -405,11 +405,11 @@ def points(value, vm, at):
         vm.charge(at, len(value), len(value) * 32)
         value = re.split(r"[\s,]+", value.strip())
     if not isinstance(value, list) or not value:
-        raise invalid(at, "需要非空 XYZ 点列")
+        raise invalid(at, "Expected a nonempty sequence of XYZ points")
     vm.charge(at, len(value), len(value) * 112)
     if not isinstance(value[0], list):
         if len(value) % 3:
-            raise invalid(at, "XYZ 点列长度必须为 3 的倍数")
+            raise invalid(at, "XYZ coordinate count must be a multiple of 3")
         value = [value[i : i + 3] for i in range(0, len(value), 3)]
     return [vector(p, at) for p in value]
 
@@ -424,16 +424,16 @@ def geometry(kind, values, attrs, vm, at):
         vertices = points(values[0], vm, at)
         rows = values[1]
         if not isinstance(rows, list) or not rows:
-            raise invalid(at, "mesh faces 需要非空索引面数组")
+            raise invalid(at, "mesh faces must be a nonempty array of vertex index lists")
         faces = []
         edges = {}
         for row in rows:
             if not isinstance(row, list) or len(row) < 3:
-                raise invalid(at, "mesh 每个面至少需要三个顶点索引")
+                raise invalid(at, "Each mesh face needs at least three vertex indices")
             vm.charge(at, len(row), len(row) * 224)
             face = tuple(count(v, 0, len(vertices) - 1, at) for v in row)
             if len(set(face)) != len(face):
-                raise invalid(at, "mesh 面内不能重复顶点索引")
+                raise invalid(at, "A mesh face cannot repeat a vertex index")
             faces.append(face)
             for i, j in zip(face, face[1:] + face[:1]):
                 edges.setdefault((min(i, j), max(i, j)), (i, j))
@@ -442,16 +442,16 @@ def geometry(kind, values, attrs, vm, at):
             # keeping only the model's original edges for stroking.
             selected = attrs.pop("edges")
             if not isinstance(selected, list):
-                raise invalid(at, "mesh edges 需要索引对数组")
+                raise invalid(at, "mesh edges must be an array of index pairs")
             vm.charge(at, 2 * len(selected), 160 * len(selected))
             visible = {}
             for edge in selected:
                 if not isinstance(edge, list) or len(edge) != 2:
-                    raise invalid(at, "mesh edges 每条边需要两个顶点索引")
+                    raise invalid(at, "Each mesh edge needs two vertex indices")
                 i, j = (count(v, 0, len(vertices) - 1, at) for v in edge)
                 key = min(i, j), max(i, j)
                 if key not in edges:
-                    raise invalid(at, "mesh edges 必须是 faces 中的边")
+                    raise invalid(at, "Each mesh edge must belong to a face in faces")
                 visible.setdefault(key, (i, j))
             edges = visible
         return vertices, faces, list(edges.values())
@@ -459,23 +459,23 @@ def geometry(kind, values, attrs, vm, at):
         vertices = points(values[0], vm, at)
         if kind == "polyline":
             if len(vertices) < 2:
-                raise invalid(at, "折线至少需要两个顶点")
+                raise invalid(at, "A polyline needs at least two vertices")
             return vertices, [], [tuple(range(len(vertices)))]
         vertices = [v for i, v in enumerate(vertices) if not i or v != vertices[i - 1]]
         if vertices[-1] == vertices[0]:
             vertices.pop()
         if len(vertices) < 3:
-            raise invalid(at, "面至少需要三个顶点")
+            raise invalid(at, "A face needs at least three vertices")
     elif kind in ("rect", "plane"):
         x, y, z, w, h = vector(values, at, 5)
         if min(w, h) <= 0:
-            raise invalid(at, "矩形宽高必须为正")
+            raise invalid(at, "Rectangle width and height must be positive")
         vertices = [(x, y, z), (x + w, y, z), (x + w, y + h, z), (x, y + h, z)]
     else:
         x, y, z, rx, *tail = vector(values, at, len(values))
         ry = tail[0] if tail else rx
         if min(rx, ry) <= 0:
-            raise invalid(at, "半径必须为正")
+            raise invalid(at, "Radius must be positive")
         n = count(attrs.pop("segments"), 3, 4096, at)
         vm.charge(at, n, n * 128)
         vertices = []
@@ -515,11 +515,11 @@ class SpaceContext:
         at = stmt.at
         if self.text is not None:
             if stmt.kind != "literal" or stmt.args[0] != "text":
-                raise invalid(at, "三维 text 内只允许 !text 与计算语句")
+                raise invalid(at, "3D text accepts only !text and computation statements")
             self.text.append(vm.svg_value(vm.eval(stmt.args[2], env), at).value)
             return
         if stmt.kind not in ("element", "setting"):
-            raise invalid(at, "!space3d 内只允许三维图元，不能嵌套空间或直接输出文本")
+            raise invalid(at, "!space3d accepts only 3D primitives. Nested spaces and direct text output are unsupported")
         tag, fields, *rest = stmt.args
         kind = tag.value
         args, attrs = [], {}
@@ -540,11 +540,11 @@ class SpaceContext:
                 attrs[key.value] = value
         if stmt.kind == "setting":
             if self.group:
-                raise invalid(at, f"{kind} 不能放在三维 g 内")
+                raise invalid(at, f"{kind} cannot appear inside a 3D g")
             self.scene.configure(vm, kind, args, attrs, at)
             return
         if kind not in SIGNATURES:
-            raise invalid(at, f"不支持的三维图元 {kind}")
+            raise invalid(at, f"Unsupported 3D primitive {kind}")
         self.scene.started = True
         vm.charge(at, size=384)
         values = bind(kind, SIGNATURES[kind], args, attrs, at)
@@ -560,7 +560,7 @@ class SpaceContext:
         if kind == "g":
             reject(attrs, at)
             if children is None or "id" in style:
-                raise invalid(at, "三维 g 需要子块，id 请放在具体图元上")
+                raise invalid(at, "A 3D g requires a child block. Place id on an individual primitive")
             # Use one identity for all parts of the outermost moving group.
             group = self.motion_group or (object() if motion else None)
             scope = SpaceContext(
@@ -571,12 +571,12 @@ class SpaceContext:
             return
         textured = kind == "mesh" and ("uv" in attrs or children is not None)
         if children is not None and kind not in ("text", "plane", "mesh"):
-            raise invalid(at, f"三维 {kind} 不支持子节点")
+            raise invalid(at, f"3D {kind} does not accept children")
         mode = attrs.pop("mode", "solid") if kind == "mesh" else "solid"
         if mode not in ("solid", "wireframe", "hidden"):
-            raise invalid(at, "mesh mode 需要 solid、hidden 或 wireframe")
+            raise invalid(at, "mesh mode must be solid, hidden or wireframe")
         if textured and (mode != "solid" or "uv" not in attrs or children is None):
-            raise invalid(at, "mesh 贴图需要 mode=solid、uv 和二维 SVG 子块")
+            raise invalid(at, "A mesh texture requires mode=solid, uv and a 2D SVG child block")
         shape = Shape(
             at, tuple(vm.stack), kind, style, [], motion=motion, motion_group=self.motion_group,
             scopes=self.scopes,
@@ -624,7 +624,7 @@ class SpaceContext:
         if kind == "point":
             radius = scalar(attrs.pop("r", 2.0), at)
             if radius <= 0:
-                raise invalid(at, "point 的 r 必须为正")
+                raise invalid(at, "The r attribute of point must be positive")
             style["r"] = vm.svg_value(radius, at).value
         if kind == "text":
             parts = []
@@ -634,10 +634,10 @@ class SpaceContext:
             shape.label = vm.join(parts, "", at)
         if "clipId" in attrs:
             if not faces or mode != "solid" or style.get("fill") == "none":
-                raise invalid(at, "clipId 需要有填充的三维图元")
+                raise invalid(at, "clipId requires a filled 3D primitive")
             name = vm.svg_value(attrs.pop("clipId"), at).value
             if not name or name.startswith("#") or any(c.isspace() for c in name):
-                raise invalid(at, "clipId 需要不带 # 前缀和空白的非空 ID")
+                raise invalid(at, "clipId must be a nonempty ID without whitespace or a leading #")
             shape.clip_id = name
         reject(attrs, at)
         if mode != "solid":
@@ -648,7 +648,7 @@ class SpaceContext:
             shape.paths = paths
         if faces and mode != "wireframe" and (kind == "mesh" or style.get("fill") != "none"):
             if "opacity" in style and scalar(style["opacity"], at) != 1:
-                raise invalid(at, "三维遮挡面要求不透明")
+                raise invalid(at, "3D occluding faces must be opaque")
             if native:
                 shape.faces = native.painted_faces(vm, at, self.scene, shape, faces)
             else:

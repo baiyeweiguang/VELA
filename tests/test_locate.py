@@ -104,7 +104,9 @@ svg {
     def test_invalid_or_ambiguous_targets(self):
         self.compile("!vela 0.5; svg { g id=a; circle id=a; }")
         self.assertEqual(self.lookup("--path", "1")["name"], "circle")
-        for args in (("--id", "a"), ("--id", "missing"), ("--path", "0", "0"),
+        self.assertIn("is ambiguous", self.lookup("--id", "a", error=True))
+        self.assertIn("No element found", self.lookup("--id", "missing", error=True))
+        for args in (("--path", "0", "0"),
                      ("--path", "-1"), ("--index", "3"), ("--index", "-1")):
             with self.subTest(args=args):
                 self.lookup(*args, error=True)

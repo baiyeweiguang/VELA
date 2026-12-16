@@ -30,12 +30,12 @@ struct Geometry {
     py::object edges, uv, groups;
 
     Geometry(const Context &ctx, py::handle value) {
-        if (!PyDict_Check(value.ptr())) ctx.error("需要含 vertices 和 faces 的几何对象");
+        if (!PyDict_Check(value.ptr())) ctx.error("Expected a geometry object with vertices and faces");
         const auto g = py::reinterpret_borrow<py::dict>(value);
         auto field = [&](const char *key, bool required) -> py::object {
             if (!required && !g.contains(key)) return py::none();
             if (!g.contains(key) || !PyList_Check(g[key].ptr()) || (required && !py::len(g[key])))
-                ctx.error(std::string(key) + (required ? " 需要非空数组" : " 需要数组"));
+                ctx.error(std::string(key) + (required ? " must be a nonempty array" : " must be an array"));
             return g[key];
         };
         vertices = field("vertices", true);
@@ -44,30 +44,30 @@ struct Geometry {
         uv = field("uv", false);
         groups = field("groups", false);
         if (!uv.is_none() && py::len(uv) != vertices.size())
-            ctx.error("uv 数量必须与顶点数量一致");
+            ctx.error("uv count must match the vertex count");
         if (!groups.is_none() && py::len(groups) != faces.size())
-            ctx.error("groups 数量必须与面数量一致");
+            ctx.error("groups count must match the face count");
     }
 };
 
 size_t index(const Context &ctx, py::handle value, size_t count, const char *name) {
     const double x = ctx.number(value);
     if (x < 0 || x >= static_cast<double>(count) || std::trunc(x) != x)
-        ctx.error(std::string(name) + " 需要范围内的非负整数索引");
+        ctx.error(std::string(name) + " must be a nonnegative integer index within range");
     return static_cast<size_t>(x);
 }
 
 void read_face(const Context &ctx, const Geometry &g, size_t i, Strip &face) {
     py::object row = g.faces[i];
     if (!PyList_Check(row.ptr()) || py::len(row) < 3)
-        ctx.error("每个面至少需要三个顶点索引");
+        ctx.error("Each face needs at least three vertex indices");
     const Count n = py::len(row);
     ctx.charge(5 * n, 128 * n);
     face.clear();
     std::set<size_t> seen;
     for (auto value : py::reinterpret_borrow<py::list>(row)) {
         const size_t id = index(ctx, value, g.vertices.size(), "faces");
-        if (!seen.insert(id).second) ctx.error("面内不能重复顶点索引");
+        if (!seen.insert(id).second) ctx.error("A face cannot repeat a vertex index");
         face.push_back(id);
     }
 }
@@ -75,7 +75,7 @@ void read_face(const Context &ctx, const Geometry &g, size_t i, Strip &face) {
 Vec apply_matrix(const Context &ctx, const Matrix &m, const Vec &p) {
     const Vec result = add(add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2])), m[3]);
     for (double x : result)
-        if (!(std::abs(x) <= 1e24)) ctx.error("变换结果超出三维坐标范围", "E_3D");
+        if (!(std::abs(x) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
     return result;
 }
 
@@ -99,7 +99,7 @@ struct Output {
             vertices.append(xyz(matrix ? apply_matrix(ctx, *matrix, p) : p));
             if (with_uv) {
                 const auto [u, v] = ctx.point2(g.uv[py::int_(i)]);
-                if (u < 0 || u > 1 || v < 0 || v > 1) ctx.error("uv 坐标必须在 [0,1] 内");
+                if (u < 0 || u > 1 || v < 0 || v > 1) ctx.error("uv coordinates must be in [0,1]");
                 py::list pair(2);
                 pair[0] = u;
                 pair[1] = v;
@@ -134,7 +134,7 @@ struct Output {
             if (with_groups) {
                 double id = g.groups.is_none() ? 0 : ctx.number(g.groups[py::int_(i)]);
                 if (id < 0 || id > 9007199254740991.0 || std::trunc(id) != id)
-                    ctx.error("groups 需要非负安全整数索引");
+                    ctx.error("groups indices must be nonnegative safe integers");
                 if (join) {
                     auto [entry, fresh] = labels.try_emplace(id, next_group);
                     if (fresh) ++next_group;
@@ -146,11 +146,11 @@ struct Output {
         if (!g.edges.is_none()) {
             for (auto row : g.edges) {
                 if (!PyList_Check(row.ptr()) || py::len(row) != 2)
-                    ctx.error("edges 每条边需要两个顶点索引");
+                    ctx.error("Each edge needs two vertex indices");
                 auto pair = py::reinterpret_borrow<py::list>(row);
                 const auto a = index(ctx, pair[0], nv, "edges");
                 const auto b = index(ctx, pair[1], nv, "edges");
-                if (!topology.contains(std::minmax(a, b))) ctx.error("edges 必须是 faces 中的边");
+                if (!topology.contains(std::minmax(a, b))) ctx.error("Each edge must belong to a face in faces");
                 add_edge(a, b);
             }
         }
@@ -175,7 +175,7 @@ py::dict copy(const Context &ctx, py::handle input, const Matrix *matrix) {
 }
 
 py::dict join(const Context &ctx, py::handle pieces) {
-    if (!PyList_Check(pieces.ptr()) || !py::len(pieces)) ctx.error("join 需要非空几何对象数组");
+    if (!PyList_Check(pieces.ptr()) || !py::len(pieces)) ctx.error("join expects a nonempty array of geometry objects");
     const Count count = py::len(pieces);
     ctx.charge(count, 128 * count);
     std::vector<Geometry> parts;
@@ -183,7 +183,7 @@ py::dict join(const Context &ctx, py::handle pieces) {
     bool edges = false;
     for (auto value : py::reinterpret_borrow<py::list>(pieces)) {
         const auto &g = parts.emplace_back(ctx, value);
-        if (g.uv.is_none() != parts.front().uv.is_none()) ctx.error("join 的几何体必须同时提供或省略 uv");
+        if (g.uv.is_none() != parts.front().uv.is_none()) ctx.error("All geometries passed to join must either include uv or omit it");
         edges = edges || !g.edges.is_none();
     }
     Output out{edges, !parts.front().uv.is_none(), true};
@@ -290,7 +290,7 @@ py::object operations(const Context &ctx, std::string_view name, py::list args) 
             py::isinstance(value, py::module_::import("vela.matrix").attr("Matrix")))
             value = value.attr("values");
         if (!PyList_Check(value.ptr()) && !PyTuple_Check(value.ptr()))
-            ctx.error("transform 需要三维仿射矩阵或 16 个数值的数组");
+            ctx.error("transform expects a 3D affine matrix or an array of 16 numbers");
         ctx.charge(16, 320);
         Context local = ctx;
         const Matrix m = transform_value(local, value).cast<Matrix>();
@@ -303,7 +303,7 @@ py::object operations(const Context &ctx, std::string_view name, py::list args) 
         return xyz(Face{}.normal(ctx, g, i));
     }
     if (name == "raycast") return raycast(ctx, g, args);
-    ctx.error("未知三维几何操作");
+    ctx.error("Unknown 3D geometry operation");
 }
 
 }  // namespace vela3d::extend

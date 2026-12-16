@@ -101,11 +101,11 @@ class QueryTests(unittest.TestCase):
 
     def test_error_precedence_and_budget(self):
         for expr, code, message in [
-            ('project({mode:"bad",eye:[0,0,0]},[1,2,3])', "E_3D", "方向向量退化"),
-            ('project({up:[0,0,0],near:-1},[1,2,3])', "E_3D", "方向向量退化"),
-            ('project({viewBox:"bad",fx:false},[0,0,0])', "E_TYPE", "三维参数需要"),
-            ('project({viewBox:[0,1,2]},[0,0,0])', "E_TYPE", "需要 4 个坐标分量"),
-            ('dot([1],[0,0,true])', "E_TYPE", "需要 3 个坐标分量"),
+            ('project({mode:"bad",eye:[0,0,0]},[1,2,3])', "E_3D", "Degenerate direction vector"),
+            ('project({up:[0,0,0],near:-1},[1,2,3])', "E_3D", "Degenerate direction vector"),
+            ('project({viewBox:"bad",fx:false},[0,0,0])', "E_TYPE", "3D parameters must be finite"),
+            ('project({viewBox:[0,1,2]},[0,0,0])', "E_TYPE", "4 coordinate components"),
+            ('dot([1],[0,0,true])', "E_TYPE", "3 coordinate components"),
         ]:
             source = HEADER + "svg { const p=" + expr + "; }"
             with self.subTest(expr=expr), self.assertRaises(VelaError) as caught:

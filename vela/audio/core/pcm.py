@@ -17,15 +17,15 @@ class AudioOptions:
 
     def __post_init__(self):
         if type(self.sample_rate) is not int or self.sample_rate not in (44_100, 48_000):
-            raise ValueError("sample_rate 需要 44100 或 48000")
+            raise ValueError("sample_rate must be 44100 or 48000")
         if type(self.channels) is not int or self.channels != 2:
-            raise ValueError("channels 需要 2")
+            raise ValueError("channels must be 2")
         if self.clip not in ("error", "hard"):
-            raise ValueError("clip 需要 error 或 hard")
+            raise ValueError("clip must be error or hard")
         if not isinstance(self.tracks, (tuple, list)) or any(
             type(t) is not int or not 0 <= t < TRACK_COUNT for t in self.tracks
         ):
-            raise ValueError(f"tracks 需要 0 到 {TRACK_COUNT - 1} 的整数序列")
+            raise ValueError(f"tracks must be a sequence of integers from 0 to {TRACK_COUNT - 1}")
         object.__setattr__(self, "tracks", tuple(sorted(set(self.tracks))))
 
 
@@ -41,9 +41,9 @@ class AudioBuffer:
     def __post_init__(self):
         AudioOptions(self.sample_rate, self.channels)
         if type(self.frames) is not int or self.frames < 0:
-            raise ValueError("frames 需要非负整数")
+            raise ValueError("frames must be a nonnegative integer")
         if not isinstance(self.pcm, bytes) or len(self.pcm) != self.frames * self.channels * 4:
-            raise ValueError("PCM 需要与帧数和声道数匹配的 float32 字节串")
+            raise ValueError("PCM must contain float32 bytes matching the frame and channel counts")
 
 
 @dataclass(frozen=True)

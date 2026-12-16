@@ -39,7 +39,7 @@ def read_xml(source: str | bytes) -> Document:
             check_name(k)
         node, scope = element(name, [], named, stack[-1][1])
         if len(stack) == 1 and (node.namespace, node.local) != (SVG, "svg"):
-            raise VelaError(at, "输入需要 SVG 命名空间的 svg 根", "E_XML")
+            raise VelaError(at, "Expected an svg root in the SVG namespace", "E_XML")
         stack[-1][0].append(node)
         stack.append((node.children, scope))
 
@@ -57,7 +57,7 @@ def read_xml(source: str | bytes) -> Document:
 
     def outer(value):
         if value.strip(" \t\r\n"):
-            raise VelaError(offset(), "无法无损保留 XML 内容", "E_XML")
+            raise VelaError(offset(), "Cannot preserve XML content losslessly", "E_XML")
         literal("text", value.replace("\r\n", "\n").replace("\r", "\n"))
 
     def begin_cdata():
@@ -70,7 +70,7 @@ def read_xml(source: str | bytes) -> Document:
         cdata = None
 
     def doctype(*_):
-        raise VelaError(offset(), "结构化导入不解析 DTD，请显式使用 !raw-svg", "E_UNSUPPORTED")
+        raise VelaError(offset(), "Structured import does not parse DTDs. Use !raw-svg explicitly", "E_UNSUPPORTED")
 
     parser.StartElementHandler = start
     parser.EndElementHandler = lambda tag: stack.pop()
@@ -191,9 +191,9 @@ class Plan:
 
 def import_svg(source: str | bytes, *, compact=False, fidelity="exact"):
     if fidelity != "exact":
-        raise VelaError(0, "仅支持 exact", "E_UNSUPPORTED")
+        raise VelaError(0, "Only exact fidelity is supported", "E_UNSUPPORTED")
     doc = read_xml(source)
     text = format_source(Plan().source(doc), compact)
     if signature(doc) != signature(read_xml(compile_svg(text))):
-        raise VelaError(0, "导入后往返结构不一致", "E_XML")
+        raise VelaError(0, "The imported document has a different structure after round-trip compilation", "E_XML")
     return text

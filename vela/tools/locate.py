@@ -13,10 +13,10 @@ from ..common.sources import Source
 
 def _checked(file, digest):
     if not file.is_file():
-        raise ValueError(f"找不到文件 {file}")
+        raise ValueError(f"File not found: {file}")
     data = file.read_bytes()
     if hashlib.sha256(data).hexdigest() != digest:
-        raise ValueError(f"{file} 与编译清单的 SHA-256 不一致，请使用同一次编译的文件")
+        raise ValueError(f"SHA-256 mismatch for {file}. Use files from the same build")
     return data
 
 
@@ -27,7 +27,7 @@ def _element(svg, origins, element_id, index, path):
     if element_id is None and index is None:
         index = 0
     if (index is not None and index < 0) or any(n < 0 for n in path):
-        raise ValueError("元素编号和子元素下标不能为负数")
+        raise ValueError("Element and child indices must be nonnegative")
     trail = []
     target = result = None
 
@@ -35,13 +35,13 @@ def _element(svg, origins, element_id, index, path):
         nonlocal target, result
         i, origin = next(elements, (None, None))
         if origin is None or origin["name"] != name:
-            raise ValueError("SVG 元素顺序与清单 origins 不一致")
+            raise ValueError("SVG element order differs from the manifest origins")
         if trail:
             trail[-1] += 1
         ids = attrs.get("id"), attrs.get("xml:id")
         if i == index or (element_id is not None and element_id in ids):
             if target is not None:
-                raise ValueError(f"ID {element_id!r} 不唯一，请使用 --index 或从根指定 --path")
+                raise ValueError(f"ID {element_id!r} is ambiguous. Use --index or specify --path from the root")
             target = trail + list(path)
         if trail == target:
             node = {"index": i, "name": name}
@@ -52,7 +52,7 @@ def _element(svg, origins, element_id, index, path):
         trail.append(-1)
 
     def doctype(*_):
-        raise ValueError("locate 不解析 DTD")
+        raise ValueError("locate does not parse DTDs")
 
     parser = expat.ParserCreate()
     parser.StartDoctypeDeclHandler = doctype
@@ -60,18 +60,18 @@ def _element(svg, origins, element_id, index, path):
     parser.EndElementHandler = lambda name: trail.pop()
     parser.Parse(svg, True)
     if next(elements, None) is not None:
-        raise ValueError("清单 origins 包含多余的元素")
+        raise ValueError("The manifest contains more element origins than the SVG")
     if target is None:
-        raise ValueError(f"找不到 ID {element_id!r}" if element_id is not None else f"元素编号 {index} 越界")
+        raise ValueError(f"No element found with ID {element_id!r}" if element_id is not None else f"Element index {index} is out of range")
     if result is None:
-        raise ValueError("子元素路径越界，--path 只计算元素节点")
+        raise ValueError("Child index out of range. --path counts only element nodes")
     return result
 
 
 def _trace(meta, origin):
     entry = meta["source"]
     if entry == "<stdin>":
-        raise ValueError("locate 需要从源码文件编译的清单")
+        raise ValueError("locate requires a manifest compiled from a source file")
     data = _checked(Path(entry), meta["source_sha256"])
     files = {entry: Source(entry, data.decode("utf-8"))}
     if "sources" in meta:
@@ -82,19 +82,19 @@ def _trace(meta, origin):
         if (not relative.parts or relative.is_absolute() or ".." in relative.parts
                 or absolute.parts[-len(relative.parts):] != relative.parts
                 or records[0]["sha256"] != meta["source_sha256"]):
-            raise ValueError("清单中的入口文件与模块路径不一致")
+            raise ValueError("The manifest entry file does not match its module path")
         root = absolute.parents[len(relative.parts) - 1]
         for record in records[1:]:
             file = (root / record["path"]).resolve()
             if root not in file.parents or file.suffix != ".vela":
-                raise ValueError("清单中的模块路径无效")
+                raise ValueError("Invalid module path in the manifest")
             data = _checked(file, record["sha256"])
             files[str(file)] = Source(str(file), data.decode("utf-8"))
 
     def position(file, offset):
         src = files[file]
         if type(offset) is not int or not 0 <= offset <= len(src.text):
-            raise ValueError("清单中的源码偏移越界")
+            raise ValueError("Source offset in the manifest is out of range")
         return src.position(offset)
 
     # Multi-file origins have named frames. Single-file origins use [name, offset].
@@ -115,14 +115,14 @@ def locate(svg: Path, manifest: Path | None = None, *, element_id=None, index=No
     manifest = manifest or svg.with_suffix(".json")
     try:
         if not manifest.is_file():
-            raise ValueError(f"找不到编译清单 {manifest}，请用 --manifest 指定")
+            raise ValueError(f"Compiler manifest {manifest} not found. Specify it with --manifest")
         meta = json.loads(manifest.read_bytes())
         if meta["opaque"]:
-            raise ValueError("整文 !raw-svg 没有元素级源码映射")
+            raise ValueError("Whole-document !raw-svg has no element-level source map")
         data = _checked(svg, meta["output_sha256"])
         node, origin = _element(data, meta["origins"], element_id, index, path)
         return {**node, **_trace(meta, origin)}
     except (KeyError, TypeError, IndexError, AttributeError) as exc:
-        raise VelaError(0, f"无效的编译清单 {manifest} ({exc})", "E_LOCATE") from None
+        raise VelaError(0, f"Invalid compiler manifest {manifest} ({exc})", "E_LOCATE") from None
     except (OSError, ValueError, expat.ExpatError) as exc:
         raise VelaError(0, str(exc), "E_LOCATE") from None

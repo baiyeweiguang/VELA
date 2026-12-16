@@ -23,7 +23,7 @@ def _finite(value):
         else:
             if math.isfinite(value):
                 return value
-    raise MatrixError("矩阵运算需要有限数值")
+    raise MatrixError("Matrix operations require finite numbers")
 
 
 def _rotation(degrees):
@@ -41,7 +41,7 @@ class Matrix:
 
     def __post_init__(self):
         if len(self.values) not in (9, 16):
-            raise MatrixError("矩阵应为 3×3 或 4×4")
+            raise MatrixError("Expected a 3x3 or 4x4 matrix")
         object.__setattr__(self, "values", tuple(map(_finite, self.values)))
 
     @classmethod
@@ -51,7 +51,7 @@ class Matrix:
             return cls((a, b, 0, c, d, 0, e, f, 1))
         if len(values) == 16:
             return cls(tuple(values))
-        raise MatrixError("matrix 需要含 6 或 16 个数值的数组")
+        raise MatrixError("matrix expects an array of 6 or 16 numbers")
 
     @property
     def order(self):
@@ -59,7 +59,7 @@ class Matrix:
 
     def affine2d(self):
         if self.order != 3 or self.values[2::3] != (0, 0, 1):
-            raise MatrixError("二维变换需要二维仿射矩阵")
+            raise MatrixError("A 2D transform requires a 2D affine matrix")
         a, b, _, c, d, _, e, f, _ = self.values
         return a, b, c, d, e, f
 
@@ -81,18 +81,18 @@ class Matrix:
         n = self.order
         if isinstance(other, Matrix):
             if other.order != n:
-                raise MatrixError("矩阵相乘需要相同维度")
+                raise MatrixError("Matrix dimensions must match for multiplication")
             return Matrix(
                 tuple(x for i in range(0, n * n, n) for x in self._column(other.values[i : i + n]))
             )
         if not isinstance(other, list) or len(other) not in (n - 1, n):
-            raise MatrixError(f"矩阵右侧需要同维矩阵或长度为 {n - 1} 或 {n} 的向量")
+            raise MatrixError(f"Expected a matrix of the same size or a vector of length {n - 1} or {n} on the right")
         coords = tuple(map(_finite, other))
         if len(coords) == n:
             return list(self._column(coords))
         *point, w = self._column((*coords, 1.0))
         if not w:
-            raise MatrixError("变换后的点位于无穷远处，请显式传入齐次分量 w")
+            raise MatrixError("The transformed point lies at infinity. Specify the homogeneous component w explicitly")
         return [_finite(v / w) for v in point]
 
     def transpose(self):
@@ -114,7 +114,7 @@ class Matrix:
         for i in range(n):
             k = next((k for k in range(i, n) if rows[k][i]), None)
             if k is None:
-                raise MatrixError("矩阵不可逆")
+                raise MatrixError("Matrix is not invertible")
             rows[i], rows[k] = rows[k], rows[i]
             pivot = rows[i][i]
             for j, row in enumerate(rows):
@@ -124,13 +124,13 @@ class Matrix:
         try:
             return Matrix(tuple(rows[r][n + c] / previous for c in range(n) for r in range(n)))
         except OverflowError:
-            raise MatrixError("逆矩阵超出有限数值范围") from None
+            raise MatrixError("Inverse matrix exceeds the finite numeric range") from None
 
 
 def svg_transform_list(text):
     """Yield validated commands with their original angles and rotation centers."""
     if not isinstance(text, str):
-        raise MatrixError("transform 需要字符串")
+        raise MatrixError("transform expects a string")
     try:
         yield from transform_commands(text, Attribute("transform", text, 0))
     except VelaError as exc:
@@ -153,7 +153,7 @@ def _components(name, args):
         return (1, 0, s / c, 1, 0, 0)
     if name == "skewY":
         return (1, s / c, 0, 1, 0, 0)
-    raise MatrixError(f"不支持的变换 {name}")
+    raise MatrixError(f"Unsupported transform {name}")
 
 
 def compose_transforms(transforms):
@@ -176,4 +176,4 @@ def matrix2d(value):
     if isinstance(value, Matrix):
         value.affine2d()
         return value
-    raise MatrixError("二维变换需要 SVG 变换字符串、六元数组或二维仿射矩阵")
+    raise MatrixError("A 2D transform requires an SVG transform string, a six-element array or a 2D affine matrix")

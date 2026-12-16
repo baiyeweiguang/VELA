@@ -119,7 +119,7 @@ struct Flow {
         const auto at = args[0].attr("at").cast<Py_ssize_t>();
         auto value = m.eval(args[0], env);
         if (!PyFloat_Check(value.ptr()) || !value.attr("is_integer")().cast<bool>())
-            m.fail(at, "!seed 需要有限整数", "E_TYPE");
+            m.fail(at, "!seed requires a finite integer", "E_TYPE");
         py::object seed;
         try {
             seed = m.validate_seed(py::int_(value));
@@ -220,7 +220,7 @@ struct Flow {
                 resume(m.vm.attr("emit")(stmt.node, env, sink));
                 return;
             case Op::unknown:
-                m.fail(stmt.at, "无法执行语句", "E_UNSUPPORTED");
+                m.fail(stmt.at, "Cannot execute statement", "E_UNSUPPORTED");
         }
         computed(stmt, sink);
     }
@@ -241,7 +241,7 @@ struct Flow {
                 loop.writable = init.kind.cast<std::string>() == "let";
                 cells(loop);
             } else if (init.op != Op::expression) {
-                m.fail(init.at, "无效的循环初始化", "E_UNSUPPORTED");
+                m.fail(init.at, "Invalid loop initializer", "E_UNSUPPORTED");
             }
             if (loop.kind != "of") step(init, loop.env, sink);
         }

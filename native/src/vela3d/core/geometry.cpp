@@ -55,7 +55,7 @@ constexpr Vec X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
 Vec unit_direction(const Vec& v, SourceId at) {
     const double length = norm(v[0], v[1], v[2]);
     if (length < 1e-30 || !std::isfinite(length)) {
-        throw Failure(ErrorCode::geometry, at, "方向向量退化，请检查视线、up、光向量或面顶点");
+        throw Failure(ErrorCode::geometry, at, "Degenerate direction vector. Check the view direction, up vector, light direction or face vertices");
     }
     return mul(v, 1.0 / length);
 }
@@ -117,7 +117,7 @@ std::array<Vec, 3> camera_axes(const Camera& cam) {
     const Vec forward = unit_direction(sub(cam.target, cam.eye), cam.at);
     const Vec side = cross(forward, cam.up);
     if (norm(side[0], side[1], side[2]) < 1e-12) {
-        throw Failure(ErrorCode::geometry, cam.at, "相机 up 不能与视线平行");
+        throw Failure(ErrorCode::geometry, cam.at, "Camera up vector cannot be parallel to the view direction");
     }
     const Vec right = unit_direction(side, cam.at);
     return {right, cross(right, forward), forward};
@@ -152,7 +152,7 @@ Vec View::local(const Vec& p) const {
 Vec View::project(const Vec& p) const {
     const auto [x, y, z] = p;
     if (z <= 0.0) {
-        throw Failure(ErrorCode::geometry, camera.at, "近裁剪面的数值精度不足，请调整坐标尺度");
+        throw Failure(ErrorCode::geometry, camera.at, "Insufficient precision at the near clipping plane. Rescale the coordinates");
     }
     const double k = lens.ortho ? 1.0 : 1.0 / z;
     return {lens.cx + lens.fx * x * k, lens.cy - lens.fy * y * k, lens.ortho ? -z : k};

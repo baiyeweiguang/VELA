@@ -26,7 +26,7 @@ inline Vec first_axis(const Context &ctx, const Vec &t) {
 
 inline Vec transport_axis(const Context &ctx, Vec x, const Vec &a, const Vec &b) {
     const double denom = 1 + dot(a, b);
-    if (denom < 1e-12) ctx.error("sweep 相邻路径方向不能相反");
+    if (denom < 1e-12) ctx.error("Adjacent sweep path segments cannot point in opposite directions");
     x = sub(x, mul(add(a, b), dot(x, b) / denom));
     return ctx.unit(cross(b, cross(x, b)));
 }

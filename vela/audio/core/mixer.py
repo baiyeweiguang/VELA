@@ -15,7 +15,7 @@ def _clip_error(events, position, peak, rate):
         and e.pcm[(frame - e.start) * e.channels + channel % e.channels] != 0
     ]
     event = active[-1]
-    exc = VelaError(event.at, "混音峰值超出 [-1,1]，请降低振幅或选择 clip=hard", "E_AUDIO_CLIP")
+    exc = VelaError(event.at, "Mix exceeds [-1,1]. Reduce the amplitude or select clip=hard", "E_AUDIO_CLIP")
     exc.stack = event.calls
     exc.origin = ("!sound", event.at)
     sample = frame - event.start

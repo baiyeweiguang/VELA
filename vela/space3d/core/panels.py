@@ -34,16 +34,16 @@ def uv_points(vm, data, count, box, at):
     vm.charge(at, count * 2, count * 160)
     if isinstance(data, list) and data and not isinstance(data[0], list):
         if len(data) != count * 2:
-            raise invalid(at, "mesh uv 必须为每个顶点提供一对坐标")
+            raise invalid(at, "mesh uv requires one coordinate pair per vertex")
         data = [data[i : i + 2] for i in range(0, len(data), 2)]
     if not isinstance(data, list) or len(data) != count:
-        raise invalid(at, "mesh uv 必须为每个顶点提供一对坐标")
+        raise invalid(at, "mesh uv requires one coordinate pair per vertex")
     x, y, w, h = box
     result = []
     for i, pair in enumerate(data):
         u, v = vector(pair, at, 2)
         if not (0 <= u <= 1 and 0 <= v <= 1):
-            raise invalid(at, f"mesh uv[{i}] 的坐标必须在 [0,1] 内")
+            raise invalid(at, f"mesh uv[{i}] coordinates must be in [0,1]")
         result.append((x + w * u, y + h * v))
     return tuple(result)
 
@@ -59,23 +59,23 @@ def triangles(vm, faces, uv, at):
             tri = (face[0], face[i], face[i + 1])
             (x, y), (a, b), (c, d) = (uv[j] for j in tri)
             if (a - x) * (d - y) == (b - y) * (c - x):
-                raise invalid(at, f"mesh uv 三角形 {tri} 退化，请检查坐标与 viewBox")
+                raise invalid(at, f"mesh uv triangle {tri} is degenerate. Check the coordinates and viewBox")
             yield tri
 
 
 def collect(vm, sink, env, body, values, style, attrs, at, vertex_count=None):
     if body is None:
-        raise invalid(at, "plane 需要二维 SVG 子块")
+        raise invalid(at, "plane requires a 2D SVG child block")
     kind = "plane" if vertex_count is None else "mesh"
     width, height = vector(values[3:], at, 2) if kind == "plane" else (1.0, 1.0)
     box = vector(attrs.pop("viewBox", (0.0, 0.0, width, height)), at, 4)
     tol = scalar(attrs.pop("tolerance", 0.75), at)
     if min(width, height, box[2], box[3], tol) <= 0:
-        raise invalid(at, f"{kind} 的宽、高、viewBox 尺寸和 tolerance 必须为正")
+        raise invalid(at, f"{kind} width, height, viewBox dimensions and tolerance must be positive")
     if box[0] + box[2] == box[0] or box[1] + box[3] == box[1]:
-        raise invalid(at, f"{kind} 的 viewBox 超出浮点精度")
+        raise invalid(at, f"{kind} viewBox exceeds floating-point precision")
     if style.setdefault("fill", "#fff") == "none":
-        raise invalid(at, f"{kind} 贴图需要不透明底色")
+        raise invalid(at, f"A {kind} texture requires an opaque background")
     uv = uv_points(vm, attrs.pop("uv"), vertex_count, box, at) if kind == "mesh" else None
     actual = {**sink.actual, "": SVG}
     lexical = {"": SVG, **sink.lexical}
@@ -129,7 +129,7 @@ def affine(triangle, at):
     d = ((y2 - y) * du - (y1 - y) * eu) / det
     coeff = (a, b, c, d, x - a * u - c * v, y - b * u - d * v)
     if not all(math.isfinite(q) for q in coeff):
-        raise invalid(at, "贴图投影矩阵超出范围")
+        raise invalid(at, "Texture projection matrix is out of range")
     return matrix_text(coeff)
 
 
@@ -147,7 +147,7 @@ def tiles(vm, shape, view, pairs):
         ]
         matrix = affine(triangle, at)
         if not matrix:
-            raise invalid(at, "贴图的 viewBox 超出浮点精度")
+            raise invalid(at, "Texture viewBox exceeds floating-point precision")
         yield matrix, None
         return
 
@@ -174,7 +174,7 @@ def tiles(vm, shape, view, pairs):
         a, b, c = tri[i:] + tri[:i]
         mid = vertex(lerp(a[0], b[0], 0.5), tuple((x + y) * 0.5 for x, y in zip(a[1], b[1])))
         if mid[1] in (a[1], b[1]):
-            raise invalid(at, "贴图细分超过浮点精度，请增大 tolerance")
+            raise invalid(at, "Texture subdivision exceeds floating-point precision. Increase tolerance")
         work.extend(((mid, b, c), (a, mid, c)))
 
 

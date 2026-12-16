@@ -62,7 +62,7 @@ class StructureTests(unittest.TestCase):
                     elem = xml(f"svg {{ {tag} {fields}; }}").documentElement.firstChild
                     self.assertEqual(dict(elem.attributes.items()), dict(zip(names, args)))
             src = HEADER + f"svg {{ {tag} {' '.join(args)} extra; }}"
-            with self.subTest(tag=tag), self.assertRaisesRegex(VelaError, "最多接受") as error:
+            with self.subTest(tag=tag), self.assertRaisesRegex(VelaError, "accepts at most") as error:
                 parse(src)
             self.assertEqual(error.exception.offset, src.index("extra"))
 
@@ -315,6 +315,17 @@ class CliTests(unittest.TestCase):
             [sys.executable, "-m", "vela", *args], input=text.encode(), capture_output=True
         )
 
+    def test_english_diagnostics_preserve_source_text(self):
+        line = 'svg { text {|琴键|} circle 1 2 3 r=5; }'
+        result = self.cli(HEADER + line, "check", "--json-errors")
+        self.assertEqual(result.returncode, 1)
+        error = json.loads(result.stderr)
+        self.assertEqual(error["code"], "E_DUP_ATTR")
+        self.assertIn("conflicts with a positional argument", error["message"])
+        self.assertEqual(error["snippet"], line)
+        self.assertEqual(error["column"], line.index("r=5") + 1)
+        self.assertIn(b"Trace a compiled SVG element", self.cli("", "--help").stdout)
+
     def test_budget_units(self):
         for options, steps, allocation in (
             ([], 200_000_000, 4 * 1024**3),
@@ -367,6 +378,7 @@ class CliTests(unittest.TestCase):
         result = self.cli(text, "steps")
         self.assertEqual(result.returncode, 0)
         self.assertIn(b"warning", result.stderr)
+        self.assertIn(b"Unresolved reference #missing", result.stderr)
         self.assertEqual(json.loads(result.stdout.splitlines()[-1])["pending"], ["missing"])
         for source in [text, HEADER + "svg { g id=a; g id=a; }"]:
             result = self.cli(source, "compile", "--strict-refs")

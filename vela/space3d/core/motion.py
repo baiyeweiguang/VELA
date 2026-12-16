@@ -104,18 +104,18 @@ def clock(scene, angle, attrs, at):
             or not (m := re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)(?:ms|s)", duration))
             or scalar(m[1], at) <= 0
         ):
-            raise invalid(at, "!orbit dur 需要带 s 或 ms 的正数")
+            raise invalid(at, "!orbit dur must be a positive number with an s or ms suffix")
         shared["dur"] = duration
     shared.setdefault("dur", "8s")
     if shared["dur"] in ("indefinite", "media"):
-        raise invalid(at, "三维采样需要有限的 dur")
+        raise invalid(at, "3D sampling requires a finite dur")
     # A local schedule (uniform or explicit) supersedes the enclosing default.
     inherited = timeline.times if timeline and "samples" not in attrs else None
     times = attrs.pop("keyTimes", inherited)
     n = scalar(attrs.pop("samples", float(timeline.samples if timeline else 48)), at)
     minimum = 1 if timeline else 2
     if not n.is_integer() or not minimum <= n <= 2048:
-        raise invalid(at, f"需要 {minimum} 到 2048 的整数")
+        raise invalid(at, f"Expected an integer from {minimum} to 2048")
     if times is not None:
         n = len(times) - 1
     if "repeatCount" in attrs:
@@ -123,7 +123,7 @@ def clock(scene, angle, attrs, at):
         if value != "indefinite":
             repeat = scalar(value, at)
             if not repeat.is_integer() or not 1 <= repeat <= 1000000:
-                raise invalid(at, "需要 1 到 1000000 的整数")
+                raise invalid(at, "Expected an integer from 1 to 1000000")
             value = str(int(repeat))
         shared["repeatCount"] = value
     orbit = Orbit(
@@ -139,7 +139,7 @@ def clock(scene, angle, attrs, at):
         scene.orbit.samples != orbit.samples
         or any(scene.orbit.time(i) != orbit.time(i) for i in range(orbit.samples + 1))
     ):
-        raise invalid(at, "三维轨道的采样时间已经确定，请将 !orbit 移到首个动态配置之前")
+        raise invalid(at, "The 3D sampling times are already fixed. Move !orbit before the first dynamic setting")
     return orbit
 
 
@@ -147,7 +147,7 @@ def sample_track(vm, scene, at, field, compute):
     """Sample once at the declaration, never re-execute meshes, macros or RNG setup."""
     if scene.orbit is None:
         if scene.timeline is None:
-            raise VelaError(at, "三维函数采样需要外层 !timeline 或已声明的 !orbit", "E_TIMELINE")
+            raise VelaError(at, "Sampling a 3D function requires an enclosing !timeline or an earlier !orbit", "E_TIMELINE")
         scene.orbit = clock(scene, 0.0, {}, at)
     scene.dynamic = True
     n = scene.orbit.samples
@@ -162,7 +162,7 @@ def sample_track(vm, scene, at, field, compute):
         except VelaError as exc:
             exc.frame = i
             exc.details.update(attribute=field, keyframe=i, keyframe_count=n + 1, keyframe_time=t)
-            exc.args = (f"三维采样 {field} 第 {i + 1}/{n + 1} 帧，{exc}",)
+            exc.args = (f"3D sample for {field}, frame {i + 1}/{n + 1}: {exc}",)
             raise
         finally:
             scene.sample_index = None

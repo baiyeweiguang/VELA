@@ -17,7 +17,7 @@ using UV = std::array<double, 2>;
 py::tuple panel_uv(py::object vm, Py_ssize_t at, py::object data, size_t count, Bounds box) {
     Context ctx{vm, at};
     ctx.charge(2 * count, 160 * count);
-    constexpr auto mismatch = "mesh uv 必须为每个顶点提供一对坐标";
+    constexpr auto mismatch = "mesh uv requires one coordinate pair per vertex";
     if (!py::isinstance<py::list>(data)) ctx.error(mismatch, "E_3D");
     const auto rows = py::reinterpret_borrow<py::list>(data);
     const bool flat = rows.size() && !py::isinstance<py::list>(rows[0]);
@@ -49,7 +49,7 @@ py::tuple panel_uv(py::object vm, Py_ssize_t at, py::object data, size_t count, 
         }
         const auto [u, v] = pair;
         if (u < 0 || u > 1 || v < 0 || v > 1)
-            ctx.error("mesh uv[" + std::to_string(i) + "] 的坐标必须在 [0,1] 内", "E_3D");
+            ctx.error("mesh uv[" + std::to_string(i) + "] coordinates must be in [0,1]", "E_3D");
         result[i] = py::make_tuple(x + width * u, y + height * v);
     }
     return result;
@@ -78,8 +78,8 @@ struct Fan {
             const auto [a, b] = uv[tri[1].cast<size_t>()].cast<UV>();
             const auto [c, d] = uv[tri[2].cast<size_t>()].cast<UV>();
             if ((a - x) * (d - y) == (b - y) * (c - x)) {
-                ctx.error("mesh uv 三角形 " + py::str(tri).cast<std::string>()
-                          + " 退化，请检查坐标与 viewBox", "E_3D");
+                ctx.error("mesh uv triangle " + py::str(tri).cast<std::string>()
+                          + " is degenerate. Check the coordinates and viewBox", "E_3D");
             }
             return tri;
         }
@@ -132,7 +132,7 @@ py::object affine(const Context &ctx, const Triangle &tri) {
     const double d = ((r[1] - p[1]) * du - (q[1] - p[1]) * eu) / det;
     const double e = p[0] - a * u - c * v, f = p[1] - b * u - d * v;
     for (double value : {a, b, c, d, e, f}) {
-        if (!std::isfinite(value)) ctx.error("贴图投影矩阵超出范围", "E_3D");
+        if (!std::isfinite(value)) ctx.error("Texture projection matrix is out of range", "E_3D");
     }
     return py::make_tuple(a, b, c, d, e, f);
 }
@@ -175,7 +175,7 @@ struct Tiles {
             const UV uv{(a.uv[0] + b.uv[0]) * 0.5, (a.uv[1] + b.uv[1]) * 0.5};
             const Vertex mid{p, uv, view.project(p)};
             if (uv == a.uv || uv == b.uv)
-                ctx.error("贴图细分超过浮点精度，请增大 tolerance", "E_3D");
+                ctx.error("Texture subdivision exceeds floating-point precision. Increase tolerance", "E_3D");
             work.push_back({mid, b, c});
             work.push_back({a, mid, c});
         }
@@ -195,7 +195,7 @@ py::object panel_tiles(py::object vm, Py_ssize_t at, py::object cam, py::object 
                       lens.attr("ortho").cast<bool>()};
     try {
         View view(camera, optics, viewport);
-        if (corners.size() < 3) ctx.error("贴图的 viewBox 超出浮点精度", "E_3D");
+        if (corners.size() < 3) ctx.error("Texture viewBox exceeds floating-point precision", "E_3D");
         std::vector<Vertex> poly;
         poly.reserve(corners.size());
         for (auto corner : corners) {
@@ -204,7 +204,7 @@ py::object panel_tiles(py::object vm, Py_ssize_t at, py::object cam, py::object 
                 const auto &m = *matrix;
                 p = add(add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2])), m[3]);
                 for (double x : p)
-                    if (!(std::abs(x) <= 1e24)) ctx.error("变换结果超出三维坐标范围", "E_3D");
+                    if (!(std::abs(x) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
             }
             poly.push_back({view.local(p), uv});
         }
@@ -218,7 +218,7 @@ py::object panel_tiles(py::object vm, Py_ssize_t at, py::object cam, py::object 
                 v.screen = view.project(v.point);
             }
             const auto coeff = affine(ctx, tri);
-            if (coeff.is_none()) ctx.error("贴图的 viewBox 超出浮点精度", "E_3D");
+            if (coeff.is_none()) ctx.error("Texture viewBox exceeds floating-point precision", "E_3D");
             return py::iter(py::make_tuple(py::make_tuple(coeff, py::none())));
         }
         poly = clip(std::move(poly), view);

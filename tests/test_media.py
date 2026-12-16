@@ -102,7 +102,7 @@ class IntegrationTests(unittest.TestCase):
             for changed in (PROGRAM.replace(".125", ".25"), PROGRAM.replace("!sound ", "!sound 2 ")):
                 with (
                     patch("vela.tools.optimizer.format_source", return_value=changed),
-                    self.assertRaisesRegex(VelaError, "格式化改变了输出"),
+                    self.assertRaisesRegex(VelaError, "Formatting changed the output"),
                 ):
                     optimize(PROGRAM)
 
@@ -192,6 +192,7 @@ class MediaCliTests(unittest.TestCase):
         dst = self.root / "output.svg"
         _, errors = self.run_command("compile", "-o", dst, "--manifest", self.manifest)
         self.assertEqual(json.loads(errors)["code"], "W_AUDIO_OMITTED")
+        self.assertIn("Use vela export to include audio", json.loads(errors)["message"])
         self.assertEqual(dst.read_bytes(), compile_svg(PROGRAM))
         report = json.loads(self.manifest.read_text(encoding="utf-8"))
         self.assertEqual(report["output_bytes"], dst.stat().st_size)

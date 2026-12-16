@@ -14,12 +14,12 @@ def _svg_rings(vm, profile, at):
     opened = False
     for cmd, _, _ in path_commands(d, Attribute("d", d, at)):
         if (cmd == "M" and opened) or (cmd != "M" and not opened):
-            raise VelaError(at, "extrude 的每条 SVG 子路径须以 M 开头，以 Z 闭合", "E_TYPE")
+            raise VelaError(at, "Each SVG subpath in extrude must start with M and close with Z", "E_TYPE")
         if cmd == "Z":
             count += 1
         opened = cmd != "Z"
     if opened or not count:
-        raise VelaError(at, "extrude 需要以 Z 闭合的 SVG 轮廓", "E_TYPE")
+        raise VelaError(at, "extrude requires SVG contours closed with Z", "E_TYPE")
 
     # Arc-length integration subdivides curves non-uniformly. Visit each
     # original segment once and keep its exact endpoints, including corners.
@@ -41,5 +41,5 @@ def _svg_rings(vm, profile, at):
             ring.append([p.real, -p.imag])
         previous = end
     if count:
-        raise VelaError(at, "extrude 子路径退化或轮廓相接", "E_TYPE")
+        raise VelaError(at, "An extrude subpath is degenerate or its contours touch", "E_TYPE")
     yield ring

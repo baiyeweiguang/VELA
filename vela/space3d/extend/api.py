@@ -37,6 +37,6 @@ def method(vm, value, key):
 def invoke(vm, name, args, receiver, at):
     if name in CURVE_METHODS:
         if not is_curve(vm, receiver):
-            raise VelaError(at, f"{name} 需要三维曲线接收者", "E_TYPE")
+            raise VelaError(at, f"{name} requires a 3D curve as its receiver", "E_TYPE")
         return receiver._evaluate(vm, at, name, args)
     return vm.backend3d.model(vm, name.removeprefix("std:3d."), args, at)

@@ -54,7 +54,7 @@ def _check(media, key, amount):
 
 def _seconds(value, name):
     if type(value) not in (int, float) or not 0 <= value <= 3.4e38:
-        raise VelaError(0, f"{name} 需要非负有限秒数", "E_EXPORT_TIME")
+        raise VelaError(0, f"{name} must be a finite nonnegative time in seconds", "E_EXPORT_TIME")
     return float(value)
 
 
@@ -73,34 +73,34 @@ def _clip(media, start, duration, target):
         end = _seconds(start + duration, "start + duration")
     elif target == "wav":
         if not frames:
-            raise VelaError(0, "无声作品导出静音 WAV 需要 duration", "E_EXPORT_TIME")
+            raise VelaError(0, "Specify duration to export a silent WAV from a work without audio", "E_EXPORT_TIME")
     elif media.timing.kind in ("indefinite", "unknown"):
-        raise VelaError(0, "无限或未知长度的动画导出 HTML 需要 duration", "E_EXPORT_TIME")
+        raise VelaError(0, "Specify duration to export an animation with infinite or unknown length to HTML", "E_EXPORT_TIME")
     else:
         end = _seconds(max(end, media.timing.end or 0), "end")
         if not end and not audio and media.timing.kind == "static":
             return _Clip(start, 0, 0, None, pcm)
     if end <= start:
-        raise VelaError(0, "导出区间需要正时长", "E_EXPORT_TIME")
+        raise VelaError(0, "Export duration must be positive", "E_EXPORT_TIME")
     if not audio and target != "wav":
         return _Clip(start, duration if duration is not None else end - start, 0, None, pcm)
 
     # Add decimal times exactly before rounding to the original sample grid.
     # At 44.1 kHz, .004 + .051 must land on the same half-frame as .055.
     if end * rate >= 2**53:
-        raise VelaError(0, "导出时间超出采样帧精确范围", "E_EXPORT_TIME")
+        raise VelaError(0, "Export time exceeds the exact sample frame range", "E_EXPORT_TIME")
     first = frame_at(start, rate)
     last = frame_at(start, rate, offset=duration) if duration is not None else frame_at(end, rate)
     count = last - first
     if count <= 0:
-        raise VelaError(0, "导出区间不足一个音频帧", "E_EXPORT_TIME")
+        raise VelaError(0, "The export interval is shorter than one audio frame", "E_EXPORT_TIME")
     _check(media, "audio_frames", count)
     data = pcm[first * 8:last * 8]
     diagnostics = []
     if last < frames:
-        diagnostics.append(f"裁去结尾 {frames - last} 帧")
+        diagnostics.append(f"Trimmed {frames - last} trailing frames")
     if len(data) < count * 8:
-        diagnostics.append(f"结尾补静音 {count - len(data) // 8} 帧")
+        diagnostics.append(f"Padded the end with {count - len(data) // 8} silent frames")
     return _Clip(start, count / rate, count, rate, data, tuple(diagnostics))
 
 
@@ -108,7 +108,7 @@ def _wave(media, clip, other_bytes=0, store=None):
     size = clip.frames * 4
     _check(media, "export_bytes", other_bytes + 44 + size)
     if size > 0xFFFFFFFF - 36:
-        raise VelaError(0, "WAV 超出 RIFF 长度限制", "E_BUDGET")
+        raise VelaError(0, "WAV exceeds the RIFF size limit", "E_BUDGET")
     buf = BytesIO()
     with wave.open(buf, "wb") as stream:
         stream.setparams((2, 2, clip.rate, clip.frames, "NONE", "not compressed"))
@@ -151,8 +151,8 @@ def _publish(files, details):
             os.replace(staged[kind], path)
             written[kind] = details[kind]
     except OSError as error:
-        partial = "，已写入 " + ", ".join(f["path"] for f in written.values()) if written else ""
-        exc = VelaError(0, f"导出失败 {error}{partial}", "E_EXPORT_IO")
+        partial = ". Files already written: " + ", ".join(f["path"] for f in written.values()) if written else ""
+        exc = VelaError(0, f"Export failed ({error}){partial}", "E_EXPORT_IO")
         exc.details["written"] = written
         raise exc from error
     finally:
@@ -179,7 +179,7 @@ def export_files(media, fmt, path, *, start=0, duration=None, manifest_path=None
         data = player_html(media.svg, size, clip, lambda n: _check(media, "export_bytes", n))
         files = {"html": (Path(path), data)}
     else:
-        raise ValueError("导出格式需要 assets、wav 或 html")
+        raise ValueError("Export format must be assets, wav or html")
     details = {kind: _details(*entry) for kind, entry in files.items()}
     result = ExportReport(fmt, details, clip.start, clip.duration, duration,
                           clip.frames, clip.rate, clip.diagnostics)

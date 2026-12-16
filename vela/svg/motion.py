@@ -41,9 +41,9 @@ def key_times(vm, value, at):
     elif isinstance(value, str):
         size = value.count(";") + int(not value.rstrip().endswith(";"))
     else:
-        raise VelaError(at, "keyTimes 需要数组或分号分隔的字符串", "E_TIMELINE")
+        raise VelaError(at, "keyTimes must be an array or a semicolon-separated string", "E_TIMELINE")
     if not 2 <= size <= 2049:
-        raise VelaError(at, "keyTimes 需要 2 至 2049 个时间点", "E_TIMELINE")
+        raise VelaError(at, "keyTimes must contain 2 to 2049 time points", "E_TIMELINE")
     vm.capacity(size, at, size)
     if isinstance(value, list):
         value = sequence(vm, "keyTimes", value, size, at)
@@ -70,24 +70,24 @@ def timeline(vm, fields, env):
     for key, value, at in vm.fields(fields, env):
         if key is None:
             if marked:
-                raise VelaError(at, "!timeline 只接受一组时间标记", "E_TIMELINE")
+                raise VelaError(at, "!timeline accepts only one set of time marks", "E_TIMELINE")
             begin, dur, times = visual_clock(time_marks(vm, value, at, "E_TIMELINE"))
             for name, text in (("begin", begin), ("dur", dur)):
                 defaults[name] = Attribute(name, vm.svg_value(text, at).value, at)
             marked = True
             continue
         if key.value not in TIMING | {"samples", "keyTimes"}:
-            raise VelaError(at, "!timeline 需要具名时间参数、samples 或 keyTimes", "E_TIMELINE")
+            raise VelaError(at, "!timeline expects named timing attributes, samples or keyTimes", "E_TIMELINE")
         name = key.value
         if marked and name in ("begin", "dur", "samples", "keyTimes"):
-            raise VelaError(at, f"时间标记不能与 {name} 同用", "E_TIMELINE")
+            raise VelaError(at, f"Time marks cannot be combined with {name}", "E_TIMELINE")
         if name == "keyTimes":
             times = key_times(vm, value, at)
             continue
         s = vm.svg_value(value, at).value
         if name == "samples":
             if not re.fullmatch("[0-9]{1,4}", s) or not 1 <= int(s) <= 2048:
-                raise VelaError(at, "samples 需要 1 至 2048 的整数", "E_TIMELINE")
+                raise VelaError(at, "samples must be an integer from 1 to 2048", "E_TIMELINE")
             samples = int(s)
             continue
         attr = Attribute(name, s, at)
@@ -101,9 +101,9 @@ def sampled(vm, node, fn, at, clock):
     shared_clock = clock if "keyTimes" not in attrs else None
     mode = attrs["calcMode"].value.strip() if "calcMode" in attrs else "linear"
     if mode not in ("linear", "spline", "discrete", "paced"):
-        raise VelaError(attrs["calcMode"].offset, "无效的插值模式", "E_SVG_ANIMATION")
+        raise VelaError(attrs["calcMode"].offset, "Invalid interpolation mode", "E_SVG_ANIMATION")
     if mode == "paced":
-        raise VelaError(at, "函数采样需要按时间插值，不能使用 paced", "E_TIMELINE")
+        raise VelaError(at, "Function sampling requires time-based interpolation. The paced mode is unsupported", "E_TIMELINE")
     if node.local == "animateMotion" and "calcMode" not in attrs:
         # SVG animateMotion otherwise uses arc length rather than the function clock.
         node.attributes.append(Attribute("calcMode", "linear", at))
@@ -186,14 +186,14 @@ def make_element(vm, tag, fields, env, sink):
     node, scope = element(tag, args, named, sink.lexical)
     if node.namespace != SVG:
         if typed:
-            raise tag.error("数组、矩阵和动画回调仅用于 SVG 命名空间", "E_SVG_VALUE")
+            raise tag.error("Arrays, matrices and animation callbacks are only valid in the SVG namespace", "E_SVG_VALUE")
         return node, scope, motion
     if sink.timeline and (local in ANIMATIONS or local == "set"):
         names = {a.name for a in node.attributes}
         node.attributes.extend(a for a in sink.timeline.defaults if a.name not in names)
     if callback := typed.get("values"):
         if not sink.timeline:
-            raise VelaError(callback[1], "函数形式的 values 需要 !timeline", "E_TIMELINE")
+            raise VelaError(callback[1], "A values callback requires !timeline", "E_TIMELINE")
         for i, a in enumerate(node.attributes):
             if a.name == "values":
                 node.attributes[i] = sampled(vm, node, *callback, sink.timeline)
@@ -201,7 +201,7 @@ def make_element(vm, tag, fields, env, sink):
     if transform_fn := typed.get("transform"):
         fn, at = transform_fn
         if not sink.timeline:
-            raise VelaError(at, "函数形式的 transform 需要 !timeline", "E_TIMELINE")
+            raise VelaError(at, "A transform callback requires !timeline", "E_TIMELINE")
         frames, children, tracks = sample_transform(vm, fn, at, sink.timeline, node)
         motion = sink.timeline, frames, tracks
         for i, attr in enumerate(node.attributes):

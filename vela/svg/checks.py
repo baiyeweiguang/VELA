@@ -60,7 +60,7 @@ CSS_LENGTH_FUNCTION = re.compile(r"\b(?:var|calc|min|max|clamp|env|attr)\(", re.
 
 
 def problem(attr, reason, code="E_SVG_VALUE", **details):
-    error = VelaError(attr.offset, f"{attr.name} {reason}", code)
+    error = VelaError(attr.offset, f"{attr.name}: {reason}", code)
     error.details.update(attribute=attr.name, **details)
     return error
 
@@ -76,8 +76,8 @@ def path_commands(data, attr):
         part = data[max(0, i - 10) : i + 15]
         raise problem(
             attr,
-            f"路径第 {subpath} 个子路径，第 {segment} 段 {coordinate or ''}"
-            f" {reason}，字符 {i + 1} 附近 {part!r}",
+            f"Subpath {subpath}, segment {segment}{', ' + coordinate if coordinate else ''}"
+            f": {reason} at character {i + 1} near {part!r}",
             "E_SVG_PATH",
             subpath=subpath,
             segment=segment,
@@ -94,7 +94,7 @@ def path_commands(data, attr):
             relative = data[i].islower()
             i = SPACE.match(data, i + 1).end()
         if not cmd or not subpath and cmd != "M":
-            fail("需要移动命令 M 或 m")
+            fail("Expected a moveto command (M or m)")
         if cmd == "M":
             subpath += 1
             segment = 0
@@ -110,13 +110,13 @@ def path_commands(data, attr):
             fresh = False
             if name.endswith("flag"):
                 if i >= len(data) or data[i] not in "01":
-                    fail("应为 0 或 1", name)
+                    fail("Expected 0 or 1", name)
                 args.append(int(data[i]))
                 i += 1
             else:
                 match = NUMBER.match(data, i)
                 if not match or not math.isfinite(value := float(match[0])):
-                    fail("需要有限数值", name)
+                    fail("Expected a finite number", name)
                 args.append(value)
                 i = match.end()
             i = SPACE.match(data, i).end()
@@ -136,21 +136,21 @@ def numbers(text, attr, sizes=(), *, lengths=False, points=False):
     limit = max(sizes) if sizes else None
     while i < len(text):
         if limit is not None and len(out) == limit:
-            raise problem(attr, f"最多允许 {limit} 个数", value_offset=i)
+            raise problem(attr, f"Expected at most {limit} numbers", value_offset=i)
         match = pattern.match(text, i)
         if not match or not math.isfinite(value := float(match[1 if lengths else 0])):
-            raise problem(attr, f"字符 {i + 1} 需要有限数值", value_offset=i)
+            raise problem(attr, f"Expected a finite number at character {i + 1}", value_offset=i)
         end = match.end()
         out.append(value)
         i = SPACE.match(text, end).end()
         if text.startswith(",", i):
             i = SPACE.match(text, i + 1).end()
             if i == len(text):
-                raise problem(attr, "末尾多余逗号")
+                raise problem(attr, "Unexpected trailing comma")
         elif i < len(text) and i == end and not (points and text[i] in "+-"):
-            raise problem(attr, "数字之间需要空白或逗号")
+            raise problem(attr, "Separate numbers with whitespace or a comma")
     if sizes and len(out) not in sizes:
-        raise problem(attr, f"需要 {' 或 '.join(map(str, sizes))} 个数，实际 {len(out)} 个")
+        raise problem(attr, f"Expected {' or '.join(map(str, sizes))} numeric values, got {len(out)}")
     return out
 
 
@@ -165,17 +165,17 @@ def transform_commands(text, attr):
     while pos < len(text):
         match = _FUNCTION.match(text, pos)
         if not match:
-            raise problem(attr, f"字符 {pos + 1} 需要合法的 SVG 变换")
+            raise problem(attr, f"Expected a valid SVG transform at character {pos + 1}")
         name, args = match.groups()
         sizes = TRANSFORMS.get(name)
         if not sizes:
-            raise problem(attr, f"字符 {pos + 1} 不支持的变换 {name[:32]}")
+            raise problem(attr, f"Unsupported transform {name[:32]} at character {pos + 1}")
         yield name, tuple(numbers(args, attr, sizes))
         pos = match.end()
         if text.startswith(",", pos):
             pos = SPACE.match(text, pos + 1).end()
             if pos == len(text):
-                raise problem(attr, "末尾多余逗号")
+                raise problem(attr, "Unexpected trailing comma")
 
 
 def transform(text, attr):
@@ -196,16 +196,16 @@ def geometry(key, text, attr, tag, target=None):
         or (key == "path" and tag in ("animateMotion", "textPath"))
     ):
         if not text and tag in ("animate", "set"):
-            raise problem(attr, "动画路径不能为空", "E_SVG_PATH")
+            raise problem(attr, "The animation path cannot be empty", "E_SVG_PATH")
         return path_signature(text, attr)
     if key == "points" and tag in ("polygon", "polyline", "animate", "set"):
         count = len(numbers(text, attr, points=True))
         if count % 2:
-            raise problem(attr, "points 需要成对的 x y 坐标")
+            raise problem(attr, "Expected pairs of x and y coordinates")
         return count
     elif key == "viewBox":
         if min(numbers(text, attr, (4,))[2:]) < 0:
-            raise problem(attr, "viewBox 宽高不能为负")
+            raise problem(attr, "viewBox width and height cannot be negative")
     elif key in TRANSFORM_FIELDS:
         if text != "none" and text not in CSS_KEYWORDS and not text.startswith("var("):
             transform(text, attr)
@@ -216,7 +216,7 @@ def geometry(key, text, attr, tag, target=None):
             return
         values = numbers(text, attr, lengths=True)
         if key == "stroke-dasharray" and (not values or min(values) < 0):
-            raise problem(attr, "虚线长度必须是非空的非负长度列表")
+            raise problem(attr, "Expected a nonempty list of nonnegative dash lengths")
     elif key == "rotate" and (tag in ("text", "tspan") or target in ("text", "tspan")):
         numbers(text, attr)
     elif (
@@ -239,9 +239,9 @@ def geometry(key, text, attr, tag, target=None):
         if text in CSS_KEYWORDS or text == "auto" or CSS_LENGTH_FUNCTION.match(text):
             return
         if not (match := LENGTH.fullmatch(text)) or not math.isfinite(value := float(match[1])):
-            raise problem(attr, f"{key} 需要有限数值或长度")
+            raise problem(attr, f"{key} requires a finite number or length")
         if key in ("width", "height", "r", "rx", "ry", "stroke-width") and value < 0:
-            raise problem(attr, f"{key} 不能为负")
+            raise problem(attr, f"{key} cannot be negative")
 
 
 def kernel_order(attr):
@@ -249,7 +249,7 @@ def kernel_order(attr):
         return 3, 3
     values = numbers(attr.value, attr, (1, 2))
     if any(n <= 0 for n in values) or re.search("[.Ee]", attr.value):
-        raise problem(attr, "卷积核的列数和行数必须是正整数")
+        raise problem(attr, "Kernel column and row counts must be positive integers")
     return int(values[0]), int(values[-1])
 
 
@@ -260,7 +260,7 @@ def color_size(attr):
     if mode in ("saturate", "hueRotate"):
         return 1
     if mode != "luminanceToAlpha":
-        raise problem(attr, "未知的 feColorMatrix 类型")
+        raise problem(attr, "Unknown feColorMatrix type")
     # SVG ignores values for luminanceToAlpha.
     return None
 
@@ -270,7 +270,7 @@ def parts(attr):
     if fields and not fields[-1].strip():
         fields.pop()
     if not fields or any(not p.strip() for p in fields):
-        raise problem(attr, "序列中存在空项", "E_SVG_ANIMATION")
+        raise problem(attr, "The sequence contains an empty entry", "E_SVG_ANIMATION")
     return fields
 
 
@@ -279,19 +279,19 @@ def times_of(attr, mode):
     for i, text in enumerate(parts(attr)):
         text = text.strip()
         if not NUMBER.fullmatch(text) or not 0 <= (t := float(text)) <= 1:
-            raise problem(attr, f"第 {i + 1} 项应在 [0,1] 内", "E_SVG_ANIMATION")
+            raise problem(attr, f"Entry {i + 1} must be in [0,1]", "E_SVG_ANIMATION")
         if not values and t != 0 or values and t < values[-1]:
-            raise problem(attr, "必须从 0 开始且非递减", "E_SVG_ANIMATION")
+            raise problem(attr, "The sequence must start at 0 and be nondecreasing", "E_SVG_ANIMATION")
         values.append(t)
     if mode in ("linear", "spline") and len(values) > 1 and values[-1] != 1:
-        raise problem(attr, "线性或样条动画必须以 1 结束", "E_SVG_ANIMATION")
+        raise problem(attr, "Linear and spline animations must end at 1", "E_SVG_ANIMATION")
     return values
 
 
 def key_error(exc, i, count):
     exc.frame = i
     exc.details.update(keyframe=i, keyframe_count=count)
-    exc.args = (f"关键帧 {i + 1}/{count}，{exc}",)
+    exc.args = (f"Keyframe {i + 1}/{count}: {exc}",)
 
 
 # SVG clock values include minutes, hours and the two colon-separated formats.
@@ -323,11 +323,11 @@ def clock_seconds(text, *, signed=False):
 def timing_attribute(attr, code="E_SVG_ANIMATION"):
     key, text = attr.name, attr.value.strip()
     if key in _ENUMS and text not in _ENUMS[key]:
-        raise problem(attr, "应为 " + " 或 ".join(_ENUMS[key]), code)
+        raise problem(attr, "Expected " + " or ".join(_ENUMS[key]), code)
     if text == "indefinite":
         return
     if key == "repeatCount" and (not NUMBER.fullmatch(text) or not 0 < float(text) < math.inf):
-        raise problem(attr, "需要正数或 indefinite", code)
+        raise problem(attr, "Expected a positive number or indefinite", code)
     if key in ("dur", "repeatDur"):
         if key == "dur" and text == "media":
             return
@@ -335,7 +335,7 @@ def timing_attribute(attr, code="E_SVG_ANIMATION"):
             return
         if _COLON_CLOCK.fullmatch(text) and any(c in "123456789" for c in text):
             return
-        raise problem(attr, "需要正的 SVG 时长或 indefinite", code)
+        raise problem(attr, "Expected a positive SVG duration or indefinite", code)
 
 
 def animation(node, attrs, parent, strict):
@@ -349,26 +349,26 @@ def animation(node, attrs, parent, strict):
     key = value("attributeName")
     mode = value("calcMode", "paced" if motion else "linear")
     if not motion and not key:
-        raise VelaError(node.offset, "动画需要 attributeName", "E_SVG_ANIMATION")
+        raise VelaError(node.offset, "Animation requires attributeName", "E_SVG_ANIMATION")
     if strict and tag == "animate" and key in TRANSFORM_FIELDS:
         raise problem(
             attrs["attributeName"],
-            f"普通 animate 无法可靠播放 {key} 动画，请改用 animateTransform",
+            f"Use animateTransform for reliable animation of {key}",
             "E_SVG_ANIMATION",
         )
     if mode not in ("discrete", "linear", "paced", "spline"):
-        raise problem(attrs["calcMode"], "无效的插值模式", "E_SVG_ANIMATION")
+        raise problem(attrs["calcMode"], "Invalid interpolation mode", "E_SVG_ANIMATION")
     kind = value("type", "translate")
     if tag == "animateTransform" and key not in TRANSFORM_FIELDS:
-        raise problem(attrs["attributeName"], "animateTransform 需要变换属性", "E_SVG_ANIMATION")
+        raise problem(attrs["attributeName"], "animateTransform requires a transform attribute", "E_SVG_ANIMATION")
     if tag == "animateTransform" and (kind not in TRANSFORMS or kind == "matrix"):
-        raise problem(attrs["type"], "未知的 animateTransform 类型", "E_SVG_ANIMATION")
+        raise problem(attrs["type"], "Unknown animateTransform type", "E_SVG_ANIMATION")
     times = times_of(attrs["keyTimes"], mode) if "keyTimes" in attrs else None
     frames = parts(attrs["values"]) if "values" in attrs else None
     n = len(frames) if frames else 2
     if "keyPoints" in attrs:
         if not motion:
-            raise problem(attrs["keyPoints"], "仅适用于 animateMotion", "E_SVG_ANIMATION")
+            raise problem(attrs["keyPoints"], "Only valid on animateMotion", "E_SVG_ANIMATION")
         sequence = parts(attrs["keyPoints"])
         if (
             times is None
@@ -376,21 +376,21 @@ def animation(node, attrs, parent, strict):
             or any(not NUMBER.fullmatch(p.strip()) or not 0 <= float(p) <= 1 for p in sequence)
         ):
             raise problem(
-                attrs["keyPoints"], "应与 keyTimes 等长，数值在 [0,1] 内", "E_SVG_ANIMATION"
+                attrs["keyPoints"], "Expected one value in [0,1] per keyTimes entry", "E_SVG_ANIMATION"
             )
         n = len(sequence)
     if times is not None and mode != "paced" and len(times) != n:
-        raise problem(attrs["keyTimes"], f"共 {len(times)} 项，关键帧有 {n} 项", "E_SVG_ANIMATION")
+        raise problem(attrs["keyTimes"], f"Found {len(times)} entries for {n} keyframes", "E_SVG_ANIMATION")
     if mode == "spline":
         if "keySplines" not in attrs or len(splines := parts(attrs["keySplines"])) != n - 1:
             raise problem(
                 attrs.get("keySplines", attrs["calcMode"]),
-                f"需要 {n - 1} 组 keySplines",
+                f"Expected {n - 1} keySplines entries",
                 "E_SVG_ANIMATION",
             )
         for s in splines:
             if any(not 0 <= v <= 1 for v in numbers(s, attrs["keySplines"], (4,))):
-                raise problem(attrs["keySplines"], "控制点应在 [0,1] 内", "E_SVG_ANIMATION")
+                raise problem(attrs["keySplines"], "Control points must be in [0,1]", "E_SVG_ANIMATION")
 
     target = None
     matrix_size = None
@@ -434,9 +434,9 @@ def animation(node, attrs, parent, strict):
                     raise problem(
                         attr,
                         (
-                            "相邻 d 的命令序列不同，请使用离散动画或统一路径结构"
+                            "Adjacent paths use different command sequences. Use discrete animation or match the path structures"
                             if key == "d"
-                            else "相邻 points 的点数不同，请使用离散动画或统一点数"
+                            else "Adjacent point lists have different lengths. Use discrete animation or match the point counts"
                         ),
                         "E_SVG_ANIMATION",
                     )
@@ -467,7 +467,7 @@ def validate(vm, node, *, kernel_shape=None, parent=None):
         if "kernelMatrix" in attrs:
             attr = attrs["kernelMatrix"]
             if kernel_shape is not None and kernel_shape != (width, height):
-                raise problem(attr, f"order 要求 {height} 行 {width} 列")
+                raise problem(attr, f"order requires {height} rows and {width} columns")
             numbers(attr.value, attr, (width * height,))
 
 

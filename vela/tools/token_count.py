@@ -74,10 +74,10 @@ def prepare():
 @lru_cache(maxsize=4)
 def tokenizer(name):
     if name not in FILES:
-        raise ValueError(f"未知 tokenizer {name}")
+        raise ValueError(f"Unknown tokenizer {name}")
     target = asset(name)
     if not target.is_file() or sha(target.read_bytes()) != FILES[name][2]:
-        raise ValueError(f"缺少校验通过的 {name}，请运行 python -m vela bench prepare")
+        raise ValueError(f"No verified tokenizer data for {name}. Run python -m vela bench prepare")
     if name.endswith("_base"):
         import tiktoken
 

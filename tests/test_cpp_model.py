@@ -90,12 +90,12 @@ class ModelTests(unittest.TestCase):
             return error
 
         for call, message in [
-            ("box(1,2,3,4)", "box 需要 0 至 3 个参数，实际收到 4 个"),
-            ("lathe([[0,0],[0,1]])", "lathe 相邻截面点不能重合或同时在旋转轴上"),
-            ("torus(1,1)", "torus 管半径必须小于主半径"),
-            ("surface((u,v)=>[u,v],2,2)", "需要 3 个坐标分量的数组"),
-            ("loft([[],[]])", "loft 每环顶点数须相同且至少为三个"),
-            ("sweep(1,[[0,0,0],[0,0,0]])", "闭合轮廓或路径至少需要三个点"),
+            ("box(1,2,3,4)", "box expects 0 to 3 arguments, got 4"),
+            ("lathe([[0,0],[0,1]])", "Adjacent lathe profile points cannot coincide or both lie on the rotation axis"),
+            ("torus(1,1)", "The torus tube radius must be smaller than the major radius"),
+            ("surface((u,v)=>[u,v],2,2)", "Expected an array of 3 coordinate components"),
+            ("loft([[],[]])", "All loft rings must have the same vertex count and at least three vertices each"),
+            ("sweep(1,[[0,0,0],[0,0,0]])", "A closed contour or path needs at least three points"),
         ]:
             with self.subTest(call=call):
                 exc = failure(call)

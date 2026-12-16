@@ -209,11 +209,11 @@ class Library:
         return UNSET
 
     def invoke_extension(self, name, args, receiver, at):
-        raise VelaError(at, f"调用 {name} 的对象类型错误", "E_TYPE")
+        raise VelaError(at, f"Invalid receiver for {name}", "E_TYPE")
 
     def native(self, name, args, receiver, at):
         if self.initializing_module and name in ("random", "camera.project", "getLocalMatrix", "getCTM"):
-            raise VelaError(at, f"模块初始化期间不能调用 {name}", "E_MODULE")
+            raise VelaError(at, f"Cannot call {name} during module initialization", "E_MODULE")
         v = args[0] if args else UNDEFINED
         second = args[1] if len(args) > 1 else UNDEFINED
         if name == "matrix":
@@ -259,12 +259,12 @@ class Library:
             if name == "toString":
                 radix = 10 if v is UNDEFINED else self.numeric(v, at)
                 if not 2 <= radix < 37:
-                    raise VelaError(at, "toString 进制应为 2 至 36", "E_TYPE")
+                    raise VelaError(at, "The toString radix must be from 2 to 36", "E_TYPE")
                 return self.string(radix_string(receiver, int(radix)), at)
             n = self.numeric(v, at)
             n = 0 if math.isnan(n) else n
             if not -1 < n < 101:
-                raise VelaError(at, "toFixed 位数应为 0 至 100", "E_TYPE")
+                raise VelaError(at, "The toFixed precision must be from 0 to 100", "E_TYPE")
             return self.string(fixed(receiver, int(n)), at)
         if name == "Array.from":
             return self.array_from(v, second, at)
@@ -310,7 +310,7 @@ class Library:
             return self.collection_items(value, "entries" if value.name == "Map" else "values", at)
         if isinstance(value, Cursor):
             return value.iterator
-        raise VelaError(at, "需要数组、字符串、Map、Set 或迭代器", "E_TYPE")
+        raise VelaError(at, "Expected an array, string, Map, Set or iterator", "E_TYPE")
 
     def group_by(self, source, callback, as_map, at):
         self.require_callback(callback, at)
@@ -335,7 +335,7 @@ class Library:
 
     def own_items(self, value, at):
         if nullish(value):
-            raise VelaError(at, "不能枚举空值", "E_TYPE")
+            raise VelaError(at, "Cannot enumerate null or undefined", "E_TYPE")
         if isinstance(value, dict):
             self.charge(at, len(value), len(value) * 16)
 
@@ -387,7 +387,7 @@ class Library:
         if name == "repeat":
             times = self.numeric(v, at)
             if math.isinf(times) or times <= -1:
-                raise VelaError(at, "repeat 次数必须是非负有限整数", "E_TYPE")
+                raise VelaError(at, "The repeat count must be a finite nonnegative integer", "E_TYPE")
             count = 0 if math.isnan(times) else int(times)
             if not s or not count:
                 return ""
@@ -490,7 +490,7 @@ class Library:
             values = self.iterable(source, at)
             size = len(source) if isinstance(source, (list, str)) else None
         elif nullish(source):
-            raise VelaError(at, "Array.from 不能读取空值", "E_TYPE")
+            raise VelaError(at, "Array.from cannot read null or undefined", "E_TYPE")
         else:
             size = (
                 self.length(source.get("length", UNDEFINED), at) if isinstance(source, dict) else 0
@@ -547,7 +547,7 @@ class Library:
                 self.charge(at, size=frame_bytes)
                 if active is not None:
                     if id(item) in active:
-                        raise VelaError(at, "循环数组展开超出执行预算", "E_BUDGET")
+                        raise VelaError(at, "Expanding a cyclic array exceeds the execution budget", "E_BUDGET")
                     active.add(id(item))
                 stack.append((id(item), iter(item)))
             else:
@@ -653,7 +653,7 @@ class Library:
                 item = UNDEFINED
             else:
                 if name == "map":
-                    raise VelaError(at, "map 结果不能产生空位", "E_UNSUPPORTED")
+                    raise VelaError(at, "map cannot produce holes in the result", "E_UNSUPPORTED")
                 break
             params = [item, float(i), receiver]
             if name == "reduce":
@@ -675,7 +675,7 @@ class Library:
                 return item if name == "find" else float(i)
         if name == "reduce":
             if acc is UNSET:
-                raise VelaError(at, "空数组 reduce 需要初始值", "E_TYPE")
+                raise VelaError(at, "reduce on an empty array requires an initial value", "E_TYPE")
             return acc
         if name in ("some", "every"):
             return name == "every"
@@ -706,14 +706,14 @@ class Library:
 
     def entry_pair(self, entry, at):
         if not isinstance(entry, (list, dict)):
-            raise VelaError(at, "输入项需要键值对", "E_TYPE")
+            raise VelaError(at, "Expected key-value pairs", "E_TYPE")
         return self.get((entry, "0"), at), self.get((entry, "1"), at)
 
     def construct(self, name, args, at):
         self.charge(at, size=128)
         if name == "Path2D":
             if len(args) > 1:
-                raise VelaError(at, "Path2D 最多接受一个参数", "E_TYPE")
+                raise VelaError(at, "Path2D accepts at most one argument", "E_TYPE")
             return Path2D(self, args[0] if args and args[0] is not UNDEFINED else "", at)
         result = Collection(name)
         if not args or nullish(args[0]):

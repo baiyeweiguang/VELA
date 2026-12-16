@@ -349,7 +349,7 @@ py::dict run(const py::dict& data, const py::dict& options,
         // applied the work counters, without treating them as kernel failures.
         out["exception"] = exc.value();
     } catch (const std::bad_alloc&) {
-        error("E_BUDGET", budget.current, "三维内核内存不足");
+        error("E_BUDGET", budget.current, "3D engine ran out of memory");
     } catch (const py::builtin_exception&) {
         throw; // malformed low-level binding input
     } catch (const std::exception& exc) {

@@ -6,9 +6,9 @@ from .scene import Scene
 
 def project(vm, args, at):
     if vm.canvas is None:
-        raise invalid(at, "camera.project 必须在 svg 画布内调用")
+        raise invalid(at, "Call camera.project inside an svg canvas")
     if len(args) not in (1, 2):
-        raise invalid(at, "camera.project 需要 [x,y,z] 和可选的环绕角度")
+        raise invalid(at, "camera.project expects [x,y,z] and an optional orbit angle")
     vm.charge(at, 32, 768)
     point = vector(args[0], at)
     angle = scalar(args[1], at) if len(args) == 2 else 0

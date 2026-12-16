@@ -25,16 +25,16 @@ def module_path(parent, spec, at):
         or any(c in spec for c in "\\:\0")
         or any(ord(c) < 32 for c in spec)
     ):
-        raise VelaError(at, '需要相对模块路径，如 "./lib.vela"', "E_IMPORT_PATH")
+        raise VelaError(at, 'Expected a relative module path such as "./lib.vela"', "E_IMPORT_PATH")
     path = posixpath.normpath(posixpath.join(posixpath.dirname(parent), spec))
     if path.startswith(("../", "/")):
-        raise VelaError(at, f"模块路径超出项目目录 {spec!r}", "E_IMPORT_PATH")
+        raise VelaError(at, f"Module path {spec!r} is outside the project directory", "E_IMPORT_PATH")
     return path
 
 
 def virtual_name(name):
     if not isinstance(name, str) or name.startswith("/"):
-        raise VelaError(0, "虚拟文件名需要项目内相对路径", "E_IMPORT_PATH")
+        raise VelaError(0, "Virtual filenames must be relative to the project directory", "E_IMPORT_PATH")
     return module_path("", "./" + name, 0)
 
 
@@ -51,7 +51,7 @@ class FileModules:
         try:
             return path.relative_to(self.root).as_posix()
         except ValueError:
-            raise VelaError(at, "模块路径超出项目目录", "E_IMPORT_PATH") from None
+            raise VelaError(at, "Module path is outside the project directory", "E_IMPORT_PATH") from None
 
     def resolve(self, path, at):
         try:
@@ -59,13 +59,13 @@ class FileModules:
             key = self.key(file, at)
             if not key.endswith(".vela") or file in self.outputs:
                 raise VelaError(
-                    at, f"非法模块或与输出文件冲突 {path!r}", "E_IMPORT_PATH"
+                    at, f"Invalid module path or output file conflict for {path!r}", "E_IMPORT_PATH"
                 )
             if not file.is_file():
-                raise VelaError(at, f"找不到模块 {path!r}", "E_IMPORT_NOT_FOUND")
+                raise VelaError(at, f"Module {path!r} not found", "E_IMPORT_NOT_FOUND")
             return key, str(file)
         except (OSError, RuntimeError) as exc:
-            raise VelaError(at, f"无法解析模块 {path!r}", "E_IMPORT_PATH") from exc
+            raise VelaError(at, f"Cannot resolve module {path!r}", "E_IMPORT_PATH") from exc
 
     def read(self, name, remaining, at):
         try:
@@ -73,7 +73,7 @@ class FileModules:
                 size = os.fstat(stream.fileno()).st_size
                 return stream.read(min(size, remaining) + 1)
         except OSError as exc:
-            raise VelaError(at, f"无法读取模块 {name!r}", "E_IMPORT_NOT_FOUND") from exc
+            raise VelaError(at, f"Cannot read module {name!r}", "E_IMPORT_NOT_FOUND") from exc
 
 
 def _shift(value, base):
@@ -112,8 +112,8 @@ class Module:
             if stmt.kind not in DECLARATIONS:
                 raise VelaError(
                     stmt.at,
-                    "库顶层只允许导入和声明 const、function、macro，"
-                    "请将绘制和声音放入宏内",
+                    "Only imports and const, function or macro declarations are allowed at library scope. "
+                    "Place graphics and audio inside a macro",
                     "E_MODULE",
                 )
 
@@ -131,12 +131,12 @@ class Project:
             for name in modules:
                 key = virtual_name(name)
                 if key in self.virtual or key == path:
-                    raise VelaError(0, f"重复的模块路径 {key!r}", "E_IMPORT_PATH")
+                    raise VelaError(0, f"Duplicate module path {key!r}", "E_IMPORT_PATH")
                 self.virtual[key] = name
         elif modules is None:
             path = entry.name
         else:
-            raise TypeError("modules 需要虚拟文件映射")
+            raise TypeError("modules must be a mapping of virtual files")
         self.modules = modules
         self.entry = Module(path, entry, program, parser.imports, parser.exports)
         self.units = {self.identity(path): self.entry}
@@ -148,7 +148,7 @@ class Project:
     def load(self, vm, parent, ref, at):
         if self.modules is None:
             raise VelaError(
-                at, "未提供模块，请传入 modules 映射或指定项目目录", "E_IMPORT_DISABLED"
+                at, "Provide a modules mapping or specify the project directory to load modules", "E_IMPORT_DISABLED"
             )
         path = module_path(parent.path, ref.path, at)
         name = path
@@ -167,17 +167,17 @@ class Project:
                 vm.source_bytes += len(data)
             else:
                 if path not in self.virtual:
-                    raise VelaError(at, f"找不到模块 {path!r}", "E_IMPORT_NOT_FOUND")
+                    raise VelaError(at, f"Module {path!r} not found", "E_IMPORT_NOT_FOUND")
                 text = self.modules[self.virtual[path]]
                 if not isinstance(text, str):
-                    raise VelaError(at, f"虚拟模块 {path!r} 需要源码字符串", "E_IMPORT")
+                    raise VelaError(at, f"Expected a source string for virtual module {path!r}", "E_IMPORT")
                 vm.source_bytes += len(text.encode())
             if vm.source_bytes > vm.limits.source_bytes:
                 raise vm.exceeded(at, "source_bytes", vm.source_bytes)
             if self.files:
                 text = data.decode()
         except UnicodeError as exc:
-            raise VelaError(at, f"模块 {path!r} 需要 UTF-8 编码", "E_IMPORT") from exc
+            raise VelaError(at, f"Module {path!r} must use UTF-8", "E_IMPORT") from exc
         vm.charge(at, 1, 4 * len(text))
         src = self.sources.add(name, text, at)
         parser = Parser(text)
@@ -212,12 +212,12 @@ class Project:
                         vm.backend3d.require_stdlib(at)
                         from .space3d.extend.api import EXPORTS
                     else:
-                        raise VelaError(at, f"未知标准模块 {ref.path!r}", "E_IMPORT_NOT_FOUND")
+                        raise VelaError(at, f"Unknown standard module {ref.path!r}", "E_IMPORT_NOT_FOUND")
 
                     for name, local, pos in ref.names:
                         if name not in EXPORTS:
                             raise VelaError(
-                                unit.source.base + pos, f"{ref.path} 未导出 {name}", "E_EXPORT"
+                                unit.source.base + pos, f"{ref.path} does not export {name}", "E_EXPORT"
                             )
                         unit.builtins[local] = EXPORTS[name]
                     continue
@@ -227,7 +227,7 @@ class Project:
                 if self.identity(dep.path) in active:
                     paths = list(active.values())
                     cycle = " → ".join(paths[paths.index(dep.path) :] + [dep.path])
-                    raise VelaError(at, f"循环导入 {cycle}", "E_IMPORT_CYCLE")
+                    raise VelaError(at, f"Circular import detected ({cycle})", "E_IMPORT_CYCLE")
                 if not dep.depth:
                     yield visit(dep, depth + 1)
                 if depth + dep.depth > vm.limits.module_depth:
@@ -237,7 +237,7 @@ class Project:
                     if name not in dep.exports:
                         raise VelaError(
                             unit.source.base + pos,
-                            f"{dep.path} 未导出 {name}",
+                            f"{dep.path} does not export {name}",
                             "E_EXPORT",
                         )
                     unit.bindings[local] = (dep, name)

@@ -173,7 +173,7 @@ class _Builder:
             yield self.arguments(args[1], at)
             self.emit("CALL", at, visual)
         else:
-            raise VelaError(at, f"无法执行表达式 {kind}", "E_UNSUPPORTED")
+            raise VelaError(at, f"Cannot evaluate expression {kind}", "E_UNSUPPORTED")
 
 
 def lower(node):

@@ -147,7 +147,7 @@ bool subtract(const Face& mask, Polygon&& subject, std::size_t index,
         budget.poll(at);
         const Count units = 1 + output[i].size();
         if (units > (std::numeric_limits<Count>::max() - allocated) / 96)
-            throw Failure(ErrorCode::budget, at, "三维执行计数溢出");
+            throw Failure(ErrorCode::budget, at, "3D operation counter overflow");
         allocated += 96 * units;
     }
     budget.charge(at, output.size() - first, allocated);
@@ -241,7 +241,7 @@ Tree::Tree(std::span<const Face> faces, Budget& budget, SourceId at)
     : budget_(budget), at_(at) {
     const Count n = faces.size();
     if (n > std::numeric_limits<Count>::max() / 192)
-        throw Failure(ErrorCode::budget, at, "三维执行计数溢出");
+        throw Failure(ErrorCode::budget, at, "3D operation counter overflow");
     budget.charge(at, n * std::bit_width(n), n * 192);
     items_.reserve(faces.size());
     for (std::size_t i = 0; i < faces.size(); ++i) {

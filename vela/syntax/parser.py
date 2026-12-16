@@ -120,7 +120,7 @@ class Block:
             names = (stmt.args[0],)
         for name in names:
             if name in self.bindings or name in params:
-                raise VelaError(stmt.at, f"重复声明 {name}", "E_NAME")
+                raise VelaError(stmt.at, f"Duplicate declaration of {name}", "E_NAME")
             self.bindings[name] = stmt
         self.code.append(stmt)
 
@@ -162,11 +162,11 @@ class Parser(Lexer):
         self.exports: set[str] = set()
         try:
             if self.peek() != "!" or not self.source.startswith("!vela", self.pos):
-                raise VelaError(self.pos, f"需要版本头 !vela {VERSION};", "E_VERSION")
+                raise VelaError(self.pos, f"Expected version header !vela {VERSION};", "E_VERSION")
             self.emit(self.pos + 5, "tag")
             end = self.pos
             if self.skip() == end or not VERSION_NUMBER.fullmatch(self.peek()):
-                raise VelaError(self.pos, f"版本号应为两个用点分隔的整数，如 {VERSION}", "E_VERSION")
+                raise VelaError(self.pos, f"Use two integers separated by a dot for the version, e.g. {VERSION}", "E_VERSION")
             self.version = self.take(role="field")
             self.take(";", "end")
             if self.source.startswith("!raw-svg", self.skip()):
@@ -174,32 +174,32 @@ class Parser(Lexer):
                 self.emit(p + 8, "tag")
                 data = self.xml_token("field")
                 if data.kind != "string":
-                    raise data.error("!raw-svg 需要字符串")
+                    raise data.error("!raw-svg expects a string")
                 self.take(";", "end")
                 if self.peek():
-                    raise VelaError(self.pos, "!raw-svg 只能独立使用")
+                    raise VelaError(self.pos, "!raw-svg must be the only statement")
                 return Block([Expr("raw", p, (data.value,))])
             return run_blocks(self.block(top=True))
         except RecursionError:
-            raise VelaError(self.pos, "语法嵌套超出限制", "E_BUDGET") from None
+            raise VelaError(self.pos, "Syntax nesting limit exceeded", "E_BUDGET") from None
 
     def identifier(self):
         name = self.peek()
         if not is_identifier(name):
-            raise VelaError(self.pos, f"需要标识符，读到 {name!r}", "E_UNSUPPORTED")
+            raise VelaError(self.pos, f"Expected an identifier, got {name!r}", "E_UNSUPPORTED")
         return self.take()
 
     def import_statement(self, locals_):
         self.take("import")
         if not self.accept("{"):
-            raise VelaError(self.pos, "需要 import { name } from file;", "E_IMPORT")
+            raise VelaError(self.pos, "Expected import { name } from file;", "E_IMPORT")
         names = []
         while self.peek() != "}":
             at = self.skip()
             remote = self.identifier()
             local = self.identifier() if self.accept("as") else remote
             if local in locals_:
-                raise VelaError(at, f"重复导入名称 {local}", "E_NAME")
+                raise VelaError(at, f"Duplicate import binding {local}", "E_NAME")
             locals_.add(local)
             names.append((remote, local, at))
             if not self.accept(","):
@@ -211,20 +211,20 @@ class Parser(Lexer):
         if spec in ('"', "'"):
             path, end, _ = js_chunk(self.source, at, spec)
             if "\\" in self.source[at:end]:
-                raise VelaError(at, "模块路径请使用 / 分隔，不能使用转义", "E_IMPORT")
+                raise VelaError(at, "Separate module path components with /. Escape sequences are unsupported", "E_IMPORT")
             self.emit(end, "field")
         elif is_identifier(spec):
             # Keep the original token for fmt and resolve both forms identically.
             path = f"./{self.take(role='field')}.vela"
             if self.peek() != ";":
                 raise VelaError(
-                    self.pos, '模块名后需要分号，路径请写成 "./audio/music.vela"', "E_IMPORT"
+                    self.pos, 'Expected a semicolon after the module name. Quote paths as "./audio/music.vela"', "E_IMPORT"
                 )
         else:
-            raise VelaError(at, '需要模块名或相对路径，如 music 或 "./music.vela"', "E_IMPORT")
+            raise VelaError(at, 'Expected a module name or relative path such as music or "./music.vela"', "E_IMPORT")
         self.take(";", "end")
         if not names and not path.startswith("std:"):
-            raise VelaError(at, "文件导入至少需要一个名称", "E_IMPORT")
+            raise VelaError(at, "File imports must specify at least one name", "E_IMPORT")
         self.imports.append(Import(path, at, tuple(names)))
 
     def block(self, top=False, params=()):
@@ -237,15 +237,15 @@ class Parser(Lexer):
             exporting = False
             if word in ("import", "export") and QNAME.match(self.source, self.pos)[0] == word:
                 if not top:
-                    raise VelaError(self.pos, f"{word} 只能在文件顶层使用", "E_IMPORT")
+                    raise VelaError(self.pos, f"{word} is only allowed at file scope", "E_IMPORT")
                 if word == "import":
                     if block.code:
-                        raise VelaError(self.pos, "import 必须写在声明和执行语句之前", "E_IMPORT")
+                        raise VelaError(self.pos, "Place imports before declarations and executable statements", "E_IMPORT")
                     self.import_statement(params)
                     continue
                 self.take("export")
                 if self.peek() not in ("const", "function", "macro"):
-                    raise VelaError(self.pos, "仅可导出 const、function 或 macro", "E_EXPORT")
+                    raise VelaError(self.pos, "Only const, function and macro declarations can be exported", "E_EXPORT")
                 exporting = True
             stmt = yield from self.statement()
             block.append(stmt, params)
@@ -255,7 +255,7 @@ class Parser(Lexer):
                 elif stmt.kind in ("function", "macro"):
                     self.exports.add(stmt.args[0])
                 else:
-                    raise VelaError(stmt.at, "无效的导出声明", "E_EXPORT")
+                    raise VelaError(stmt.at, "Invalid export declaration", "E_EXPORT")
         if not top:
             self.take("}", "close")
         return block
@@ -268,7 +268,7 @@ class Parser(Lexer):
             return (yield from self.element(at))
         if word in ("function", "macro"):
             if word == "macro" and self.context == "function":
-                raise VelaError(at, "计算函数内不能声明宏", "E_MACRO_CONTEXT")
+                raise VelaError(at, "Cannot declare a macro inside a computation function", "E_MACRO_CONTEXT")
             self.take()
             name = self.identifier()
             params = self.parameters()
@@ -289,7 +289,7 @@ class Parser(Lexer):
                 value = number(self.take(role="field").replace("_", ""))
                 node = Expr("seed", at, (Expr("const", pos, (value,)),))
             else:
-                raise VelaError(self.pos, "!seed 后需要非负整数、$name、$(expr) 或分号")
+                raise VelaError(self.pos, "Expected a nonnegative integer, $name, $(expr) or a semicolon after !seed")
         elif word == "{":
             body = yield self.block()
             return Expr("block", at, (body,))
@@ -318,15 +318,15 @@ class Parser(Lexer):
                 or word == "break"
                 and not (self.loops or self.switches)
             ):
-                raise VelaError(at, f"{word} 不在允许的控制流内", "E_CONTROL_FLOW")
+                raise VelaError(at, f"{word} is outside a valid control flow context", "E_CONTROL_FLOW")
             self.take()
             end = self.pos
             args = ()
             if word == "return" and self.peek() != ";":
                 if self.context == "macro":
-                    raise VelaError(at, "宏不能返回数据", "E_MACRO_CONTEXT")
+                    raise VelaError(at, "Macros cannot return values", "E_MACRO_CONTEXT")
                 if re.search(r"[\r\n]", self.source[end : self.pos]):
-                    raise VelaError(at, "返回表达式需从同一行开始")
+                    raise VelaError(at, "A return expression must start on the same line as return")
                 args = (self.expr(),)
             node = Expr(word, at, args)
         elif self.context != "function" and word == "!" and DIRECTIVE.match(self.source, at):
@@ -343,13 +343,13 @@ class Parser(Lexer):
                 self.take(";", "end")
                 return Expr("setting", at, (directive, fields))
             if kind not in ("text", "comment", "cdata", "pi"):
-                raise directive.error(f"未知或位置错误的指令 {directive.value}")
+                raise directive.error(f"Unknown or misplaced directive {directive.value}")
             target = ""
             if kind == "pi":
                 t = self.xml_token("field")
                 target = t.value
                 if not XML_NAME.fullmatch(target) or target.lower() == "xml":
-                    raise t.error("无效的 PI 目标", "E_XML")
+                    raise t.error("Invalid processing instruction target", "E_XML")
             node = Expr("literal", at, (kind, target, self.value("field")))
         elif self.context != "function" and not self.computation(word):
             return (yield from self.element(at))
@@ -385,17 +385,17 @@ class Parser(Lexer):
             if self.accept("="):
                 init = self.expr()
             elif (kind == "const" or pattern.kind != "id") and not (allow_of and self.peek() == "of"):
-                raise VelaError(pattern.at, "const 和解构声明必须初始化")
+                raise VelaError(pattern.at, "const and destructuring declarations require initializers")
             declarations.append((pattern, init))
             if not self.accept(","):
                 break
             if self.peek() in (";", ")", ""):
-                raise VelaError(self.pos, "逗号后需要声明绑定")
+                raise VelaError(self.pos, "Expected a binding after the comma")
         stmt = Expr(kind, at, tuple(declarations))
         if allow_of:
             names = list(binding_names(stmt))
             if len(set(names)) != len(names):
-                raise VelaError(at, "循环中重复声明", "E_NAME")
+                raise VelaError(at, "Duplicate declaration in loop", "E_NAME")
         return stmt
 
     def switch(self, at):
@@ -410,10 +410,10 @@ class Parser(Lexer):
                 test = self.expr()
             elif self.accept("default", "label"):
                 if any(test is None for test, _ in cases):
-                    raise VelaError(self.pos, "switch 只能有一个 default")
+                    raise VelaError(self.pos, "A switch can have only one default clause")
                 test = None
             else:
-                raise VelaError(self.pos, "switch 需要 case 或 default")
+                raise VelaError(self.pos, "Expected case or default in switch")
             self.take(":", "label_end")
             cases.append((test, len(body.code)))
             while self.peek() not in ("case", "default", "}", ""):
@@ -444,7 +444,7 @@ class Parser(Lexer):
                 init = Expr("expr", self.pos, (self.expr(),))
             if self.accept("of"):
                 if not init or init.kind == "expr" or len(init.args) != 1 or init.args[0][1]:
-                    raise VelaError(at, "for/of 需要单个未初始化的 let 或 const 绑定")
+                    raise VelaError(at, "A for...of loop requires a single let or const binding without an initializer")
                 word = "of"
                 cond = self.expr()
             else:
@@ -466,7 +466,7 @@ class Parser(Lexer):
         at = self.pos
         self.emit(at + len(sigil), role)
         if self.source[self.pos : self.pos + 1].isspace():
-            raise VelaError(self.pos, "插入标记后需要紧接名称或括号")
+            raise VelaError(self.pos, "A name or opening parenthesis must immediately follow the insertion marker")
         if self.source.startswith("(", self.pos):
             result = self.parenthesized()
         else:
@@ -474,7 +474,7 @@ class Parser(Lexer):
         if self.source[self.pos : self.pos + 1] not in " \t\r\n;{}" and not self.source.startswith(
             ("//", "/*"), self.pos
         ):
-            raise VelaError(self.pos, "计算插入须占据完整值")
+            raise VelaError(self.pos, "An inserted expression must occupy the entire value")
         return result
 
     def value(self, role="value"):
@@ -482,14 +482,14 @@ class Parser(Lexer):
             return self.insert(role, "$")
         token = self.xml_token(role)
         if token.kind == "word" and not ATOM.fullmatch(token.value):
-            raise token.error("含特殊字符的值请用双引号包围")
+            raise token.error("Enclose values containing special characters in double quotes")
         return Expr("str", token.offset, (token.value,))
 
     def element(self, at):
         tag = self.xml_token("tag", QNAME)
         check_name(tag)
         if tag.kind == "word" and tag.value in RESERVED:
-            raise tag.error(f"不支持语句 {tag.value}，同名 XML 元素请用引号", "E_UNSUPPORTED")
+            raise tag.error(f"Unsupported statement {tag.value}. Quote the name to use it as an XML element", "E_UNSUPPORTED")
         fields = self.fields()
         if self.accept(";", "end"):
             children = None
@@ -505,7 +505,7 @@ class Parser(Lexer):
         named = False
         while self.peek() not in (";", "{"):
             if not self.peek() or self.peek() == "}":
-                raise VelaError(self.pos, "节点头缺少 ; 或 {")
+                raise VelaError(self.pos, "Expected ; or { after the element header")
             if self.source.startswith("...", self.pos):
                 fields.append(("spread", None, self.insert("field", "...")))
                 named = True
@@ -520,10 +520,10 @@ class Parser(Lexer):
                     named = True
                     continue
                 if t.kind == "word" and not ATOM.fullmatch(t.value):
-                    raise t.error("位置参数需要原子或字符串")
+                    raise t.error("Positional arguments must be bare values or strings")
                 value = Expr("str", t.offset, (t.value,))
             if named:
-                raise VelaError(value.at, "位置参数必须在具名属性和属性展开之前")
+                raise VelaError(value.at, "Positional arguments must precede named attributes and spreads")
             fields.append(("arg", None, value))
         return fields
 
@@ -549,11 +549,11 @@ class Parser(Lexer):
                 if self.accept("..."):
                     target = self.pattern(assign=assign)
                     if obj and target.kind not in ("id", "get"):
-                        raise VelaError(start, "对象剩余项需要单个目标")
+                        raise VelaError(start, "An object rest pattern requires a single target")
                     rest = Expr("rest", start, (target,))
                     items.append((None, rest) if obj else rest)
                     if self.peek() != close:
-                        raise VelaError(start, "剩余项必须位于末尾且不能带默认值")
+                        raise VelaError(start, "A rest element must come last and cannot have a default value")
                     break
                 if obj:
                     key, shorthand = self.field_name()
@@ -564,7 +564,7 @@ class Parser(Lexer):
                         if self.accept("="):
                             target = Expr("default", start, (target, self.expr()))
                     else:
-                        raise VelaError(start, "解构字段需要绑定目标")
+                        raise VelaError(start, "Destructured fields require a binding target")
                     items.append((key, target))
                 else:
                     items.append(self.pattern(default=True, assign=assign))
@@ -590,12 +590,12 @@ class Parser(Lexer):
             if self.accept("..."):
                 param = Expr("rest", at, (self.pattern(),))
                 if self.peek() != ")":
-                    raise VelaError(at, "剩余参数必须位于末尾且不能带默认值")
+                    raise VelaError(at, "A rest parameter must come last and cannot have a default value")
             else:
                 param = self.pattern(default=True)
             for name in binding_names(param):
                 if name in names:
-                    raise VelaError(at, f"重复参数 {name}", "E_NAME")
+                    raise VelaError(at, f"Duplicate parameter {name}", "E_NAME")
                 names.add(name)
             params.append(param)
             if not self.accept(","):
@@ -622,7 +622,7 @@ class Parser(Lexer):
             start = self.pos
             if self.accept("..."):
                 if self.peek() in (")", ",", ""):
-                    raise VelaError(start, "实参展开标记后需要表达式")
+                    raise VelaError(start, "Expected an expression after the argument spread operator")
                 args.append(Expr("spread", start, (self.expr(),)))
             else:
                 args.append(self.expr())
@@ -638,7 +638,7 @@ class Parser(Lexer):
             op = self.peek()
             p = self.pos
             if op in BANNED:
-                raise VelaError(p, f"不支持运算符 {op}", "E_UNSUPPORTED")
+                raise VelaError(p, f"Unsupported operator {op}", "E_UNSUPPORTED")
             optional = op == "?."
             if optional:
                 chain = True
@@ -658,7 +658,7 @@ class Parser(Lexer):
                     if not optional:
                         self.take()
                     if not IDENT.fullmatch(self.peek()):
-                        raise VelaError(self.pos, "需要字段名")
+                        raise VelaError(self.pos, "Expected a field name")
                     key = Expr("str", self.pos, (self.take(),))
                 left = Expr("optional_get" if optional else "get", p, (left, key))
             elif op in ("++", "--"):
@@ -675,7 +675,7 @@ class Parser(Lexer):
                 if op in ASSIGN and not (op == "=" and left.kind in ("p_array", "p_object")):
                     self.target(left)
                 if op == "**" and left.kind == "unary":
-                    raise VelaError(p, "幂的左侧一元表达式需要括号")
+                    raise VelaError(p, "Parenthesize a unary expression on the left of exponentiation")
                 right = self.expr(PRECEDENCE[op] + int(op not in ASSIGN and op != "**"))
                 if op in ("??", "||", "&&"):
                     for operand in (left, right):
@@ -684,14 +684,14 @@ class Parser(Lexer):
                             and operand.args[0] in ("??", "||", "&&")
                             and (operand.args[0] == "??") != (op == "??")
                         ):
-                            raise VelaError(p, "混用 ?? 和 &&、|| 需要括号")
+                            raise VelaError(p, "Use parentheses when combining ?? with && or ||")
                 left = Expr("assign" if op in ASSIGN else "binary", p, (op, left, right))
             else:
                 return left
 
     def target(self, node):
         if node.kind not in ("id", "get"):
-            raise VelaError(node.at, "无效赋值目标", "E_UNSUPPORTED")
+            raise VelaError(node.at, "Invalid assignment target", "E_UNSUPPORTED")
 
     def subscript(self):
         self.take("[")
@@ -705,7 +705,7 @@ class Parser(Lexer):
         if word == "new":
             self.take()
             if self.peek() not in ("Map", "Set", "Path2D"):
-                raise VelaError(at, f"不支持构造 {self.peek()}", "E_UNSUPPORTED")
+                raise VelaError(at, f"Unsupported constructor {self.peek()}", "E_UNSUPPORTED")
             name = self.take()
             return Expr("new", at, (name, self.arguments() if self.peek() == "(" else []))
         if word in ("+", "-", "!", "~", "++", "--", "typeof"):
@@ -735,7 +735,7 @@ class Parser(Lexer):
                     break
                 parts.append(self.expr())
                 if self.peek() != "}":
-                    raise VelaError(self.pos, "模板插值缺少 }")
+                    raise VelaError(self.pos, "Missing } in template interpolation")
             return Expr("template", at, (parts,)) if len(parts) > 1 else Expr("str", at, (text,))
         if word in ("[", "{"):
             following = self.after_group()
@@ -764,9 +764,9 @@ class Parser(Lexer):
         elif NUMBER.fullmatch(key):
             key = decimal(self.prefix().args[0])
         else:
-            raise VelaError(at, "对象需要数据字段", "E_UNSUPPORTED")
+            raise VelaError(at, "Objects require data fields", "E_UNSUPPORTED")
         if key == "__proto__":
-            raise VelaError(at, "不支持原型操作", "E_UNSUPPORTED")
+            raise VelaError(at, "Prototype operations are unsupported", "E_UNSUPPORTED")
         return key, shorthand
 
     def collection(self, at, word):
@@ -785,11 +785,11 @@ class Parser(Lexer):
                 elif shorthand and key not in RESERVED:
                     value = Expr("id", start, (key,))
                 else:
-                    raise VelaError(self.pos, "对象字段缺少值")
+                    raise VelaError(self.pos, "Missing object field value")
                 items.append(("field", key, value))
             else:
                 if self.peek() == ",":
-                    raise VelaError(self.pos, "不支持稀疏数组", "E_UNSUPPORTED")
+                    raise VelaError(self.pos, "Sparse arrays are unsupported", "E_UNSUPPORTED")
                 items.append(("item", None, self.expr()))
             if not self.accept(","):
                 break

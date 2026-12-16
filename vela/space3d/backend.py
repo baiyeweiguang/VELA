@@ -18,11 +18,11 @@ BACKENDS = ("auto", "python", "cpp")
 def select_backend(value):
     requested = os.environ.get("VELA_3D_BACKEND", "auto") if value is None else value
     if requested not in BACKENDS:
-        raise ValueError("backend3d 需要 auto、python 或 cpp")
+        raise ValueError("backend3d must be auto, python or cpp")
     return requested
 
 
-def load_backend(requested, at, *, action="无法加载 C++ 三维后端"):
+def load_backend(requested, at, *, action="Cannot load the C++ 3D backend"):
     if requested == "python":
         return None, None
     try:
@@ -34,11 +34,11 @@ def load_backend(requested, at, *, action="无法加载 C++ 三维后端"):
             if requested == "auto":
                 return None, None
             raise ImportError(
-                "未安装 vela-svg-native，请安装对应的 wheel 或运行 python -m pip install ./native"
+                "Install the matching vela-svg-native wheel or run python -m pip install ./native"
             ) from exc
         if getattr(module, "API_VERSION", None) != API_VERSION:
             raise ImportError(
-                f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}，请重新安装 ./native"
+                f"{MODULE} API version mismatch. Expected version {API_VERSION}. Reinstall ./native"
             )
         info = module.build_info()
         functions = (
@@ -47,10 +47,10 @@ def load_backend(requested, at, *, action="无法加载 C++ 三维后端"):
             "direction", "check_camera", "mix", "orbit_camera", "assembly_links", "face_islands",
         )
         if info["backend"] != "cpp" or not all(callable(getattr(module, f, None)) for f in functions):
-            raise ImportError(f"{MODULE} 缺少三维内核")
+            raise ImportError(f"{MODULE} is missing the 3D engine")
         return module, info
     except Exception as exc:
-        raise VelaError(at, f"{action}：{exc}", "E_BACKEND") from exc
+        raise VelaError(at, f"{action}. {exc}", "E_BACKEND") from exc
 
 
 def _camera(c):
@@ -157,9 +157,9 @@ def sample_native(module, vm, scene, timings):
             options["pool"] = backend.pool
         result = module.render_scene(payload, options, state, vm.cancel)
     except MemoryError as exc:
-        raise VelaError(scene.at, "三维内核内存不足", "E_BUDGET") from exc
+        raise VelaError(scene.at, "3D engine ran out of memory", "E_BUDGET") from exc
     except Exception as exc:
-        raise VelaError(scene.at, f"C++ 三维后端失败：{exc}", "E_BACKEND") from exc
+        raise VelaError(scene.at, f"C++ 3D backend failed ({exc})", "E_BACKEND") from exc
     # Even an interrupted frame consumed part of the caller's budget.
     vm.steps += result["counters"]["steps"]
     vm.allocated += result["counters"]["allocated"]
@@ -204,7 +204,7 @@ def sample_native(module, vm, scene, timings):
 class Backend3D:
     def __init__(self, backend, profile, jobs=None):
         if jobs is not None and (type(jobs) is not int or not 1 <= jobs <= 64):
-            raise ValueError("jobs 需要 1 到 64 的整数")
+            raise ValueError("jobs must be an integer from 1 to 64")
         self.jobs = jobs or min(4, getattr(os, "process_cpu_count", os.cpu_count)() or 1)
         self.pool = None
         self.parallel_frames = 0
@@ -238,7 +238,7 @@ class Backend3D:
         if self.stdlib is not None:
             return
         self.stdlib, self.build_info = load_backend(
-            "cpp", at, action='导入 "std:3d" 需要 C++ 三维内核'
+            "cpp", at, action='Importing "std:3d" requires the C++ 3D engine'
         )
         if self.requested != "python":
             self.module = self.stdlib

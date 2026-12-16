@@ -107,7 +107,7 @@ py::dict revolve(Context &ctx, const Profile &profile, int n,
 
 py::dict lathe(Context &ctx, py::handle values, int n) {
     if (!py::isinstance<py::list>(values) || py::len(values) < 2)
-        ctx.error("需要至少两个 2 维点");
+        ctx.error("Expected at least two 2D points");
     const Count m = py::len(values);
     ctx.capacity(n * (m - 1));
     ctx.charge(4 * m, 128 * m);
@@ -120,15 +120,15 @@ py::dict lathe(Context &ctx, py::handle values, int n) {
         if (profile.size() < 3 || std::all_of(profile.begin(), profile.end(), [&](const auto &p) {
                 return p == profile[0] || p == profile[1];
             }))
-            ctx.error("闭合轮廓或路径至少需要三个点");
+            ctx.error("A closed contour or path needs at least three points");
     }
     for (size_t i = 0; i < profile.size(); ++i) {
         const auto &p = profile[i];
-        if (p[0] < 0) ctx.error("lathe 半径不能为负");
+        if (p[0] < 0) ctx.error("lathe radius cannot be negative");
         if (i || closed) {
             const auto &prev = i ? profile[i - 1] : profile.back();
             if (p == prev || (p[0] == 0 && prev[0] == 0))
-                ctx.error("lathe 相邻截面点不能重合或同时在旋转轴上");
+                ctx.error("Adjacent lathe profile points cannot coincide or both lie on the rotation axis");
         }
     }
     return revolve(ctx, profile, n, closed);
@@ -199,7 +199,7 @@ py::object solids(Context &ctx, std::string_view name, py::list args) {
         const double tube = length(1, 0.25);
         const int n = segments(2, 36);
         const int m = segments(3, 16);
-        if (tube >= r) ctx.error("torus 管半径必须小于主半径");
+        if (tube >= r) ctx.error("The torus tube radius must be smaller than the major radius");
         ctx.number(py::float_(r + tube));
         ctx.charge(8 * m, 128 * m);
         Profile profile;
@@ -210,6 +210,6 @@ py::object solids(Context &ctx, std::string_view name, py::list args) {
         }
         return revolve(ctx, profile, n, true);
     }
-    ctx.error("未知的三维基本体");
+    ctx.error("Unknown 3D primitive");
 }
 }  // namespace vela3d::extend

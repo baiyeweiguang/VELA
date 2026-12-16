@@ -204,7 +204,7 @@ std::string Ellipse::path(const Arcs& arcs, int digits, Budget& budget, SourceId
     // charges the finished curve once, including on a string-budget failure.
     auto append = [&](std::string_view value) {
         if (value.size() > std::numeric_limits<Count>::max() - length) {
-            throw Failure(ErrorCode::budget, at, "字符串过长");
+            throw Failure(ErrorCode::budget, at, "String too long");
         }
         length += value.size();
         if (length <= budget.limits.string) output += value;
@@ -215,7 +215,7 @@ std::string Ellipse::path(const Arcs& arcs, int digits, Budget& budget, SourceId
         const double count = std::ceil((end - start) * 3.0 / tau);
         if (!(count > 0.0 && count <= 4.0)) {
             if (count == 0.0) continue;
-            throw Failure(ErrorCode::geometry, at, "无效的椭圆弧区间");
+            throw Failure(ErrorCode::geometry, at, "Invalid elliptical arc interval");
         }
         const int n = static_cast<int>(count);
         const std::string first = xy(point(start), digits);

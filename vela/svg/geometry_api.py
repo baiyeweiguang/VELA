@@ -17,7 +17,7 @@ QUERIES = {"getLocalMatrix", "getCTM"}
 
 def matrix_value(vm, args, at):
     if len(args) != 1 or not isinstance(args[0], list):
-        raise VelaError(at, "matrix 需要一个数组参数", "E_TYPE")
+        raise VelaError(at, "matrix expects one array argument", "E_TYPE")
     vm.charge(at, 16, 768)
     try:
         return Matrix.from_array(args[0])
@@ -27,7 +27,7 @@ def matrix_value(vm, args, at):
 
 def matrix_method(vm, m, name, args, at):
     if args:
-        raise VelaError(at, f"{name} 不接受参数", "E_TYPE")
+        raise VelaError(at, f"{name} takes no arguments", "E_TYPE")
     vm.charge(at, 128 if name == "inverse" else 16, 768)
     try:
         return m.transpose() if name == "T" else m.inverse()
@@ -38,10 +38,10 @@ def matrix_method(vm, m, name, args, at):
 def path_method(vm, path, name, args, at):
     if name == "getTotalLength":
         if args:
-            raise VelaError(at, "getTotalLength 不接受参数", "E_TYPE")
+            raise VelaError(at, "getTotalLength takes no arguments", "E_TYPE")
         return path.getTotalLength()
     if len(args) != 1:
-        raise VelaError(at, "getPointAtLength 需要一个距离", "E_TYPE")
+        raise VelaError(at, "getPointAtLength expects one distance", "E_TYPE")
     vm.charge(at, 32, 256)
     vm.capacity(2, at, 2)
     return path.getPointAtLength(args[0], at)
@@ -49,7 +49,7 @@ def path_method(vm, path, name, args, at):
 
 def matrix_product(vm, left, right, at):
     if not isinstance(left, Matrix):
-        raise VelaError(at, "矩阵乘法的左侧需要矩阵", "E_TYPE")
+        raise VelaError(at, "Matrix multiplication requires a matrix on the left", "E_TYPE")
     if isinstance(right, list):
         vm.charge(at, 16, 256)
         vm.capacity(len(right), at, len(right))
@@ -113,9 +113,9 @@ class TransformContext:
 
 def current_matrix(vm, local, args, at):
     if args:
-        raise VelaError(at, "当前变换矩阵查询不接受参数", "E_TYPE")
+        raise VelaError(at, "Current transform queries take no arguments", "E_TYPE")
     if vm.canvas is None:
-        raise VelaError(at, "当前变换矩阵查询需要在 svg 画布内使用", "E_TYPE")
+        raise VelaError(at, "Query the current transform inside an svg canvas", "E_TYPE")
     vm.charge(at, 16, 768)
     try:
         if vm.spatial_context is not None:

@@ -34,14 +34,14 @@ double scalar(const Context &ctx, py::handle value) {
     } else if (PyUnicode_Check(value.ptr())) {
         return py::module_::import("vela.geometry").attr("scalar")(value, ctx.at).cast<double>();
     }
-    ctx.error("三维参数需要绝对值不超过 1e24 的有限数值", "E_3D");
+    ctx.error("3D parameters must be finite numbers with absolute value at most 1e24", "E_3D");
 }
 
 Vec camera_point(const Context &ctx, py::handle value) {
     if (PyUnicode_Check(value.ptr()))
         return py::module_::import("vela.geometry").attr("vector")(value, ctx.at).cast<Vec>();
     if (!(PyList_Check(value.ptr()) || PyTuple_Check(value.ptr())) || py::len(value) != 3)
-        ctx.error("需要 3 个坐标分量", "E_3D");
+        ctx.error("Expected 3 coordinate components", "E_3D");
     const auto p = py::reinterpret_borrow<py::sequence>(value);
     return {scalar(ctx, p[0]), scalar(ctx, p[1]), scalar(ctx, p[2])};
 }
@@ -55,9 +55,9 @@ Camera rotate(const Camera &camera, double degrees) {
 
 py::object live_project(const Context &ctx, py::list args) {
     const py::object canvas = ctx.vm.attr("canvas");
-    if (canvas.is_none()) ctx.error("camera.project 必须在 svg 画布内调用", "E_3D");
+    if (canvas.is_none()) ctx.error("Call camera.project inside an svg canvas", "E_3D");
     if (py::len(args) != 1 && py::len(args) != 2)
-        ctx.error("camera.project 需要 [x,y,z] 和可选的环绕角度", "E_3D");
+        ctx.error("camera.project expects [x,y,z] and an optional orbit angle", "E_3D");
     ctx.charge(32, 768);
     const Vec point = camera_point(ctx, args[0]);
     const double angle = py::len(args) == 2 ? scalar(ctx, args[1]) : 0;

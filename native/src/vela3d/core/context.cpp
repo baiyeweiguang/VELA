@@ -33,26 +33,27 @@ void Context::arity(py::list args, std::string_view name, int lo, int hi) const 
     auto n = PyList_GET_SIZE(args.ptr());
     if (lo <= n && n <= hi) return;
     auto expected = std::to_string(lo);
-    if (lo != hi) expected += " 至 " + std::to_string(hi);
-    error(std::string(name) + " 需要 " + expected + " 个参数，实际收到 " + std::to_string(n) + " 个");
+    if (lo != hi) expected += " to " + std::to_string(hi);
+    const char *noun = lo == 1 && hi == 1 ? " argument, got " : " arguments, got ";
+    error(std::string(name) + " expects " + expected + noun + std::to_string(n));
 }
 
 double Context::number(py::handle value) const {
     if (!PyFloat_CheckExact(value.ptr()) || !(std::abs(PyFloat_AS_DOUBLE(value.ptr())) <= 1e24))
-        error("三维参数需要绝对值不超过 1e24 的有限数值");
+        error("3D parameters must be finite numbers with absolute value at most 1e24");
     return PyFloat_AS_DOUBLE(value.ptr());
 }
 
 double Context::positive(py::handle value) const {
     double x = number(value);
-    if (x <= 0) error("长度或半径必须为正数");
+    if (x <= 0) error("Length or radius must be positive");
     return x;
 }
 
 int Context::segments(py::handle value, int minimum) const {
     double x = number(value);
     if (x < minimum || x > 4096 || x != std::trunc(x))
-        error("分段数需要 " + std::to_string(minimum) + " 到 4096 之间的整数");
+        error("Segment count must be an integer from " + std::to_string(minimum) + " to 4096");
     return static_cast<int>(x);
 }
 
@@ -65,20 +66,20 @@ bool Context::missing(py::list args, size_t index) const {
 
 Vec Context::point(py::handle value) const {
     if (!PyList_Check(value.ptr()) || PyList_GET_SIZE(value.ptr()) != 3)
-        error("需要 3 个坐标分量的数组");
+        error("Expected an array of 3 coordinate components");
     return {number(PyList_GET_ITEM(value.ptr(), 0)), number(PyList_GET_ITEM(value.ptr(), 1)),
             number(PyList_GET_ITEM(value.ptr(), 2))};
 }
 
 std::array<double, 2> Context::point2(py::handle value) const {
     if (!PyList_Check(value.ptr()) || PyList_GET_SIZE(value.ptr()) != 2)
-        error("需要 2 个坐标分量的数组");
+        error("Expected an array of 2 coordinate components");
     return {number(PyList_GET_ITEM(value.ptr(), 0)), number(PyList_GET_ITEM(value.ptr(), 1))};
 }
 
 Vec Context::unit(const Vec& v) const {
     if (auto result = normalized(v)) return *result;
-    error("零向量或非有限向量无法归一化");
+    error("Cannot normalize a zero or non-finite vector");
 }
 
 py::list xyz(const Vec &v) {

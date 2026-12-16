@@ -70,15 +70,15 @@ class Env(dict):
             if name in current:
                 cell = current[name]
                 if cell.value is UNSET:
-                    raise VelaError(at, f"{name} 尚未初始化", "E_UNINITIALIZED")
+                    raise VelaError(at, f"{name} has not been initialized", "E_UNINITIALIZED")
                 return cell
             current = current.parent
         if allow_missing:
             return None
         code = "E_UNSUPPORTED" if name in ("Date", "eval", "Function", "Promise") else "E_NAME"
         if name in ("noise", "mdct"):
-            raise VelaError(at, f'请先使用 import {{{name}}} from "std:audio"; 导入 {name}', code)
-        raise VelaError(at, f"未定义的名称 {name}", code)
+            raise VelaError(at, f'Import {name} first with import {{{name}}} from "std:audio";', code)
+        raise VelaError(at, f"Undefined name {name}", code)
 
 
 @dataclass(eq=False)
@@ -110,7 +110,7 @@ RANDOM_ALGORITHM = "splitmix64-v1"
 
 def validate_seed(seed):
     if type(seed) is not int or not 0 <= seed < 2**53:
-        raise ValueError("seed 需要 0 至 9007199254740991 之间的整数")
+        raise ValueError("seed must be an integer from 0 to 9007199254740991")
     return seed
 
 
@@ -123,8 +123,8 @@ def budget_text(metric, value):
 
 def budget_error(at, metric, used, limit):
     flag = "--max-" + metric.replace("_", "-")
-    counts = f"当前 {budget_text(metric, used)}，上限 {budget_text(metric, limit)}"
-    error = VelaError(at, f"超出 {metric} 预算，{counts} ({flag})", "E_BUDGET")
+    counts = f"used {budget_text(metric, used)}, limit {budget_text(metric, limit)}"
+    error = VelaError(at, f"Budget exceeded for {metric}, {counts} ({flag})", "E_BUDGET")
     error.details["budget"] = {"metric": metric, "used": used, "limit": limit, "option": flag}
     return error
 
@@ -148,7 +148,7 @@ class Runtime(Library):
 
     def require_callback(self, value, at):
         if not self.is_callable(value):
-            raise VelaError(at, "需要编译期函数作为回调", "E_TYPE")
+            raise VelaError(at, "Expected a compile-time function as the callback", "E_TYPE")
 
     @staticmethod
     def type_of(value):
@@ -181,7 +181,7 @@ class Runtime(Library):
     def reset_random(self, seed):
         if self.initializing_module:
             at = self.stack[-1][1] if self.stack else 0
-            raise VelaError(at, "模块初始化期间不能重置随机序列", "E_MODULE")
+            raise VelaError(at, "Cannot reset the random sequence during module initialization", "E_MODULE")
         # The initial seed is the replay key for the whole compilation.
         # A source directive can restart the stream without resetting budgets.
         if self.seed is None:
@@ -226,7 +226,7 @@ class Runtime(Library):
         if self.allocated > self.limits.allocation:
             raise self.exceeded(at, "allocation", self.allocated)
         if self.cancel is not None and self.cancel():
-            raise VelaError(at, "已取消编译", "E_BUDGET")
+            raise VelaError(at, "Compilation canceled", "E_BUDGET")
 
     def capacity(self, n, at, added=1):
         if n > self.limits.array:
@@ -289,7 +289,7 @@ class Runtime(Library):
             return "[object Object]"
         if isinstance(v, Collection):
             return "[object " + v.name + "]"
-        raise VelaError(at, "不支持把函数或标准对象转换为文本", "E_UNSUPPORTED")
+        raise VelaError(at, "Cannot convert functions or standard objects to text", "E_UNSUPPORTED")
 
     def primitive(self, v, at):
         return self.text(v, at) if isinstance(v, (dict, list, Collection)) else v
@@ -305,7 +305,7 @@ class Runtime(Library):
         if isinstance(x, Matrix) or isinstance(y, Matrix):
             if op == "*":
                 return matrix_product(self, x, y, at)
-            raise VelaError(at, f"矩阵不支持运算符 {op}", "E_TYPE")
+            raise VelaError(at, f"Matrices do not support operator {op}", "E_TYPE")
         a, b = self.primitive(x, at), self.primitive(y, at)
         if op == "+" and (isinstance(a, str) or isinstance(b, str)):
             return self.string(self.text(a, at) + self.text(b, at), at)
@@ -331,14 +331,14 @@ class Runtime(Library):
         key = self.text(value, at)
         self.charge(at, 1 + len(key) // 64)
         if key == "__proto__":
-            raise VelaError(at, "不支持原型操作", "E_UNSUPPORTED")
+            raise VelaError(at, "Prototype operations are unsupported", "E_UNSUPPORTED")
         return key
 
     def get(self, ref, at, allow_macro=False):
         v, key = ref
         if key is None:
             if isinstance(v.value, Closure) and v.value.macro and not allow_macro:
-                raise VelaError(at, "宏只能在视觉块中作为语句调用", "E_MACRO_CONTEXT")
+                raise VelaError(at, "Macros can only be called as statements inside visual blocks", "E_MACRO_CONTEXT")
             return v.value
         if isinstance(v, dict):
             return v.get(key, UNDEFINED)
@@ -364,14 +364,14 @@ class Runtime(Library):
             if key.startswith("-") and key[1:].isdigit():
                 return UNDEFINED
         if v is None or v is UNDEFINED:
-            raise VelaError(at, "无法读取空值的属性", "E_TYPE")
-        raise VelaError(at, f"不支持属性或方法 {key!r}", "E_UNSUPPORTED")
+            raise VelaError(at, "Cannot read a property of null or undefined", "E_TYPE")
+        raise VelaError(at, f"Unsupported property or method {key!r}", "E_UNSUPPORTED")
 
     def put(self, ref, val, at):
         v, key = ref
         if key is None:
             if not v.writable:
-                raise VelaError(at, "不能重新赋值 const、函数、宏或内置绑定", "E_TYPE")
+                raise VelaError(at, "Cannot reassign a const, function, macro or built-in binding", "E_TYPE")
             v.value = val
         elif isinstance(v, dict):
             if key not in v:
@@ -384,7 +384,7 @@ class Runtime(Library):
             else:
                 v[i] = val
         else:
-            raise VelaError(at, "只允许写入普通对象或密集数组下标", "E_UNSUPPORTED")
+            raise VelaError(at, "Only plain object properties and dense array indices are writable", "E_UNSUPPORTED")
         return val
 
     def extend_sequence(self, out, value, at):
@@ -421,7 +421,7 @@ class Runtime(Library):
                 self.capacity(len(out) + int(k not in out), at)
                 out[k] = v
         else:
-            raise VelaError(at, "对象展开需要数据", "E_TYPE")
+            raise VelaError(at, "Object spread requires data", "E_TYPE")
 
     def collection(self, node, env):
         at = node.at
@@ -480,7 +480,7 @@ class Runtime(Library):
         if kind == "new":
             name, params = args
             if env.resolve(name, at).value is not GLOBALS[name]:
-                raise VelaError(at, "new 仅支持内置构造器", "E_UNSUPPORTED")
+                raise VelaError(at, "new supports only built-in constructors", "E_UNSUPPORTED")
             return self.construct(name, self.arguments(params, env), at)
         if kind in ("id", "get", "optional_get"):
             return self.get(self.address(node, env), at)
@@ -553,7 +553,7 @@ class Runtime(Library):
                 if result is not None:
                     return result
             return self.call(fn, args, at, receiver, sink)
-        raise VelaError(at, f"无法执行表达式 {kind}", "E_UNSUPPORTED")
+        raise VelaError(at, f"Cannot evaluate expression {kind}", "E_UNSUPPORTED")
 
     def binding_target(self, pattern, env, assign):
         # In a destructuring assignment evaluate a member target only once,
@@ -595,7 +595,7 @@ class Runtime(Library):
                     self.bind(item, next(values, UNDEFINED), env, assign, target)
         elif kind == "p_object":
             if nullish(value):
-                raise VelaError(at, "不能解构空值", "E_TYPE")
+                raise VelaError(at, "Cannot destructure null or undefined", "E_TYPE")
             used = set()
             for key, item in args[0]:
                 if isinstance(key, Expr):
@@ -612,12 +612,12 @@ class Runtime(Library):
                     used.add(key)
                     self.bind(item, self.get((value, key), item.at), env, assign, target)
         else:
-            raise VelaError(at, "无效的解构目标")
+            raise VelaError(at, "Invalid destructuring target")
 
     def call(self, fn, args, at, receiver=None, sink=None):
         self.charge(at, size=64)
         if not isinstance(fn, (Native, Closure)):
-            raise VelaError(at, "调用目标不是函数", "E_TYPE")
+            raise VelaError(at, "Call target is not a function", "E_TYPE")
         if len(self.stack) >= self.limits.depth:
             raise self.exceeded(at, "depth", len(self.stack) + 1)
         self.stack.append((fn.name or "<lambda>", at))
@@ -639,7 +639,7 @@ class Runtime(Library):
                     self.bind(param, args[i] if i < len(args) else UNDEFINED, local)
             if fn.macro:
                 if sink is None:
-                    raise VelaError(at, "宏只能在视觉块中调用", "E_MACRO_CONTEXT")
+                    raise VelaError(at, "Macros can only be called inside visual blocks", "E_MACRO_CONTEXT")
                 self.expand(fn, local, sink, at)
                 return UNDEFINED
             if isinstance(fn.body, Expr):
@@ -652,7 +652,7 @@ class Runtime(Library):
                 self.execute(fn.body, local, None)
             except Jump as jump:
                 if jump.kind != "return":
-                    raise VelaError(at, "非法的跨函数跳转", "E_CONTROL_FLOW")
+                    raise VelaError(at, "Control flow cannot cross a function boundary", "E_CONTROL_FLOW")
                 return jump.value
             return UNDEFINED
         except VelaError as exc:
@@ -697,7 +697,7 @@ class Runtime(Library):
             if args:
                 value = self.eval(args[0], env)
                 if not isinstance(value, float) or not value.is_integer():
-                    raise VelaError(args[0].at, "!seed 需要有限整数", "E_TYPE")
+                    raise VelaError(args[0].at, "!seed requires a finite integer", "E_TYPE")
                 try:
                     seed = validate_seed(int(value))
                 except ValueError as error:

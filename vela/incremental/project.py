@@ -15,7 +15,7 @@ FORMAT = "vela-products-1"
 def paths(source, release):
     path = Path(source).resolve()
     if path.stem in ("", ".", ".."):
-        raise ValueError("入口文件名需要有效的工程名称")
+        raise ValueError("The entry filename must provide a valid project name")
     try:
         # Resolving the source can expand a Windows 8.3 name in the project root.
         relative = path.relative_to(Path.cwd().resolve()).with_suffix("")
@@ -27,7 +27,7 @@ def paths(source, release):
 
 def safe(path):
     if any(p.is_symlink() for p in (path, *path.parents)):
-        raise ValueError(f"构建路径不能是符号链接 {path}")
+        raise ValueError(f"Build paths cannot contain a symbolic link ({path})")
 
 
 def read_record(marker):
@@ -51,7 +51,7 @@ def check_paths(prefix, directory, manifest):
         if path.is_relative_to(BUILD.resolve()) and (
             path.name in (RECORD, "dep-graph.bin") or path.is_relative_to((directory / "objects").resolve())
         ):
-            raise ValueError("清单不能覆盖构建记录或中间产物")
+            raise ValueError("The manifest cannot overwrite build records or intermediate files")
 
 
 def remove_product(prefix, ext, checksum):

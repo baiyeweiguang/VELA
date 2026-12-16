@@ -17,7 +17,7 @@ def select_backend(requested):
     if requested is None:
         requested = os.environ.get("VELA_BACKEND", "python")
     if requested not in BACKENDS:
-        raise ValueError("backend 需要 python、cpp 或 auto")
+        raise ValueError("backend must be python, cpp or auto")
     return requested
 
 
@@ -32,14 +32,14 @@ def _load(requested):
                 raise
             if requested == "auto":
                 return None
-            raise ImportError("请安装 vela-svg-native 或运行 python -m pip install ./native") from exc
+            raise ImportError("Install vela-svg-native or run python -m pip install ./native") from exc
         if getattr(module, "API_VERSION", None) != API_VERSION:
-            raise ImportError(f"{MODULE} 接口版本不匹配，需要版本 {API_VERSION}，请重新安装 ./native")
+            raise ImportError(f"{MODULE} API version mismatch. Expected version {API_VERSION}. Reinstall ./native")
         if not callable(module.Machine) or not isinstance(module.__version__, str):
-            raise TypeError(f"{MODULE} 缺少计算内核或版本信息")
+            raise TypeError(f"{MODULE} is missing the execution engine or version information")
         return module
     except Exception as exc:
-        raise VelaError(0, f"无法加载 C++ 计算后端：{exc}", "E_BACKEND") from exc
+        raise VelaError(0, f"Cannot load the C++ execution backend ({exc})", "E_BACKEND") from exc
 
 
 def _child(block, parent, sink):

@@ -34,7 +34,7 @@ bool invertible(const Vec &x, const Vec &y, const Vec &z) {
 
 Matrix affine(const Context &ctx, py::handle value) {
     // Type/length diagnostics precede individual numeric range checks.
-    constexpr auto invalid = "三维变换矩阵需要按列排列的 16 个数值";
+    constexpr auto invalid = "A 3D transform matrix requires 16 numbers in column-major order";
     if ((!PyList_Check(value.ptr()) && !PyTuple_Check(value.ptr())) || py::len(value) != 16)
         ctx.error(invalid, "E_3D");
     std::array<double, 16> data;
@@ -46,13 +46,13 @@ Matrix affine(const Context &ctx, py::handle value) {
     }
     for (double v : data)
         if (!(std::abs(v) <= 1e24))
-            ctx.error("三维参数需要绝对值不超过 1e24 的有限数值", "E_3D");
+            ctx.error("3D parameters must be finite numbers with absolute value at most 1e24", "E_3D");
     if (data[3] != 0 || data[7] != 0 || data[11] != 0 || data[15] != 1)
-        ctx.error("三维仿射矩阵的最后一行必须是 0 0 0 1，不支持透视变换", "E_3D");
+        ctx.error("The last row of a 3D affine matrix must be 0 0 0 1. Perspective transforms are unsupported", "E_3D");
     Matrix m;
     for (size_t i = 0; i < 4; ++i)
         std::copy_n(data.begin() + 4 * i, 3, m[i].begin());
-    if (!invertible(m[0], m[1], m[2])) ctx.error("三维仿射矩阵不可逆", "E_3D");
+    if (!invertible(m[0], m[1], m[2])) ctx.error("3D affine matrix is not invertible", "E_3D");
     return m;
 }
 
@@ -63,14 +63,14 @@ Vec linear(const Matrix &m, const Vec &p) {
 Vec translated(const Context &ctx, const Matrix &m, const Vec &p) {
     const Vec result = add(linear(m, p), m[3]);
     for (double v : result)
-        if (!(std::abs(v) <= 1e24)) ctx.error("变换结果超出三维坐标范围", "E_3D");
+        if (!(std::abs(v) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
     return result;
 }
 
 void validate_linear(const Context &ctx, const Matrix &m) {
     for (size_t i = 0; i < 3; ++i)
         for (double v : m[i])
-            if (!(std::abs(v) <= 1e24)) ctx.error("变换矩阵超出范围", "E_3D");
+            if (!(std::abs(v) <= 1e24)) ctx.error("Transform matrix is out of range", "E_3D");
 }
 
 Matrix product(const Context &ctx, const Matrix &parent, const Matrix &local) {
@@ -118,7 +118,7 @@ py::tuple transform_value(Context &ctx, py::object value) {
         } else if (op == "scale") {
             const Vec factors = data.cast<Vec>();
             for (size_t i = 0; i < 3; ++i) {
-                if (!factors[i]) ctx.error("三维缩放不能为零", "E_3D");
+                if (!factors[i]) ctx.error("3D scale factors cannot be zero", "E_3D");
                 m[i] = mul(m[i], factors[i]);
             }
             validate_linear(ctx, m);
@@ -126,7 +126,7 @@ py::tuple transform_value(Context &ctx, py::object value) {
             rotate(m, identity[op.back() - 'X'], data.cast<double>());
             validate_linear(ctx, m);
         } else {
-            ctx.error("transform 支持 translate、scale、rotateX、rotateY、rotateZ、matrix3d", "E_3D");
+            ctx.error("transform supports translate, scale, rotateX, rotateY, rotateZ and matrix3d", "E_3D");
         }
         first = false;
     }

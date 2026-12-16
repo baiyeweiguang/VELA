@@ -174,7 +174,7 @@ class CalculationTests(unittest.TestCase):
             with self.subTest(radix=radix), self.assertRaises(VelaError) as error:
                 calculate("", f"(255).toString({radix})")
             self.assertEqual(error.exception.code, "E_TYPE")
-            self.assertIn("2 至 36", str(error.exception))
+            self.assertIn("2 to 36", str(error.exception))
 
     def test_invalid_spread(self):
         for args in ["...", "...,1", "1,..."]:
@@ -221,7 +221,7 @@ class CalculationTests(unittest.TestCase):
             with self.subTest(code=code), self.assertRaises(VelaError) as error:
                 compile_svg(HEADER + code, limits=Limits(**opts))
             self.assertEqual(error.exception.code, "E_BUDGET")
-        with self.assertRaisesRegex(VelaError, "取消"):
+        with self.assertRaisesRegex(VelaError, "Compilation canceled"):
             compile_svg(HEADER + "while(true){}svg;", cancel=lambda: True)
 
 

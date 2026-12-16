@@ -99,7 +99,7 @@ py::object Machine::binary(std::string_view op, py::handle x, py::handle y, Py_s
     else if (op == "|") bits = left | right;
     else if (op == "^") bits = left ^ right;
     else if (op == "<<") bits = left << shift;
-    else fail(at, "未知二元运算符", "E_UNSUPPORTED");
+    else fail(at, "Unknown binary operator", "E_UNSUPPORTED");
     return py::float_(static_cast<double>(static_cast<std::int32_t>(bits)));
 }
 }  // namespace velavm

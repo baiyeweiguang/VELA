@@ -12,7 +12,7 @@ def noise(n, seed=0):
     """Indexed noise shares the random mixer, never its mutable state."""
     for x in (n, seed):
         if type(x) not in (int, float) or not 0 <= x < 2**53 or int(x) != x:
-            raise ValueError("noise 的序号和种子需要非负安全整数")
+            raise ValueError("The noise index and seed must be nonnegative safe integers")
     return 2 * splitmix64(int(n) + 1, int(seed)) - 1
 
 
@@ -57,7 +57,7 @@ def _filter(op, state, x, k, a1, a2, a3):
     state[0] = 2 * v1 - state[0]
     state[1] = 2 * v2 - state[1]
     if not math.isfinite(state[0]) or not math.isfinite(state[1]):
-        raise ValueError("滤波器状态超出有限数范围")
+        raise ValueError("Filter state is no longer finite")
     if op == "lowpass":
         return v2
     if op == "bandpass":
@@ -111,7 +111,7 @@ def _comb(length, feedback):
         wet = buf[pos]
         buf[pos] = x + feedback * wet
         if not math.isfinite(buf[pos]):
-            raise ValueError("延迟线状态超出有限数范围")
+            raise ValueError("Delay line state is no longer finite")
         pos += 1
         if pos == length:
             pos = 0
@@ -218,7 +218,7 @@ def _oscillator(op, args, rate):
             # Fixed oscillators are also valid at arbitrary times outside events.
             phase = s * values[0]
             if not math.isfinite(phase):
-                raise ValueError("振荡器相位超出有限数范围")
+                raise ValueError("Oscillator phase is no longer finite")
             phase -= math.floor(phase)
         value = _osc(op, phase, step, values[1] if op == "square" else .5)
         if not fixed:
@@ -318,4 +318,4 @@ def make_kernel(op, args, data, rate):
             return _sample(s, args[0], data, zero)
 
         return sample
-    raise ValueError(f"未知音频节点 {op}")
+    raise ValueError(f"Unknown audio node {op}")

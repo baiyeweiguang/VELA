@@ -35,7 +35,7 @@ class Token:
     def check_xml(self) -> None:
         bad = INVALID_XML.search(self.value)
         if bad:
-            raise self.error(f"XML 1.0 非法字符 U+{ord(bad[0]):04X}", "E_XML")
+            raise self.error(f"Invalid XML 1.0 character U+{ord(bad[0]):04X}", "E_XML")
 
 
 IDENT = re.compile(r"(?:[^\W\d]|\$)[\w$]*")
@@ -56,7 +56,7 @@ ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "f": "\f", "b": "\b", "v": "\v", "0"
 
 def check_name(token: Token):
     if not QNAME.fullmatch(token.value):
-        raise token.error(f"无效的 XML QName {token.value!r}", "E_XML")
+        raise token.error(f"Invalid XML QName {token.value!r}", "E_XML")
 
 
 def js_chunk(source: str, start: int, quote: str):
@@ -72,7 +72,7 @@ def js_chunk(source: str, start: int, quote: str):
             return "".join(out), pos + 1, True
         if c in "\r\n":
             if quote != "`":
-                raise VelaError(pos - 1, "字符串中出现换行")
+                raise VelaError(pos - 1, "Unexpected newline in string")
             pos += int(c == "\r" and source.startswith("\n", pos))
             c = "\n"
         if c == "\\":
@@ -86,20 +86,20 @@ def js_chunk(source: str, start: int, quote: str):
             if c == "u" and source.startswith("{", pos):
                 digits = re.match(r"\{([0-9a-fA-F]{1,6})\}", source[pos:])
                 if not digits or int(digits[1], 16) > 0x10FFFF:
-                    raise VelaError(pos, "无效的 Unicode 码点")
+                    raise VelaError(pos, "Invalid Unicode code point")
                 c = chr(int(digits[1], 16))
                 pos += digits.end()
             elif c in "xu":
                 end = pos + (2 if c == "x" else 4)
                 if end > len(source) or not re.fullmatch("[0-9a-fA-F]+", source[pos:end]):
-                    raise VelaError(pos, "无效的转义")
+                    raise VelaError(pos, "Invalid escape sequence")
                 c, pos = chr(int(source[pos:end], 16)), end
             elif c.isdigit() and (c != "0" or source[pos : pos + 1].isdigit()):
-                raise VelaError(pos - 1, "不支持八进制转义", "E_UNSUPPORTED")
+                raise VelaError(pos - 1, "Octal escapes are unsupported", "E_UNSUPPORTED")
             else:
                 c = ESCAPES.get(c, c)
         out.append(c)
-    raise VelaError(start, "字符串未结束")
+    raise VelaError(start, "Unterminated string")
 
 
 class Lexer:
@@ -148,7 +148,7 @@ class Lexer:
     def skip(self):
         self.pos = SPACE.match(self.source, self.pos).end()
         if self.source.startswith("/*", self.pos):
-            raise VelaError(self.pos, "块注释未结束")
+            raise VelaError(self.pos, "Unterminated block comment")
         return self.pos
 
     def emit(self, end, role="js"):
@@ -168,7 +168,7 @@ class Lexer:
     def take(self, expected=None, role="js"):
         word = self.peek()
         if not word or expected is not None and word != expected:
-            raise VelaError(self.pos, f"需要 {expected or '表达式'}，读到 {word or '文件尾'}")
+            raise VelaError(self.pos, f"Expected {expected or 'an expression'}, got {word or 'end of file'}")
         return self.emit(self.pos + len(word), role)
 
     def accept(self, word, role="js"):
@@ -184,7 +184,7 @@ class Lexer:
         closing = "|" + opening[1] + "}"
         end = self.source.find(closing, opening.end())
         if end < 0:
-            raise VelaError(start, f"原文块未结束，缺少 {closing}")
+            raise VelaError(start, f"Unterminated raw text block. Missing {closing}")
         self.emit(end + len(closing), "raw_text")
         return Token("string", self.source[opening.end():end], start)
 
@@ -193,17 +193,17 @@ class Lexer:
         if self.source.startswith('"""', start):
             end = self.source.find('"""', start + 3)
             if end < 0:
-                raise VelaError(start, "三引号字符串未结束")
+                raise VelaError(start, "Unterminated triple-quoted string")
             value = self.emit(end + 3, role)[3:-3]
             return Token("string", value, start)
         if self.source.startswith('"', start):
             try:
                 value, end = DECODER.raw_decode(self.source, start)
             except json.JSONDecodeError as error:
-                raise VelaError(error.pos, f"JSON 字符串无效 ({error.msg})") from None
+                raise VelaError(error.pos, f"Invalid JSON string ({error.msg})") from None
             self.emit(end, role)
             return Token("string", value, start)
         match = pattern.match(self.source, start)
         if not match:
-            raise VelaError(start, "缺少名称或值")
+            raise VelaError(start, "Missing name or value")
         return Token("word", self.emit(match.end(), role), start)

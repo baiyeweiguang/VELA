@@ -204,7 +204,7 @@ class SpaceTests(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(VelaError) as error:
                 compile_svg(space(body, ""))
             self.assertEqual(error.exception.code, "E_DUP_ATTR")
-        with self.assertRaisesRegex(VelaError, "缺少必填字段 y2 z2"):
+        with self.assertRaisesRegex(VelaError, "missing required fields y2 z2"):
             compile_svg(space("line 0 0 0 x2=1;"))
 
     def test_named_overrides(self):

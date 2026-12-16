@@ -17,7 +17,7 @@ double length(const Vec &v) { return norm(v[0], v[1], v[2]); }
 Vec unit_normal(const Context &ctx, const Vec &n) {
     const double d = length(n);
     if (d < 1e-30 || !std::isfinite(d))
-        ctx.error("方向向量退化，请检查视线、up、光向量或面顶点", "E_3D");
+        ctx.error("Degenerate direction vector. Check the view direction, up vector, light direction or face vertices", "E_3D");
     return mul(n, 1 / d);
 }
 
@@ -27,13 +27,13 @@ Vec unit_normal(const Context &ctx, const Vec &n) {
 // can have collinear vertices, so the first three points are not sufficient.
 Vec face_normal(const Context &ctx, const Polygon &points, Polygon &edges) {
     const size_t count = points.size();
-    if (count < 3) ctx.error("面至少需要三个顶点", "E_3D");
+    if (count < 3) ctx.error("A face needs at least three vertices", "E_3D");
     edges.resize(count);
     double size = 0;
     for (size_t i = 0; i < count; ++i) {
         edges[i] = sub(points[(i + 1) % count], points[i]);
         const double d = length(edges[i]);
-        if (d < 1e-15) ctx.error("面含重合的相邻顶点", "E_3D");
+        if (d < 1e-15) ctx.error("Adjacent face vertices coincide", "E_3D");
         size = std::max(size, d);
     }
 
@@ -52,17 +52,17 @@ Vec face_normal(const Context &ctx, const Polygon &points, Polygon &edges) {
 
     for (const auto &point : points)
         if (std::abs(dot(n, sub(point, points.front()))) > size * 1e-8)
-            ctx.error("面顶点不共面，请先三角化", "E_3D");
+            ctx.error("Face vertices are not coplanar. Triangulate the face first", "E_3D");
     double turn = 0;
     for (size_t i = 0; i < count; ++i) {
         const auto &a = edges[i], &b = edges[(i + 1) % count];
         const double angle = std::atan2(dot(n, cross(a, b)), dot(a, b));
         if (angle < -1e-9 || std::abs(angle) >= std::numbers::pi - 1e-12)
-            ctx.error("需要凸面，请将凹面拆成三角形", "E_3D");
+            ctx.error("Expected a convex face. Split concave faces into triangles", "E_3D");
         turn += angle;
     }
     if (std::abs(turn - 2 * std::numbers::pi) > 1e-6)
-        ctx.error("面顶点顺序自交", "E_3D");
+        ctx.error("Face vertices form a self-intersecting boundary", "E_3D");
     return n;
 }
 
@@ -72,7 +72,7 @@ using RGB = std::array<int, 3>;
 using Light = std::pair<Vec, double>;
 
 RGB rgb(Context &ctx, const py::str &color,
-        const char *invalid = "方向光需要 #rgb 或 #rrggbb 填色") {
+        const char *invalid = "Directional lighting requires a #rgb or #rrggbb fill") {
     const size_t size = py::len(color);
     if ((size != 4 && size != 7) || PyUnicode_ReadChar(color.ptr(), 0) != '#')
         ctx.error(invalid, "E_3D");
@@ -112,7 +112,7 @@ void opaque(Context &ctx, const py::str &fill) {
     if (fill.attr("lower")().equal(py::str("transparent")) ||
         fill.attr("startswith")(py::make_tuple("rgba(", "hsla(")).cast<bool>() ||
         ((size == 5 || size == 9) && PyUnicode_ReadChar(fill.ptr(), 0) == '#'))
-        ctx.error("遮挡面需要不透明填色", "E_3D");
+        ctx.error("Occluding faces require an opaque fill", "E_3D");
 }
 
 Vec cofactor(Context &ctx, const Matrix &m, const Vec &n) {
@@ -213,7 +213,7 @@ struct FacePaint {
 };
 
 Vec color_bytes(Context &ctx, const py::str &color) {
-    const auto c = rgb(ctx, color, "光源和材质需要 #rgb 或 #rrggbb 颜色");
+    const auto c = rgb(ctx, color, "Lights and materials require #rgb or #rrggbb colors");
     return {double(c[0]), double(c[1]), double(c[2])};
 }
 
@@ -362,7 +362,7 @@ struct SurfacePaint {
             for (auto id : ids) {
                 const double index = id.cast<double>();
                 if (!(index >= 0 && index < materials.size() && std::trunc(index) == index))
-                    ctx.error("groups 材质索引超出范围", "E_3D");
+                    ctx.error("Material index in groups is out of range", "E_3D");
                 groups.push_back(static_cast<size_t>(index));
             }
         }

@@ -58,5 +58,5 @@ def serialize(document: Document) -> bytes:
         try:
             return first.value.encode(encoding)
         except (LookupError, UnicodeError) as error:
-            raise VelaError(first.offset, f"!raw-svg 无法按 {encoding} 编码 ({error})") from None
+            raise VelaError(first.offset, f"Cannot encode !raw-svg as {encoding} ({error})") from None
     return "".join(_parts(document)).encode("utf-8")

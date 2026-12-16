@@ -7,13 +7,13 @@ from .errors import VelaError
 
 def time_marks(vm, value, at, code):
     if not isinstance(value, list) or not 2 <= len(value) <= 2049:
-        raise VelaError(at, "时间标记需要含 2 至 2049 项的数组", code)
+        raise VelaError(at, "Time marks must be an array of 2 to 2049 entries", code)
     vm.capacity(len(value), at, len(value))
     previous = 0
     for i, t in enumerate(value):
         if not isinstance(t, float) or not math.isfinite(t) or t < previous:
-            raise VelaError(at, f"第 {i + 1} 个时间标记需要非负、非递减的有限秒数", code)
+            raise VelaError(at, f"Time mark {i + 1} must be a finite nonnegative time in seconds. Times must be nondecreasing", code)
         previous = t
     if value[0] == value[-1]:
-        raise VelaError(at, "最后一个时间标记须大于首项", code)
+        raise VelaError(at, "The last time mark must be greater than the first", code)
     return tuple(value)

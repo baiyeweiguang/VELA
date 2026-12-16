@@ -65,5 +65,5 @@ def format_source(source, compact=False):
     other = Parser(text)
     other.parse()
     if other.pieces != parser.pieces:
-        raise VelaError(0, "格式化改变了词法边界")
+        raise VelaError(0, "Formatting changed token boundaries")
     return text

@@ -125,7 +125,7 @@ void compact(Polygon& points, bool closed, int digits, Budget& budget, SourceId 
 
 void append(std::string& path, char command, std::string_view xy, Budget& budget, SourceId at) {
     if (xy.size() >= path.max_size() - path.size())
-        throw Failure(ErrorCode::budget, at, "生成的字符串过长");
+        throw Failure(ErrorCode::budget, at, "Generated string too long");
     budget.check_length(at, path.size() + 1 + xy.size());
     path.push_back(command);
     path.append(xy);
@@ -164,7 +164,7 @@ std::string boundary(std::span<const Polygon> pieces, int digits, Budget& budget
     std::vector<Support> supports;
     for (const auto& piece : pieces) {
         if (piece.size() > std::numeric_limits<Count>::max() / 256)
-            throw Failure(ErrorCode::budget, at, "三维执行计数溢出");
+            throw Failure(ErrorCode::budget, at, "3D operation counter overflow");
         budget.charge(at, piece.size(), piece.size() * 256);
         for (Index k = 0; k < piece.size(); ++k) {
             budget.poll(at);
@@ -215,11 +215,11 @@ std::string boundary(std::span<const Polygon> pieces, int digits, Budget& budget
         auto* v = &start;
         do {
             budget.poll(at);
-            if (v->outgoing.empty()) throw Failure(ErrorCode::geometry, at, "面边界未闭合");
+            if (v->outgoing.empty()) throw Failure(ErrorCode::geometry, at, "Face boundary is not closed");
             loop.push_back(v->position);
             auto& edge = v->outgoing.back();
             const auto next = lookup.find(edge.end);
-            if (next == lookup.end()) throw Failure(ErrorCode::geometry, at, "面边界未闭合");
+            if (next == lookup.end()) throw Failure(ErrorCode::geometry, at, "Face boundary is not closed");
             if (!--edge.count) v->outgoing.pop_back();
             v = &vertices[next->second];
         } while (v != &start || !start.outgoing.empty());
@@ -252,7 +252,7 @@ struct StrokeWriter {
 
     void coordinate(char command, const std::string& text) {
         if (text.size() >= std::numeric_limits<Count>::max() - length)
-            throw Failure(ErrorCode::budget, shape.at, "字符串过长");
+            throw Failure(ErrorCode::budget, shape.at, "String too long");
         length += text.size() + 1;
         if (length <= budget.limits.string) append(path, command, text, budget, shape.at);
     }
