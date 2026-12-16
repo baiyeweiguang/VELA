@@ -38,12 +38,12 @@ def format_source(source, compact=False):
         newline = (
             not compact
             and result
-            and (role in ("open", "end", "label_end", "close") or kind == "close")
+            and (role in ("open", "end", "label_end", "close", "raw_text") or kind == "close")
         )
         if role == "close" and (kind == "do_while" or word in ("else", ")", ",", ";", "]", ".")):
             newline = False
         if not compact and (
-            kind in ("open", "do_while")
+            kind in ("open", "do_while", "raw_text")
             or word == "else"
             or prev in ("if", "while", "for", "switch", "case", "return", ",", ";")
             or prev == "import" and word == "{"

@@ -44,6 +44,12 @@ class IncrementalTests(unittest.TestCase):
         vm.store.commit()
         return vm.store.stats
 
+    def test_raw_text_edits(self):
+        src = document("g { text {|$a|} } circle 0 0 1;")
+        self.check(src)
+        self.check(src.replace("$a", "$b"))
+        self.check(src.replace("{|$a|}", "{=|$b|=}"))
+
     def test_conditional_reads_equal_outputs_and_undo(self):
         src = """!vela 0.4;
         const x=10, y=10, left=true;

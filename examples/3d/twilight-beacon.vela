@@ -411,7 +411,7 @@ macro gulls(){
   }
 }
 svg "0 0 1200 760" width=1200 height=760 {
-  title { !text "Twilight Beacon"; }
+  title {|Twilight Beacon|}
   defs {
     linearGradient 0 0 0 1 id=sky {
       stop 0 #182450;

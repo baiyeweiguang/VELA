@@ -5,11 +5,9 @@ svg "0 0 240 100" width=240 height=100 {
     animateMotion "M20 70Q120 -30 220 70" dur=2s fill=freeze;
   }
   rect 98 58 44 22 rx=6 id=button fill=#912f56;
-  script {
-    !text """const button = document.getElementById("button");
+  script {|const button = document.getElementById("button");
 if (button && 1 < 2) {
   button.addEventListener("click", () => button.setAttribute("fill", "#08ae94"));
-}""";
-  }
+}|}
 }
 !text "\n";

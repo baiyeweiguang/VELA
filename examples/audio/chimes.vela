@@ -6,7 +6,7 @@ const strike=[[0,0],[.006,.24],[.09,.12],[.32,.04],[.84,0]];
 const level=envelope(strike);
 
 svg "0 0 512 260" width=512 height=260 {
-  title { !text "星铃"; }
+  title {|星铃|}
   defs {
     linearGradient 0 0 0 1 id=sky {
       stop 0 #101734; stop 1 #215574;

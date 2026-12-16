@@ -17,7 +17,7 @@ Every file starts with a version declaration such as `!vela 0.5;`. The version c
 const r=8;
 svg "0 0 100 40" {
   circle 20 20 $r fill=#197b92;
-  text 40 24 { !text "VELA"; }
+  text 40 24 {|VELA|}
 }
 ```
 
@@ -25,7 +25,7 @@ A structured document expands to exactly one `svg` root in the SVG namespace. Pr
 
 Alternatively the version may be followed solely by `!raw-svg "entire document";`. It takes a double-quoted or triple-double-quoted string and leaves its contents unparsed.
 
-File scope, element contents and macro bodies are visual contexts. They can mix computations with nodes. Function bodies are computation contexts. Branches, loops and inner blocks inherit their context. Only executed visual statements emit nodes. Each iteration and macro call inserts its results at the current position.
+File scope, ordinary element blocks and macro bodies are visual contexts. They can mix computations with nodes. Function bodies are computation contexts. Branches, loops and inner blocks inherit their context. Only executed visual statements emit nodes. Each iteration and macro call inserts its results at the current position.
 
 Whitespace, `//` line comments and `/* … */` block comments may separate tokens. Source comments emit no XML nodes. Write semicolons explicitly where the grammar requires them. One optional semicolon may follow a function or macro declaration’s closing brace.
 
@@ -33,7 +33,7 @@ Whitespace, `//` line comments and `/* … */` block comments may separate token
 
 ### 2.1 Element headers
 
-`tag key=value;` denotes a leaf. `tag key=value { … }` contains child nodes. Element and attribute names may be any XML names. At the start of a visual statement, keywords, calls and assignments enter computation syntax. Double-quote ambiguous names, as in `"function" "class"=item;`. A standalone expression may be parenthesized.
+`tag key=value;` denotes a leaf. `tag key=value { … }` contains child nodes. `tag key=value {|…|}` contains literal text (section 2.3). Element and attribute names may be any XML names. At the start of a visual statement, keywords, calls and assignments enter computation syntax. Double-quote ambiguous names, as in `"function" "class"=item;`. A standalone expression may be parenthesized.
 
 Optional positional arguments follow the tag, then named attributes and spreads in any order. Separate the name and fields with whitespace. N arguments fill the first N fields in the table. To skip a field, supply subsequent fields by name. Unlisted elements accept only named attributes and spreads.
 
@@ -70,15 +70,20 @@ Positional arguments, explicit attributes and spreads together must yield unique
 
 ### 2.3 Text, escaping and special nodes
 
-Write actual characters in text and attributes. The serializer handles XML escaping. Source indentation generates no text nodes. Use `!text " ";` for an explicit space. Mixed content preserves leading and trailing whitespace and the order of all node types.
+Write actual characters in text and attributes. The serializer handles XML escaping. Indentation between VELA statements generates no text nodes. Use `!text " ";` for an explicit space. Mixed content preserves leading and trailing whitespace and the order of all node types.
+
+A **raw text block** `{|…|}` replaces the entire child block of an element. It emits one ordinary `!text` node, even for an empty body `{||}`. The body preserves all whitespace, quotes, backslashes, comments, braces and dollar signs. VELA performs no interpolation or parsing of the body. XML escaping still applies, so `<circle/>` inside the block is text. Use an ordinary block with `!text $value;` for computed text or to mix text with child elements.
+
+The first exact `|}` ends the block, even inside a quoted string or comment. To include that sequence, use `{=|…|=}` or `{==|…|==}` and so on. Both delimiters must contain the same number of equals signs with no intervening spaces. Blocks do not nest. Omit the trailing semicolon.
 
 ```vela
 !vela 0.5;
 svg {
-  style { !text """.label { fill: navy; }"""; }
+  style {|.label { fill: navy; }|}
+  script {=|const marker = "|}";|=}
   text 5 20 "class"=label {
     !text "Hello ";
-    tspan font-weight=bold { !text VELA; }
+    tspan font-weight=bold {|VELA|}
     !text "!";
   }
 }
@@ -91,7 +96,7 @@ svg {
 | `!comment value;` | An XML comment cannot contain `--` or end with `-`. |
 | `!pi target value;` | The processing instruction target is a static XML name other than `xml` in any case. Data cannot contain `?>`. |
 
-Structured content uses the XML 1.0 character repertoire. CDATA, comment and processing instruction data cannot contain carriage returns. Put CSS and scripts in `style` and `script` using `!text` or `!cdata`.
+Structured content uses the XML 1.0 character repertoire. CDATA, comment and processing instruction data cannot contain carriage returns. Elements such as `style` and `script` accept raw text blocks or ordinary blocks containing `!text` or `!cdata`. The browser interprets the resulting CSS or JavaScript.
 
 ### 2.4 Animation and arrays
 
@@ -591,7 +596,7 @@ svg "0 0 400 180" {
     line -2 1 2 2 1 2 stroke=coral stroke-width=3;
   }
   !space3d {
-    text 0 -2 0 text-anchor=middle { !text "Orthographic"; }
+    text 0 -2 0 text-anchor=middle {|Orthographic|}
   }
 }
 ```
@@ -670,7 +675,7 @@ Lines and faces are clipped in camera coordinates before perspective division. C
 | `plane` | `x y z width height` | Opaque rectangle with the same geometry as `rect`. Its child block contains 2D SVG. See section 9.7. |
 | `circle`, `ellipse` | `cx cy cz r`, `cx cy cz rx ry` | Circle or ellipse in the local XY plane with positive radii. Analytic projection takes precedence by default. An explicit integer `segments` from 3 to 4096 gives a polygon with vertices at equal angular intervals. |
 | `point` | `x y z` | Marker centered on the projected point. `r` is a positive canvas radius and defaults to 2. |
-| `text` | `x y z` | Screen-facing label with font size in canvas units. The child block accepts computation and `!text`. |
+| `text` | `x y z` | Screen-facing label with font size in canvas units. Use a raw text block or an ordinary block with computation and `!text`. |
 | `g` | None | Groups transforms and inherited styles. Requires a child block and cannot have an `id`. |
 
 Groups and primitives accept transforms such as `transform="translate(1 2 0) rotateY(35) scale(2)"`. Supported operations are `translate(x y z)`, `rotateX(deg)`, `rotateY(deg)`, `rotateZ(deg)` and nonzero `scale(s)` or `scale(sx sy sz)`. Angles are in degrees. Transforms apply from right to left, with child transforms before parent transforms. The projected output omits the 3D transform string.
@@ -1235,7 +1240,7 @@ Functions and macros capture the lexical environment of their declaration. In th
 
 ## Appendix Grammar summary
 
-Square brackets mark optional items, braces mark repetition and double quotes mark terminals. See section 4 for `expr` operators and precedence. A `computationBlock` contains only computation statements. Nested branches and loops inherit this restriction. The patterns below apply to declarations and parameters. Destructuring assignment can also replace binding targets with writable properties or indexed elements. Parameters, destructuring patterns and jumps must meet the contextual rules in sections 5 and 6. Section 9 restricts where `space`, `setting` and spatial primitives can appear.
+Square brackets mark optional items, braces mark repetition and double quotes mark terminals. See section 4 for `expr` operators and precedence. A `computationBlock` contains only computation statements. Nested branches and loops inherit this restriction. The patterns below apply to declarations and parameters. Destructuring assignment can also replace binding targets with writable properties or indexed elements. Parameters, destructuring patterns and jumps must meet the contextual rules in sections 5 and 6. Section 9 restricts where `space`, `setting` and spatial primitives can appear. In `rawText`, the two runs of `=` have equal length and `rawCharacters` stops at the first matching closing delimiter (section 2.3).
 
 ```ebnf
 file       = "!vela" version ";"
@@ -1253,7 +1258,8 @@ timeline   = "!timeline" [ value ] { attribute | spread } block ;
 space      = "!space3d" { attribute | spread } block ;
 setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
              { value } { attribute | spread } ";" ;
-element    = name { value } { attribute | spread } ( ";" | block ) ;
+element    = name { value } { attribute | spread } ( ";" | block | rawText ) ;
+rawText    = "{" { "=" } "|" rawCharacters "|" { "=" } "}" ;
 attribute  = name "=" value ;
 spread     = "..." ( identifier | "(" expr ")" ) ;
 value      = atom | string | "$" identifier | "$(" expr ")" ;

@@ -217,8 +217,8 @@ macro foreground(){
 }
 
 svg "0 0 960 640" width=960 height=640 {
-  title { !text "月下鹤灯"; }
-  desc { !text "青蝶绕过绘有丹顶鹤的灯笼，月色和灯火映在湖面上。"; }
+  title {|月下鹤灯|}
+  desc {|青蝶绕过绘有丹顶鹤的灯笼，月色和灯火映在湖面上。|}
   defs {
     linearGradient 0 0 0 1 id=sky {
       stop 0 #091b35;

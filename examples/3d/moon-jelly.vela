@@ -110,7 +110,7 @@ macro threads(front) {
 }
 
 svg "0 0 1280 720" width=1280 height=720 {
-  title { !text "月光水母 · Moon jelly"; }
+  title {|月光水母 · Moon jelly|}
   defs {
     radialGradient .68 .33 .77 id=ocean {
       stop 0 #164977; stop .34 #0d305a; stop .7 #081a37; stop 1 #040b20;

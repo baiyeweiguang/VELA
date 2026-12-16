@@ -2,7 +2,7 @@
 import {torus} from "std:3d";
 
 svg "0 0 460 356" width=460 height=356 {
-  title { !text "Torus with hidden lines removed"; }
+  title {|Torus with hidden lines removed|}
   rect 0 0 460 356 fill=#f9f7ef;
   !space3d eye="0 5 10" mode=ortho fx=72 fy=72 {
     mesh ...(torus(1.9,.82,36,16)) mode=hidden transform="rotateZ(26)"

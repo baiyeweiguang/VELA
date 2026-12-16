@@ -17,7 +17,7 @@ VELA 是生成 SVG/XML 和可选音轨的编译期语言。解析器先检查整
 const r=8;
 svg "0 0 100 40" {
   circle 20 20 $r fill=#197b92;
-  text 40 24 { !text "VELA"; }
+  text 40 24 {|VELA|}
 }
 ```
 
@@ -25,7 +25,7 @@ svg "0 0 100 40" {
 
 另一种文档形式是版本声明后仅有 `!raw-svg "整份文档";`。它要求一个双引号或三双引号字符串，不解析内部结构。
 
-文件顶层、元素内容和宏体是视觉上下文，可以混写计算语句与节点。函数体是计算上下文。分支、循环和内层块继承所在的上下文。只有实际执行到的视觉语句才会产生节点，循环每次迭代和宏每次调用的结果都插入当前位置。
+文件顶层、元素的普通子块和宏体是视觉上下文，可以混写计算语句与节点。函数体是计算上下文。分支、循环和内层块继承所在的上下文。只有实际执行到的视觉语句才会产生节点，循环每次迭代和宏每次调用的结果都插入当前位置。
 
 词法单元之间可放空白、`//` 行注释或 `/* … */` 块注释。源码注释不产生 XML 节点。语句按文法显式写分号。函数和宏声明的结束花括号后可附一个分号。
 
@@ -33,7 +33,7 @@ svg "0 0 100 40" {
 
 ### 2.1 元素头
 
-`tag key=value;` 表示叶节点，`tag key=value { … }` 表示有子节点的元素。任意元素和属性均可按 XML 名称书写。在视觉语句起点，关键字、函数调用和赋值等会进入计算语法。给有歧义的 XML 名称加双引号，如 `"function" "class"=item;`。独立的计算表达式可以加括号。
+`tag key=value;` 表示叶节点，`tag key=value { … }` 表示有子节点的元素，`tag key=value {|…|}` 表示内容为原文的元素（见第 2.3 节）。任意元素和属性均可按 XML 名称书写。在视觉语句起点，关键字、函数调用和赋值等会进入计算语法。给有歧义的 XML 名称加双引号，如 `"function" "class"=item;`。独立的计算表达式可以加括号。
 
 元素名之后可先写位置参数，再按任意顺序写具名属性和属性展开。名称和各字段之间以空白分隔。写出 N 个位置参数时，它们依次对应下表中该元素的前 N 个字段。位置参数可以全部省略。要跳过某个字段，后面的字段就按名称指定。表外元素只支持具名属性和属性展开。
 
@@ -70,15 +70,20 @@ svg "0 0 100 40" {
 
 ### 2.3 文本、转义与特殊节点
 
-文本和属性内容按实际字符书写，序列化器负责 XML 转义。源码缩进不产生文本节点。用 `!text " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
+文本和属性内容按实际字符书写，序列化器负责 XML 转义。VELA 语句之间的缩进不产生文本节点。用 `!text " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
+
+**原文块** `{|…|}` 可以替代元素的整个子块，生成一个普通的 `!text` 节点。空原文块 `{||}` 也生成一个空文本节点。块内保留所有空白、引号、反斜杠、注释、花括号和美元符号。VELA 不解析块内内容，也不执行插值。输出时仍按 XML 规则转义，因此块内的 `<circle/>` 是文本。需要计算文本或混排子元素时，在普通子块内使用 `!text $value;`。
+
+遇到第一个完整的 `|}` 即结束原文块，即使它位于字符串或注释中。若正文含有该序列，可用 `{=|…|=}`、`{==|…|==}` 等形式。两端的等号数量须相同，分隔符内部不能插入空白。原文块不嵌套，末尾不加分号。
 
 ```vela
 !vela 0.5;
 svg {
-  style { !text """.label { fill: navy; }"""; }
+  style {|.label { fill: navy; }|}
+  script {=|const marker = "|}";|=}
   text 5 20 "class"=label {
     !text "Hello ";
-    tspan font-weight=bold { !text VELA; }
+    tspan font-weight=bold {|VELA|}
     !text "!";
   }
 }
@@ -91,7 +96,7 @@ svg {
 | `!comment value;` | XML 注释不能含 `--` 或以 `-` 结尾 |
 | `!pi target value;` | 处理指令的目标是静态 XML 名称，不能是任意大小写的 `xml`，数据不能含 `?>` |
 
-结构化内容遵循 XML 1.0 字符范围。CDATA、注释和处理指令的数据不能含回车。CSS 和脚本可在 `style`、`script` 元素中用 `!text` 或 `!cdata` 承载。
+结构化内容遵循 XML 1.0 字符范围。CDATA、注释和处理指令的数据不能含回车。`style`、`script` 等元素可用原文块，也可在普通子块内使用 `!text` 或 `!cdata`。输出的 CSS 和 JavaScript 由浏览器解释。
 
 ### 2.4 动画与数组
 
@@ -591,7 +596,7 @@ svg "0 0 400 180" {
     line -2 1 2 2 1 2 stroke=coral stroke-width=3;
   }
   !space3d {
-    text 0 -2 0 text-anchor=middle { !text "Orthographic"; }
+    text 0 -2 0 text-anchor=middle {|Orthographic|}
   }
 }
 ```
@@ -670,7 +675,7 @@ svg "0 0 400 300" {
 | `plane` | `x y z width height` | 同 `rect` 的不透明矩形，子块包含二维 SVG，详见第 9.7 节 |
 | `circle`、`ellipse` | `cx cy cz r`、`cx cy cz rx ry` | 局部 XY 平面中的圆或椭圆，半径为正。默认优先解析投影。显式指定 `segments` 时按等角度取点构成多边形，取值为 3 到 4096 的整数 |
 | `point` | `x y z` | 以投影点为圆心的标记。`r` 为正的画布半径，默认 2 |
-| `text` | `x y z` | 朝向屏幕的标签，字号使用画布单位。子块支持计算语句和 `!text` |
+| `text` | `x y z` | 朝向屏幕的标签，字号使用画布单位。支持原文块，也可在普通子块内使用计算语句和 `!text` |
 | `g` | 无 | 组合变换与继承样式。需要子块，不能设置 `id` |
 
 变换可写在组或图元上，例如 `transform="translate(1 2 0) rotateY(35) scale(2)"`。支持 `translate(x y z)`、`rotateX(deg)`、`rotateY(deg)`、`rotateZ(deg)` 和非零 `scale(s)`、`scale(sx sy sz)`。角度为度。先应用最右变换，再向左，子变换先于父变换。投影后不保留三维变换字符串。
@@ -1235,7 +1240,7 @@ svg "0 0 100 40" {
 
 ## 附录 文法摘要
 
-方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。`space`、`setting` 和空间图元遵守第 9 节的位置限制。
+方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。`space`、`setting` 和空间图元遵守第 9 节的位置限制。`rawText` 两端的 `=` 数量相同，`rawCharacters` 截止到第一个匹配的结束分隔符之前（见第 2.3 节）。
 
 ```ebnf
 file       = "!vela" version ";"
@@ -1253,7 +1258,8 @@ timeline   = "!timeline" [ value ] { attribute | spread } block ;
 space      = "!space3d" { attribute | spread } block ;
 setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
              { value } { attribute | spread } ";" ;
-element    = name { value } { attribute | spread } ( ";" | block ) ;
+element    = name { value } { attribute | spread } ( ";" | block | rawText ) ;
+rawText    = "{" { "=" } "|" rawCharacters "|" { "=" } "}" ;
 attribute  = name "=" value ;
 spread     = "..." ( identifier | "(" expr ")" ) ;
 value      = atom | string | "$" identifier | "$(" expr ")" ;

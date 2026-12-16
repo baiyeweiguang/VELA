@@ -208,7 +208,7 @@ macro trestle(x) {
 }
 
 svg "0 0 960 540" width=960 height=540 {
-  title { !text "Summit Line · 双峰索道"; }
+  title {|Summit Line · 双峰索道|}
   defs {
     linearGradient 0 0 0 1 id=morning {
       stop 0 #5eabc2; stop .25 #e6c89d; stop .52 #ffbc78; stop 1 #fc885c;

@@ -47,7 +47,7 @@ macro dial(n=120) {
 }
 
 svg "-320 -320 640 640" width=640 height=640 {
-  title { !text "星轨花盘"; }
+  title {|星轨花盘|}
   defs {
     radialGradient id=sky {
       stop 0 #22425e; stop 0.68 #0a2038; stop 1 #040e23;

@@ -1,22 +1,19 @@
 !vela 0.5;
-const route="M42 98A138 48 0 1 1 318 98A138 48 0 1 1 42 98Z";
 
 svg "0 0 360 220" width=360 height=220 {
-  title { !text "Satellite · pause or resume with the button"; }
-  style {
-    !text $(`
-      @keyframes travel { to { offset-distance:100% } }
-      #satellite {
-        offset-path:path("${route}");
-        animation:travel 5s linear infinite;
-      }
-      .paused #satellite { animation-play-state:paused }
-      #button { cursor:pointer }
-      #play, .paused #pause { display:none }
-      .paused #play { display:inline }
-      .paused #button rect { fill:#08ae94 }
-    `);
-  }
+  title {|Satellite · pause or resume with the button|}
+  style {|
+    @keyframes travel { to { offset-distance:100% } }
+    #satellite {
+      offset-path:url(#route);
+      animation:travel 5s linear infinite;
+    }
+    .paused #satellite { animation-play-state:paused }
+    #button { cursor:pointer }
+    #play, .paused #pause { display:none }
+    .paused #play { display:inline }
+    .paused #button rect { fill:#08ae94 }
+  |}
   rect 0 0 360 220 fill=#0b1b32;
   !seed 47;
   for(let i=0;i<85;i++) {
@@ -27,7 +24,8 @@ svg "0 0 360 220" width=360 height=220 {
     circle 180 98 48 fill=#163950;
     circle 180 98 39 fill=#4dc3b5;
     path "M154 69Q133 110 185 137A39 39 0 1 0 154 69" fill=#23789a;
-    path $route fill=none stroke=#ffdd9c stroke-opacity=.75 stroke-dasharray="4 4";
+    path "M42 98A138 48 0 1 1 318 98A138 48 0 1 1 42 98Z" id=route
+      fill=none stroke=#ffdd9c stroke-opacity=.75 stroke-dasharray="4 4";
     circle 0 0 8 id=satellite fill=#ffc363 stroke=#fff2ce stroke-width=2;
   }
   g id=button role=button tabindex=0 aria-label="Pause animation" {
@@ -35,17 +33,15 @@ svg "0 0 360 220" width=360 height=220 {
     path "M174 186h4v12h-4ZM182 186h4v12h-4Z" id=pause fill=white;
     path "M176 185l11 7-11 7Z" id=play fill=white;
   }
-  script {
-    !text """
-      const button = document.getElementById("button");
-      function toggle() {
-        const paused = document.documentElement.classList.toggle("paused");
-        button.setAttribute("aria-label", paused ? "Resume animation" : "Pause animation");
-      }
-      button.addEventListener("click", toggle);
-      button.addEventListener("keydown", e => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
-      });
-    """;
-  }
+  script {|
+    const button = document.getElementById("button");
+    function toggle() {
+      const paused = document.documentElement.classList.toggle("paused");
+      button.setAttribute("aria-label", paused ? "Resume animation" : "Pause animation");
+    }
+    button.addEventListener("click", toggle);
+    button.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+  |}
 }

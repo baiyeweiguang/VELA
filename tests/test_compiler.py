@@ -131,6 +131,30 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(elem.firstChild.data, value)
         self.assertEqual(xml('svg { !text "]]"; !text ">"; }').documentElement.firstChild.data, "]]>")
 
+    def test_raw_text_context(self):
+        doc = xml('let a=1; svg { g {a|=2;} text $a 5 ...({fill:"red"}) {|$a <g/> &|} }')
+        label = doc.documentElement.lastChild
+        self.assertEqual(dict(label.attributes.items()), {"x": "3", "y": "5", "fill": "red"})
+        self.assertEqual(label.firstChild.data, "$a <g/> &")
+        for body, code in (
+            ("{|outside|}", "E_PARSE"),
+            ("!timeline 1s {|outside|}", "E_PARSE"),
+            ("title {|inside|};", "E_PARSE"),
+            ("text {|\x00|}", "E_XML"),
+            ("style {|.x{fill:url(#lost)}|}", "E_REFERENCE"),
+        ):
+            with self.subTest(body=body), self.assertRaises(VelaError) as error:
+                compile_svg(HEADER + "svg {" + body + "}", strict_refs=True)
+            self.assertEqual(error.exception.code, code)
+
+    def test_unclosed_raw_text(self):
+        src = HEADER + "svg { if (false) { text {==|abc|=} } }"
+        with self.assertRaises(VelaError) as error:
+            parse(src)
+        self.assertEqual(error.exception.code, "E_PARSE")
+        self.assertEqual(error.exception.offset, src.index("{==|"))
+        self.assertIn("|==}", str(error.exception))
+
     def test_mixed(self):
         doc = xml(r'''!pi stylesheet "abc"; svg {
           !text " "; !comment "a"; tspan 2 4; !cdata "a < b"; !text "\n"; !pi ok "";
@@ -244,7 +268,7 @@ class StepTests(unittest.TestCase):
           use #dot fill="url(#grad)" data-note="url(#ignore)";
           use q:href=#dot;
           animate opacity begin="trigger.click;0.3s;intro.end+0.2s";
-          style { !text """.a { mask: url( '#m' ); content:"url(#skip)" } /* url(#no) */"""; }
+          style {|.a { mask: url( '#m' ); content:"url(#skip)" } /* url(#no) */|}
           g id=dot { mask id=m; }
           rect id=trigger; animate id=intro; linearGradient id=grad;
           image href="other.svg#external";

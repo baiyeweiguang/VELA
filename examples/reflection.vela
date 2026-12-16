@@ -24,7 +24,7 @@ macro valley(colors) {
 }
 
 svg "0 0 720 440" width=720 height=440 {
-  title { !text "湖光"; }
+  title {|湖光|}
   defs {
     linearGradient 0 0 0 1 id=sky {
       stop 0 #24305e; stop .34 #ad6480; stop .68 #ff9877; stop 1 #ffe5a6;

@@ -14,6 +14,7 @@ macro row(n){
   }
 }
 svg "0 0 110 54" {
+  style {|.caption { fill: #13465c }|}
   defs {
     linearGradient 0 0 0 1 id=sky {
       stop 0 stop-color=#cefbf7;
@@ -21,7 +22,7 @@ svg "0 0 110 54" {
     }
   }
   row(4);
-  text 55 46 text-anchor=middle font-size=10 { !text "Light & water"; }
+  text 55 46 text-anchor=middle font-size=10 "class"=caption {|Light & water|}
 }
 ```
 
@@ -52,7 +53,9 @@ animateMotion path
 - Bare SVG values such as `red`, `#168197` and `2s` are literal. Use JSON double quotes for paths, spaces, punctuation and functions such as `fill="url(#sky)"` and `transform="translate(20 30)"`. Triple double quotes preserve raw content.
 - Insert one complete value with `$r` or `$(r+2)`. A bare `1+2` stays literal. Quotes keep `"$r"` literal too. For computed strings use ``transform=$(`rotate(${angle} 50 50)`)``. Inside computation use plain variable names.
 - Ordinary attributes take strings or finite numbers. Nonempty arrays work for `viewBox`, `points`, `stroke-dasharray`, text positions and filter matrices. Use `points=$([[0,0],[8,6],[12,0]])` on a polyline or a 4×5 array for `feColorMatrix` with `type=matrix`. Format other lists as strings unless documented.
-- Write actual characters. VELA escapes XML. Indentation emits no text. Use `!text " ";` for a space. Interleave `!text` and child elements in order. Use `!text` or `!cdata` inside style/script.
+- Use `tag {|literal text|}` for a single text child. VELA preserves whitespace, braces, comments, `$` and backslashes and escapes XML on output. Write CSS in `style {|…|}` and browser JavaScript in `script {|…|}`. No trailing semicolon.
+- The first `|}` closes the block even inside a string. If the text contains it, use `{=|…|=}` with matching counts of `=`, adding more as needed.
+- For computed text or mixed children use an ordinary block, e.g. `text 5 20 { !text $label; tspan {|!|} }`. Use `!text " ";` for an explicit space and `!cdata` for an actual CDATA section.
 - Bind namespace prefixes with `xmlns:prefix`. Macros capture namespaces where declared. Forward references work. Keep IDs unique after expansion and ensure all local references resolve.
 
 ## Compute and emit

@@ -121,9 +121,9 @@ svg "-120 -165 240 180" {
 
 | 作品 | 直写 SVG | 可读版 VELA | Token 差值 | 相对变化 | 紧凑版 VELA |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 海风顺行 | 8,353 | [6,860](examples/pelican.vela) | -1,493 | **-17.87%** | 6,042 |
-| 星轨花盘 | 3,821 | [903](examples/astrolabe.vela) | -2,918 | **-76.37%** | 802 |
-| Orbit | 6,124 | [426](examples/orbit.vela) | -5,698 | **-93.04%** | 393 |
+| 海风顺行 | 8,353 | [6,852](examples/pelican.vela) | -1,501 | **-17.97%** | 6,036 |
+| 星轨花盘 | 3,821 | [899](examples/astrolabe.vela) | -2,922 | **-76.47%** | 799 |
+| Orbit | 6,124 | [422](examples/orbit.vela) | -5,702 | **-93.11%** | 390 |
 
 用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释、空白和导入语句。Orbit 用内置的 `icosahedron(2)` 生成正二十面体，计数不含标准库实现。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
 

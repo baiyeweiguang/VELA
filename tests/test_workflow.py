@@ -243,6 +243,27 @@ class ConversionTests(unittest.TestCase):
             self.assertIn("hello  spaces", result)
             self.assertIn("http://example.org", result)
 
+    def test_raw_text_blocks(self):
+        for level, text in (
+            ("", ""),
+            ("", ' \r\n\tconst s = `${value}`; // } & <tag> ]]>\n /[}]/; "\\n" /* '),
+            ("=", 'const end = "|}"; /* {| */'),
+            ("==", "|} |=} {==| |===} 中文"),
+        ):
+            with self.subTest(level=level, text=text):
+                block = "{" + level + "|" + text + "|" + level + "}"
+                source = HEADER + "svg {script " + block + " title {|OK|}}"
+                explicit = "svg {script { !text " + json.dumps(text) + "; } title { !text OK; }}"
+                expected = compile_svg(HEADER + explicit)
+                self.assertEqual(compile_svg(source), expected)
+                for compact in (False, True):
+                    formatted = format_source(source, compact)
+                    self.assertIn(block, formatted)
+                    self.assertEqual(format_source(formatted, compact), formatted)
+                    self.assertEqual(compile_svg(formatted), expected)
+                    if text:
+                        self.assertIn(block, import_svg(expected, compact=compact))
+
     def test_cli_steps_atomic_failure(self):
         with TemporaryDirectory() as dirname:
             folder = Path(dirname)
@@ -301,9 +322,9 @@ class BenchmarkTests(unittest.TestCase):
         original = (FIXTURES / "08-pelican-import.svg").read_text(encoding="utf-8")
         self.assertEqual(count(original), 11274)
         for name, svg_tokens, source_tokens, compact_tokens in (
-            ("pelican", 51722, 6860, 6042),
-            ("astrolabe", 20356, 903, 802),
-            ("orbit", 234458, 426, 393),
+            ("pelican", 51722, 6852, 6036),
+            ("astrolabe", 20356, 899, 799),
+            ("orbit", 234458, 422, 390),
         ):
             with self.subTest(name=name):
                 source = (EXAMPLES / f"{name}.vela").read_text(encoding="utf-8")
@@ -326,7 +347,7 @@ class BenchmarkTests(unittest.TestCase):
         text = (FIXTURES / "08-pelican-import.vela").read_text(encoding="utf-8")
         report = []
         short = optimize(text, report=report)
-        self.assertEqual(count(short), 9070)
+        self.assertEqual(count(short), 9064)
         self.assertEqual({r["pass"] for r in report}, {"string", "macro", "attributes", "sequence"})
         self.assertTrue(all(r["saved"] > 0 for r in report))
         self.assertEqual(

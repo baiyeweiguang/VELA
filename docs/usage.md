@@ -409,6 +409,8 @@ Importing a compiled SVG recovers the visual content only. Keep the original `.v
 
 `import-svg` preserves element and attribute QNames, namespace declarations, attribute strings, child order, mixed text, explicit whitespace, comments, CDATA and processing instructions (PIs). It compiles and reparses output to verify structure, ignoring attribute order, quote choice, entity spelling and empty-element syntax. The XML declaration is separate from PIs. XML parsing normalizes line endings. Scripts that inspect raw bytes or attribute order may observe serialization differences.
 
+For elements containing only ordinary text, `import-svg` chooses the shortest [raw text block](spec.md#23-text-escaping-and-special-nodes) delimiter that fits the content. `fmt` preserves the block verbatim, including comments and indentation inside it.
+
 Structured import rejects DTDs. Use [whole-document mode](spec.md#1-execution-model) to preserve the source verbatim. It marks the document `opaque` and skips structural and reference checks. The formatter uses tokens recorded by the parser. It removes VELA source comments and preserves strings and explicit XML comments.
 
 ## Exact optimization

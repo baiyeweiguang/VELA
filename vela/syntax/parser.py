@@ -491,8 +491,12 @@ class Parser(Lexer):
         if tag.kind == "word" and tag.value in RESERVED:
             raise tag.error(f"不支持语句 {tag.value}，同名 XML 元素请用引号", "E_UNSUPPORTED")
         fields = self.fields()
-        children = None
-        if not self.accept(";", "end"):
+        if self.accept(";", "end"):
+            children = None
+        elif raw := self.raw_text_block():
+            value = Expr("str", raw.offset, (raw.value,))
+            children = Block([Expr("literal", raw.offset, ("text", "", value))])
+        else:
             children = yield self.block()
         return Expr("element", at, (tag, fields, children))
 

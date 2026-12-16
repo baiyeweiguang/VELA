@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from xml.parsers import expat
 
@@ -127,6 +128,15 @@ def atom(value):
     return quote(value)
 
 
+def raw_text(value):
+    """Choose the shortest delimiter whose closing sequence is absent."""
+    markers = {match[1] for match in re.finditer(r"\|(=*)\}", value)}
+    marker = ""
+    while marker in markers:
+        marker += "="
+    return "{" + marker + "|" + value + "|" + marker + "}"
+
+
 def attributes(node, root=False):
     attrs = {a.name: a.value for a in node.attributes}
     if root and node.name == "svg" and attrs.get("xmlns") == SVG:
@@ -165,6 +175,10 @@ class Plan:
         tag = " ".join(parts)
         if not node.children:
             return tag + ";"
+        if len(node.children) == 1:
+            child = node.children[0]
+            if isinstance(child, Literal) and child.kind == "text" and child.value not in self.values:
+                return tag + raw_text(child.value)
         return tag + "{" + "".join(self.render(n) for n in node.children) + "}"
 
     def source(self, doc, version=VERSION):

@@ -5,7 +5,7 @@ description: Write, edit, check and compile VELA (.vela) programs for SVG illust
 
 # VELA
 
-Read [Core](references/core.md) once for SVG syntax, compile-time JavaScript and macros. Then read only the bundled references needed for the task. Default to a self-contained program unless the task calls for multiple files.
+Read [Core](references/core.md) once for SVG syntax, raw text blocks, compile-time JavaScript and macros. Then read only the bundled references needed for the task. Default to a self-contained program unless the task calls for multiple files.
 
 | Task | Read |
 | --- | --- |
@@ -18,7 +18,7 @@ Read [Core](references/core.md) once for SVG syntax, compile-time JavaScript and
 
 ## Write and verify
 
-1. Start new files with `!vela 0.5;`. Keep existing version declarations when editing. Emit one `svg` root in the entry file.
+1. Start new files with `!vela 0.5;`. Keep existing version declarations when editing. Emit one `svg` root in the entry file. Use `tag {|literal text|}` for labels, CSS and browser scripts.
 2. Choose a `viewBox` and draw 2D elements from back to front. Use loops for repeated shapes and macros for reusable components.
 3. If the VELA CLI is available and the task permits it, check and compile using the actual filenames. Fix the first diagnostic and recheck. For sound use the export commands in [Audio](references/audio.md).
 

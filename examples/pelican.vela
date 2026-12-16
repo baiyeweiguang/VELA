@@ -410,8 +410,8 @@ macro pelican() {
 }
 
 svg "0 0 1200 900" width=1200 height=900 stroke-linecap=round stroke-linejoin=round role=img aria-labelledby=title {
-  title id=title { !text "海风顺行 · 骑车的鹈鹕"; }
-  desc { !text "戴红围巾的白鹈鹕蹬着红色自行车沿海岸飞驰，身后掠过一座灯塔。"; }
+  title id=title {|海风顺行 · 骑车的鹈鹕|}
+  desc {|戴红围巾的白鹈鹕蹬着红色自行车沿海岸飞驰，身后掠过一座灯塔。|}
   defs {
     path "M552 219 Q530 255 456 267 C386 275 323 307 238 284 Q248 311 281 328 L254 332 Q273 356 320 368 L303 377 C364 393 383 455 463 457 C595 475 690 428 665 320 L644 235 Z" id=plumage;
     path "M474 337 C468 294 522 276 572 303 Q653 346 714 346 Q755 339 762 369 Q767 399 745 401 Q737 398 732 392 Q720 414 701 397 Q677 411 663 395 C560 420 492 382 474 337 Z" id=wing;

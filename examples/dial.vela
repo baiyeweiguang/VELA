@@ -13,7 +13,7 @@ macro ticks(n,r) {
 }
 
 svg "-110 -110 220 220" width=360 height=360 {
-  title { !text "Sweep dial"; }
+  title {|Sweep dial|}
   defs {
     radialGradient id=glass {
       stop 0 #21445b;

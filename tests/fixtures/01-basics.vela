@@ -19,9 +19,7 @@ svg "0 0 320 180" {
   }
   text 160 140 text-anchor=middle font-size=18 fill=white {
     !text "Hello ";
-    tspan font-weight=bold {
-      !text A;
-    }
+    tspan font-weight=bold {|A|}
   }
 }
 !text "\n";

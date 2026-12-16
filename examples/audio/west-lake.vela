@@ -357,8 +357,8 @@ macro jewel(){
 
 
 svg "0 0 1200 800" width=1200 height=800 {
-  title { !text "湖心晚照 · Sunset over West Lake"; }
-  desc { !text "At sunset, the camera circles a six-sided pavilion on West Lake. Long waves break the reflections of tiled eaves, lattice windows and the sun."; }
+  title {|湖心晚照 · Sunset over West Lake|}
+  desc {|At sunset, the camera circles a six-sided pavilion on West Lake. Long waves break the reflections of tiled eaves, lattice windows and the sun.|}
   // Reflections and geometry share the same lens and starting viewpoint.
   !space3d {
     !camera $(D*sin(startAngle)) $eye $(D*cos(startAngle)) 0 $target 0;

@@ -3,7 +3,7 @@ import {icosahedron} from "std:3d";
 !seed 35;
 
 svg "0 0 720 540" width=720 height=540 {
-  title { !text "Solstice"; }
+  title {|Solstice|}
   defs {
     radialGradient id=sky {
       stop 0 #154254;

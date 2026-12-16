@@ -1,10 +1,10 @@
-Compile-time SVG/audio. Browsers run animations, CSS, scripts.
+Compile-time SVG/audio. Browser runs animations/CSS/scripts.
 
-`!vela 0.5;` then imports. One svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag key=value { children }`. Quote keywords. Macros capture xmlns:prefix.
+`!vela 0.5;` then imports. One svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag {children}`. Quote keywords. Macros capture xmlns:prefix.
 
-Bare literals, JSON or raw `"""..."""` strings. XML auto-escaped. Spaces via `!text " ";`. !comment, !pi. style/script take !text or !cdata.
+Bare, JSON or `"""raw"""`. XML escaped. `tag {|literal text|}` preserves whitespace and $ (style/script too). For `|}` use `{=|...|=}`. `!text $s;` !cdata !comment !pi.
 
-Optional positions precede named attributes.
+Optional positions first.
 svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/linearGradient(x1 y1 x2 y2), ellipse(cx cy rx ry), radialGradient(cx cy r), path(d), polygon/polyline(points), text/tspan(x y), use/mpath/textPath(href), stop(offset stop-color), animate/set(attributeName), animateTransform(attributeName type), animateMotion(path).
 
 Unquoted $name or $(expr). Merge duplicates via ...({...pen,stroke:"blue"}).
@@ -18,10 +18,10 @@ macro hit(x,ts){
 svg{hit(10,[0,.05,.2]);}
 ```
 
-`!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Inherit timeline begin or use 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz.
-`!timeline $ts` takes nondecreasing absolute seconds [start,...,end], replacing duration and begin.
+`!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Default begin from timeline or 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz.
+`!timeline $ts` sets begin/duration from nondecreasing absolute seconds [start,...,end].
 
-`import {sine,gain,fade,noise,mdct} from "std:audio";` after header. `!sound .2s $(fade(gain(sine(440),.15),.2));` Pass seconds to fade, Hz to sine. Frequency and gain accept numbers or mono callbacks. noise(index,seed=0) is deterministic. mdct(data) returns a mono wave.
+`import {sine,gain,fade,noise,mdct} from "std:audio";` `!sound .2s $(fade(gain(sine(440),.15),.2));` fade uses seconds, sine Hz. Frequency and gain accept numbers or mono callbacks. noise(index,seed=0) is deterministic. mdct(data) returns a mono wave.
 
 JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No prototypes, regex or host APIs.
 

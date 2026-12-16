@@ -3,8 +3,6 @@ svg "0 0 300 150" {
   circle 30 60 20 fill=red {
     animate cx from=30 to=270 dur=3s repeatCount=indefinite;
   }
-  text 150 130 text-anchor=middle {
-    !text "Moving ball";
-  }
+  text 150 130 text-anchor=middle {|Moving ball|}
 }
 !text "\n";

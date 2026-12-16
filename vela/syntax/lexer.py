@@ -50,6 +50,7 @@ OPER = re.compile(
     re.S,
 )
 BARE = re.compile(r'[^ \t\r\n{};="]+')
+RAW_TEXT_OPEN = re.compile(r"\{(=*)\|")
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "f": "\f", "b": "\b", "v": "\v", "0": "\0"}
 
 
@@ -173,6 +174,19 @@ class Lexer:
     def accept(self, word, role="js"):
         if self.peek() == word:
             return self.take(word, role)
+
+    def raw_text_block(self) -> Token | None:
+        """Read an element's literal body as one token, including its delimiters for fmt."""
+        start = self.skip()
+        opening = RAW_TEXT_OPEN.match(self.source, start)
+        if not opening:
+            return None
+        closing = "|" + opening[1] + "}"
+        end = self.source.find(closing, opening.end())
+        if end < 0:
+            raise VelaError(start, f"原文块未结束，缺少 {closing}")
+        self.emit(end + len(closing), "raw_text")
+        return Token("string", self.source[opening.end():end], start)
 
     def xml_token(self, role, pattern=BARE):
         start = self.skip()

@@ -169,7 +169,7 @@ macro crossing(offset) {
 }
 
 svg $([0,0,1200,760]) width=1200 height=760 {
-  title { !text "暮色山行"; }
+  title {|暮色山行|}
   defs {
     linearGradient 0 0 0 1 id=sky {
       stop 0 #69517c; stop .27 #ef786a; stop .46 #ffc072; stop .83 #ffdb8e;

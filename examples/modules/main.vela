@@ -4,7 +4,7 @@ import { play as melody } from music;
 
 !seed 17;
 svg "0 0 800 460" width=800 height=460 {
-  title { !text "夜风铃"; }
+  title {|夜风铃|}
   defs {
     linearGradient 0 0 0 1 id=night {
       stop 0 #0b162d; stop .7 #174052; stop 1 #296465;

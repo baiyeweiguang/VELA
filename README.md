@@ -121,9 +121,9 @@ We sampled 19 PNG frames from Tailwind, 16 from Astrolabe and 16 from Orbit. Thr
 
 | Work | Direct SVG | Readable VELA | Token difference | Relative change | Compact VELA |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Tailwind | 8,353 | [6,860](examples/pelican.vela) | -1,493 | **-17.87%** | 6,042 |
-| Astrolabe | 3,821 | [903](examples/astrolabe.vela) | -2,918 | **-76.37%** | 802 |
-| Orbit | 6,124 | [426](examples/orbit.vela) | -5,698 | **-93.04%** | 393 |
+| Tailwind | 8,353 | [6,852](examples/pelican.vela) | -1,501 | **-17.97%** | 6,036 |
+| Astrolabe | 3,821 | [899](examples/astrolabe.vela) | -2,922 | **-76.47%** | 799 |
+| Orbit | 6,124 | [422](examples/orbit.vela) | -5,702 | **-93.11%** | 390 |
 
 Counts use `o200k_base` in `tiktoken 0.14.0` over complete sources, including comments, whitespace and imports. Orbit calls `icosahedron(2)` and the count excludes the library implementation. The difference is readable VELA minus direct SVG, relative to direct SVG. The compact column shows the output of `python -m vela fmt --compact` for reference.
 
