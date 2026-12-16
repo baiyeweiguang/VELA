@@ -91,20 +91,21 @@ class Orbit:
         return attrs
 
 
-def clock(scene, angle, attrs, at):
+def clock(scene, angle, attrs, at, offsets):
     """A standalone orbit keeps its historical defaults. Inside a timeline
     the generated tracks share exactly the same SMIL fields as 2D nodes.
     """
     timeline = scene.timeline
     shared = {a.name: a.value for a in timeline.defaults} if timeline else {}
-    duration = attrs.pop("dur", None)
-    if duration is not None:
+    if "dur" in attrs:
+        duration = attrs.pop("dur")
+        pos = offsets["dur"]
         if (
             not isinstance(duration, str)
             or not (m := re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)(?:ms|s)", duration))
-            or scalar(m[1], at) <= 0
+            or scalar(m[1], pos) <= 0
         ):
-            raise invalid(at, "!orbit dur must be a positive number with an s or ms suffix")
+            raise invalid(pos, "!orbit dur must be a positive number with an s or ms suffix")
         shared["dur"] = duration
     shared.setdefault("dur", "8s")
     if shared["dur"] in ("indefinite", "media"):
@@ -112,18 +113,20 @@ def clock(scene, angle, attrs, at):
     # A local schedule (uniform or explicit) supersedes the enclosing default.
     inherited = timeline.times if timeline and "samples" not in attrs else None
     times = attrs.pop("keyTimes", inherited)
-    n = scalar(attrs.pop("samples", float(timeline.samples if timeline else 48)), at)
+    pos = offsets.get("samples", at)
+    n = scalar(attrs.pop("samples", float(timeline.samples if timeline else 48)), pos)
     minimum = 1 if timeline else 2
     if not n.is_integer() or not minimum <= n <= 2048:
-        raise invalid(at, f"Expected an integer from {minimum} to 2048")
+        raise invalid(pos, f"Expected an integer from {minimum} to 2048")
     if times is not None:
         n = len(times) - 1
     if "repeatCount" in attrs:
         value = attrs.pop("repeatCount")
         if value != "indefinite":
-            repeat = scalar(value, at)
+            pos = offsets["repeatCount"]
+            repeat = scalar(value, pos)
             if not repeat.is_integer() or not 1 <= repeat <= 1000000:
-                raise invalid(at, "Expected an integer from 1 to 1000000")
+                raise invalid(pos, "Expected an integer from 1 to 1000000")
             value = str(int(repeat))
         shared["repeatCount"] = value
     orbit = Orbit(
@@ -139,7 +142,8 @@ def clock(scene, angle, attrs, at):
         scene.orbit.samples != orbit.samples
         or any(scene.orbit.time(i) != orbit.time(i) for i in range(orbit.samples + 1))
     ):
-        raise invalid(at, "The 3D sampling times are already fixed. Move !orbit before the first dynamic setting")
+        pos = offsets.get("keyTimes", offsets.get("samples", at))
+        raise invalid(pos, "The 3D sampling times are already fixed. Move !orbit before the first dynamic setting")
     return orbit
 
 
@@ -148,7 +152,7 @@ def sample_track(vm, scene, at, field, compute):
     if scene.orbit is None:
         if scene.timeline is None:
             raise VelaError(at, "Sampling a 3D function requires an enclosing !timeline or an earlier !orbit", "E_TIMELINE")
-        scene.orbit = clock(scene, 0.0, {}, at)
+        scene.orbit = clock(scene, 0.0, {}, at, {})
     scene.dynamic = True
     n = scene.orbit.samples
     vm.capacity(n + 1, at, n + 1)

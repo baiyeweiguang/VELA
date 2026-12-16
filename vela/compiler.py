@@ -236,8 +236,8 @@ class Compiler(Runtime):
         token.check_xml()
         return token
 
-    def fields(self, fields, env):
-        """Evaluate once, in source order, before choosing XML or spatial semantics."""
+    def _field_values(self, fields, env):
+        """Evaluate every expression exactly once, including superseded fields."""
         for source, key, expr in fields:
             v = self.eval(expr, env)
             if source == "spread":
@@ -250,6 +250,53 @@ class Compiler(Runtime):
                     yield name, value, expr.at
             else:
                 yield key, v, expr.at
+
+    def _snapshot_field(self, value, at):
+        """Copy mutable data, leaving closures and immutable VM values intact."""
+        # A mesh or material may contain aliases or cycles. Visit each container
+        # once per field, without recursing through user-controlled data.
+        copies = {}
+        pending = []
+
+        def capture(item):
+            if type(item) not in (list, dict):
+                return item
+            identity = id(item)
+            if identity not in copies:
+                self.charge(at, 1 + len(item), 96 + len(item) * (8 if type(item) is list else 48))
+                copies[identity] = item.copy()
+                pending.append((item, copies[identity]))
+            return copies[identity]
+
+        result = capture(value)
+        while pending:
+            source, dest = pending.pop()
+            items = enumerate(source) if type(source) is list else source.items()
+            for key, child in items:
+                if type(child) in (list, dict):
+                    dest[key] = capture(child)
+        return result
+
+    def fields(self, fields, env, *, capture=None):
+        """Capture fields as read. Consumers validate and sample only the winners.
+
+        Positional arguments precede all names. Replacing a dict entry keeps its
+        original slot but replaces both the name and value source locations.
+        """
+        named = {}
+        for key, value, at in self._field_values(fields, env):
+            if key is not None:
+                if key.value in named and declaration(key.value):
+                    raise key.error(f"Duplicate declaration of {key.value}", "E_NAMESPACE")
+                if capture is not None:
+                    value = capture(key.value, value, at)
+            if type(value) in (list, dict):
+                value = self._snapshot_field(value, at)
+            if key is None:
+                yield None, value, at
+            else:
+                named[key.value] = key, value, at
+        yield from named.values()
 
     def reserve_head(self, node):
         self.reserve(node.offset, len(node.name.encode()) + 3)

@@ -40,7 +40,7 @@ class AudioTests(unittest.TestCase):
     def test_delayed_sine_and_manifest(self):
         source = document("""
             const tone=s=>.5*Math.sin(2*Math.PI*660*s);
-            !sound 2ms $tone begin=0 ...({begin:.001});
+            !sound 2ms $tone begin=-1s ...({begin:.001});
         """)
         for backend in BACKENDS:
             result = compile_media(source, backend=backend)

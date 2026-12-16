@@ -9,8 +9,9 @@ from fractions import Fraction
 
 from ..common.errors import VelaError
 from ..common.time_marks import time_marks
+from ..syntax.lexer import Token
 from ..vm.values import decimal
-from .arrays import array_value, sequence
+from .arrays import accepts_array, array_value, sequence
 from .checks import (
     ANIMATIONS,
     TRANSFORM_FIELDS,
@@ -35,7 +36,7 @@ class Timeline:
 
 
 def key_times(vm, value, at):
-    """Freeze one function/scene sampling clock before evaluating the next field."""
+    """Validate the final sampling clock, using its captured value."""
     if isinstance(value, list):
         size = len(value)
     elif isinstance(value, str):
@@ -63,11 +64,16 @@ def visual_clock(marks):
 
 
 def timeline(vm, fields, env):
+    def capture(name, value, at):
+        if name not in TIMING and name not in ("samples", "keyTimes"):
+            raise VelaError(at, "!timeline expects named timing attributes, samples or keyTimes", "E_TIMELINE")
+        return value if name == "keyTimes" else vm.svg_value(value, at).value
+
     samples = 48
     times = None
     defaults = {}
     marked = False
-    for key, value, at in vm.fields(fields, env):
+    for key, value, at in vm.fields(fields, env, capture=capture):
         if key is None:
             if marked:
                 raise VelaError(at, "!timeline accepts only one set of time marks", "E_TIMELINE")
@@ -76,21 +82,18 @@ def timeline(vm, fields, env):
                 defaults[name] = Attribute(name, vm.svg_value(text, at).value, at)
             marked = True
             continue
-        if key.value not in TIMING | {"samples", "keyTimes"}:
-            raise VelaError(at, "!timeline expects named timing attributes, samples or keyTimes", "E_TIMELINE")
         name = key.value
         if marked and name in ("begin", "dur", "samples", "keyTimes"):
             raise VelaError(at, f"Time marks cannot be combined with {name}", "E_TIMELINE")
         if name == "keyTimes":
             times = key_times(vm, value, at)
             continue
-        s = vm.svg_value(value, at).value
         if name == "samples":
-            if not re.fullmatch("[0-9]{1,4}", s) or not 1 <= int(s) <= 2048:
+            if not re.fullmatch("[0-9]{1,4}", value) or not 1 <= int(value) <= 2048:
                 raise VelaError(at, "samples must be an integer from 1 to 2048", "E_TIMELINE")
-            samples = int(s)
+            samples = int(value)
             continue
-        attr = Attribute(name, s, at)
+        attr = Attribute(name, value, at)
         timing_attribute(attr, "E_TIMELINE")
         defaults[name] = attr
     return Timeline(len(times) - 1 if times else samples, tuple(defaults.values()), times)
@@ -143,42 +146,53 @@ def sampled(vm, node, fn, at, clock):
 
 def make_element(vm, tag, fields, env, sink):
     local = tag.value.split(":")[-1]
+    signature = SIGNATURES.get(local, ())
+
+    def is_sequence(name):
+        return (local in ANIMATIONS and name in SEQUENCES
+                or local in ("polyline", "polygon") and name == "points")
+
+    def capture(name, value, at):
+        # Enforce insertion types now. Array shape, ranges and callback clocks
+        # depend on the final fields and are checked after merging.
+        if isinstance(value, list) and (is_sequence(name) or accepts_array(local, name)):
+            return value
+        if isinstance(value, Matrix) and name in TRANSFORM_FIELDS:
+            return value
+        if (name == "transform" or name == "values" and local in ANIMATIONS) and vm.is_callable(value):
+            return value
+        return vm.svg_value(value, at)
+
     args, named = [], []
-    # Only surviving typed fields can require validation or deferred sampling.
-    typed = {}
-    motion = None
-    for key, value, at in vm.fields(fields, env):
-        if typed and key is not None:
-            typed.pop(key.value, None)
-        if isinstance(value, (list, Matrix)) or vm.is_callable(value):
-            signature = SIGNATURES.get(local, ())
-            name = key.value if key else signature[len(args)] if len(args) < len(signature) else ""
-            typed[name] = None
-            if (
-                local in ANIMATIONS
-                and name in SEQUENCES
-                or (local in ("polyline", "polygon") and name == "points")
-            ):
-                if isinstance(value, list):
-                    value = sequence(vm, name, value, len(value), at)
-                elif name == "values" and vm.is_callable(value):
-                    typed[name] = value, at
-                    value = ""
-            elif isinstance(value, list):
-                data = array_value(vm, local, name, value, at)
-                if data is not None:
+    typed = False
+    callbacks = {}
+    motion = kernel_shape = None
+    for key, value, at in vm.fields(fields, env, capture=capture):
+        if key is None:
+            name = signature[len(args)] if len(args) < len(signature) else ""
+            value = capture(name, value, at)
+        else:
+            name = key.value
+        if isinstance(value, Token):
+            token = value
+        else:
+            typed = True
+            if isinstance(value, list):
+                if is_sequence(name):
+                    data = sequence(vm, name, value, len(value), at)
+                else:
+                    data = array_value(vm, local, name, value, at)
                     if name == "kernelMatrix" and isinstance(value[0], list):
-                        typed[name] = len(value[0]), len(value)
-                    value = data
-            elif name in TRANSFORM_FIELDS and isinstance(value, Matrix):
+                        kernel_shape = len(value[0]), len(value)
+            elif isinstance(value, Matrix):
                 try:
-                    value = matrix2d(value).svg()
+                    data = matrix2d(value).svg()
                 except ValueError as exc:
                     raise VelaError(at, str(exc), "E_SVG_VALUE") from None
-            elif name == "transform" and vm.is_callable(value):
-                typed[name] = value, at
-                value = ""
-        token = vm.svg_value(value, at)
+            else:
+                callbacks[name] = value, at
+                data = ""
+            token = vm.svg_value(data, at)
         if key is None:
             args.append(token)
         else:
@@ -191,27 +205,23 @@ def make_element(vm, tag, fields, env, sink):
     if sink.timeline and (local in ANIMATIONS or local == "set"):
         names = {a.name for a in node.attributes}
         node.attributes.extend(a for a in sink.timeline.defaults if a.name not in names)
-    if callback := typed.get("values"):
-        if not sink.timeline:
-            raise VelaError(callback[1], "A values callback requires !timeline", "E_TIMELINE")
-        for i, a in enumerate(node.attributes):
-            if a.name == "values":
-                node.attributes[i] = sampled(vm, node, *callback, sink.timeline)
-                break
-    if transform_fn := typed.get("transform"):
-        fn, at = transform_fn
-        if not sink.timeline:
-            raise VelaError(at, "A transform callback requires !timeline", "E_TIMELINE")
-        frames, children, tracks = sample_transform(vm, fn, at, sink.timeline, node)
-        motion = sink.timeline, frames, tracks
+    if callbacks:
         for i, attr in enumerate(node.attributes):
-            if attr.name == "transform":
-                base = vm.svg_value(frames[0].svg(), at)
-                node.attributes[i] = Attribute("transform", base.value, at)
-                break
-        for child in children:
-            validate(vm, child, parent=node)
-        node.children.extend(children)
+            if attr.name not in callbacks:
+                continue
+            fn, at = callbacks[attr.name]
+            if not sink.timeline:
+                raise VelaError(at, f"A {attr.name} callback requires !timeline", "E_TIMELINE")
+            if attr.name == "values":
+                node.attributes[i] = sampled(vm, node, fn, at, sink.timeline)
+                continue
+            frames, children, tracks = sample_transform(vm, fn, at, sink.timeline, node)
+            motion = sink.timeline, frames, tracks
+            base = vm.svg_value(frames[0].svg(), at)
+            node.attributes[i] = Attribute("transform", base.value, at)
+            for child in children:
+                validate(vm, child, parent=node)
+            node.children.extend(children)
     if typed or vm.strict_svg:
-        validate(vm, node, kernel_shape=typed.get("kernelMatrix"), parent=sink.parent)
+        validate(vm, node, kernel_shape=kernel_shape, parent=sink.parent)
     return node, scope, motion

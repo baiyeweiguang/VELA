@@ -1,4 +1,4 @@
-"""Freeze supported SVG attribute arrays while their source field is evaluated."""
+"""Validate and serialize captured SVG attribute arrays."""
 
 from __future__ import annotations
 
@@ -17,17 +17,20 @@ from .checks import (
 from .model import Attribute
 
 
+def accepts_array(local, name):
+    return (
+        name in ("viewBox", "stroke-dasharray") or name in TRANSFORM_FIELDS
+        or local in ("text", "tspan") and (name in TEXT_LENGTHS or name == "rotate")
+        or local == "feColorMatrix" and name == "values"
+        or local == "feConvolveMatrix" and name in ("order", "kernelMatrix")
+    )
+
+
 def array_value(vm, local, name, value, at):
-    """Return SVG text, or None for fields without an array representation."""
-    text = local in ("text", "tspan")
-    lengths = name == "stroke-dasharray" or text and name in TEXT_LENGTHS
+    """Serialize a field that accepts a numeric array."""
+    lengths = name == "stroke-dasharray" or name in TEXT_LENGTHS
     affine = name in TRANSFORM_FIELDS
     color = local == "feColorMatrix" and name == "values"
-    convolve = local == "feConvolveMatrix" and name in ("order", "kernelMatrix")
-    if not (
-        lengths or affine or color or convolve or name == "viewBox" or text and name == "rotate"
-    ):
-        return None
 
     attr = Attribute(name, "", at)
     if not value:

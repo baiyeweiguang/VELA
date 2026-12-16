@@ -73,8 +73,8 @@ def element(
     if root and (uri, local) != (SVG, "svg"):
         raise tag.error("The root must be an svg element in the SVG namespace", "E_XML")
     signature = SIGNATURES.get(local) if uri == SVG else None
-    # Named fields retain their first slot, like properties in an object spread.
-    # Positional slots are reserved, and different prefixes cannot alias a slot.
+    # Exact names are already merged. Positional and namespace collisions
+    # become visible only after expanding the names.
     slots = {}
     if args:
         if not signature:
@@ -95,13 +95,10 @@ def element(
             expanded = expand(scope, key, attribute=True)
             namespace = expanded[0]
             if expanded in slots:
-                index = slots[expanded]
-                if index is None:
+                previous = slots[expanded]
+                if previous is None:
                     raise key.error(f"Attribute {key.value} conflicts with a positional argument", "E_DUP_ATTR")
-                if attrs[index].name != key.value:
-                    raise key.error(f"Attributes {key.value} and {attrs[index].name} resolve to the same XML attribute", "E_DUP_ATTR")
-                attrs[index] = Attribute(key.value, value.value, key.offset, namespace)
-                continue
-            slots[expanded] = len(attrs)
+                raise key.error(f"Attributes {key.value} and {previous} resolve to the same XML attribute", "E_DUP_ATTR")
+            slots[expanded] = key.value
         attrs.append(Attribute(key.value, value.value, key.offset, namespace))
     return Element(tag.value, uri, attrs, tag.offset), scope

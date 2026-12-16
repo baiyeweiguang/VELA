@@ -9,6 +9,24 @@ from .test_motion import BACKENDS, document, xml
 
 
 class SvgArrayTests(unittest.TestCase):
+    def test_overrides_validate_final_arrays_and_capture_nested_values(self):
+        body = """
+          const points=[[1,2],[3,4],[5,6]];
+          polygon points=$([1]) ...({points}) data-x=$(points[0][0]=7);
+          path stroke-dasharray=$([-1]) stroke-dasharray=$([1,2]);
+          feConvolveMatrix order=1 kernelMatrix=$([[],[1]]) kernelMatrix=$([[2]]);
+        """
+        for backend in BACKENDS:
+            root = xml(body, backend=backend, strict_svg=True)
+            self.assertEqual(root[0].get("points"), "1 2 3 4 5 6")
+            self.assertEqual(root[0].get("data-x"), "7")
+            self.assertEqual(root[1].get("stroke-dasharray"), "1 2")
+            self.assertEqual(root[2].get("kernelMatrix"), "2")
+            for value in ("undefined", "[1,2]", "t=>t"):
+                with self.assertRaises(VelaError) as err:
+                    xml(f"g fill=$({value}) fill=red;", backend=backend)
+                self.assertEqual(err.exception.code, "E_SVG_VALUE")
+
     def test_positions_dash_and_affine(self):
         source = """!vela 0.3;
         const p=[1,"2em"], m=[1,0,0,1,-2,.25];

@@ -64,9 +64,13 @@ Optional positional arguments follow the tag, then named attributes and spreads 
 - `$name` and `$(expr)` each occupy a whole value. The identifier or opening parenthesis immediately follows `$`. Ordinary fields take strings or finite numbers. Sections 2.4, 2.5 and 9 describe fields accepting arrays, matrices and functions. Numbers use JavaScript decimal formatting. `r=1+2` emits `1+2` and `r=$(1+2)` emits `3`. Use literals to preserve spellings such as `.10`, `-0.00`, units or path data.
 - `...name` or `...(expr)` spreads a plain object’s own fields into attributes. Keys must be valid QNames. Values follow the insertion rules. To omit a field, remove its key before spreading. `undefined` does not omit it.
 
-Headers evaluate left to right. Except for function sampling in section 2.5, the compiler fixes each attribute string as it encounters the field. It then resolves names under section 3 and expands positional fields. Later mutations cannot change emitted attributes. Unspecified graphic attributes remain absent.
+In an element or directive header, the compiler evaluates each expression once from left to right, including expressions whose results are later overridden. It captures each static value as it reads the field. Later mutations to an array or object cannot change that value.
 
-Within an element or directive header, named fields and spreads follow JavaScript object spread order. The last value for each exact name wins. For example, `g ...lineArt stroke-width=2.2;` overrides the width without changing `lineArt`. Each field expression runs once. The SVG contains one attribute at its first position, and only the final callback for a field is sampled. Positional fields and namespace declarations cannot be overridden. Different prefixes resolving to the same XML attribute still conflict.
+Named fields and spreads share the same order. An exact name keeps its first position and takes its value and source location from its last occurrence. For example, `g ...({stroke:"red",fill:"none"}) stroke=blue;` emits `<g stroke="blue" fill="none"/>`. Unspecified graphic attributes remain absent.
+
+The compiler checks formats, ranges and cross-field constraints on the final values. Only the final callback for each field runs on its usual sampling schedule. For example, `!timeline ...({samples:0}) samples=48 { … }` uses 48 intervals. Errors involving a whole mesh or its projection can point to the primitive or camera.
+
+Expression errors, budget exhaustion, invalid spreads or names, and invalid SVG insertions still fail even if the field is later overridden. Ordinary SVG attributes and scalar timeline fields such as `samples` require a string or finite number at insertion. Positional conflicts, repeated namespace declarations and different prefixes resolving to the same XML attribute remain errors (section 3).
 
 ### 2.3 Text, escaping and special nodes
 
@@ -619,7 +623,7 @@ svg "0 0 400 180" {
 | `lights` | `!light lights=…;` with the light array in section 9.4. Mutually exclusive with `light` and `ambient`. |
 | `orbit dur samples keyTimes repeatCount` | `!orbit angle=…` and its timing fields. `orbit` specifies the angle, which is zero when only timing fields are present. |
 
-Each header expression evaluates once in the enclosing scope, in written order. The compiler then applies orbit, camera, intrinsics and lighting in that order, so sampling times are known before it calls dynamic fields. Within a group, callbacks run in field order. Undeclared groups follow the same inheritance and default rules. Empty directives inside the block can still reset inherited camera settings or intrinsics.
+Header expressions evaluate in the enclosing scope as in section 2.2. The compiler then applies orbit, camera, intrinsics and lighting in that order, so sampling times are known before it calls dynamic fields. At each sample within a group, callbacks run in the order their fields first appeared. Undeclared groups follow the same inheritance and default rules. Empty directives inside the block can still reset inherited camera settings or intrinsics.
 
 ```vela
 !vela 0.5;
@@ -840,7 +844,7 @@ svg "0 0 320 180" {
 - 3D functions require an enclosing `!timeline` or a previously declared `!orbit`. Wrapping a static scene alone produces no motion. Within a timeline, 3D animation inherits the timing attributes and sampling settings in section 2.5. A 3D track requires a finite duration and defaults to 8 seconds. The view rotates automatically only with `!orbit`.
 - For a standalone `!orbit`, `angle` defaults to 360 and may be negative. `dur` defaults to 8 seconds and accepts positive values in s or ms. `repeatCount` defaults to `indefinite` and also accepts integers from 1 to 1000000. Finite repetition holds the last frame. For uniform sampling, `samples` defaults to 48 and accepts integers from 2 to 2048. Alternatively, supply `keyTimes` as in section 2.5. For example, `!orbit 60 dur=4s keyTimes=$([0,.2,.8,1]);` samples angles of 0°, 12°, 48° and 60°.
 - When combined, `!orbit` can override timeline defaults for `dur` and `repeatCount` independently. Specifying `samples` or `keyTimes` replaces inherited sampling settings within this space only. Here `samples` may be 1. To change sampling times, declare `!orbit` before sampling the first 3D function. Each frame first determines the current camera, then orbits the current target by `angle*t`.
-- Declarations are collected in source order. For each dynamic declaration, its function fields receive `(t,i)` at successive sampling times. Each directive evaluates fields in written order and copies returned vectors immediately. Random draws and assignments in callbacks take effect on every call. Macros, mesh topology, static expressions and plane content execute only once through normal program evaluation. Subsequent spaces inherit the first frame's camera and intrinsics.
+- Declarations are collected in source order. At each sample of a dynamic declaration, the compiler calls the final callbacks with `(t,i)` in the order their fields first appeared and copies each returned vector immediately. Random draws and assignments in callbacks take effect on every call. Macros, mesh topology, static expressions and plane content execute only once through normal program evaluation. Subsequent spaces inherit the first frame's camera and intrinsics.
 
 **Animatable fields**
 

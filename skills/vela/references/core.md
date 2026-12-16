@@ -30,7 +30,7 @@ svg "0 0 110 54" {
 
 - Use `tag key=value;` for a leaf or `tag key=value { children }`. Separate fields with spaces. Preserve SVG names, case and units. Quote ambiguous XML names, e.g. `"class"=label`.
 - Named attributes work for every SVG element. Positional values may cover any **leading** fields below. Put them first, then named attributes in any order. To skip a field, name the rest. `rect 10 20 height=40 width=80;` is valid. Use named attributes alone for unlisted elements.
-- Named fields and spreads apply left to right. The last value wins, as in `circle 20 20 8 ...pen stroke=blue;`. Do not repeat positional fields or namespace declarations. To omit a key, remove it before spreading. `undefined` does not omit it.
+- Header expressions run once from left to right. A repeated name keeps its first position and last value, as in `circle 20 20 8 ...pen stroke=blue;`. Only the final callback is sampled. Keep positional fields and namespace declarations unique. Remove unwanted keys before spreading. `undefined` does not omit them.
 
 ```text
 svg viewBox

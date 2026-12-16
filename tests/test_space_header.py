@@ -65,6 +65,50 @@ class SpaceHeaderTests(unittest.TestCase):
             'const n=20;' + MESH, before='let n=10;',
         )
 
+    def test_override_retains_callback_slot_and_group_order(self):
+        # The clock is established first. Camera, lens and light then each
+        # run three samples, retaining fx ahead of fy despite the final spread.
+        prefix = HEADER + """svg {
+          let trace="";
+          const mark=(key,value)=>t=>{trace+=key;return value;};
+        """
+        lens = 'fx=$(mark("!",0)) fy=$(mark("Y",80)) ...({fx:mark("X",50)})'
+        for scene in (
+            f'!space3d {lens} light=$(mark("L",[1,2,3])) eye=$(mark("E",[0,0,9])) '
+            'keyTimes="0" keyTimes="0;.5;1" {}',
+            '!space3d { !orbit 0 keyTimes="0" keyTimes="0;.5;1"; '
+            f'!camera eye=$(mark("E",[0,0,9])); !intrinsic {lens}; '
+            '!light direction=$(mark("L",[1,2,3])); }',
+        ):
+            for backend in BACKENDS:
+                with self.subTest(scene=scene, backend=backend):
+                    svg = compile_svg(prefix + scene + 'g data-calls=$trace;}', backend=backend)
+                    self.assertIn(b'data-calls="EEEXYXYXYLLL"', svg)
+
+    def test_header_captures_vectors_before_later_fields(self):
+        self.equivalent(
+            'eye="1 1 7" ...({eye:p}) fx=$((p[0]=5)+45)',
+            '!camera 2 1 8; !intrinsic 50;',
+            before='const p=[2,1,8];',
+        )
+
+    def test_winning_field_diagnostics(self):
+        for fields, culprit in (
+            ('eye="0 0 8" near=1 far=50 near=-1', 'near=-1'),
+            ('near=1 far=2 near=3', 'near=3'),
+            ('near=1 far=2 far=.5', 'far=.5'),
+            ('fy=50 fx=40 ...({fx:0})', '{fx:0}'),
+            ('orbit=30 dur=1s dur=0s', 'dur=0s'),
+            ('orbit=30 dur=1s dur=$(null)', 'dur=$(null)'),
+            ('orbit=30 samples=10 samples=0', 'samples=0'),
+            ('orbit=30 repeatCount=1 repeatCount=.5', 'repeatCount=.5'),
+            ('light="1 2 3" ambient=.2 ambient=-1', 'ambient=-1'),
+        ):
+            src = HEADER + "svg { !space3d " + fields + " {} }"
+            with self.subTest(fields=fields), self.assertRaises(VelaError) as caught:
+                compile_svg(src)
+            self.assertEqual((caught.exception.code, caught.exception.offset), ("E_3D", src.index(culprit)))
+
     def test_invalid_field_and_duplicate_group(self):
         for field, body, code in (
             ('1', '', 'E_3D'), ('unknown=1', '', 'E_3D'),
