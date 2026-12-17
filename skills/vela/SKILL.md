@@ -1,38 +1,32 @@
 ---
 name: vela
-description: Write, edit, check and compile VELA (.vela) programs for SVG illustrations, animation, 3D scenes and synchronized audio. Use when the user requests VELA code, supplies a .vela file or asks to convert a design into VELA.
+description: Write, edit, check or compile VELA (.vela) for SVG, animation, 3D and synchronized audio. Use for VELA requests, .vela files or designs to convert to VELA.
 ---
 
 # VELA
 
-Read [Core](references/core.md) once for SVG syntax, raw text blocks, compile-time JavaScript and macros. Then read only the bundled references needed for the task. Default to a self-contained program unless the task calls for multiple files.
+Load references as needed.
 
-| Task | Read |
+| Task | Reference |
 | --- | --- |
-| Sharing code across .vela files | [Modules](references/modules.md) |
+| SVG syntax, text, JavaScript, macros | [Core](references/core.md) |
+| Multi-file projects | [Modules](references/modules.md) |
 | Keyframes, timelines, sampled transforms | [Motion](references/motion.md) |
-| Matrix operations, points along a path | [Geometry](references/geometry.md) |
+| Paths and matrices | [Geometry](references/geometry.md) |
 | 3D scenes | [3D](references/space3d.md) |
-| Sound synthesis, filtering, effects, tracks, audiovisual export | [Audio](references/audio.md) |
-| Decoding grouped spectral data | [Audio](references/audio.md) and [MDCT](references/mdct.md) |
+| Sound, effects, tracks, playback | [Audio](references/audio.md) |
+| Grouped spectral data | [MDCT](references/mdct.md) |
+| Trace pixels or elements, check macro timing, compare SVG or WAV | [Verification](references/verification.md) |
 
-## Write and verify
+Prefer one file. Start with `!vela 0.5;` or keep the existing version. Draw back to front in one `svg` root with a `viewBox`.
 
-1. Start new files with `!vela 0.5;`. Keep existing version declarations when editing. Emit one `svg` root in the entry file. Use `tag {|literal text|}` for labels, CSS and browser scripts.
-2. Choose a `viewBox` and draw 2D elements from back to front. Use loops for repeated shapes and macros for reusable components.
-3. Local checks can use `vela` or `python -m vela` with actual filenames. `check --steps` also emits JSON Lines events.
+## Local checks
 
-   ```sh
-   vela check scene.vela --strict-refs --strict-svg --json-errors
-   vela build scene.vela
-   ```
+```sh
+vela check scene.vela --strict-refs --strict-svg --json-errors
+vela build scene.vela
+```
 
-   Expect `build/scene.svg` plus `build/scene.wav` for sound. Add `-o scene.svg` for SVG alone.
-4. Follow the requested format. For raw source, return only VELA without Markdown or commentary. Otherwise include editable `.vela` source, requested outputs and verification limits.
+`python -m vela` also works. `check --steps` emits JSON Lines. `build` writes `build/scene.svg` and optional `build/scene.wav`. Add `-o scene.svg` for SVG alone.
 
-## Optional inspection methods
-
-- A browser can reveal clipping or loop seams in the built SVG or the synchronized HTML from `vela export scene.vela -o scene.html`.
-- `vela locate build/scene.svg --id panel` traces an element to its source and macro calls. `--path 2 1` selects `children[2].children[1]` in the compiled SVG.
-- With `vela-svg[render]` and Chromium, `vela.preview.inspect_frames(vm, svg, [t], region=(x, y, 1, 1))` can trace a pixel at time `t` in seconds to candidate shapes. Here `svg` comes from `vm.compile(svg_only=True)`.
-- `vela.Compiler(source, observe={"cue": callback}).compile()` gives the callback each `cue` expansion with its `nodes` and `sounds`, so a script can compare animation and sound start times.
+For raw source requests, return only VELA. Otherwise include editable source, requested outputs and verification limits.
