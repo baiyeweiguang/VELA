@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/vela-core", "crates/vela-cli", "crates/vela-python"]
+default-members = ["crates/vela-core", "crates/vela-cli"]
 resolver = "2"
 
 [workspace.package]
