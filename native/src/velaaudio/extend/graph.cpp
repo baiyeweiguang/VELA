@@ -25,14 +25,12 @@ constexpr Signature signatures[] = {
     {"expr", Op::expr, ""},
     {"sine", Op::sine, "p"}, {"saw", Op::saw, "p"}, {"square", Op::square, "pp"},
     {"triangle", Op::triangle, "p"}, {"white", Op::white, "c"}, {"pink", Op::pink, "c"},
-    {"sample", Op::sample, "c"}, {"envelope", Op::envelope, ""}, {"adsr", Op::adsr, "ccccc"},
+    {"sample", Op::sample, "c"}, {"envelope", Op::envelope, ""},
     {"gain", Op::gain, "wp"}, {"fade", Op::fade, "wccc"}, {"mix", Op::mix, "w"},
     {"pan", Op::pan, "mp"}, {"stereo", Op::stereo, "mm"},
     {"lowpass", Op::lowpass, "wpp"}, {"highpass", Op::highpass, "wpp"},
     {"bandpass", Op::bandpass, "wpp"}, {"notch", Op::notch, "wpp"},
-    {"delay", Op::delay, "wccc"}, {"reverb", Op::reverb, "wcc"},
-    {"compress", Op::compress, "wcccc"}, {"limit", Op::limit, "wc"},
-    {"distort", Op::distort, "wc"}
+    {"delay", Op::delay, "wccc"}, {"reverb", Op::reverb, "wcc"}
 };
 
 double scalar(py::handle x) {
@@ -184,14 +182,6 @@ struct Input {
             break;
         case Op::sample: case Op::envelope:
             table(node, data);
-            break;
-        case Op::limit:
-            core::require(p(1) > 0);
-            break;
-        case Op::compress:
-            core::require(p(2) >= 1 && p(3) >= 0 && p(4) >= 0);
-            node.attack = p(3) ? std::exp(-1 / (p(3) * rate)) : 0;
-            node.release = p(4) ? std::exp(-1 / (p(4) * rate)) : 0;
             break;
         case Op::delay: {
             core::require(p(1) > 0 && p(1) <= 10);

@@ -11,7 +11,7 @@ from vela.incremental import IncrementalCompiler
 from .test_motion import BACKENDS
 from .test_native3d import NATIVE
 
-HEADER = '!vela 0.5;\nimport {bounds,box,project} from "std:3d";\n'
+HEADER = '!vela 0.5;\nimport {project} from "std:3d";\n'
 
 
 @unittest.skipUnless(NATIVE, "std:3d requires the native extension")
@@ -32,35 +32,6 @@ class Std3dQueries(unittest.TestCase):
         """)
         self.assertEqual(root[0].get("data-camera"), "8.660254037844387")
         self.assertEqual(root[0].get("data-query"), "8.660254037844387")
-
-    def test_local_bounds_are_independent_arrays(self):
-        root = self.render("""
-          const g=box(2,4,6);
-          const a=bounds(g);
-          g.vertices[0][0]=-3;
-          const b=bounds(g);
-          b.max[1]=10;
-          svg data-a=$(JSON.stringify(a)) data-b=$(JSON.stringify(b)) data-y=$(g.vertices[2][1]);
-        """)
-        self.assertEqual(
-            json.loads(root.get("data-a")),
-            {
-                "min": [-1, -2, -3],
-                "max": [1, 2, 3],
-                "size": [2, 4, 6],
-                "center": [0, 0, 0],
-            },
-        )
-        self.assertEqual(
-            json.loads(root.get("data-b")),
-            {
-                "min": [-3, -2, -3],
-                "max": [1, 10, 3],
-                "size": [4, 4, 6],
-                "center": [-1, 0, 0],
-            },
-        )
-        self.assertEqual(root.get("data-y"), "2")
 
     def test_viewport_independence_and_clip(self):
         root = self.render("""
@@ -104,10 +75,6 @@ class Std3dQueries(unittest.TestCase):
 
     def test_invalid_inputs_and_array_budget_at_call_site(self):
         for expr in (
-            "bounds()",
-            "bounds([])",
-            "bounds({vertices:[]})",
-            "bounds({vertices:[[0,1,2],[3,4,Infinity]]})",
             "project([],[0,1,2])",
             "project({fx:20},[0,0,0])",
             "project({viewBox:[0,0,0,100]},[0,0,0])",

@@ -25,7 +25,6 @@ SIGNATURES = {
     "white": ("seed", (0.,)),
     "pink": ("seed", (0.,)),
     "fade": ("wave duration attack release", (.005, .02)),
-    "adsr": ("duration attack decay sustain release", ()),
     "envelope": ("table", ()),
     "gain": ("wave value", ()),
     "mix": ("wave", ()),
@@ -35,20 +34,11 @@ SIGNATURES = {
        for op in sorted(FILTERS)},
     "delay": ("wave delay feedback mix", (0., .5)),
     "reverb": ("wave rt60 mix", (1.5, .25)),
-    "compress": ("wave threshold ratio positive positive", (-18., 4., .01, .1)),
-    "limit": ("wave positive", (1.,)),
-    "distort": ("wave positive", (1.,)),
     "sample": ("table rate", (None,)),
 }
-CONVERSIONS = {
-    "hz": ("midi", lambda x: 440 * 2 ** ((x - 69) / 12)),
-    "amp": ("db", lambda x: 10 ** (x / 20)),
-    "db": ("positive", lambda x: 20 * math.log10(x)),
-}
-EXPORTS = {name: Native("std:audio." + name) for name in (*SIGNATURES, *CONVERSIONS)}
+EXPORTS = {name: Native("std:audio." + name) for name in SIGNATURES}
 # Preserve the dispatcher identities used by the numeric optimizer and IMDCT.
 EXPORTS.update(noise=Native("noise"), mdct=Native("mdct"))
-PURE_NUMERIC = {EXPORTS[name].name for name in ("noise", *CONVERSIONS)}
 # Only these arities are safe to lower as fixed-cost numeric operations.
 NUMERIC = {("noise", 1): noise, ("noise", 2): noise}
 PARAMS = {"freq", "duty", "value", "position", "cutoff", "q"}
@@ -83,11 +73,11 @@ def valid(kind, x, rate):
         return True
     if kind in ("rate", "seed"):
         return x.is_integer() and (0 if kind == "seed" else 1) <= x < 2**53
-    if kind in ("duration", "positive"):
+    if kind == "duration":
         return x > 0
-    if kind in ("attack", "decay", "release"):
+    if kind in ("attack", "release"):
         return x >= 0
-    if kind in ("mix", "sustain"):
+    if kind == "mix":
         return 0 <= x <= 1
     if kind == "feedback":
         return -1 < x < 1
@@ -95,10 +85,6 @@ def valid(kind, x, rate):
         return 0 < x <= 10
     if kind == "rt60":
         return 0 < x <= 60
-    if kind == "threshold":
-        return -300 <= x <= 0
-    if kind == "ratio":
-        return x >= 1
     return False
 
 
@@ -137,25 +123,6 @@ def _pcm(data, channels, at):
     return memoryview(data.data).cast(data.kind, shape=(len(data) // 2, 2))
 
 
-def _check_call(vm, op, args, minimum, maximum, at):
-    if not minimum <= len(args) <= maximum:
-        raise VelaError(at, f"Incorrect number of arguments to {op}", "E_TYPE")
-    vm.charge(at, maximum, 256 + 16 * maximum)
-
-
-def _convert(op, x, at):
-    kind, convert = CONVERSIONS[op]
-    if not finite(x) or (kind == "positive" and x <= 0):
-        raise VelaError(at, f"Invalid argument 1 ({kind}) to {op}", "E_TYPE")
-    try:
-        result = convert(x)
-        if finite(result):
-            return result
-    except OverflowError:
-        pass
-    raise VelaError(at, f"{op} conversion produced a non-finite value", "E_TYPE")
-
-
 def construct(vm, op, args, at):
     signature, defaults = SIGNATURES[op]
     kinds = signature.split()
@@ -163,7 +130,10 @@ def construct(vm, op, args, at):
         kinds *= len(args)
     required = len(kinds) - len(defaults)
     packed = op == "sample" and args and isinstance(args[0], TypedArray)
-    _check_call(vm, op, args, required, 3 if packed else len(kinds), at)
+    maximum = 3 if packed else len(kinds)
+    if not required <= len(args) <= maximum:
+        raise VelaError(at, f"Incorrect number of arguments to {op}", "E_TYPE")
+    vm.charge(at, maximum, 256 + 16 * maximum)
     rate = vm.audio_options.sample_rate
     data = None
     values = []
@@ -184,12 +154,8 @@ def construct(vm, op, args, at):
         elif not (kind in PARAMS and vm.is_callable(x)) and not valid(kind, x, rate):
             raise VelaError(at, f"Invalid argument {i+1} ({kind}) to {op}", "E_TYPE")
         values.append(x)
-    if op == "adsr":
-        d, a, decay, _, r = values
-        if a + decay + r > d and not math.isclose(a + decay + r, d, rel_tol=1e-15):
-            raise VelaError(at, "The sum of adsr attack, decay and release times cannot exceed the duration", "E_TYPE")
     sequential = (
-        op in FILTERS or op in ("pink", "delay", "reverb", "compress")
+        op in FILTERS or op in ("pink", "delay", "reverb")
         or op in OSCILLATORS and not isinstance(values[0], float)
         or any(isinstance(x, Wave) and x.sequential for x in values)
     )
@@ -200,13 +166,10 @@ def construct(vm, op, args, at):
 
 def invoke(vm, name, args, at):
     """Dispatch public std:audio functions and callable waveform handles in both VMs."""
-    v = args[0] if args else UNDEFINED
     if name.startswith("std:audio."):
         op = name.removeprefix("std:audio.")
-        if op in CONVERSIONS:
-            _check_call(vm, op, args, 1, 1, at)
-            return _convert(op, v, at)
-        return construct(vm, op, args, at)
+        if op in SIGNATURES:
+            return construct(vm, op, args, at)
     if name.startswith("audio["):
         from .graph import read
 
@@ -218,11 +181,11 @@ def invoke(vm, name, args, at):
             raise VelaError(at, "mdct expects one spectral data set", "E_TYPE")
         # Both VMs dispatch by name. The wave owns its spectra
         # and cached PCM. Neither side keeps the other alive.
-        wave = Waveform(f"mdct[{next(vm.waveform_ids)}]", prepare(vm, v, at))
+        wave = Waveform(f"mdct[{next(vm.waveform_ids)}]", prepare(vm, args[0], at))
         vm.waveforms[wave.name] = wave
         return wave
     if name.startswith("mdct["):
-        return vm.waveforms[name].sample(vm, v, at)
+        return vm.waveforms[name].sample(vm, args[0] if args else UNDEFINED, at)
     if name == "noise":
         if not 1 <= len(args) <= 2:
             raise VelaError(at, "noise expects a sample index and an optional seed", "E_TYPE")

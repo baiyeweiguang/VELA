@@ -9,7 +9,7 @@ from ..syntax.walk import is_declaration, walk
 from ..vm.builtins import Native
 from ..vm.runtime import Closure
 from ..vm.values import MATH
-from .extend.api import PURE_NUMERIC, Wave
+from .extend.api import Wave
 
 
 def _uses(nodes):
@@ -49,7 +49,7 @@ def _capture(fn, name, locals_):
 
 def _pure_native(fn):
     return isinstance(fn, Native) and (
-        fn.name in MATH or fn.name in PURE_NUMERIC or fn.name.startswith("mdct[")
+        fn.name in MATH or fn.name == "noise" or fn.name.startswith("mdct[")
     )
 
 

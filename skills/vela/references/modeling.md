@@ -29,14 +29,11 @@ Builders return `{vertices,faces}` with optional `edges`. Spread the whole objec
 
 ## Compute without drawing
 
-Use `dot(a,b)`, `cross(a,b)`, `normalize(v)` on XYZ arrays. Never normalize zero. `bounds(shape)` returns local `{min,max,center,size}` vectors.
+Use `dot(a,b)`, `cross(a,b)`, `normalize(v)` on XYZ arrays. Never normalize zero.
 
 `project(view,point)` uses an explicit camera, independent of `!space3d`. Set any of `eye,target,up,near,far,mode,fx,fy,cx,cy,viewBox`. Outside SVG supply a viewBox or all four intrinsics. As with `camera.project`, check for null before reading `[u,v,sx,depth,sy,inView]`. A point in view can still be occluded.
 
-## Curves, composition and surface queries
+## Follow a curve
 
 - `bezier(points)` takes three or four XYZ control points. `catmullRom(points, closed=false)` passes through its points. Supply at least two distinct neighboring points, three for a loop. Both curves work as the second argument of `sweep`. For a lighter mesh pass `curve.getSpacedPoints(12)` to sweep for 12 segments.
 - `curve.getLength()` is total length. Use an arc length fraction in [0,1] for `getPointAt(t)`, `getTangentAt(t)` or `getFrameAt(t)`. The frame is a transform matrix with local +Z along the tangent. Use `transform=$(t=>curve.getFrameAt(t))` with a timeline.
-- `transform(mesh,matrix)` returns a transformed copy. `join([a,b])` concatenates meshes with distinct groups. Combine all textured or all untextured inputs. For repeated objects just reuse the same mesh with different transforms.
-- `faceNormal(mesh,i)` returns a unit vector. `raycast(mesh,origin,direction)` returns the nearest forward hit `{point,normal,distance,faceIndex}` or `null`, in the coordinates of that mesh.
-- `uv(mesh)` returns a copy with texture coordinates. Map before moving the mesh. Use `mesh ...(uv(box())) { … }` with SVG content in a unit square. Optional mapping modes are `"box"`, `"cylinder"`, `"sphere"`. Rotation axis is Y.

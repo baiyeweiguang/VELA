@@ -11,12 +11,9 @@ from .test_motion import BACKENDS
 from .test_native3d import NATIVE
 
 SCENE = """!vela 0.5;
-import {box, catmullRom, join, transform, raycast} from "std:3d";
+import {box, catmullRom} from "std:3d";
 const path=catmullRom([[-1,0,0],[0,1,0],[1,0,0]]);
-const block=box(.5);
-const cart=join([block,transform(block,[1,0,0,0,0,1,0,0,0,0,1,0,0,.5,0,1])]);
-const ground=box(6,.1,6);
-const hit=raycast(ground,[0,5,0],[0,-1,0]);
+const cart={...box(.5,1,.5),groups:[0,1,0,1,0,1]};
 const lamps=[{type:"ambient",intensity:.4},{type:"directional",direction:[1,2,3]}];
 svg "0 0 240 180" {
   !space3d eye="3 4 9" lights=$lamps dur=2s samples=4 {
@@ -24,7 +21,7 @@ svg "0 0 240 180" {
     mesh ...cart materials=$(["#2493bc",{fill:"#ec592f",specular:.3}])
       transform=$(t=>path.getFrameAt(t)) castShadow=true
       contours="crease material" hiddenStyle=$({stroke:"#ad99cb","stroke-dasharray":[2,3]});
-    point 0 $(hit.point[1]) 2 fill=#ffcc00;
+    point 0 .05 2 fill=#ffcc00;
   }
 }"""
 
@@ -119,6 +116,7 @@ class SceneTests(unittest.TestCase):
                     ("true fill", "false fill"),
                     ("#ad99cb", "#020509"),
                     ("#ec592f", "#00ff33"),
+                    ("[0,1,0,1,0,1]", "[1,0,1,0,1,0]"),
                     ("[0,1,0]", "[0,1.1,0]"),
                     ("crease material", "silhouette"),
                 ]:

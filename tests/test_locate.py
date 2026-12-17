@@ -106,8 +106,8 @@ svg {
 
     def test_standard_module_without_file_imports(self):
         source = """!vela 0.5;
-import {amp} from "std:audio";
-macro dot(){circle 1 2 $(amp(0)) id=t;}
+import {sine} from "std:audio";
+macro dot(){circle 1 2 $(sine(1)(.25)) id=t;}
 svg {dot();}"""
         child = self.root / "child"
         child.mkdir()

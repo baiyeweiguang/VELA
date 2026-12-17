@@ -9,7 +9,6 @@ from dataclasses import asdict
 from time import perf_counter
 
 from ..common.errors import VelaError
-from .packed import model_args
 
 MODULE = "_vela_native3d"
 API_VERSION = 7
@@ -254,7 +253,7 @@ class Backend3D:
 
                 return project(vm, args, at)
             return module.model(vm, at, name, args)
-        return self.stdlib.model(vm, at, name, model_args(vm, name, args, at))
+        return self.stdlib.model(vm, at, name, args)
 
     def sample(self, vm, scene, reference, *, refinement=False):
         self.ensure(scene.at)

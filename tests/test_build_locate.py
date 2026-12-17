@@ -108,7 +108,7 @@ class BuildLocateTests(unittest.TestCase):
 
     def test_absolute_entry_and_modified_svg(self):
         self.entry = self.entry.resolve()
-        self.entry.write_bytes(b'!vela 0.5; import {amp} from "std:audio"; svg {circle 0 0 $(amp(0));}')
+        self.entry.write_bytes(b'!vela 0.5; import {sine} from "std:audio"; svg {circle 0 0 $(sine(1)(.25));}')
         self.build("--no-imports")
         self.assertEqual(self.locate(self.svg, "--index", "1")["file"], str(self.entry))
         self.svg.write_bytes(self.svg.read_bytes() + b"\n")

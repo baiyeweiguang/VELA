@@ -55,11 +55,9 @@ class NativeTransformTests(unittest.TestCase):
             with self.subTest(cols=cols):
                 self.compare(space(f"point 0 0 0 transform=$([{cols},1,0,0,1]);"))
 
-    def test_coordinate_overflow_in_model_static_and_animated_geometry(self):
-        model = ('!vela 0.5; import {box,transform} from "std:3d";'
-                 'const m=transform(box(4),[1e24,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);svg;')
+    def test_coordinate_overflow_in_static_and_animated_geometry(self):
         for source, at, frame in (
-            (model, "(", None),
+            (space('mesh "2 0 0 0 1 0 0 0 1" $([[0,1,2]]) transform="scale(1e24)";'), "mesh", None),
             (space('point 2 0 0 transform="scale(1e24)";'), "point", None),
             (animated('point 2 0 0 transform=$(t=>t?"scale(1e24)":"scale(1)");'), "point", 1),
         ):

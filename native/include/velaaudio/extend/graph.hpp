@@ -9,9 +9,9 @@
 namespace velaaudio::extend {
 
 enum class Op {
-    expr, sine, saw, square, triangle, white, pink, envelope, adsr, sample,
+    expr, sine, saw, square, triangle, white, pink, envelope, sample,
     gain, fade, mix, pan, stereo, lowpass, highpass, bandpass, notch,
-    delay, reverb, compress, limit, distort
+    delay, reverb
 };
 
 // The graph is sized once before linking. References point into earlier
@@ -41,7 +41,6 @@ struct Node {
     PinkNoise pink;
     Filter filter;
     std::vector<Delay> lines;
-    double attack{}, release{}, level = 1;
 
     double p(std::size_t i) const { return args[i].value(); }
 
@@ -62,15 +61,6 @@ struct Node {
         const double y = 1 - 4 * std::abs(t - .5);
         const double edge = t < .5 ? t + .5 : t - .5;
         return y + (4 * dt / 3) * (blamp(t, dt) - blamp(edge, dt));
-    }
-
-    double adsr(double s) const {
-        const double d = p(0), a = p(1), decay = p(2), sustain = p(3), r = p(4);
-        if (s >= d) return 0;
-        if (s < a) return s / a;
-        if (s < a + decay) return 1 + (sustain - 1) * ((s - a) / decay);
-        if (s < d - r) return sustain;
-        return sustain * ((d - s) / r);
     }
 
     double envelope(double s) {
@@ -113,8 +103,6 @@ struct Node {
         }
         case Op::sample:
             return sample(seconds, n, rate);
-        case Op::adsr:
-            return core::mono(adsr(seconds));
         case Op::envelope:
             return core::mono(envelope(seconds));
         case Op::mix: {
@@ -168,17 +156,6 @@ struct Node {
             if (op == Op::reverb) wet = scale(wet, .25);
             return {x[0] * (1 - mix) + wet[0] * mix, x[1] * (1 - mix) + wet[1] * mix};
         }
-        case Op::compress: {
-            const double peak = std::max(std::abs(x[0]), std::abs(x[1]));
-            const double excess = peak ? 20 * std::log10(peak) - p(1) : 0;
-            const double target = excess > 0 ? std::pow(10., (1 / p(2) - 1) * excess / 20) : 1.;
-            level = target + (level - target) * (target < level ? attack : release);
-            return scale(x, level);
-        }
-        case Op::limit:
-            return {std::clamp(x[0], -p(1), p(1)), std::clamp(x[1], -p(1), p(1))};
-        case Op::distort:
-            return {std::tanh(x[0] * p(1)), std::tanh(x[1] * p(1))};
         default:
             throw core::Decline{};
         }

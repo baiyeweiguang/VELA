@@ -12,8 +12,7 @@ EXPORTS = {
     for name in (
         "box", "sphere", "cylinder", "cone", "torus", "icosahedron",
         "extrude", "lathe", "loft", "sweep", "surface",
-        "bezier", "catmullRom", "transform", "join", "raycast", "faceNormal", "uv",
-        "project", "bounds", "dot", "cross", "normalize",
+        "bezier", "catmullRom", "project", "dot", "cross", "normalize",
     )
 }
 

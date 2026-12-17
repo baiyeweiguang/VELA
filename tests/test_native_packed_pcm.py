@@ -67,7 +67,6 @@ class NativePackedPCMTests(unittest.TestCase):
                             with raw.cast(kind, shape) as view:
                                 # The third output reads frame 2 directly or
                                 # interpolates frames 1 and 2 at position 1.5.
-                                # A downstream limiter must not hide infinity.
-                                graph = [sample(view, rate), ("limit", (0, .5), None)]
+                                graph = [sample(view, rate), ("gain", (0, .5), None)]
                                 self.assertIsNotNone(native.render(graph, 2, 48000))
                                 self.assertIsNone(native.render(graph, 3, 48000))

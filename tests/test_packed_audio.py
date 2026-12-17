@@ -82,8 +82,7 @@ class PackedAudioTests(unittest.TestCase):
             ("sample(pcm,44100,1)", [1.]),
             ("sample(pcm,44100,2)", [[1., 0.]]),
         ]
-        for expr in ("sample(pcm,0)", "sample(pcm,1,2,1)", "envelope(pcm)",
-                     "hz()", "amp(1e308)", "hz(1e308)", "db(1,2)"):
+        for expr in ("sample(pcm,0)", "sample(pcm,1,2,1)", "envelope(pcm)"):
             cases.append((expr, pcm))
         for channels in ("0", "3", "1.5", "true", "null", "NaN"):
             cases.append((f"sample(pcm,undefined,{channels})", pcm))

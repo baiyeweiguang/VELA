@@ -770,16 +770,17 @@ svg "0 0 300 240" {
 
 ```vela
 !vela 0.5;
-import {box,join,transform} from "std:3d";
+import {box} from "std:3d";
 const block=box(1.5,2,1);
-const shift=[1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1];
-const pair=join([block,transform(block,shift)]);
+const finishes=["#258ba0",{fill:"#d58b34",specular:.5}];
 svg "0 0 320 200" {
   !space3d eye="4 3 8" target="1 0 0"
     lights=$([{type:"ambient",intensity:.3},{type:"directional",direction:[2,3,4]}]) {
     rect -4 -3 -1 10 6 fill=#eff3fa receiveShadow=true;
-    mesh ...pair materials=$(["#258ba0",{fill:"#d58b34",specular:.5}])
-      contours="silhouette crease" stroke=#263447 castShadow=true;
+    for(const [i,finish] of finishes.entries()) {
+      mesh ...block transform=$(`translate(${2*i} 0 0)`) material=$finish
+        contours="silhouette crease" stroke=#263447 castShadow=true;
+    }
   }
 }
 ```

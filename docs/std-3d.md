@@ -2,9 +2,9 @@
 
 **English** · [简体中文](std-3d_CN.md)
 
-[Primitives](#primitives) · [3D curves](#3d-curves) · [Profiles and surfaces](#profiles-and-surfaces) · [Transforming, joining and texturing geometry](#transforming-joining-and-texturing-geometry) · [Queries and vector operations](#queries-and-vector-operations) · [Native extension](#native-extension)
+[Primitives](#primitives) · [3D curves](#3d-curves) · [Profiles and surfaces](#profiles-and-surfaces) · [Projection and vector operations](#projection-and-vector-operations) · [Native extension](#native-extension)
 
-Use [named imports](spec.md#111-imports-and-exports) from `std:3d` to build meshes, sample curves and query geometry. The module requires the [C++ extension](#installation-and-verification). The [`!space3d` block](spec.md#9-3d-space), basic primitives and [`camera.project`](spec.md#96-compile-time-projection-queries) work without importing the module.
+Use [named imports](spec.md#111-imports-and-exports) from `std:3d` to build meshes, sample curves and project points. The module requires the [C++ extension](#installation-and-verification). The [`!space3d` block](spec.md#9-3d-space), basic primitives and [`camera.project`](spec.md#96-compile-time-projection-queries) work without importing the module.
 
 Modeling functions build geometry objects at compile time. Spread an object onto a `mesh` in `!space3d` to draw it. Each use of the same object can have a separate style and transform.
 
@@ -23,7 +23,7 @@ svg "0 0 320 200" {
 }
 ```
 
-Geometry inputs accept [flat arrays from JavaScript](spec.md#94-mesh-visibility-and-lighting). Returned geometry uses ordinary arrays with nonempty `vertices` (an array of XYZ triples) and `faces` (an array of index arrays). Optional `edges`, `groups` and `uv` record stroke candidates, per-face groups and per-vertex texture coordinates. Spreading the whole object retains these fields. With `uv`, also provide the 2D child block from [section 9.8](spec.md#98-mesh-textures). Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
+Builders return ordinary arrays of XYZ triples (`vertices`) and lists of vertex indices (`faces`). Spread the whole object to preserve `edges` and keep internal triangulation diagonals out of strokes. For [external geometry](interop.md#meshes-and-pcm), supply per-face `groups` and [texture coordinates](spec.md#98-mesh-textures) `uv` on the `mesh` as needed. Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
 
 ## Primitives
 
@@ -73,27 +73,14 @@ svg "0 0 320 180" {
 
 `loft`, `sweep` and `surface` split nonplanar or concave quads when generating meshes. Internal diagonals receive no stroke. Avoid coincident adjacent samples and degenerate cells.
 
-## Transforming, joining and texturing geometry
-
-The functions below return independent geometry objects. They preserve input face order and leave the original arrays unchanged.
-
-- `transform(geometry,matrix)` applies a 3D affine matrix object or a column-major 16-element array from [section 9.3](spec.md#93-geometry-transforms-and-styles) to the vertices. Indices, `edges`, `groups` and `uv` stay unchanged. Reflection reverses face orientation.
-- `join(geometries)` concatenates a nonempty array in order. It offsets vertex indices by the total vertex count of preceding inputs without welding coincident points. Groups receive consecutive numbers starting at 0 in order of first appearance within each input. Inputs never share group numbers. Each ungrouped input gets one group. If any input specifies `edges`, others receive their default edge sets. Either all inputs must supply `uv` or all must omit it.
-- `uv(geometry,mode="auto")` generates or replaces per-vertex `[u,v]` pairs. `"box"` uses planar projection along each face's dominant normal axis. `"cylinder"` and `"sphere"` use cylindrical and spherical mappings around Y. `"auto"` recognizes uniformly segmented surfaces of revolution around Y, including spheres and tori, and uses `"box"` elsewhere. It duplicates vertices at seams and poles as needed, remapping face and stroke indices while preserving each original edge's stroke selection. Degenerate mappings fall back to planar projection. A second degeneracy is an error. Use the result directly, as in `mesh ...(uv(box(2))) { circle .5 .5 .3 fill=red; }`.
-
-## Queries and vector operations
+## Projection and vector operations
 
 | Function | Return value |
 | --- | --- |
-| `bounds(geometry)` | Local axis-aligned bounding box `{min,max,center,size}` of the nonempty XYZ list in `geometry.vertices`. Each field is a three-component array. |
-| `faceNormal(geometry,faceIndex)` | Unit normal from vertex winding for the face at the given zero-based index |
-| `raycast(geometry,origin,direction)` | Nearest double-sided hit from `origin` along nonzero `direction`, as `{point,distance,normal,faceIndex}`, or `null` on a miss |
 | `dot(a,b)` | Dot product of two three-component vectors |
 | `cross(a,b)` | Right-handed cross product |
 | `normalize(v)` | Unit vector in the direction of the three-component vector `v`. A zero vector is an error. |
 | `project(view,point)` | Projection of world `point` through an explicit camera, with the same return format and clipping rules as `camera.project` in [section 9.6](spec.md#96-compile-time-projection-queries) |
-
-Face queries use the geometry's own coordinate system. Queried faces must be planar convex polygons. Ray directions are normalized automatically and `distance` is actual distance. Hits on a boundary or at the ray origin count. Parallel faces are skipped. Equal distances favor the earlier face. The `normal` follows face winding.
 
 `project` works independently in 2D SVG without reading or changing the current 3D camera. `view` is a plain object accepting three-component arrays for `eye`, `target` and `up` along with `near`, `far`, `mode`, `fx`, `fy`, `cx` and `cy`. See [section 9.2](spec.md#92-coordinates-extrinsics-and-intrinsics) for meanings and defaults. Specify the viewport with a `viewBox` array or string, or omit it to use the root canvas. Outside a canvas, provide `viewBox` or all four `fx fy cx cy` fields. With only complete intrinsics and no canvas, clipping checks just the near and far planes.
 

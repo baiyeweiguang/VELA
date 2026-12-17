@@ -9,18 +9,18 @@ from itertools import product
 from unittest.mock import patch
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg, format_source
+from vela.audio.extend.api import EXPORTS
 from vela.audio.extend.dsp import noise
 
 from .test_audio import BACKENDS, samples
 from .test_modules import HEADER
 
-IMPORT = """import {
-    sine, saw, square, triangle, noise, white, pink,
-    fade, adsr, envelope, gain, mix, pan, stereo,
-    lowpass, highpass, bandpass, notch, delay, reverb,
-    compress, limit, distort, sample, mdct, hz, amp, db
-} from "std:audio";
-"""
+NAMES = (
+    "sine", "saw", "square", "triangle", "noise", "white", "pink", "sample", "mdct",
+    "fade", "envelope", "gain", "mix", "pan", "stereo",
+    "lowpass", "highpass", "bandpass", "notch", "delay", "reverb",
+)
+IMPORT = f'import {{{", ".join(NAMES)}}} from "std:audio";\n'
 
 
 def scene(body):
@@ -43,10 +43,19 @@ class StandardAudioTests(unittest.TestCase):
                 self.assertEqual(expected, actual, (backend, level, numeric, rate))
         return samples(result.audio)
 
+    def test_exports(self):
+        self.assertEqual(set(EXPORTS), set(NAMES))
+        for name in ("hz", "amp", "db", "adsr", "distort", "limit", "compress", "unknown"):
+            src = HEADER + f'import {{{name}}} from "std:audio"; svg;'
+            with self.subTest(name=name), self.assertRaises(VelaError) as caught:
+                Compiler(src).check()
+            self.assertEqual(caught.exception.code, "E_EXPORT")
+            self.assertEqual(caught.exception.offset, src.index(name))
+
     def test_import_alias_and_transitive_initialization(self):
         main = HEADER + 'import {ping} from tones; svg{!sound .125ms $ping;}'
-        lib = HEADER + """import {sine as tone, gain, amp, db, hz} from 'std:audio';
-            export const ping=gain(tone(hz(69)),amp(db(.25)));"""
+        lib = HEADER + """import {sine as tone, gain} from 'std:audio';
+            export const ping=gain(tone(440),.25);"""
         for backend in BACKENDS:
             media = compile_media(main, modules={"tones.vela": format_source(lib, compact=True)},
                                   backend=backend)
@@ -57,7 +66,6 @@ class StandardAudioTests(unittest.TestCase):
         vm.compile()
         self.assertEqual(len(vm.sources.files), 1)
         for body, code in (
-            ('import {unknown} from "std:audio"; svg;', "E_EXPORT"),
             ('import {sine} from "std:audio"; sine=1; svg;', "E_TYPE"),
             ('svg data-x=$(noise(0));', "E_NAME"),
             ('svg data-x=$(mdct([[48000,4,1]]));', "E_NAME"),
@@ -112,12 +120,13 @@ class StandardAudioTests(unittest.TestCase):
             self.assertAlmostEqual(l, expected)
         self.assertEqual(pcm[5:], [(.5, -.5), (.25, 0), (0, .5), (0, .25), (0, 0)])
         pcm = self.render("""
-            const h=2/sampleRate, d=4*h, env=adsr(d,h,h,.5,h);
+            const h=2/sampleRate, d=4*h;
+            const env=envelope([[0,0],[h,1],[2*h,.5],[3*h,.5],[d,0]]);
             !sound $(5*h) $(stereo(env,fade(s=>1,d,h,h)));
         """)
-        adsr = [0, .5, 1, .75, .5, .5, .5, .25, 0, 0]
+        envelope = [0, .5, 1, .75, .5, .5, .5, .25, 0, 0]
         fade = [0, .5, 1, 1, 1, 1, 1, .5, 0, 0]
-        for (l, r), a, b in zip(pcm, adsr, fade):
+        for (l, r), a, b in zip(pcm, envelope, fade, strict=True):
             self.assertAlmostEqual(l, a)
             self.assertAlmostEqual(r, b)
 
@@ -177,16 +186,7 @@ class StandardAudioTests(unittest.TestCase):
         self.assertGreater(max(l for l, _ in pcm), 0)
         self.assertFalse(any(r for _, r in pcm))
 
-    def test_dynamics_and_final_mix_clipping(self):
-        pcm = self.render("""
-            const loud=stereo(sample([2,-2]),sample([1,-1]));
-            !sound $(2/sampleRate) $(limit(loud,.5));
-            !sound 2ms $(compress(distort(sample([1,-1])), -18,4,.001,.1)) begin=$(2/sampleRate);
-        """)
-        self.assertEqual([x for x, _ in pcm[:2]], [.5, -.5])
-        self.assertGreater(pcm[2][0], 0)
-        self.assertLess(pcm[2][0], 1)
-        self.assertLess(pcm[3][0], 0)
+    def test_final_mix_clipping(self):
         src = scene("!sound 1ms $(mix(sample([.75]),sample([.5])));")
         with self.assertRaises(VelaError) as caught:
             compile_media(src)
@@ -234,11 +234,10 @@ class StandardAudioTests(unittest.TestCase):
         for expr in (
             "sine()", "sine(-1)", "square(220,1)", "saw(24001)", "triangle(NaN)",
             "white(.1)", "pink(-1)", "gain(5,.1)", "fade(sine(0),0)", "mix()",
-            "adsr(1,.5,.4,.2,.2)", "adsr(1,0,0,2,0)", "envelope([[1,1],[1,2]])",
+            "fade(white(),1,-.1)", "gain(white(),Infinity)", "envelope([[1,1],[1,2]])",
             "pan(white(),1.2)", "lowpass(sine(0),24000)", "notch(sine(0),1000,0)",
-            "delay(white(),.2,1)", "reverb(white(),0)", "compress(white(),-12,.5)",
-            "limit(white(),0)", "distort(white(),-1)", "db(0)", "sample([1,[0,0]])",
-            "sample([],44100)", "sample([1],0)", "amp(Infinity)", "hz(false)",
+            "delay(white(),.2,1)", "reverb(white(),0)", "reverb(white(),1,2)",
+            "sample([1,[0,0]])", "sample([],44100)", "sample([1],0)",
         ):
             with self.subTest(expr=expr), self.assertRaises(VelaError) as caught:
                 compile_svg(scene(f"!sound 1ms $({expr});"))
@@ -251,8 +250,9 @@ class StandardAudioTests(unittest.TestCase):
             ("gain(white(),(s,n)=>n===2?[1,1]:1)", 2),
             ("stereo((s,n)=>n===2?[0,1]:0,white())", 2),
             ("lowpass(white(),envelope([[0,-1]]),envelope([[0,-1]]))", 0),
-            ("limit(delay(sample([1.7e308,1.7e308]),1/sampleRate,.9,1))", 1),
-            ("limit(lowpass(sample([1.7e308]),sampleRate*.49))", 0),
+            # Muting the output must not hide overflow in the delay or filter state.
+            ("gain(delay(sample([1.7e308,1.7e308]),1/sampleRate,.9,1),0)", 1),
+            ("gain(lowpass(sample([1.7e308]),sampleRate*.49),0)", 0),
         ):
             for level, numeric in product((0, 1), (False, True)):
                 with self.subTest(wave=wave, level=level, numeric=numeric):
@@ -363,10 +363,9 @@ class StandardAudioTests(unittest.TestCase):
         source = scene("""
             const pitch=envelope([[0,110],[.05,550]]), sig=sine(pitch);
             const chord=mix(sig,saw(pitch),square(440,.4),triangle(330),pink(17),white(2));
-            const env=adsr(.05,.003,.01,.6,.015);
-            const dry=lowpass(gain(chord,env),1200);
-            const wet=reverb(delay(distort(dry),.002,.3),1,.5);
-            !sound 50ms $(pan(limit(compress(wet),.8),.35));
+            const dry=lowpass(fade(gain(chord,.125),.05,.003,.015),1200);
+            const wet=reverb(delay(dry,.002,.3),1,.5);
+            !sound 50ms $(pan(wet,.35));
         """)
         # A cancellation callback selects the interruptible Python path.
         ref = compile_media(source, backend="python", cancel=lambda: False)

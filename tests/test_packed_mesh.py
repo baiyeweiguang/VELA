@@ -1,4 +1,4 @@
-"""Packed JS geometry uses the same renderer and modeling rules as nested arrays."""
+"""Packed JS geometry uses the same rendering rules as nested arrays."""
 
 import unittest
 from array import array
@@ -35,12 +35,11 @@ PACKED = {
 }
 HEADER = "!vela 0.5;\n"
 ART = "svg { !space3d { mesh ...g stroke=navy { rect 0 0 1 1 fill=teal; } } }"
-MODEL = 'import {transform,join,uv,faceNormal,raycast,bounds} from "std:3d";\n'
 
 
 def compiler(body, shape, backend, renderer, **options):
     vm = Compiler(HEADER + body, backend=backend, backend3d=renderer, **options)
-    vm.globals.update(g=Cell(shape), plain=Cell(PLAIN))
+    vm.globals["g"] = Cell(shape)
     return vm
 
 
@@ -59,6 +58,7 @@ class PackedMeshTests(unittest.TestCase):
 
     def test_textured_mesh_and_mixed_input(self):
         self.compare(ART)
+        self.compare(ART.replace("...g", '...g transform="translate(2 0 0) scale(-1 1 1)"'))
         self.compare(ART, dict(PLAIN, vertices=PACKED["vertices"], edges=PACKED["edges"]))
         self.compare("""
             svg { !space3d {
@@ -85,11 +85,16 @@ class PackedMeshTests(unittest.TestCase):
             ("faces", packed("I", [0, 1]), "multiple of 3"),
             ("faces", packed("I", [0, 1, 0]), "repeat"),
             ("faces", packed("I", [0, 1, 2**32 - 1]), "integer"),
+            ("faces", packed("I", [0, 1, 2, 0, 1, 4]), "integer"),
+            ("faces", [[0., 1., 2.], [0., 1., 2., 1.]], "repeat"),
             ("edges", packed("I", [0]), "multiple of 2"),
             ("edges", packed("I", [1, 3]), "belong to a face"),
             ("groups", packed("H", [0]), "per face"),
+            ("groups", [1.], "per face"),
             ("groups", packed("d", [1, 0]), "Uint16Array"),
             ("uv", packed("f", [0, 1, 0]), "multiple of 2"),
+            ("uv", packed("f", [0, 1]), "per vertex"),
+            ("uv", PLAIN["uv"][:-1], "per vertex"),
             ("uv", packed("f", [0, 0, 1, 0, 1, 1, 0, 2]), "in [0,1]"),
         ):
             for backend, renderer in BACKENDS:
@@ -102,60 +107,18 @@ class PackedMeshTests(unittest.TestCase):
 
     def test_charge_before_expansion_at_the_named_field(self):
         body = "svg { !space3d { mesh vertices=$(g.vertices) faces=$(g.faces); } }"
-        shape = dict(PACKED, vertices=packed("d", [1, 2, 3] * 1000))
-        for metric in ("steps", "allocation", "array"):
-            for backend, renderer in BACKENDS:
-                with self.subTest(metric=metric, backend=backend, renderer=renderer):
-                    vm = compiler(body, shape, backend, renderer, limits=Limits(**{metric: 2048}))
-                    with self.assertRaises(VelaError) as caught:
-                        vm.compile()
-                    error = caught.exception
-                    self.assertEqual(error.code, "E_BUDGET")
-                    self.assertEqual(error.offset, vm.source.index("vertices="))
-                    self.assertEqual(error.details["budget"]["metric"], metric)
-
-    @unittest.skipUnless(NATIVE, "std:3d requires the native extension")
-    def test_model_queries_and_operations(self):
-        self.compare(MODEL + """
-            const m=transform(g,[-1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1]);
-            const pieces=join([g,plain,g,m]);
-            svg out=$(JSON.stringify([bounds({...g,faces:0}),faceNormal(g,0),faceNormal(m,1),
-                raycast(g,[.2,.4,2],[0,0,-1]),uv(g),pieces]));
-        """)
-
-    @unittest.skipUnless(NATIVE, "std:3d requires the native extension")
-    def test_face_normal_reads_only_the_selected_face(self):
-        body = MODEL + """
-            let z=0;
-            for(let i=0;i<16;i++){z+=faceNormal(g,1)[2];}
-            svg out=$z;
-        """
-        # Even a single full expansion of any field exceeds this budget.
-        n = 8192
-        large = {k: TypedArray(v.kind, v.data * n) for k, v in PACKED.items()}
-        large["faces"] = packed("I", [0, 1, 2, 0, 3, 2] * n)
-        quad = [[0., 1., 2.], [0., 3., 2., 1.]]
-        for shape in (large, dict(vertices=PLAIN["vertices"], faces=large["faces"]),
-                      dict(vertices=large["vertices"], faces=quad), dict(PLAIN, faces=quad)):
-            vm = compiler(body, shape, "python", "python", limits=Limits(steps=4096, allocation=65536))
-            self.assertIn(b'out="-16"', vm.compile())
-
-    @unittest.skipUnless(NATIVE, "std:3d requires the native extension")
-    def test_face_normal_validates_selected_indices_and_optional_field_lengths(self):
-        body = MODEL + "svg out=$(faceNormal(g,1)[2]);"
-        for key, value in (
-            ("faces", packed("I", [0, 1, 2, 0, 1, 4])),
-            ("faces", [[0., 1., 2.], [0., 1., 2., 1.]]),
-            ("edges", packed("H", [1])),
-            ("uv", packed("f", [0, 1])), ("uv", PLAIN["uv"][:-1]),
-            ("groups", packed("I", [0])), ("groups", [1.]),
-        ):
-            with self.subTest(key=key, value=value):
-                vm = compiler(body, {**PACKED, key: value}, "python", "python")
-                with self.assertRaises(VelaError) as caught:
-                    vm.compile()
-                self.assertIn(caught.exception.code, ("E_TYPE", "E_3D"))
-                self.assertEqual(caught.exception.offset, vm.source.index("(g,1)"))
+        for field, kind in (("vertices", "d"), ("faces", "I")):
+            shape = {**PACKED, field: packed(kind, [1, 2, 3] * 2000)}
+            for metric in ("steps", "allocation", "array"):
+                for backend, renderer in BACKENDS:
+                    with self.subTest(field=field, metric=metric, backend=backend, renderer=renderer):
+                        vm = compiler(body, shape, backend, renderer, limits=Limits(**{metric: 4096}))
+                        with self.assertRaises(VelaError) as caught:
+                            vm.compile()
+                        error = caught.exception
+                        self.assertEqual(error.code, "E_BUDGET")
+                        self.assertEqual(error.offset, vm.source.index(field + "="))
+                        self.assertEqual(error.details["budget"]["metric"], metric)
 
     @unittest.skipUnless(NODE, "requires Node.js with module.registerHooks")
     def test_js_geometry_spread(self):

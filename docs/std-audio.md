@@ -27,15 +27,17 @@ svg "0 0 160 40" {
 
 ## Waveform parameters and state
 
-In the tables, `w` denotes a [waveform function](spec.md#102-waveform-sampling), either a handwritten callback or a library waveform. Apart from `noise` and unit conversions, all functions below return waveform functions. Construction captures parameters and input data. Handwritten callbacks evaluate during sampling. All time parameters use seconds and frequencies use Hz. Numbers must be finite. Equals signs indicate default values.
+In the tables, `w` denotes a [waveform function](spec.md#102-waveform-sampling), either a handwritten callback or a library waveform. Apart from `noise`, all functions below return waveform functions. Construction captures parameters and input data. Handwritten callbacks evaluate during sampling. All time parameters use seconds and frequencies use Hz. Numbers must be finite. Equals signs indicate default values.
 
 **Dynamic parameters** Oscillator frequency `freq`, duty cycle `duty`, gain `value`, pan `p`, filter frequency `f` and quality factor `q` accept either numbers or mono functions `(s,n)=>number`. Constants are checked at construction and callback results at each frame. For example, `sine(s=>440+8*Math.sin(32*s))` produces vibrato. `lowpass(saw(110),envelope([[0,3000],[.2,500]]))` progressively filters out high frequencies over 0.2 seconds.
 
 **State and channels** Each `!sound` event starts the library oscillators, filters and delay lines from their initial state. Repeated references to one library waveform within a composition, as in `stereo(w,w)`, evaluate that waveform once per frame. Handwritten callbacks retain their normal closure and side effect semantics. Using the same handwritten callback as two inputs calls it twice per frame. Processors preserve the input channel count unless specified otherwise. Fades, delay and reverb never extend an event. Allow enough duration in `!sound` to retain the tail.
 
-**Direct sampling** Fixed-frequency oscillators, `envelope`, `sample` and similar sources accept direct reads at local times. For example, `sine(1)(.25)` returns 1. Dynamic-frequency oscillators, pink noise, filters, delays, reverb, compressors and waveforms containing these processors depend on earlier samples. For direct calls, start at `n=0` and pass `s=n/sampleRate` in order. The second argument `n` is optional. Starting again at 0 restarts sampling. Direct reads inside and outside events keep separate state.
+**Direct sampling** Fixed-frequency oscillators, `envelope`, `sample` and similar sources accept direct reads at local times. For example, `sine(1)(.25)` returns 1. Dynamic-frequency oscillators, pink noise, filters, delays, reverb and waveforms containing these processors depend on earlier samples. For direct calls, start at `n=0` and pass `s=n/sampleRate` in order. The second argument `n` is optional. Starting again at 0 restarts sampling. Direct reads inside and outside events keep separate state.
 
 ## Sources and units
+
+MIDI note `m` has frequency `440*2**((m-69)/12)` Hz. Convert `d` decibels to linear gain with `10**(d/20)` and positive gain `a` to decibels with `20*Math.log10(a)`.
 
 | Function | Result |
 | --- | --- |
@@ -44,14 +46,12 @@ In the tables, `w` denotes a [waveform function](spec.md#102-waveform-sampling),
 | `white(seed=0)`, `pink(seed=0)` | Mono white or pink noise with the same seed range as `noise`. White sample `n` equals `noise(n,seed)`. Pink noise sums noise sources updated at different rates. |
 | `sample(data,rate=sampleRate,channels=1)` | Copies nonempty PCM. Pass mono numbers or stereo `[left,right]` pairs. Only [JS floating-point typed arrays](interop.md#meshes-and-pcm) accept `channels` (1 for mono, 2 for complete interleaved L,R pairs). Use a positive safe integer rate. Read frames directly at equal rates, otherwise interpolate linearly at `s*rate`. Out-of-range samples are 0. |
 | `mdct(data)` | Decodes grouped spectra. See [MDCT waveforms](#mdct-waveforms). |
-| `hz(midi)`, `amp(db)`, `db(amp)` | Numeric conversions. `hz` uses equal temperament, `440*2**((midi-69)/12)`. `amp` converts decibels to a linear amplitude ratio with `10**(db/20)`. `db` inverts this for positive ratios. |
 
 ## Envelopes and composition
 
 | Function | Result |
 | --- | --- |
 | `fade(w,d,a=.005,r=.02)` | Linear fade in over `a` seconds and fade out over `r` seconds within duration `d>0`. Overlap uses the smaller gain. Both fade times are nonnegative and 0 skips the respective fade. Silence outside the interval. |
-| `adsr(d,a,decay,sustain,r)` | Mono linear envelope suitable as the second argument of `gain`. Rises from 0 to 1 over `a` seconds, falls to `sustain` over `decay` seconds, holds and drops to 0 over the final `r` seconds. Duration `d>0`. The three stage durations are nonnegative and sum to at most `d`. Sustain lies in [0,1]. The envelope is zero outside the interval. |
 | `envelope(points)` | Mono envelope linearly interpolated from a nonempty list of `[[seconds,value],...]` points copied at construction. Times are nonnegative and strictly increasing. Holds the nearest endpoint outside the interval. |
 | `gain(w,value)` | Multiplies each channel by linear amplitude ratio `value`. |
 | `mix(...waves)` | Adds one or more waveforms per channel in argument order without normalization. If any waveform is stereo, mono values feed both channels. |
@@ -65,9 +65,6 @@ In the tables, `w` denotes a [waveform function](spec.md#102-waveform-sampling),
 | `lowpass(w,f,q=.707)`, `highpass(w,f,q=.707)`, `bandpass(w,f,q=1)`, `notch(w,f,q=1)` | Low-pass, high-pass, band-pass and notch filters. A second-order state-variable filter processes each channel separately. Require `0<f<sampleRate/2` and `0.001≤q≤1000`. |
 | `delay(w,time,feedback=0,mix=.5)` | Delay of `0<time≤10` seconds rounded to the nearest sample, with at least one sample. Feedback lies in (−1,1). Wet fraction `mix` ranges from 0 for dry only to 1 for delayed only. |
 | `reverb(w,decay=1.5,mix=.25)` | Four parallel feedback delay lines generate reverb. The time for a 60 dB decay satisfies `0<decay≤60`. `mix` works as in `delay`. |
-| `compress(w,threshold=-18,ratio=4,attack=.01,release=.1)` | Compresses amplitudes above the threshold. Stereo channels share gain based on the larger peak. Threshold lies in [−300,0] dB, ratio is at least 1 and attack and release times are positive. |
-| `limit(w,ceiling=1)` | Clamps each sample to `[-ceiling,ceiling]` with a positive ceiling. The final mix still undergoes peak checks under [section 10.3](spec.md#103-mixing). |
-| `distort(w,drive=1)` | Applies `tanh(drive*x)` to each sample `x` with positive drive. |
 
 ## MDCT waveforms
 

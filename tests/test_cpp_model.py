@@ -9,14 +9,14 @@ from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError
 from vela.incremental import IncrementalCompiler
-from vela.space3d.extend.api import EXPORTS
+from vela.space3d.extend.api import CURVE_METHODS, EXPORTS
 
 from .test_motion import BACKENDS
 from .test_native3d import NATIVE
 
 SOURCE = """!vela 0.5;
 import {box,sphere,cone,cylinder,icosahedron,torus,lathe,loft,sweep,surface,
-        extrude,project,bounds,dot,cross,normalize} from "std:3d";
+        extrude,bezier,catmullRom,project,dot,cross,normalize} from "std:3d";
 const a=[2,0,0], b=[0,3,0], c=[0,0,1];
 const ring=[a,b,c];
 const m=box(2,undefined,4);
@@ -25,11 +25,12 @@ const objects=[
   lathe([[0,0],[2,1],[1,2]],7), loft([ring,ring.map(([x,y,z])=>[x,y,z+1])]),
   sweep(.15,ring,5), surface((u,v)=>[u,v,u*v],3,2),
   extrude([[0,0],[2,0],[2,2],[0,2]],.5),
-  project({viewBox:[0,0,40,40]},b), bounds(m), dot(a,b), cross(a,b), normalize(c)
+  bezier(ring).getPointAt(0), catmullRom(ring).getPointAt(1),
+  project({viewBox:[0,0,40,40]},b), dot(a,b), cross(a,b), normalize(c)
 ];
 m.vertices[0][0]=9;
 svg "0 0 40 40" data-value=$(JSON.stringify(objects)) {
-  g data-p=$(JSON.stringify(camera.project(a)));
+  g data-p=$(JSON.stringify(camera.project(b)));
 }
 """
 
@@ -41,10 +42,12 @@ class ModelTests(unittest.TestCase):
 
         names = [
             "box", "sphere", "cone", "cylinder", "icosahedron", "torus", "lathe", "loft",
-            "sweep", "surface", "extrude", "project", "bounds", "dot", "cross", "normalize",
+            "sweep", "surface", "extrude", "bezier", "catmullRom", "project", "dot", "cross", "normalize",
         ]
-        extra = {"bezier", "catmullRom", "transform", "join", "raycast", "faceNormal", "uv"}
-        self.assertEqual(set(EXPORTS), set(names) | extra)
+        self.assertEqual(set(EXPORTS), set(names))
+        self.assertEqual(set(CURVE_METHODS), {
+            "getLength", "getPointAt", "getTangentAt", "getFrameAt", "getSpacedPoints",
+        })
         results = []
         for vm, numeric in product(BACKENDS, (False, True)):
             for renderer in ("python", "cpp"):
@@ -68,20 +71,22 @@ class ModelTests(unittest.TestCase):
         self.assertTrue(all(result == results[0] for result in results))
 
         # Check each shape in call order independently of dispatch and VM parity.
-        objects = json.loads(ET.fromstring(results[0][0]).get("data-value"))
+        root = ET.fromstring(results[0][0])
+        objects = json.loads(root.get("data-value"))
         self.assertEqual(
             [(len(m["vertices"]), len(m["faces"]), len(m.get("edges", []))) for m in objects[:11]],
             [(8, 6, 0), (30, 35, 0), (6, 6, 0), (12, 8, 0), (12, 20, 0), (63, 63, 0),
              (15, 14, 0), (6, 3, 0), (15, 20, 25), (12, 12, 17), (8, 6, 12)],
         )
         self.assertEqual(objects[0]["vertices"][0], [9, -1, -2])
-        self.assertEqual(objects[12]["min"], [-1, -1, -2])
-        self.assertEqual(objects[13:], [0, [0, 0, 6], [0, 0, 1]])
+        self.assertEqual(objects[11:13], [[2, 0, 0], [0, 0, 1]])
+        self.assertEqual(objects[13], json.loads(root[0].get("data-p")))
+        self.assertEqual(objects[14:], [0, [0, 0, 6], [0, 0, 1]])
 
     def test_validation_order_and_budget(self):
-        prefix = SOURCE.split("const a=")[0] + "const shape="
-
         def failure(call, **options):
+            name = call.partition("(")[0]
+            prefix = f'!vela 0.5; import {{{name}}} from "std:3d"; const shape='
             c = Compiler(prefix + call + "; svg;", backend="python", limits=Limits(**options))
             with self.assertRaises(VelaError) as result:
                 c.compile()
@@ -106,8 +111,8 @@ class ModelTests(unittest.TestCase):
             # A lathe checks the face count before reading individual points.
             ("lathe([[0,0],[1,2],[0,null]],8)", {"array": 10}, "array", 16),
             ("sphere(1,128,64)", {"array": 1024}, "array", 8192),
-            ("cone(1,1,48)", {"steps": 100}, "steps", 710),
-            ("torus(2,1,4096,4096)", {"allocation": 10000, "array": 1 << 25}, "allocation", 526852),
+            ("cone(1,1,48)", {"steps": 100}, "steps", 695),
+            ("torus(2,1,4096,4096)", {"allocation": 10000, "array": 1 << 25}, "allocation", 524956),
         ]:
             with self.subTest(call=call):
                 exc = failure(call, **options)

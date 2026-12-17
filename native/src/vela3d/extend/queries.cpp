@@ -15,42 +15,13 @@ using core::Lens;
 using core::SourceId;
 using core::Vec;
 using core::View;
-using core::add;
 using core::cross;
 using core::dot;
-using core::mul;
 using core::project_point;
-using core::sub;
 using core::unit_direction;
 using core::xyz;
 
 namespace {
-
-py::dict bounds(const Context &ctx, py::list args) {
-    ctx.arity(args, "bounds", 1);
-    py::object vertices = py::none();
-    if (PyDict_Check(args[0].ptr())) vertices = args[0].attr("get")("vertices");
-    if (!PyList_Check(vertices.ptr()) || !py::len(vertices))
-        ctx.error("bounds expects a geometry object with a nonempty vertices list");
-    const auto points = py::reinterpret_borrow<py::list>(vertices);
-    ctx.capacity(3, 12);
-    const auto size = points.size();
-    ctx.charge(6 * size, 384);
-    Vec low = ctx.point(points[0]), high = low;
-    for (size_t i = 1; i < size; ++i) {
-        const Vec p = ctx.point(points[i]);
-        for (size_t j = 0; j < p.size(); ++j) {
-            low[j] = std::min(low[j], p[j]);
-            high[j] = std::max(high[j], p[j]);
-        }
-    }
-    py::dict result;
-    result["min"] = xyz(low);
-    result["max"] = xyz(high);
-    result["center"] = xyz(mul(add(low, high), 0.5));
-    result["size"] = xyz(sub(high, low));
-    return result;
-}
 
 // A partial canvas determines the lens but does not create side clipping
 // planes. Explicit viewBox always overrides the root canvas.
@@ -150,7 +121,6 @@ py::object project(const Context &ctx, py::list args) {
 }  // namespace
 
 py::object queries(Context &ctx, std::string_view name, py::list args) {
-    if (name == "bounds") return bounds(ctx, args);
     if (name == "project") return project(ctx, args);
     if (name != "dot" && name != "cross" && name != "normalize") ctx.error("Unsupported 3D query");
     ctx.arity(args, name, name == "normalize" ? 1 : 2);

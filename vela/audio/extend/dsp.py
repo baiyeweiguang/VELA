@@ -83,25 +83,6 @@ def _pink(seed):
     return pink
 
 
-def _compressor(args, rate):
-    _, threshold, ratio, attack, release = args
-    a = math.exp(-1 / (attack * rate)) if attack else 0.0
-    r = math.exp(-1 / (release * rate)) if release else 0.0
-    slope = 1 / ratio - 1
-    gain = 1.0
-
-    def compress(s, n, values):
-        nonlocal gain
-        x = values[0]
-        peak = max(abs(x[0]), abs(x[1])) if isinstance(x, tuple) else abs(x)
-        excess = 20 * math.log10(peak) - threshold if peak else 0.0
-        target = math.pow(10, slope * excess / 20) if excess > 0 else 1.0
-        gain = target + (gain - target) * (a if target < gain else r)
-        return _scale(x, gain)
-
-    return compress
-
-
 def _comb(length, feedback):
     buf = array("d", [0.0]) * length
     pos = 0
@@ -159,19 +140,6 @@ def _mix(s, n, values):
             left += x
             right += x
     return (left, right) if stereo else left
-
-
-def _adsr(s, args):
-    duration, attack, decay, sustain, release = args
-    if s < 0 or s >= duration:
-        return 0.0
-    if s < attack:
-        return s / attack
-    if s < attack + decay:
-        return 1 + (sustain - 1) * ((s - attack) / decay)
-    if s < duration - release:
-        return sustain
-    return sustain * ((duration - s) / release)
 
 
 def _fade(s, args):
@@ -266,16 +234,6 @@ def _svf(op, rate):
     return tick
 
 
-def _channels(process):
-    def tick(s, n, values):
-        x = values[0]
-        if isinstance(x, tuple):
-            return process(x[0]), process(x[1])
-        return process(x)
-
-    return tick
-
-
 def _pan(s, n, values):
     x, p = values
     return x * math.sqrt((1 - p) / 2), x * math.sqrt((1 + p) / 2)
@@ -291,8 +249,6 @@ def make_kernel(op, args, data, rate):
         return _pink(args[0])
     if op == "envelope":
         return lambda s, n, values: _envelope(s, data)
-    if op == "adsr":
-        return lambda s, n, values: _adsr(s, args)
     if op == "fade":
         return lambda s, n, values: _fade(s, values)
     if op == "gain":
@@ -314,14 +270,6 @@ def make_kernel(op, args, data, rate):
             return (left(x[0]), right(x[1])) if isinstance(x, tuple) else left(x)
 
         return tick
-    if op == "compress":
-        return _compressor(args, rate)
-    if op == "limit":
-        ceiling = args[1]
-        return _channels(lambda x: min(ceiling, max(-ceiling, x)))
-    if op == "distort":
-        drive = args[1]
-        return _channels(lambda x: math.tanh(x * drive))
     if op == "sample":
         return _sampler(data, args[0], rate)
     raise ValueError(f"Unknown audio node {op}")
