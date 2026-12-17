@@ -15,7 +15,7 @@
 - **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
 - **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。
 - **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。用[编译期模块](docs/spec_CN.md#11-模块)跨文件复用函数、图形组件和音色。
-- **3D Graphics**　支持三维网格、相机、材质、多光源、投影阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。按需导入 [`std:3d`](docs/std-3d_CN.md)，沿空间曲线建模、组合几何体或规划运动轨迹。
+- **3D Graphics**　支持三维网格、相机、材质、多光源、投影阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。按需导入 [`std:3d`](docs/std-3d_CN.md)，生成立体造型、采样空间曲线或规划运动轨迹。
 - **Animation**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
 - **Audio**　用 `!sound` 编排[多轨音频](examples/audio/)，可[按轨导出 WAV](docs/usage_CN.md#音画导出)。按需导入 [`std:audio`](docs/std-audio_CN.md)，组合振荡器、包络、滤波器与混响，让[声音和动画共用时间标记](examples/audio/chimes.vela)。
 - **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
@@ -34,7 +34,7 @@ VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识�
 下面的 `branch` 宏在每个分叉点生成两条子枝。函数 `spread` 根据递归深度计算分叉角度，`...ink` 复用线条样式。递归深度降至零时，`bud` 在枝梢绘制花苞。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {
@@ -190,5 +190,6 @@ python -m vela locate build/examples/pelican.svg --id wing
 | [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
 | [VELA 语言规范](docs/spec_CN.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec_CN.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec_CN.md#8-javascript-兼容边界) |
 | [编译器使用说明](docs/usage_CN.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与[测试](docs/usage_CN.md#测试与复现) |
-| [`std:3d`](docs/std-3d_CN.md) | 网格、曲线、曲面、几何查询与[原生扩展](docs/std-3d_CN.md#安装与检查) |
+| [`std:3d`](docs/std-3d_CN.md) | 网格、曲线、曲面、投影与[原生扩展](docs/std-3d_CN.md#安装与检查) |
 | [`std:audio`](docs/std-audio_CN.md) | 振荡器、包络、混音、效果器、PCM 和 MDCT |
+| [图片与 JavaScript](docs/interop_CN.md) | 用 `std:image` 嵌入 PNG、JPEG、WebP，或用 `--node` 在编译期调用可信的本地 JavaScript 和 npm 函数 |

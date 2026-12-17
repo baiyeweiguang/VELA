@@ -200,12 +200,7 @@ py::object panel_tiles(py::object vm, Py_ssize_t at, py::object cam, py::object 
         poly.reserve(corners.size());
         for (auto corner : corners) {
             auto [p, uv] = corner.cast<std::pair<Vec, UV>>();
-            if (matrix) {
-                const auto &m = *matrix;
-                p = add(add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2])), m[3]);
-                for (double x : p)
-                    if (!(std::abs(x) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
-            }
+            if (matrix) p = ctx.transform_point(*matrix, p);
             poly.push_back({view.local(p), uv});
         }
         const double depth = poly.front().point[2];

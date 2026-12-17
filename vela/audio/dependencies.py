@@ -49,8 +49,7 @@ def _capture(fn, name, locals_):
 
 def _pure_native(fn):
     return isinstance(fn, Native) and (
-        fn.name in MATH or fn.name in ("noise", "std:audio.hz", "std:audio.amp", "std:audio.db")
-        or fn.name.startswith("mdct[")
+        fn.name in MATH or fn.name == "noise" or fn.name.startswith("mdct[")
     )
 
 

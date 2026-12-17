@@ -1,4 +1,4 @@
-!vela 0.5;
+!vela 0.6;
 import { notes } from music;
 
 export macro chime(i,x,y){

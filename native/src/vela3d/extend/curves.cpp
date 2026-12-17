@@ -1,4 +1,5 @@
 #include "vela3d/extend/frames.hpp"
+#include "vela3d/extend/points.hpp"
 
 #include <pybind11/stl.h>
 
@@ -247,10 +248,7 @@ py::object curves(const Context &ctx, std::string_view name, py::list args) {
     const size_t n = input.size();
     if (bezier && n != 3 && n != 4) ctx.error("bezier requires 3 or 4 control points");
     if (!bezier && n < 2) ctx.error("catmullRom requires at least two control points");
-    ctx.charge(4 * n, 128 * n);
-    Polygon points;
-    points.reserve(n);
-    for (auto item : input) points.push_back(ctx.point(item));
+    auto points = read_points<3>(ctx, input);
     if (closed && points.front() == points.back()) points.pop_back();
     if (closed && points.size() < 3) ctx.error("A closed catmullRom curve requires at least three control points");
     if (bezier && std::all_of(points.begin(), points.end(),

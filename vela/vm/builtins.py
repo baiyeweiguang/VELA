@@ -13,6 +13,7 @@ from ..svg import geometry_api
 from ..svg.matrix import Matrix
 from ..svg.path_metrics import Path2D
 from . import json_api
+from .binary import Bytes, TypedArray
 from .values import (
     INF,
     MATH,
@@ -304,7 +305,7 @@ class Library:
         return self.invoke_extension(name, args, receiver, at)
 
     def iterable(self, value, at):
-        if isinstance(value, (list, str)):
+        if isinstance(value, (list, str, TypedArray)):
             return iter(value)
         if isinstance(value, Collection):
             return self.collection_items(value, "entries" if value.name == "Map" else "values", at)
@@ -346,7 +347,7 @@ class Library:
 
             for key in sorted(value, key=order):
                 yield key, value[key]
-        elif isinstance(value, (list, str)):
+        elif isinstance(value, (list, str, TypedArray)):
             seq = self.units(value, at) if isinstance(value, str) else value
             for i, item in enumerate(seq):
                 yield str(i), item
@@ -486,11 +487,13 @@ class Library:
     def array_from(self, source, mapper, at):
         if mapper is not UNDEFINED:
             self.require_callback(mapper, at)
-        if isinstance(source, (list, str, Collection, Cursor)):
+        if isinstance(source, (list, str, TypedArray, Collection, Cursor)):
             values = self.iterable(source, at)
-            size = len(source) if isinstance(source, (list, str)) else None
+            size = len(source) if isinstance(source, (list, str, TypedArray)) else None
         elif nullish(source):
             raise VelaError(at, "Array.from cannot read null or undefined", "E_TYPE")
+        elif isinstance(source, Bytes):
+            raise VelaError(at, "Array.from cannot read Bytes", "E_TYPE")
         else:
             size = (
                 self.length(source.get("length", UNDEFINED), at) if isinstance(source, dict) else 0

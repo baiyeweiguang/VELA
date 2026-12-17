@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vela-svg"
-version = "0.5.0"
+version = "0.6.0"
 description = "Deterministic VELA compiler for SVG, audio and synchronized HTML"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,3 +20,6 @@ optimize = ["tiktoken==0.14.0", "tokenizers==0.23.3"]
 [tool.setuptools.packages.find]
 include = ["vela", "vela.*"]
 namespaces = false
+
+[tool.setuptools.package-data]
+"vela.javascript" = ["*.mjs"]

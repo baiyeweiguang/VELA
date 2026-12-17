@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "vela-svg-native"
-version = "0.5.0"
+version = "0.6.0"
 description = "Optional C++20 computation VM, audio and 3D kernels for the VELA SVG compiler"
 requires-python = ">=3.10"
 

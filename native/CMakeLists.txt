@@ -59,11 +59,9 @@ pybind11_add_module(_vela_native3d MODULE NO_EXTRAS
     src/vela3d/extend/curves.cpp
     src/vela3d/extend/extrude.cpp
     src/vela3d/extend/model.cpp
-    src/vela3d/extend/operations.cpp
     src/vela3d/extend/queries.cpp
     src/vela3d/extend/solids.cpp
     src/vela3d/extend/surfaces.cpp
-    src/vela3d/extend/uv.cpp
     src/vela3d/extend/vectors.cpp
 )
 target_link_libraries(_vela_native3d PRIVATE vela3d_core)

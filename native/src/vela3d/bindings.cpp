@@ -8,7 +8,7 @@ namespace py = pybind11;
 
 PYBIND11_MODULE(_vela_native3d, m) {
     using namespace vela3d::core;
-    m.attr("API_VERSION") = 7;
+    m.attr("API_VERSION") = 8;
     // Keep the existing Python entry point for both camera.project and std:3d.
     m.def("model", [](py::object vm, Py_ssize_t at, std::string_view name,
                       py::list args) -> py::object {

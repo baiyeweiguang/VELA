@@ -13,10 +13,11 @@ SQUARE = (
     'mesh $([[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]]) '
     '$([[0,1,2],[0,2,3]]) mode=hidden stroke=blue '
 )
-FOLD = (
+FOLDED_MESH = (
     'mesh $([[-2,0,0],[2,0,0],[0,1,-1],[0,-1,-1]]) '
-    '$([[0,1,2],[1,0,3]]) edges=$([[0,1]]) mode=hidden stroke=blue '
+    '$([[0,1,2],[1,0,3]]) '
 )
+FOLD = FOLDED_MESH + 'edges=$([[0,1]]) mode=hidden stroke=blue '
 DASHES = 'hiddenStyle=$({stroke:"red","stroke-width":2,"stroke-dasharray":[2,3]})'
 
 
@@ -41,6 +42,26 @@ class ContourTests(unittest.TestCase):
                 self.assertEqual(seam[0].get("d"), "M60 40L40 60")
                 both = scene(square + 'contours="border material" groups=$([0,1]);')
                 self.assertEqual(both[0].get("d").count("L"), 5)
+
+    def test_contours_ignore_texture_seams(self):
+        # The fold has separate UV coordinates on either side of the shared edge.
+        split = (
+            'mesh $([[-2,0,0],[2,0,0],[0,1,-1],[2,0,0],[-2,0,0],[0,-1,-1]]) '
+            '$([[0,1,2],[3,4,5]]) '
+        )
+        art = 'uv="0 0 1 0 0 1 0 0 1 0 0 1" { circle .5 .5 .25 fill=teal id=motif; }'
+        for mode in ("border", "silhouette", "crease", "material"):
+            with self.subTest(mode=mode):
+                style = f"groups=$([0,1]) stroke=red contours={mode} "
+                plain = scene(FOLDED_MESH + style + ";")
+                textured = scene(split + style + art, strict_refs=True)
+                self.assertEqual(len(textured.findall(".//*[@id='motif']")), 1)
+                self.assertTrue(textured.findall(".//{*}use"))
+                self.assertFalse(textured.findall(".//{*}image"))
+                expected = [node.get("d") for node in plain if node.get("stroke") == "red"]
+                self.assertTrue(expected)
+                actual = [node.get("d") for node in textured if node.get("stroke") == "red"]
+                self.assertEqual(actual, expected)
 
     def test_logical_edges_and_crease_threshold(self):
         for fold in (FOLD, FOLD.replace("[1,0,3]", "[3,0,1]")):

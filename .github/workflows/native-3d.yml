@@ -19,6 +19,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
       - run: python -m pip install .
       - name: Check the installed pure Python package and auto fallback
         run: |
@@ -29,14 +33,17 @@ jobs:
           assert find_spec("_vela_native3d") is None
           assert find_spec("_vela_nativevm") is None
           assert find_spec("_vela_nativeaudio") is None
-          source = '!vela 0.5;svg "0 0 100 100" { !space3d { line 0 0 0 1 1 1; } }'
+          source = '!vela 0.6;svg "0 0 100 100" { !space3d { line 0 0 0 1 1 1; } }'
           vm = Compiler(source, backend="auto", backend3d="auto")
           svg = vm.compile()
           assert vm.manifest(svg)["vm"]["used"] == "python"
           assert vm.manifest(svg)["backend3d"]["used"] == "python"
           assert b'<line stroke="currentColor" x1="50" y1="50"' in svg
           PY
-      - run: python -m unittest discover -v
+      - name: Run the full suite with Node.js interop
+        run: |
+          python -c "from tests.test_node_bridge import NODE; assert NODE, 'Node.js with module.registerHooks is required'"
+          python -m unittest discover -v
         env:
           VELA_TEST_SUITE: full
           VELA_BACKEND: python

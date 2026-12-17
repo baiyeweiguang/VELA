@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 
 namespace velaaudio::core {
@@ -17,6 +18,17 @@ inline Frame mono(double x) { return {x, x}; }
 
 inline void validate(const Frame& frame) {
     require(std::isfinite(frame[0]) && std::isfinite(frame[1]));
+}
+
+// Input bytes may start at an unaligned slice offset.
+template <typename T>
+inline Frame read_frame(const char* pcm, std::size_t index, int channels) {
+    const auto src = pcm + index * channels * sizeof(T);
+    T left, right;
+    std::memcpy(&left, src, sizeof(T));
+    if (channels == 1) return mono(left);
+    std::memcpy(&right, src + sizeof(T), sizeof(T));
+    return {left, right};
 }
 
 // Keep computations in binary64 until a frame reaches the interleaved PCM

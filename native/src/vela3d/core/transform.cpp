@@ -56,17 +56,6 @@ Matrix affine(const Context &ctx, py::handle value) {
     return m;
 }
 
-Vec linear(const Matrix &m, const Vec &p) {
-    return add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2]));
-}
-
-Vec translated(const Context &ctx, const Matrix &m, const Vec &p) {
-    const Vec result = add(linear(m, p), m[3]);
-    for (double v : result)
-        if (!(std::abs(v) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
-    return result;
-}
-
 void validate_linear(const Context &ctx, const Matrix &m) {
     for (size_t i = 0; i < 3; ++i)
         for (double v : m[i])
@@ -77,7 +66,7 @@ Matrix product(const Context &ctx, const Matrix &parent, const Matrix &local) {
     Matrix result;
     for (size_t i = 0; i < 3; ++i) result[i] = linear(parent, local[i]);
     validate_linear(ctx, result);
-    result[3] = translated(ctx, parent, local[3]);
+    result[3] = ctx.transform_point(parent, local[3]);
     return result;
 }
 
@@ -114,7 +103,7 @@ py::tuple transform_value(Context &ctx, py::object value) {
             const Matrix local = affine(ctx, data);
             m = first ? local : product(ctx, m, local);
         } else if (op == "translate") {
-            m[3] = translated(ctx, m, data.cast<Vec>());
+            m[3] = ctx.transform_point(m, data.cast<Vec>());
         } else if (op == "scale") {
             const Vec factors = data.cast<Vec>();
             for (size_t i = 0; i < 3; ++i) {

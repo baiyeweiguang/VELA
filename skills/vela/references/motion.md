@@ -3,7 +3,7 @@
 Put SVG animation children on the target. Use SVG durations such as `2s`. A normal `animate` can use `from` and `to` without a timeline. Use `!timeline` inside `svg` to share timing or sample functions. Explicit animation attributes override inherited defaults.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 120 60" {
   !timeline dur=2s samples=24 repeatCount=indefinite {
     circle 18 30 6 fill=#168197 {

@@ -9,7 +9,7 @@ from vela import Compiler, Limits, VelaError
 
 from .test_native3d import NATIVE
 
-HEADER = '!vela 0.5;import {project,bounds,dot,cross,normalize} from "std:3d";'
+HEADER = '!vela 0.5;import {project,dot,cross,normalize} from "std:3d";'
 
 
 class CameraTests(unittest.TestCase):
@@ -84,20 +84,18 @@ class QueryTests(unittest.TestCase):
                     self.assertAlmostEqual(point[1], cy - 8 * scale)
                     self.assertEqual(point[5], visible)
 
-    def test_subnormal_direction_and_bounds(self):
+    def test_subnormal_direction_and_products(self):
         source = HEADER + """
           const x=normalize([5e-324,1e-323,5e-324]), y=[1,2,3];
-          const b=bounds({vertices:[x,y,cross(x,y)]});
-          svg data-v=$(JSON.stringify([dot(x,y),x,b]));
+          svg data-v=$(JSON.stringify([dot(x,y),x,cross(x,y)]));
         """
         result = ET.fromstring(Compiler(source).compile())
-        product, unit, bounds = json.loads(result.get("data-v"))
+        product, unit, normal = json.loads(result.get("data-v"))
         s = 1 / math.sqrt(6)
         self.assertAlmostEqual(product, 8 * s)
         self.assertEqual(unit, [s, 2 * s, s])
-        for actual, expected in ((bounds["min"], [s, -2 * s, 0]), (bounds["max"], [4 * s, 2, 3])):
-            for a, b in zip(actual, expected):
-                self.assertAlmostEqual(a, b)
+        for actual, expected in zip(normal, [4 * s, -2 * s, 0], strict=True):
+            self.assertAlmostEqual(actual, expected)
 
     def test_error_precedence_and_budget(self):
         for expr, code, message in [

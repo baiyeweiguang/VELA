@@ -1,5 +1,5 @@
-!vela 0.5;
-import {envelope,gain,hz,mix,pan,sine} from "std:audio";
+!vela 0.6;
+import {envelope,gain,mix,pan,sine} from "std:audio";
 
 // Each point gives local seconds and amplitude. The same curve lights the bell.
 const strike=[[0,0],[.006,.24],[.09,.12],[.32,.04],[.84,0]];
@@ -19,8 +19,8 @@ svg "0 0 512 260" width=512 height=260 {
   for(let i=0;i<94;i++){
     circle $(i*193%512) $((i*i*73+19)%260) $(i%4 ? .6 : 1.1) fill=#b5e4f9;
   }
-  for(const [i,[note,at]] of [[69,.1],[72,.68],[76,.39],[79,1.33],[81,.97]].entries()){
-    const x=64+96*i, y=182-6*(note-69), f=hz(note);
+  for(const [i,[step,at]] of [[0,.1],[3,.68],[7,.39],[10,1.33],[12,.97]].entries()){
+    const x=64+96*i, y=182-6*step, f=440hz*2**(step/12);
     const ts=strike.map(([s])=>at+s);
     const bell=mix(sine(f),gain(sine(f*2.01),.3),gain(sine(f*3.08),.12));
     !sound $ts $(pan(gain(bell,level),(x-256)/240));

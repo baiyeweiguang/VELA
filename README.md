@@ -15,7 +15,7 @@
 - **Token efficiency** Compact syntax, positional arguments and keywords chosen with tokenizers in mind reduce repetition.
 - **Compile-time computation** Generate geometry and keyframes with variables, functions, loops, branches and recursion.
 - **Structural abstraction** Define styles and graphics once with attribute spreads and parameterized macros. Share functions, components and sounds across files with [modules](docs/spec.md#11-modules).
-- **3D graphics** Use meshes, cameras, materials, multiple lights, cast shadows, outlines and [vector textures](docs/spec.md#98-mesh-textures). Import [`std:3d`](docs/std-3d.md) to model along curves, combine shapes and plan motion.
+- **3D graphics** Use meshes, cameras, materials, multiple lights, cast shadows, outlines and [vector textures](docs/spec.md#98-mesh-textures). Import [`std:3d`](docs/std-3d.md) to create solids, sample curves and plan motion.
 - **Animation** Synchronize keyframes and time-dependent functions on a [timeline](docs/spec.md#25-timelines-and-function-sampling).
 - **Audio** Schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export). Combine oscillators, envelopes, filters and reverb from [`std:audio`](docs/std-audio.md) and [share time marks with animation](examples/audio/chimes.vela).
 - **SVG compatibility** Use the full range of SVG elements and attributes and compile directly to standard SVG.
@@ -34,7 +34,7 @@ VELA builds on programming knowledge that general-purpose models already have. I
 The `branch` macro creates two branches at each fork. `spread` computes the angle from the remaining depth and `...ink` shares a line style. At depth zero, `bud` draws a flower bud at the tip.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {
@@ -190,5 +190,6 @@ To reproduce Sunset over West Lake, pass `--projection-digits 2`. For Summit and
 | [Model Guide](docs/model-guide.md) | Compact instructions and complete examples for a model prompt |
 | [Language specification](docs/spec.md) | SVG mapping, compile-time semantics, [built-in APIs](docs/spec.md#7-built-in-apis) and [JavaScript compatibility](docs/spec.md#8-javascript-compatibility) |
 | [Compiler manual](docs/usage.md) | Installation, CLI, Python API, diagnostics, debugging, import, optimization and [tests](docs/usage.md#testing-and-reproduction) |
-| [`std:3d`](docs/std-3d.md) | Meshes, curves, surfaces, geometry queries and [native extensions](docs/std-3d.md#installation-and-verification) |
+| [`std:3d`](docs/std-3d.md) | Meshes, curves, surfaces, projection and [native extensions](docs/std-3d.md#installation-and-verification) |
 | [`std:audio`](docs/std-audio.md) | Oscillators, envelopes, mixing, effects, PCM and MDCT |
+| [Images and JavaScript](docs/interop.md) | Embed PNG, JPEG or WebP with `std:image`. Use `--node` to call trusted local JavaScript and npm functions at compile time. |

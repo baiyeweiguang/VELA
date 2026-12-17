@@ -11,7 +11,7 @@ from time import perf_counter
 from ..common.errors import VelaError
 
 MODULE = "_vela_native3d"
-API_VERSION = 7
+API_VERSION = 8
 BACKENDS = ("auto", "python", "cpp")
 
 

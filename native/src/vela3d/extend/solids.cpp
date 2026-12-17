@@ -1,4 +1,4 @@
-#include "vela3d/extend/model.hpp"
+#include "vela3d/extend/points.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,6 @@ using core::xyz;
 
 namespace {
 
-using Profile = std::vector<std::array<double, 2>>;
 constexpr double tau = 2 * std::numbers::pi;
 
 py::dict mesh(const py::list &vertices, const py::list &faces) {
@@ -106,22 +105,8 @@ py::dict revolve(Context &ctx, const Profile &profile, int n,
 }
 
 py::dict lathe(Context &ctx, py::handle values, int n) {
-    if (!py::isinstance<py::list>(values) || py::len(values) < 2)
-        ctx.error("Expected at least two 2D points");
-    const Count m = py::len(values);
-    ctx.capacity(n * (m - 1));
-    ctx.charge(4 * m, 128 * m);
-    Profile profile;
-    profile.reserve(m);
-    for (auto point : values) profile.push_back(ctx.point2(point));
-    const bool closed = profile.front() == profile.back();
-    if (closed) {
-        profile.pop_back();
-        if (profile.size() < 3 || std::all_of(profile.begin(), profile.end(), [&](const auto &p) {
-                return p == profile[0] || p == profile[1];
-            }))
-            ctx.error("A closed contour or path needs at least three points");
-    }
+    auto profile = read_points<2>(ctx, values, n);
+    const bool closed = close_ring(ctx, profile);
     for (size_t i = 0; i < profile.size(); ++i) {
         const auto &p = profile[i];
         if (p[0] < 0) ctx.error("lathe radius cannot be negative");

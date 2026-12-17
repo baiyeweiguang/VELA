@@ -9,9 +9,9 @@
 namespace velaaudio::extend {
 
 enum class Op {
-    expr, sine, saw, square, triangle, white, pink, envelope, adsr, sample,
+    expr, sine, saw, square, triangle, white, pink, envelope, sample,
     gain, fade, mix, pan, stereo, lowpass, highpass, bandpass, notch,
-    delay, reverb, compress, limit, distort
+    delay, reverb
 };
 
 // The graph is sized once before linking. References point into earlier
@@ -32,13 +32,15 @@ struct Node {
     core::Frame output{};
     std::vector<Argument> args;
     std::vector<core::Frame> data;
+    const char* pcm{};
+    std::size_t pcm_frames{};
+    bool pcm_float32{};
     std::size_t segment{};
     Expression expression;
     Oscillator oscillator;
     PinkNoise pink;
     Filter filter;
     std::vector<Delay> lines;
-    double attack{}, release{}, level = 1;
 
     double p(std::size_t i) const { return args[i].value(); }
 
@@ -61,15 +63,6 @@ struct Node {
         return y + (4 * dt / 3) * (blamp(t, dt) - blamp(edge, dt));
     }
 
-    double adsr(double s) const {
-        const double d = p(0), a = p(1), decay = p(2), sustain = p(3), r = p(4);
-        if (s >= d) return 0;
-        if (s < a) return s / a;
-        if (s < a + decay) return 1 + (sustain - 1) * ((s - a) / decay);
-        if (s < d - r) return sustain;
-        return sustain * ((d - s) / r);
-    }
-
     double envelope(double s) {
         if (s <= data.front()[0]) return data.front()[1];
         while (segment + 1 < data.size() && data[segment + 1][0] <= s)
@@ -81,13 +74,20 @@ struct Node {
         return y0 * (1 - u) + y1 * u;
     }
 
+    core::Frame frame(std::size_t i) const {
+        if (!pcm) return data[i];
+        return pcm_float32 ? core::read_frame<float>(pcm, i, channels)
+                           : core::read_frame<double>(pcm, i, channels);
+    }
+
     core::Frame sample(double s, std::size_t n, double rate) const {
-        if (p(0) == rate) return n < data.size() ? data[n] : core::Frame{};
+        const auto size = pcm ? pcm_frames : data.size();
+        if (p(0) == rate) return n < size ? frame(n) : core::Frame{};
         const double t = s * p(0);
-        if (!(t >= 0 && t < double(data.size()))) return {};
+        if (!(t >= 0 && t < double(size))) return {};
         const auto i = static_cast<std::size_t>(t);
         const double u = t - double(i);
-        const auto a = data[i], b = i + 1 < data.size() ? data[i + 1] : core::Frame{};
+        const auto a = frame(i), b = i + 1 < size ? frame(i + 1) : core::Frame{};
         return {a[0] * (1 - u) + b[0] * u, a[1] * (1 - u) + b[1] * u};
     }
 
@@ -103,8 +103,6 @@ struct Node {
         }
         case Op::sample:
             return sample(seconds, n, rate);
-        case Op::adsr:
-            return core::mono(adsr(seconds));
         case Op::envelope:
             return core::mono(envelope(seconds));
         case Op::mix: {
@@ -158,17 +156,6 @@ struct Node {
             if (op == Op::reverb) wet = scale(wet, .25);
             return {x[0] * (1 - mix) + wet[0] * mix, x[1] * (1 - mix) + wet[1] * mix};
         }
-        case Op::compress: {
-            const double peak = std::max(std::abs(x[0]), std::abs(x[1]));
-            const double excess = peak ? 20 * std::log10(peak) - p(1) : 0;
-            const double target = excess > 0 ? std::pow(10., (1 / p(2) - 1) * excess / 20) : 1.;
-            level = target + (level - target) * (target < level ? attack : release);
-            return scale(x, level);
-        }
-        case Op::limit:
-            return {std::clamp(x[0], -p(1), p(1)), std::clamp(x[1], -p(1), p(1))};
-        case Op::distort:
-            return {std::tanh(x[0] * p(1)), std::tanh(x[1] * p(1))};
         default:
             throw core::Decline{};
         }

@@ -10,10 +10,10 @@ VELA generates SVG/XML and optional audio at compile time. The parser checks the
 
 Files use UTF-8 and the `.vela` extension. A single leading BOM is allowed. Identifiers and XML names are case-sensitive.
 
-Every file starts with a version declaration such as `!vela 0.5;`. The version consists of two sequences of decimal digits separated by a period. All files follow the current compiler rules. The declared version has no effect on syntax, available features or execution.
+Every file starts with a version declaration such as `!vela 0.6;`. The version consists of two sequences of decimal digits separated by a period. All files follow the current compiler rules. The declared version has no effect on syntax, available features or execution.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const r=8;
 svg "0 0 100 40" {
   circle 20 20 $r fill=#197b92;
@@ -62,6 +62,7 @@ Optional positional arguments follow the tag, then named attributes and spreads 
 - Bare values contain ASCII letters, digits and `-+_./:#%@` only. `#197b92`, `2.5s` and `http://example.org` pass through verbatim. Quote values beginning with a comment opener or `...`.
 - Double-quoted strings use JSON decoding. Triple-double-quoted strings preserve their contents up to the next triple double quote. Both treat `$` literally.
 - `$name` and `$(expr)` each occupy a whole value. The identifier or opening parenthesis immediately follows `$`. Ordinary fields take strings or finite numbers. Sections 2.4, 2.5 and 9 describe fields accepting arrays, matrices and functions. Numbers use JavaScript decimal formatting. `r=1+2` emits `1+2` and `r=$(1+2)` emits `3`. Use literals to preserve spellings such as `.10`, `-0.00`, units or path data.
+- On `image` and `feImage`, `href=$data` accepts [image bytes](#113-image-bytes) and emits a Base64 data URI. A string `href` passes through unchanged.
 - `...name` or `...(expr)` spreads a plain object’s own fields into attributes. Keys must be valid QNames. Values follow the insertion rules. To omit a field, remove its key before spreading. `undefined` does not omit it.
 
 In an element or directive header, the compiler evaluates each expression once from left to right, including expressions whose results are later overridden. It captures each static value as it reads the field. Later mutations to an array or object cannot change that value.
@@ -81,7 +82,7 @@ A **raw text block** `{|…|}` replaces the entire child block of an element. It
 The first exact `|}` ends the block, even inside a quoted string or comment. To include that sequence, use `{=|…|=}` or `{==|…|==}` and so on. Both delimiters must contain the same number of equals signs with no intervening spaces. Blocks do not nest. Omit the trailing semicolon.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg {
   style {|.label { fill: navy; }|}
   script {=|const marker = "|}";|=}
@@ -128,7 +129,7 @@ Arrays must be nonempty. Static lists join with spaces and filter matrices flatt
 `!timeline` is a visual block for 2D content inside the root `svg`. It introduces block scope and emits nodes in order without a wrapper element. See [section 10](#10-sound-events) for how sounds use `begin`.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 120 60" {
   !timeline dur=3s samples=60 repeatCount=indefinite {
     circle 60 30 6 fill=#197b92 {
@@ -178,6 +179,7 @@ The compiler registers `id` and `xml:id` and recognizes `href="#id"`, `xlink:hre
 ### 4.1 Primitive values
 
 - Numbers use IEEE 754 binary64. Literals support decimal and scientific notation, `0x`, `0b`, `0o` and single underscores between digits, as in `0xff_80_00`. Computations may use `NaN`, `Infinity` and `-Infinity`. `0.1+0.2` converts to `"0.30000000000000004"`.
+- In expressions, decimal literals can take an adjacent `hz`, `amp` or `db` suffix, case-insensitive, without imports. The result is a number. `440hz` is 440 and `.5amp` is 0.5. The `db` suffix converts a signed decibel level to linear gain. `-6db` equals `10**(-6/20)`, about 0.501. `-(6db)` negates the gain and `1-6db` is subtraction. The literal and result must be finite. Strings and bare SVG fields keep their original text.
 - Expression strings use single or double quotes with common escapes, `\xHH`, `\uHHHH` and `\u{codepoint}`. Backtick templates may span lines and interpolate `${expr}`. String `length`, indices, slices and match positions count UTF-16 code units. Out-of-bounds reads return `undefined`. Iteration uses Unicode code points, so `"a😀".length` is 3 and `Array.from("a😀").length` is 2.
 - Booleans are `true` and `false`. `null` and `undefined` are distinct nullish values. Both, along with `false`, either signed zero, `NaN` and the empty string, are falsy. All other values, including empty arrays and objects, are truthy.
 - Strict equality requires equal types. Objects, arrays, collections and functions compare by reference. `NaN` is unequal to itself and the signed zeros are equal. `includes`, Map keys and Set values use SameValueZero, which also treats two `NaN` values as equal.
@@ -190,7 +192,7 @@ Plain objects hold data fields with string keys. Read or write with `o.name` or 
 
 Enumeration starts with canonical array-index keys (decimal 0–4294967294 without redundant leading zeros) in ascending numeric order. Remaining string keys follow first insertion order. `Object.keys` and similar methods return string keys.
 
-`[...xs,x]` consumes iterable values in order. `{...base,[key]:value}` copies own enumerable fields and overrides matching keys. Both spreads are shallow, sharing nested references. Object spread ignores nullish values and uses index keys for arrays and strings. Read Map and Set contents through iteration.
+`[...xs,x]` consumes iterable values in order. `{...base,[key]:value}` copies own enumerable fields and overrides matching keys. Both spreads are shallow, sharing nested references. Object spread ignores nullish values and uses index keys for ordinary arrays, typed arrays and strings. Read Map and Set contents through iteration.
 
 ### 4.3 Collections and iteration
 
@@ -201,6 +203,7 @@ Enumeration starts with canonical array-index keys (decimal 0–4294967294 witho
 | Input | Values in order |
 | --- | --- |
 | Array | Values from index 0, reading the current length and item at each step |
+| [Typed array](#114-javascript-functions) | Numbers in index order |
 | String | One string per Unicode code point |
 | Map | `[key,value]` |
 | Set | Distinct values |
@@ -225,7 +228,7 @@ Enumeration starts with canonical array-index keys (decimal 0–4294967294 witho
 
 Bitwise operations truncate operands to 32 bits. Shifts use only the low five bits of the count. `>>>` shifts right unsigned. On `null` or `undefined`, `?.` skips the rest of an unbroken chain, including index and argument evaluation, returning `undefined`. Parentheses can end the chain. `??` evaluates the right operand only for a nullish left operand, preserving `0`, `false` and empty strings. Logical assignments write only when the corresponding operator evaluates the right side.
 
-`typeof expr` returns `"undefined"`, `"boolean"`, `"number"`, `"string"`, `"function"` or `"object"`. For `null`, arrays, collections, matrices, path objects, `Math` and `JSON`, `typeof` returns `"object"`. Applying `typeof` to an undeclared identifier yields `"undefined"`. A declared but uninitialized binding raises `E_UNINITIALIZED`. Errors in member access and calls propagate normally. Macros cannot be values.
+`typeof expr` returns `"undefined"`, `"boolean"`, `"number"`, `"string"`, `"function"` or `"object"`. For `null`, ordinary and typed arrays, collections, matrices, path objects, `Bytes`, `Math` and `JSON`, `typeof` returns `"object"`. Applying `typeof` to an undeclared identifier yields `"undefined"`. A declared but uninitialized binding raises `E_UNINITIALIZED`. Errors in member access and calls propagate normally. Macros cannot be values.
 
 Ordinary binary operands evaluate left to right. A matrix on the left of `*` or `*=` triggers matrix multiplication as defined in section 7.8. Two ordinary arrays still use numeric multiplication. After primitive conversion, `+` concatenates if either operand is a string and adds numerically otherwise. Two strings compare in UTF-16 order. Other relational comparisons convert to numbers. `&&` and `||` return the decisive operand. A conditional evaluates only the chosen branch. Prefix updates return the new value, postfix updates the old one.
 
@@ -264,7 +267,7 @@ Each compilation has one independent pseudorandom sequence shared by initializer
 In these two rows of dots, corresponding x coordinates and radii match because each macro call starts at the same position in the sequence.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 macro row(y) {
   !seed 42;
   for (let i=0;i<8;i++) {
@@ -280,7 +283,7 @@ svg "0 0 166 60" { row(15); row(45); }
 Functions compute and return data, including other functions. They can take functions as arguments. Callbacks follow the same rules. Even `forEach` callbacks cannot directly emit nodes or sound events. Invoke a macro as a statement in a visual context to expand zero or more nodes in place or emit only sound events. Macros can take functions, compose and recurse. They must be declared before execution reaches the call and cannot be passed as values.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const ink={stroke:"#145764","stroke-width":2};
 function angle(i,n) { return i*360/n; }
 macro ticks(n) {
@@ -298,7 +301,7 @@ Function, method and macro arguments each evaluate once from left to right. `f(0
 Parameters and destructuring patterns initialize left to right. Defaults evaluate only for missing or `undefined` values and can read initialized parameters. `null`, `false` and `0` pass through unchanged. `...rest` collects remaining arguments or iterated items in an array, or remaining fields in object patterns. A rest element must be last with no default or trailing comma.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 macro dots({r=3,...attrs}={},...points) {
   for (const [x,y] of points) {
     circle $x $y $r ...attrs;
@@ -363,7 +366,7 @@ Constants include `Math.PI`, `Math.E`, `Math.SQRT2` (√2) and `Math.SQRT1_2` (�
 In replacement strings `$$` inserts a dollar sign, `$&` the match, <code>$&#96;</code> the preceding text and `$'` the following text. Callback results are inserted literally.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const xs=[4,255,128];
 const hex=x=>x.toString(16).padStart(2,"0");
 const fill="#"+xs.map(hex).join("");
@@ -381,7 +384,7 @@ Only methods marked in-place modify the source array themselves. New arrays reta
 | Call | Behavior and result |
 | --- | --- |
 | `Array.from(source[,fn])` | Consume an iterable or read an array-like object by `length` and numeric keys, using `undefined` for missing items. Optionally map with `fn(value,index)`. Nullish sources raise an error. |
-| `Array.isArray(x)` | True only for arrays. Array-like objects and iterators return false. |
+| `Array.isArray(x)` | True only for ordinary arrays. Typed arrays, array-like objects and iterators return false. |
 | `xs.at([index])` | First item by default. Negative indices count from the end. Out-of-bounds indices yield `undefined`. |
 | `xs.includes(x[,fromIndex])` | Boolean SameValueZero search from the given index, default 0. Negative indices count from the end and clamp at 0. A start at or beyond length returns `false`. |
 | `xs.slice([start[,end]])` | Shallow copy of the slice or, by default, the whole array |
@@ -400,7 +403,7 @@ Only methods marked in-place modify the source array themselves. New arrays reta
 To join two boundaries without changing point order in the source, reverse a copy of the lower boundary.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const upper=[[4,18],[32,4],[60,12]];
 const lower=[[4,28],[32,14],[60,22]];
 const boundary=upper.concat(lower.toReversed());
@@ -440,7 +443,7 @@ The first three methods reject nullish inputs. `Object.fromEntries` and `new Map
 This example filters out unset attributes and generates circles in grid order. The index from `entries()` determines the radius.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const key="stroke-width";
 const options={fill:"navy",stroke:undefined,[key]:2};
 const attrs=Object.fromEntries(
@@ -472,7 +475,7 @@ Here `c` is a Map or Set, `m` a Map, `s` a Set and `a` an array. See section 4 f
 | `iterator.next()` | Consume an item and return `{value,done:false}`, then `{value:undefined,done:true}` after exhaustion. |
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const colors=new Map(Object.entries({sea:"#197b92",sun:"#ffb247"}));
 const bands=new Set(["sea","sun","sea"]);
 svg "0 0 120 40" {
@@ -514,7 +517,7 @@ Inputs and results must be finite. Matrix operations return new values. When use
 This example rotates local geometry 90° then translates it to `(40,20)`. The center of the circle coincides with the line endpoint.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const move=matrix([1,0,0,1,40,20]);
 const turn=matrix([0,1,-1,0,0,0]);
 const pose=move*turn;
@@ -541,7 +544,7 @@ Inside the canvas, `getLocalMatrix()` returns the current element’s transform 
 The dots below are equally spaced by arc length. A rectangle moves along the same path.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const d="M10 60 C50 -10 110 110 150 40";
 const curve=new Path2D(d), length=curve.getTotalLength();
 function pose(t) {
@@ -573,8 +576,8 @@ The preceding sections define the syntax and built-ins available at compile time
 | `Symbol.iterator`, generators, custom iteration protocols | Only the built-in iterables and iterators in section 4 work. A plain object with a `next` field is not iterable. |
 | `thisArg`, macros as callbacks | Pass data through arguments or closures. To emit nodes, call a macro from a `for...of` loop in a visual block. |
 | Regular expressions | `split`, `replace` and `replaceAll` match literal strings. |
-| `try/catch`, `throw`, `async/await` | No equivalent syntax. The caller handles compiler diagnostics. |
-| `Date`, `eval`, the DOM, file and network APIs | No corresponding objects or methods at compile time. |
+| `try/catch`, `throw`, `async/await` | No equivalent syntax. VELA waits for promises returned by [imported JavaScript functions](#114-javascript-functions). The caller handles compiler diagnostics. |
+| `Date`, `eval`, the DOM, file and network APIs | No such globals in VELA. `std:image` can read project images. Trusted JavaScript modules have Node.js APIs. |
 
 ## 9 3D space
 
@@ -585,7 +588,7 @@ Use `!space3d` to draw 3D primitives. Import the [3D modeling library](std-3d.md
 `!space3d { … }` emits a sequence of standard SVG nodes as children of the root `svg`. The block runs compile-time statements, loops and macros to collect world coordinates, faces and styles. Visibility is resolved for the entire block when it ends. Primitives occlude one another within a block. Separate blocks and any 2D nodes between them stack in source expansion order, with no shared visibility calculation. Spaces cannot nest. Ordinary SVG elements keep the signatures from section 2.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 400 180" {
   !space3d {
     !camera 0 0 8 0 0 0 up="0 1 0" near=0.1 far=100;
@@ -626,7 +629,7 @@ svg "0 0 400 180" {
 Header expressions evaluate in the enclosing scope as in section 2.2. The compiler then applies orbit, camera, intrinsics and lighting in that order, so sampling times are known before it calls dynamic fields. At each sample within a group, callbacks run in the order their fields first appeared. Undeclared groups follow the same inheritance and default rules. Empty directives inside the block can still reset inherited camera settings or intrinsics.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {box} from "std:3d";
 const view={eye:[4,3,9],target:[0,0,0]};
 svg "0 0 320 240" {
@@ -643,7 +646,7 @@ World coordinates are right-handed with Y pointing up. Spatial values must be fi
 The default camera sits at `(0,0,10)`, looks at the origin and has a vertical field of view of 60°. For a root `viewBox` of `x y W H`, the default principal point is `(x + W/2, y + H/2)` and the default perspective focal lengths are `fx = fy = H / (2 tan 30°)`. Without a `viewBox`, the origin is `(0,0)` and width and height come from unitless or px dimensions. Missing dimensions default independently to 300 and 150 for computing intrinsics. Inferred dimensions neither appear in the SVG nor add clipping boundaries.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 400 300" {
   !space3d {
     mesh $([[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]]) $([[0,1,3],[1,2,3],[2,0,3],[0,2,1]])
@@ -703,7 +706,7 @@ The following cases fall back to a 64-segment polygon.
 ### 9.4 Mesh visibility and lighting
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const V=[[-1,-1,0],[1,-1,0],[0,1,0],[0,0,2]];
 const F=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]];
 svg "0 0 300 240" {
@@ -716,6 +719,8 @@ svg "0 0 300 240" {
   }
 }
 ```
+
+A `mesh` can mix ordinary arrays with [flat arrays from JavaScript](interop.md#meshes-and-pcm). Use floats for `vertices` (XYZ triples) and `uv` (one pair per vertex). Use unsigned indices for `faces` (three per triangle), `edges` (pairs) and `groups` (one per face).
 
 Each face needs at least three distinct valid integer indices. Do not repeat the first index at the end. Occluding faces must be planar convex polygons. A mesh may be concave, open, perforated or intersect other meshes. Triangulate individual concave faces and nonplanar quads first.
 
@@ -760,22 +765,23 @@ A filled face can specify `material` as a color string or an object. `fill` defa
 
 Each face is shaded using its transformed normal. The face center is the mean of its vertices or the center of an analytic circle or ellipse. Ambient, diffuse and specular contributions accumulate per RGB component across lights. Lit faces facing the camera use the half vector H, the normalized sum of the unit vectors toward the light and the camera. The specular factor is `max(0,N·H)` raised to `shininess`. Emission is added last and the result clamped to 0 through 255. Omitting lights retains the base color plus emission. Explicit `lights=$([])` leaves only emission.
 
-A `mesh` can supply a nonempty `materials` array in place of `material`. A single material applies to every face. With multiple materials, `groups` selects a material per face. Without `groups`, supply one material per face in face order. The `groups` array must have the same length as `faces`. Each entry is a zero-based nonnegative safe integer (at most 2⁵³−1) and must be in range when selecting among multiple materials. Triangles created by texture subdivision inherit the original face's group.
+A `mesh` can supply a nonempty `materials` array in place of `material`. A single material applies to every face. With multiple materials, `groups` selects a material per face. Without `groups`, supply one material per face in face order. `groups` must have one entry per face. Each entry is a zero-based nonnegative safe integer (at most 2⁵³−1) and must be in range when selecting among multiple materials. Triangles created by texture subdivision inherit the original face's group.
 
 `castShadow` and `receiveShadow` are booleans that default to `false`. With `castShadow=true`, occluding faces cast shadows. A receiver with `receiveShadow=true` must be a filled `rect`, `polygon`, `plane` or a single-face untextured `solid` mesh. If there are receivers, each sample time needs a directional or point light. Primitives do not cast shadows on themselves. Shadows on the same receiver are combined, clipped to its visible region and painted once in black at 0.25 opacity.
 
 ```vela
-!vela 0.5;
-import {box,join,transform} from "std:3d";
+!vela 0.6;
+import {box} from "std:3d";
 const block=box(1.5,2,1);
-const shift=[1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1];
-const pair=join([block,transform(block,shift)]);
+const finishes=["#258ba0",{fill:"#d58b34",specular:.5}];
 svg "0 0 320 200" {
   !space3d eye="4 3 8" target="1 0 0"
     lights=$([{type:"ambient",intensity:.3},{type:"directional",direction:[2,3,4]}]) {
     rect -4 -3 -1 10 6 fill=#eff3fa receiveShadow=true;
-    mesh ...pair materials=$(["#258ba0",{fill:"#d58b34",specular:.5}])
-      contours="silhouette crease" stroke=#263447 castShadow=true;
+    for(const [i,finish] of finishes.entries()) {
+      mesh ...block transform=$(`translate(${2*i} 0 0)`) material=$finish
+        contours="silhouette crease" stroke=#263447 castShadow=true;
+    }
   }
 }
 ```
@@ -797,7 +803,7 @@ The clip region updates in root canvas coordinates as the primitive and occluder
 Here the post moves horizontally and the white line moves vertically. They share the same sampling times. With `clipId=panel`, the white line appears only on the visible blue area clear of the post.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 240 120" {
   !timeline dur=4s keyTimes=$([0,.2,.5,.8,1]) repeatCount=indefinite {
     !space3d {
@@ -818,7 +824,7 @@ svg "0 0 240 120" {
 `!timeline` can synchronize 2D animation with a 3D scene. The sign below swings with its support. A red post occludes part of the sign according to depth. The circle on the sign moves along the 2D timeline.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 320 180" {
   !timeline dur=4s samples=60 repeatCount=indefinite {
     !space3d {
@@ -878,7 +884,7 @@ Inside `!space3d`, the query uses the configured camera and intrinsics. In a 3D 
 The following 2D marker follows camera motion. The point stays between the near and far planes.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 240 160" {
   !space3d { !camera 0 4 8; !intrinsic 240 240; }
   const track=t=>camera.project([2,0,0],360*t);
@@ -912,7 +918,7 @@ Orthographic projection and planes at constant depth use one affine transform. T
 This mesh folds toward the viewer at its center. Both faces share a pattern that continues across the fold.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const V=[[-2,1,0],[0,1,1],[2,1,0],[-2,-1,0],[0,-1,1],[2,-1,0]];
 const F=[[0,3,4,1],[1,4,5,2]];
 const UV=[[0,0],[.5,0],[1,0],[0,1],[.5,1],[1,1]];
@@ -937,10 +943,10 @@ Two positional arguments use track 0. With three, the first is an integer track 
 `wave(s,n)` receives local time in seconds and the sample index. Write it directly, as below, or build it with [`std:audio`](std-audio.md).
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 40 40" {
   const ts=[.5,.54,.66], bell=1;
-  const tone=s=>.2*Math.sin(2*Math.PI*660*s)*Math.exp(-30*s);
+  const tone=s=>.2amp*Math.sin(2*Math.PI*660hz*s)*Math.exp(-30*s);
   !timeline $ts {
     circle 20 20 6 { animate r values=$((t,i)=>[6,12,6][i]); }
   }
@@ -977,14 +983,14 @@ Audio frame 0 coincides with SVG time 0. Gaps are silent. A scalar feeds both ch
 
 ## 11 Modules
 
-Each file can statically import named bindings from the standard library or other `.vela` files. The entry file emits the document. Library files declare reusable computations, graphics and sounds. The entry and each library declare versions independently and can use different version numbers.
+Each file can statically import named bindings from the standard library, other `.vela` files and, when enabled, JavaScript modules. The entry file emits the document. Library files declare reusable computations, graphics and sounds. The entry and each library declare versions independently and can use different version numbers.
 
 ### 11.1 Imports and exports
 
 `lights.vela`
 
 ```vela lights.vela
-!vela 0.5;
+!vela 0.6;
 const glow="#ed943f";
 export const radius=8;
 export function slot(i){return 20+30*i;}
@@ -998,7 +1004,7 @@ export macro lantern(x,y,r=radius){
 `main.vela`
 
 ```vela main.vela
-!vela 0.5;
+!vela 0.6;
 import { lantern as lamp, slot } from lights;
 svg "0 0 100 40" {
   !timeline dur=2s repeatCount=indefinite {
@@ -1007,20 +1013,38 @@ svg "0 0 100 40" {
 }
 ```
 
-- `import` statements immediately follow the version declaration and precede other top-level statements. A file import needs at least one name in braces. Named lists allow a trailing comma. `as` gives a local alias. Without it, the exported name is used. Other statements can still use `as` and `from` as identifiers.
-- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](std-3d.md) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](std-audio.md). Other names starting with `std:` are errors. Both standard modules allow empty lists and use no file lookup.
+- `import` statements immediately follow the version declaration and precede other top-level statements. File and npm imports need at least one name in braces. Named lists allow a trailing comma. `as` gives a local alias. Without it, the exported name is used. Other statements can still use `as` and `from` as identifiers.
+- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](std-3d.md) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](std-audio.md). `import {read} from "std:image";` imports the [image reader](#113-image-bytes). Other names starting with `std:` are errors. Standard modules allow empty lists and use no file lookup at import.
 - A bare identifier after `from` names a module in the same directory. `from lights` means `from "./lights.vela"`. The compiler resolves it relative to the importing file without reading a variable of that name or searching other directories. Both forms share a single initialization when they resolve to the same file.
-- For imports across directories, filenames with hyphens or names matching reserved words, use quoted relative paths such as `from "../lib/lights.vela"` or `from "./night-sky.vela"`. A `modulePath` uses single or double quotes with no escapes, begins with `./` or `../`, ends with `.vela` and uses `/` as its directory separator. The host restricts access to the allowed project scope.
+- For imports across directories, filenames with hyphens or names matching reserved words, use quoted relative paths such as `from "../lib/lights.vela"` or `from "./night-sky.vela"`. A `modulePath` uses single or double quotes with no escapes, begins with `./` or `../`, ends with `.vela`, `.js`, `.mjs` or `.cjs` and uses `/` as its directory separator. The host restricts access to the allowed project scope.
+- A quoted `npmModule` names a package or exported subpath, e.g. `"npm:d3-array"` or `"npm:@scope/pkg/tools"`. Omit package versions and URLs. Node built-ins cannot be imported this way. [JavaScript imports](#114-javascript-functions) bind functions only.
 - `export` can modify top-level `const`, `function` and `macro` declarations. Multiple bindings and destructuring declarations export all their names. Other declarations stay private to the file. Imported names share a namespace with top-level declarations and cannot collide. Inner scopes may shadow imports.
 - Imported bindings are read-only. Their arrays and objects retain the reference semantics of section 4. This syntax excludes default imports, namespace imports, re-exports and dynamic imports.
 
 ### 11.2 Initialization and calls
 
-Before evaluation the compiler checks syntax and export names across all dependencies. If the entry or a dependency imports `std:3d`, linking loads the C++ 3D extension. An unavailable extension raises `E_BACKEND` at the import even with an empty list or no calls to the imported functions. The compiler visits imports depth first in each file's written order, initializes dependencies first and runs the entry last. Circular imports are errors. Each module initializes once per compilation. Bindings imported from the same module through multiple paths share their values. Separate compilations share no module state.
+Before evaluation the compiler checks syntax and export names across all VELA dependencies. If the entry or a dependency imports `std:3d`, linking loads the C++ 3D extension. An unavailable extension raises `E_BACKEND` at the import even with an empty list or no calls to the imported functions. The compiler visits imports depth first in each file's written order, initializes dependencies first and runs the entry last. Circular imports are errors. Each module initializes once per compilation. Bindings imported from the same module through multiple paths share their values. Separate compilations share no module state.
 
 A library allows only imports and declarations of `const`, functions and macros at the top level. Library initializers and the functions they call cannot execute `!seed`, `Math.random()`, `getCTM()`, `getLocalMatrix()` or `camera.project()`. Put these operations in functions or macros called during entry execution. Initializers may call `noise` and `mdct` from [`std:audio`](std-audio.md).
 
 Functions and macros capture the lexical environment of their declaration. In the example, `lamp` can access `glow` and `radius` even though the entry does not import them. Macro calls inherit the timeline, transforms, 3D space and audio track context at the call site. Place geometry macros that occlude one another directly in the same `!space3d`. Macros emit nodes or sound events only when called. Each call expands independently. IDs and local references resolve across the entire SVG. Use parameters to give repeated calls distinct IDs.
+
+### 11.3 Image bytes
+
+`std:image` exports only `read(path)`. It returns the original PNG, JPEG or WebP file as immutable `Bytes`. Resolve `./` or `../` paths from the file containing the call, within the project root. Reading requires file access. The compiler checks the format and basic structure without decoding pixels.
+
+`data.byteLength` gives the byte count. Values compare by reference and do not support indexing, iteration, text or number conversion, or direct JSON serialization. A [JavaScript function](#114-javascript-functions) can also return `Bytes`. SVG accepts `Bytes` only in `href` or `xlink:href` on `image` and `feImage`, and only for the three supported image formats.
+
+### 11.4 JavaScript functions
+
+With [explicit Node.js access](interop.md), `import {mean} from "npm:d3-array";` or `import {thumbnail} from "./photo.mjs";` binds named functions at compile time. Node resolves packages from the importing VELA file. Loading a module can execute its top-level code during linking, even under `check`.
+
+Calls wait for a returned promise. Arguments and results cross by value. Supported values include `null`, booleans, finite numbers, strings, dense arrays and plain objects. Cycles, `undefined`, callbacks and custom class instances cannot cross.
+
+- `Buffer` and `Uint8Array` transfer only their bytes as `Bytes`. Node receives a `Buffer` on return.
+- `Float32Array`, `Float64Array`, `Uint16Array` and `Uint32Array` retain their element type in both directions. Only the view's elements cross. Floats must be finite.
+
+In VELA, typed arrays are immutable and compare by reference. Read `a.length`, `a.byteLength` or `a[i]` (zero-based, `undefined` out of bounds). Use `for...of` to iterate. Direct conversion to text, numbers, JSON or image `Bytes` is unsupported. To serialize the elements, use `JSON.stringify(Array.from(a))`.
 
 ## Appendix Grammar summary
 
@@ -1031,7 +1055,7 @@ file       = "!vela" version ";"
              ( { import } { visual | export } | "!raw-svg" string ";" ) ;
 version    = digit { digit } "." digit { digit } ;
 digit      = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
-import     = "import" "{" ( names "}" "from" ( identifier | modulePath )
+import     = "import" "{" ( names "}" "from" ( identifier | modulePath | npmModule )
                           | [ names ] "}" "from" stdModule ) ";" ;
 names      = named { "," named } [ "," ] ;
 named      = identifier [ "as" identifier ] ;

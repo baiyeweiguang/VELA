@@ -26,6 +26,10 @@ struct Context {
     Vec point(py::handle value) const;
     std::array<double, 2> point2(py::handle value) const;
     Vec unit(const Vec &v) const;
+    Vec transform_point(const Matrix &m, const Vec &p) const {
+        if (auto result = transformed_point(m, p)) return *result;
+        error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
+    }
 };
 
 py::list xyz(const Vec &v);

@@ -133,3 +133,13 @@ class CommandLineTests(unittest.TestCase):
         self.command("check", "scene.vela", "--steps", "--snapshot-dir", ".",
                      "--manifest", str(target), status=2)
         self.assertEqual(target.read_bytes(), b"keep")
+
+    def test_snapshot_does_not_replace_a_raster_before_read(self):
+        from .test_image import PNG
+
+        target = Path("000001.svg")
+        target.write_bytes(PNG)
+        self.scene.write_text('!vela 0.5;import {read} from "std:image";'
+                              'svg { g; image href=$(read("./000001.svg")); }')
+        self.command("check", "scene.vela", "--steps", "--snapshot-dir", ".", status=2)
+        self.assertEqual(target.read_bytes(), PNG)

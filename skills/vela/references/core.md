@@ -3,7 +3,7 @@
 Use UTF-8. All versions follow current rules. VELA compiles SVG and optional audio. Browsers run animations, CSS and scripts.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const pen={fill:"url(#sky)",stroke:"#13465c","stroke-width":2};
 function radius(i){return 4+2*i;}
 macro row(n=4){
@@ -60,7 +60,7 @@ animateMotion path
 Browser scripts cannot read VELA bindings. Emit a JSON snapshot first.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const colors=["#168197","#e86f47"];
 svg "0 0 40 40" {
   circle 20 20 16 id=dot fill=$(colors[0]);
@@ -74,7 +74,7 @@ svg "0 0 40 40" {
 
 ## Compute and emit
 
-Use `const` or `let`, semicolons, `===`, `!==` and braces around branch and loop bodies. Iterate dense arrays or `Object.entries(obj)` with `for...of`. Destructuring, spread, arrows, templates, closures, recursion, `?.` and `??` work. No host APIs, classes, `this`, prototypes, regex or async.
+Use `const` or `let`, semicolons, `===`, `!==` and braces around branch and loop bodies. Iterate dense arrays or `Object.entries(obj)` with `for...of`. Destructuring, spread, arrows, templates, closures, recursion, `?.` and `??` work. No host globals, classes, `this`, prototypes, regex or async.
 
 Functions and callbacks compute values. Start return expressions on the `return` line. Emit nodes in visual blocks, loops or macros. `map` and `forEach` callbacks cannot emit nodes. Call macros as statements. Here `row();` draws four circles by default and `row(2);` draws two.
 

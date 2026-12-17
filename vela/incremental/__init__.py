@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 from dataclasses import astuple
+from weakref import WeakKeyDictionary
 
 from ..compiler import Compiler
 from ..syntax.parser import binding_names, run_blocks
@@ -12,7 +13,7 @@ from ..vm.runtime import Closure
 from . import tree
 from .inputs import DECLINE, Syntax, binding, detached
 from .query import Meter, Query
-from .store import Store, encode, fingerprint
+from .store import Store, digest, encode, fingerprint
 
 
 class IncrementalCompiler(Compiler):
@@ -26,6 +27,15 @@ class IncrementalCompiler(Compiler):
         self.store = store if store is not None else Store(directory)
         self.prefix = None
         self.calls_per_body = {}
+        self.buffer_digests = WeakKeyDictionary()
+
+    def buffer_digest(self, owner, data):
+        # A large immutable array or sample can feed many short events. Hash
+        # once per owner, without keeping the payload alive for the whole build.
+        key = self.buffer_digests.get(owner)
+        if key is None:
+            key = self.buffer_digests[owner] = digest(data)
+        return key
 
     def query_key(self, kind, context):
         if self.prefix is None:

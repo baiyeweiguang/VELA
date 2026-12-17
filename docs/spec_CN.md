@@ -10,10 +10,10 @@ VELA 是生成 SVG/XML 和可选音轨的编译期语言。解析器先检查整
 
 文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。标识符和 XML 名称区分大小写。
 
-每个文件的第一条语句是版本声明，例如 `!vela 0.5;`。版本号由两组连续的十进制数字组成，中间用一个点分隔。编译器对所有文件应用当前语言规则，声明的版本号不影响语法、可用功能或执行语义。
+每个文件的第一条语句是版本声明，例如 `!vela 0.6;`。版本号由两组连续的十进制数字组成，中间用一个点分隔。编译器对所有文件应用当前语言规则，声明的版本号不影响语法、可用功能或执行语义。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const r=8;
 svg "0 0 100 40" {
   circle 20 20 $r fill=#197b92;
@@ -62,6 +62,7 @@ svg "0 0 100 40" {
 - 裸值仅含 ASCII 字母、数字或 `-+_./:#%@`。`#197b92`、`2.5s`、`http://example.org` 均按原文写入。以注释起始符或 `...` 开头的值须加引号。
 - 双引号字符串按 JSON 解码。三双引号字符串保留内部原文，遇到下一组三双引号结束。两者内部的 `$` 均为普通字符。
 - `$name` 或 `$(expr)` 占据一个完整值，标记后紧接标识符或左括号。普通字段的结果限字符串或有限数。数组、矩阵和函数的适用字段见第 2.4、2.5 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
+- `image` 和 `feImage` 的 `href=$data` 可接收[图片字节](#113-图片字节)，输出 Base64 数据 URI。字符串 `href` 原样保留。
 - `...name` 或 `...(expr)` 将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
 
 元素或指令头中的表达式从左到右各求值一次，包括结果随后被覆盖的表达式。编译器在读取字段时立即固定静态值，之后修改数组或对象不会改变已读取的值。
@@ -81,7 +82,7 @@ svg "0 0 100 40" {
 遇到第一个完整的 `|}` 即结束原文块，即使它位于字符串或注释中。若正文含有该序列，可用 `{=|…|=}`、`{==|…|==}` 等形式。两端的等号数量须相同，分隔符内部不能插入空白。原文块不嵌套，末尾不加分号。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg {
   style {|.label { fill: navy; }|}
   script {=|const marker = "|}";|=}
@@ -128,7 +129,7 @@ svg {
 `!timeline` 是用于根 `svg` 内二维内容的视觉块。它创建块作用域，节点按原顺序输出，不生成额外的 XML 元素。声音事件如何使用 `begin` 见[第 10 节](#10-声音事件)。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 120 60" {
   !timeline dur=3s samples=60 repeatCount=indefinite {
     circle 60 30 6 fill=#197b92 {
@@ -178,6 +179,7 @@ svg "0 0 120 60" {
 ### 4.1 基本值
 
 - 数值采用 IEEE 754 binary64。支持十进制、科学计数法、`0x`、`0b`、`0o` 前缀和数字间的单个下划线，如 `0xff_80_00`。`NaN`、`Infinity` 和 `-Infinity` 可以参与计算。`0.1+0.2` 转成字符串为 `"0.30000000000000004"`。
+- 表达式中的十进制字面量可紧跟 `hz`、`amp` 或 `db`，不区分大小写，无需导入。结果是普通数值。`440hz` 为 440，`.5amp` 为 0.5，`db` 把带符号的分贝值换算成振幅倍率。`-6db` 等于 `10**(-6/20)`，约为 0.501。`-(6db)` 是对倍率取负，`1-6db` 是减法。字面量和换算结果都须有限。字符串和 SVG 裸属性保留原文。
 - 计算字符串可用单引号或双引号，支持常见反斜杠转义及 `\xHH`、`\uHHHH`、`\u{码点}`。反引号模板可跨行，用 `${expr}` 插值。字符串的 `length`、下标、切片和匹配位置按 UTF-16 码元计算，越界读取为 `undefined`。迭代按 Unicode 码点进行，因此 `"a😀".length` 为 3，`Array.from("a😀").length` 为 2。
 - 布尔值为 `true` 和 `false`。`null` 和 `undefined` 是不同的空值。条件判断中，空值、`false`、正负零、`NaN` 和空字符串为假，其余值为真，包括空数组和空对象。
 - 严格相等要求类型相同。对象、数组、集合和函数按引用比较。`NaN` 与自身不相等，正负零相等。`includes`、Map 的键和 Set 的值采用 SameValueZero，额外将两个 `NaN` 视为相同。
@@ -190,7 +192,7 @@ svg "0 0 120 60" {
 
 对象枚举时，规范的数组索引键（`0` 至 `4294967294` 的十进制表示，无多余前导零）按数值升序排在最前，其余字符串键按首次插入顺序排列。`Object.keys` 等返回的键都是字符串。
 
-`[...xs,x]` 依次取出可迭代项，`{...base,[key]:value}` 复制自有可枚举字段并覆盖同名键。两种展开都是浅复制，嵌套对象仍共享引用。对象展开忽略空值，数组和字符串按索引键展开。Map 和 Set 的内容须通过迭代读取。
+`[...xs,x]` 依次取出可迭代项，`{...base,[key]:value}` 复制自有可枚举字段并覆盖同名键。两种展开都是浅复制，嵌套对象仍共享引用。对象展开忽略空值，普通数组、类型化数组和字符串按索引键展开。Map 和 Set 的内容须通过迭代读取。
 
 ### 4.3 集合与迭代
 
@@ -201,6 +203,7 @@ svg "0 0 120 60" {
 | 输入 | 依次产生 |
 | --- | --- |
 | 数组 | 从下标 0 开始的值，每步读取当前长度和当前项 |
+| [类型化数组](#114-javascript-函数) | 按下标顺序读取的数值 |
 | 字符串 | 各码点对应的字符串 |
 | Map | `[key,value]` |
 | Set | 去重后的值 |
@@ -225,7 +228,7 @@ svg "0 0 120 60" {
 
 位运算把操作数截断到 32 位，移位量只使用低 5 位，`>>>` 作无符号右移。`?.` 遇到 `null` 或 `undefined` 时跳过连续链的剩余部分并返回 `undefined`，包括跳过下标和实参的求值。括号可以结束链。`??` 只在左值为 `null` 或 `undefined` 时求右值，保留 `0`、`false` 和空串。逻辑赋值只在相应运算会求右值时写入目标。
 
-`typeof expr` 返回 `"undefined"`、`"boolean"`、`"number"`、`"string"`、`"function"` 或 `"object"`。`null`、数组、集合、矩阵、路径对象、`Math` 和 `JSON` 属于 `"object"`。对未声明的标识符使用 `typeof` 得到 `"undefined"`。已声明但尚未初始化的绑定仍报 `E_UNINITIALIZED`。成员访问和调用中的错误照常报告。宏不能作为值使用。
+`typeof expr` 返回 `"undefined"`、`"boolean"`、`"number"`、`"string"`、`"function"` 或 `"object"`。`null`、普通数组、类型化数组、集合、矩阵、路径对象、`Bytes`、`Math` 和 `JSON` 属于 `"object"`。对未声明的标识符使用 `typeof` 得到 `"undefined"`。已声明但尚未初始化的绑定仍报 `E_UNINITIALIZED`。成员访问和调用中的错误照常报告。宏不能作为值使用。
 
 一般二元运算从左到右求值。`*` 的左侧为矩阵时，按第 7.8 节进行矩阵乘法，`*=` 同理。普通数组之间的 `*` 仍按数值乘法处理。`+` 在基本值转换后有一边为字符串时拼接，否则做数值加法。两个字符串按 UTF-16 顺序比较，其他关系比较先做数值转换。`&&` 和 `||` 返回决定结果的操作数，条件表达式只求选中分支。前缀更新返回新值，后缀更新返回旧值。
 
@@ -264,7 +267,7 @@ svg "0 0 120 60" {
 下面两行圆点的横坐标和半径逐项相同。每次调用宏都从同一位置开始取样。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 macro row(y) {
   !seed 42;
   for (let i=0;i<8;i++) {
@@ -280,7 +283,7 @@ svg "0 0 166 60" { row(15); row(45); }
 函数计算并返回数据，可以接收和返回函数。回调遵守同一规则，`forEach` 回调也不能直接输出节点或声音事件。宏在视觉上下文中作为语句调用，原位展开零个或多个节点，也可只生成声音事件。宏可接收计算函数、相互组合和递归，须在声明执行后调用，不能作为值传递。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const ink={stroke:"#145764","stroke-width":2};
 function angle(i,n) { return i*360/n; }
 macro ticks(n) {
@@ -298,7 +301,7 @@ svg "-100 -100 200 200" { ticks(60); }
 形参和解构模式从左到右初始化。只有缺失或值为 `undefined` 时才计算默认值，可读取已经初始化的参数。`null`、`false` 和 `0` 均原样保留。`...rest` 将剩余实参或迭代项收集到数组中，在对象模式中收集剩余字段。剩余项必须位于末尾，不能带默认值或尾逗号。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 macro dots({r=3,...attrs}={},...points) {
   for (const [x,y] of points) {
     circle $x $y $r ...attrs;
@@ -363,7 +366,7 @@ svg "0 0 60 60" {
 替换串中的 `$$` 输出美元符，`$&` 插入匹配内容，<code>$&#96;</code> 和 `$'` 分别插入匹配前后的文本。回调的返回值直接作为替换文本。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const xs=[4,255,128];
 const hex=x=>x.toString(16).padStart(2,"0");
 const fill="#"+xs.map(hex).join("");
@@ -381,7 +384,7 @@ svg "0 0 100 100" {
 | 调用 | 行为与返回值 |
 | --- | --- |
 | `Array.from(source[,fn])` | 消费可迭代值，或按类数组对象的 `length` 和数字键读取，缺项取 `undefined`。可选回调 `fn(value,index)` 的结果组成新数组。传入 `null` 或 `undefined` 报错 |
-| `Array.isArray(x)` | 仅数组为真。类数组对象和迭代器为假 |
+| `Array.isArray(x)` | 仅普通数组为真。类型化数组、类数组对象和迭代器为假 |
 | `xs.at([index])` | 默认返回首项，负下标从末尾计算，越界返回 `undefined` |
 | `xs.includes(x[,fromIndex])` | 从指定下标开始按 SameValueZero 查找，返回布尔值。默认从 0 开始，负数从末尾计，早于开头时从 0 开始，达到或超过长度时返回 `false` |
 | `xs.slice([start[,end]])` | 浅复制区间，省略参数时复制整组 |
@@ -400,7 +403,7 @@ svg "0 0 100 100" {
 连接两条边界时，在副本上反转下边界就能保留原始点序。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const upper=[[4,18],[32,4],[60,12]];
 const lower=[[4,28],[32,14],[60,22]];
 const boundary=upper.concat(lower.toReversed());
@@ -440,7 +443,7 @@ svg "0 0 64 32" {
 下例过滤未设置的属性，按点阵顺序生成圆。`entries()` 提供的索引用于计算半径。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const key="stroke-width";
 const options={fill:"navy",stroke:undefined,[key]:2};
 const attrs=Object.fromEntries(
@@ -472,7 +475,7 @@ svg "0 0 60 40" {
 | `iterator.next()` | 消费一项并返回 `{value,done:false}`，耗尽后返回 `{value:undefined,done:true}` |
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const colors=new Map(Object.entries({sea:"#197b92",sun:"#ffb247"}));
 const bands=new Set(["sea","sun","sea"]);
 svg "0 0 120 40" {
@@ -514,7 +517,7 @@ svg "0 0 120 40" {
 下面先将局部图形旋转 90°，再平移到 `(40,20)`。圆心与线段终点重合。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const move=matrix([1,0,0,1,40,20]);
 const turn=matrix([0,1,-1,0,0,0]);
 const pose=move*turn;
@@ -541,7 +544,7 @@ svg "0 0 80 48" {
 下面的圆点按弧长等距排列，矩形沿同一条路径运动。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const d="M10 60 C50 -10 110 110 150 40";
 const curve=new Path2D(d), length=curve.getTotalLength();
 function pose(t) {
@@ -573,8 +576,8 @@ svg $([0,0,160,100]) {
 | `Symbol.iterator`、生成器、自定义迭代协议 | 仅支持第 4 节的内置可迭代值和迭代器，带 `next` 字段的普通对象不可迭代 |
 | `thisArg`、将宏用作回调 | 回调通过参数或闭包访问数据。生成节点时在视觉块中使用 `for...of` 调用宏 |
 | 正则表达式 | `split`、`replace`、`replaceAll` 按字面字符串匹配 |
-| `try/catch`、`throw`、`async/await` | 无对应语法。编译诊断由调用方处理 |
-| `Date`、`eval`、浏览器文档树、文件和网络接口 | 无对应编译期内置对象或方法 |
+| `try/catch`、`throw`、`async/await` | 无对应语法。VELA 自动等待[导入的 JavaScript 函数](#114-javascript-函数)返回的 Promise。编译诊断由调用方处理 |
+| `Date`、`eval`、浏览器文档树、文件和网络接口 | VELA 无对应全局对象。`std:image` 可读取项目图片，可信 JavaScript 模块可使用 Node.js 接口 |
 
 ## 9 三维空间
 
@@ -585,7 +588,7 @@ svg $([0,0,160,100]) {
 `!space3d { … }` 在根 `svg` 的子节点位置生成一批标准 SVG 节点。块内执行编译期语句、循环和宏，先收集世界坐标、面和样式，块结束时统一计算可见部分。同一块的图元彼此遮挡。不同块及其间的二维节点按源码展开顺序叠放，各块互不消隐。空间不能嵌套。普通 SVG 元素保留第 2 节的签名。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 400 180" {
   !space3d {
     !camera 0 0 8 0 0 0 up="0 1 0" near=0.1 far=100;
@@ -626,7 +629,7 @@ svg "0 0 400 180" {
 块头表达式在外层作用域按第 2.2 节的规则求值，随后按环绕、相机、内参、光照的顺序应用各组配置。这样先确定采样时刻，再调用各组的动态字段。每个采样时刻，同组回调按字段首次出现的顺序执行。未声明的组沿用原有继承和缺省规则。块内的空指令仍可用于重置继承的相机或内参。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {box} from "std:3d";
 const view={eye:[4,3,9],target:[0,0,0]};
 svg "0 0 320 240" {
@@ -643,7 +646,7 @@ svg "0 0 320 240" {
 默认相机在 `(0,0,10)`，看向原点，竖直视场角为 60°。设根 `viewBox` 为 `x y W H`，默认主点为 `(x + W/2, y + H/2)`，默认透视焦距为 `fx = fy = H / (2 tan 30°)`。没有 `viewBox` 时以 `(0,0)` 为原点，分别读取无单位或带 px 的宽高。无法确定的宽、高分别按 300、150 计算内参。推定的宽高不写入 SVG，也不作为额外裁剪边界。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 400 300" {
   !space3d {
     mesh $([[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]]) $([[0,1,3],[1,2,3],[2,0,3],[0,2,1]])
@@ -703,7 +706,7 @@ svg "0 0 400 300" {
 ### 9.4 网格消隐和光照
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const V=[[-1,-1,0],[1,-1,0],[0,1,0],[0,0,2]];
 const F=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]];
 svg "0 0 300 240" {
@@ -716,6 +719,8 @@ svg "0 0 300 240" {
   }
 }
 ```
+
+`mesh` 各字段可混用普通数组和 [JavaScript 返回的扁平数组](interop_CN.md#网格与-pcm)。`vertices`（XYZ 三元组）和 `uv`（每个顶点一对坐标）用浮点数。`faces`（每个三角形三个索引）、`edges`（索引对）和 `groups`（每个面一个组号）用无符号整数。
 
 每个面至少含三个互异的有效整数索引，末尾不重复首点。参与遮挡的面需为共面凸多边形。网格整体可以凹陷、开口、带孔或与其他网格相交。单个凹面或非平面四边形须先拆成三角形。
 
@@ -760,22 +765,23 @@ svg "0 0 300 240" {
 
 逐面按变换后的法线着色，面中心取顶点均值，解析圆和椭圆取圆心。各光源的环境光、漫反射和高光按 RGB 分量累加。受光且朝向相机的面用半角向量 H（指向光源和相机的两个单位向量之和归一化）计算高光，强度因子为 `max(0,N·H)` 的 `shininess` 次方。最后加上自发光并限制到 0 至 255。省略光照时保留底色并加上自发光。显式 `lights=$([])` 时只有自发光。
 
-`mesh` 可用非空数组 `materials` 代替 `material`。单个材质适用于所有面。多个材质按 `groups` 选择，省略 `groups` 时须按面序逐面提供。`groups` 数组与 `faces` 等长，每项是从 0 开始的非负安全整数（最大 2⁵³−1），选择多个材质时不能越界。贴图拆分的三角形继承原面的组号。
+`mesh` 可用非空数组 `materials` 代替 `material`。单个材质适用于所有面。多个材质按 `groups` 选择，省略 `groups` 时须按面序逐面提供。`groups` 的长度须等于面数，每项是从 0 开始的非负安全整数（最大 2⁵³−1），选择多个材质时不能越界。贴图拆分的三角形继承原面的组号。
 
 `castShadow` 和 `receiveShadow` 接受布尔值，默认均为 `false`。`castShadow=true` 让遮挡面投下阴影。`receiveShadow=true` 的接收面必须是有填充的 `rect`、`polygon`、`plane` 或单面无贴图的 `solid` 网格。有接收面时每个采样时刻都需要方向光或点光源。同一图元不向自身投影。同一接收面上的阴影取并集，裁到接收面的可见区域，用不透明度 0.25 的黑色绘制一次。
 
 ```vela
-!vela 0.5;
-import {box,join,transform} from "std:3d";
+!vela 0.6;
+import {box} from "std:3d";
 const block=box(1.5,2,1);
-const shift=[1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1];
-const pair=join([block,transform(block,shift)]);
+const finishes=["#258ba0",{fill:"#d58b34",specular:.5}];
 svg "0 0 320 200" {
   !space3d eye="4 3 8" target="1 0 0"
     lights=$([{type:"ambient",intensity:.3},{type:"directional",direction:[2,3,4]}]) {
     rect -4 -3 -1 10 6 fill=#eff3fa receiveShadow=true;
-    mesh ...pair materials=$(["#258ba0",{fill:"#d58b34",specular:.5}])
-      contours="silhouette crease" stroke=#263447 castShadow=true;
+    for(const [i,finish] of finishes.entries()) {
+      mesh ...block transform=$(`translate(${2*i} 0 0)`) material=$finish
+        contours="silhouette crease" stroke=#263447 castShadow=true;
+    }
   }
 }
 ```
@@ -797,7 +803,7 @@ svg "0 0 320 200" {
 下例中，立柱左右移动，白色横线上下移动。两者共用一组采样时刻。`clipId=panel` 使白线只出现在立柱没有遮挡的蓝色区域。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 240 120" {
   !timeline dur=4s keyTimes=$([0,.2,.5,.8,1]) repeatCount=indefinite {
     !space3d {
@@ -818,7 +824,7 @@ svg "0 0 240 120" {
 `!timeline` 可以同步二维动画和三维场景。下面的标牌随支架摆动，红柱按深度遮住标牌的一部分。标牌内的圆沿二维时间轴移动。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 320 180" {
   !timeline dur=4s samples=60 repeatCount=indefinite {
     !space3d {
@@ -878,7 +884,7 @@ svg "0 0 320 180" {
 下面在二维画布上绘制一个跟随相机运动的标记。该点始终在近远面之间。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 240 160" {
   !space3d { !camera 0 4 8; !intrinsic 240 240; }
   const track=t=>camera.project([2,0,0],360*t);
@@ -912,7 +918,7 @@ svg "0 0 240 160" {
 下面的网格在中间向前折起。两个面共用一幅图案，纹样沿折线延续。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const V=[[-2,1,0],[0,1,1],[2,1,0],[-2,-1,0],[0,-1,1],[2,-1,0]];
 const F=[[0,3,4,1],[1,4,5,2]];
 const UV=[[0,0],[.5,0],[1,0],[0,1],[.5,1],[1,1]];
@@ -937,10 +943,10 @@ svg "0 0 240 140" {
 波形函数 `wave(s,n)` 接收局部时间（秒）和采样序号。可以像下例一样直接定义，也可以用 [`std:audio`](std-audio_CN.md) 构造。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 40 40" {
   const ts=[.5,.54,.66], bell=1;
-  const tone=s=>.2*Math.sin(2*Math.PI*660*s)*Math.exp(-30*s);
+  const tone=s=>.2amp*Math.sin(2*Math.PI*660hz*s)*Math.exp(-30*s);
   !timeline $ts {
     circle 20 20 6 { animate r values=$((t,i)=>[6,12,6][i]); }
   }
@@ -977,14 +983,14 @@ svg "0 0 40 40" {
 
 ## 11 模块
 
-每个文件可以从标准库或其他 `.vela` 文件静态导入具名绑定。入口文件负责输出文档，库文件通过声明提供可复用的计算、图形和声音。入口和各个库文件独立声明版本，版本号可以不同。
+每个文件可以从标准库和其他 `.vela` 文件静态导入具名绑定，显式启用后还可导入 JavaScript 函数。入口文件负责输出文档，库文件通过声明提供可复用的计算、图形和声音。入口和各个库文件独立声明版本，版本号可以不同。
 
 ### 11.1 导入和导出
 
 `lights.vela`
 
 ```vela lights.vela
-!vela 0.5;
+!vela 0.6;
 const glow="#ed943f";
 export const radius=8;
 export function slot(i){return 20+30*i;}
@@ -998,7 +1004,7 @@ export macro lantern(x,y,r=radius){
 `main.vela`
 
 ```vela main.vela
-!vela 0.5;
+!vela 0.6;
 import { lantern as lamp, slot } from lights;
 svg "0 0 100 40" {
   !timeline dur=2s repeatCount=indefinite {
@@ -1007,20 +1013,38 @@ svg "0 0 100 40" {
 }
 ```
 
-- `import` 紧接版本声明，先于其他顶层语句。导入文件模块时，花括号内至少有一个名称。具名列表允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
-- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](std-3d_CN.md)的 `box` 绑定为 `cuboid`。`import {sine} from "std:audio";` 导入[音频标准库](std-audio_CN.md)的正弦振荡器。其他以 `std:` 开头的名称报错。两个标准模块均允许空列表，导入时不查找文件。
+- `import` 紧接版本声明，先于其他顶层语句。导入文件模块或 npm 包时，花括号内至少有一个名称。具名列表允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
+- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](std-3d_CN.md)的 `box` 绑定为 `cuboid`。`import {sine} from "std:audio";` 导入[音频标准库](std-audio_CN.md)的正弦振荡器。`import {read} from "std:image";` 导入[图片读取函数](#113-图片字节)。其他以 `std:` 开头的名称报错。标准模块均允许空列表，导入时不查找文件。
 - `from` 后的裸标识符指定同目录的模块。`from lights` 等价于 `from "./lights.vela"`。编译器按发起导入的文件所在目录解析，不读取同名变量，也不搜索其他目录。两种写法指向同一文件时只初始化一次。
-- 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
+- 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela`、`.js`、`.mjs` 或 `.cjs` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
+- 带引号的 `npmModule` 指定包名或包导出的子路径，如 `"npm:d3-array"` 或 `"npm:@scope/pkg/tools"`。不能带版本号或 URL，也不能用这种写法导入 Node 内置模块。[JavaScript 导入](#114-javascript-函数)只绑定函数。
 - `export` 可修饰顶层 `const`、`function` 和 `macro`。多绑定或解构声明导出其中的全部名称。其余声明只在本文件内可见。导入名与顶层声明共享名称空间，不得重名。内层可以遮蔽导入名。
 - 导入名为只读绑定，所指的数组或对象仍遵循第 4 节的引用语义。默认导入、命名空间导入、转导出与动态导入均不在本版语法内。
 
 ### 11.2 初始化和调用
 
-编译器先检查所有依赖的语法和导出名，再开始求值。入口或任一依赖导入 `std:3d` 时，链接阶段即加载 C++ 三维扩展。即便导入列表为空或没有调用导入的函数，扩展不可用时也会在导入处报 `E_BACKEND`。沿各文件中导入的书写顺序深度优先访问，先初始化依赖，最后执行入口。循环导入报错。同一模块在单次编译中只初始化一次，多条路径导入同一模块的绑定共享值。不同编译之间不共享模块状态。
+编译器先检查所有 VELA 依赖的语法和导出名，再开始求值。入口或任一依赖导入 `std:3d` 时，链接阶段即加载 C++ 三维扩展。即便导入列表为空或没有调用导入的函数，扩展不可用时也会在导入处报 `E_BACKEND`。沿各文件中导入的书写顺序深度优先访问，先初始化依赖，最后执行入口。循环导入报错。同一模块在单次编译中只初始化一次，多条路径导入同一模块的绑定共享值。不同编译之间不共享模块状态。
 
 库顶层只接受导入及 `const`、函数和宏声明。库的初始化器及其调用的函数不能执行 `!seed`、`Math.random()`、`getCTM()`、`getLocalMatrix()` 或 `camera.project()`。将这类计算放在入口执行期间调用的函数或宏中。初始化器可以调用 [`std:audio`](std-audio_CN.md) 中的 `noise` 和 `mdct`。
 
 函数与宏捕获声明处的词法环境。例中 `lamp` 可以访问 `glow` 和 `radius`，即使入口没有导入它们。宏调用继承当前位置的时间轴、变换、三维空间和音轨上下文。直接把相互遮挡的几何宏放在同一个 `!space3d` 中。宏只在调用时产生节点或声音事件，每次调用独立展开。输出的 ID 和本地引用在整份 SVG 中统一解析，重复调用时可用参数区分 ID。
+
+### 11.3 图片字节
+
+`std:image` 只导出 `read(path)`，以不可变的 `Bytes` 返回 PNG、JPEG 或 WebP 文件的原始字节。路径以 `./` 或 `../` 开头，相对于写下调用表达式的源文件解析，须在项目根目录内。读取需要文件访问权限。编译器检查格式和基本结构，不解码像素。
+
+`data.byteLength` 表示字节数。`Bytes` 按引用比较，不支持索引、迭代、文本或数值转换，也不能直接序列化为 JSON。[JavaScript 函数](#114-javascript-函数)也能返回 `Bytes`。作为字段值时，只能用于 SVG `image` 和 `feImage` 的 `href` 或 `xlink:href`，且仅接受上述三种图片格式。
+
+### 11.4 JavaScript 函数
+
+[显式启用 Node.js](interop_CN.md) 后，`import {mean} from "npm:d3-array";` 或 `import {thumbnail} from "./photo.mjs";` 在编译期导入具名函数。Node 从发起导入的 VELA 文件解析包。链接时加载模块可能执行其顶层代码，`check` 也一样。
+
+函数返回 Promise 时，编译器自动等待结果。参数和结果按值复制，支持 `null`、布尔值、有限数、字符串、稠密数组和普通对象。不能传递循环引用、`undefined`、回调或自定义类实例。
+
+- `Buffer` 和 `Uint8Array` 只传递字节，在 VELA 中为 `Bytes`。传回 Node 时为 `Buffer`。
+- `Float32Array`、`Float64Array`、`Uint16Array` 和 `Uint32Array` 双向传递时保留元素类型，只复制当前视图中的元素。浮点数须有限。
+
+在 VELA 中，类型化数组不可变，按引用比较。可读取 `a.length`、`a.byteLength` 和 `a[i]`，下标从 0 开始，越界返回 `undefined`。可用 `for...of` 迭代。类型化数组不能直接转换为文本、数值或 JSON，也不能作为图片 `Bytes` 使用。要序列化元素，先转为普通数组，如 `JSON.stringify(Array.from(a))`。
 
 ## 附录 文法摘要
 
@@ -1031,7 +1055,7 @@ file       = "!vela" version ";"
              ( { import } { visual | export } | "!raw-svg" string ";" ) ;
 version    = digit { digit } "." digit { digit } ;
 digit      = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
-import     = "import" "{" ( names "}" "from" ( identifier | modulePath )
+import     = "import" "{" ( names "}" "from" ( identifier | modulePath | npmModule )
                           | [ names ] "}" "from" stdModule ) ";" ;
 names      = named { "," named } [ "," ] ;
 named      = identifier [ "as" identifier ] ;

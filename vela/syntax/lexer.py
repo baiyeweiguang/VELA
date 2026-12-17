@@ -40,10 +40,12 @@ class Token:
 
 IDENT = re.compile(r"(?:[^\W\d]|\$)[\w$]*")
 _DIGITS = r"[0-9](?:_?[0-9])*"
+_DECIMAL = rf"(?:{_DIGITS}(?:\.(?:{_DIGITS})?)?|\.{_DIGITS})(?:[Ee][+-]?{_DIGITS})?"
 NUMBER = re.compile(
     r"0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*|"
-    rf"(?:{_DIGITS}(?:\.(?:{_DIGITS})?)?|\.{_DIGITS})(?:[Ee][+-]?{_DIGITS})?"
+    + _DECIMAL
 )
+AUDIO_LITERAL = re.compile(rf"({_DECIMAL})(hz|amp|db)(?![\w$])", re.I)
 SPACE = re.compile(r"(?:\s+|//[^\n\r]*|/\*.*?\*/)*", re.S)
 OPER = re.compile(
     r"\.\.\.|===|!==|=>|\+\+|--|(?:\*\*|&&|\|\||\?\?|>>>?|<<)=?|[+\-*/%!<>=&|^]=|\?\.(?![0-9])|.",

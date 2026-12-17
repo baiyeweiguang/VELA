@@ -89,14 +89,6 @@ struct EdgeHash {
     }
 };
 
-Vec apply(Context &ctx, const Matrix &m, const Vec &p) {
-    const auto linear = add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2]));
-    const auto q = add(linear, m[3]);
-    for (double x : q)
-        if (!(std::abs(x) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
-    return q;
-}
-
 py::tuple point_tuple(const Vec &p) {
     return py::make_tuple(p[0], p[1], p[2]);
 }
@@ -105,7 +97,7 @@ py::list transformed(Context &ctx, const Matrix &m, const Polygon &vertices) {
     ctx.charge(vertices.size(), Count(vertices.size()) * 112);
     py::list result(vertices.size());
     for (size_t i = 0; i < vertices.size(); ++i)
-        result[i] = point_tuple(apply(ctx, m, vertices[i]));
+        result[i] = point_tuple(ctx.transform_point(m, vertices[i]));
     return result;
 }
 
@@ -268,7 +260,7 @@ py::tuple oval_axes(Context &ctx, py::list values, py::tuple matrix) {
     Input input{ctx, {}};
     const auto oval = input.oval(values);
     const auto m = matrix.cast<Matrix>();
-    const auto center = apply(ctx, m, oval.center);
+    const auto center = ctx.transform_point(m, oval.center);
     const auto a = mul(m[0], oval.a[0]), b = mul(m[1], oval.b[1]);
     for (size_t i = 0; i < 3; ++i)
         if (!(std::abs(center[i]) + norm(a[i], b[i]) <= 1e24))

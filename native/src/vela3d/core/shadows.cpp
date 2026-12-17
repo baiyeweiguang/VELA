@@ -82,11 +82,7 @@ Polygon vertices(const Context &ctx, py::handle shape, py::int_ frame) {
     const py::object motion = shape.attr("motion");
     if (!motion.is_none()) {
         const auto m = motion[frame].cast<Matrix>();
-        for (auto &p : points) {
-            p = add(add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2])), m[3]);
-            for (const double x : p)
-                if (!(std::abs(x) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
-        }
+        for (auto &p : points) p = ctx.transform_point(m, p);
     }
     return points;
 }

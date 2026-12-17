@@ -17,10 +17,6 @@ double length(const Vec &v) {
     return norm(v[0], v[1], v[2]);
 }
 
-Vec linear(const Basis &m, const Vec &p) {
-    return add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2]));
-}
-
 Rotation rotation(double degrees) {
     return trig(positive_mod(degrees, 360.0) * (std::numbers::pi / 180.0));
 }

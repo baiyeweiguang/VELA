@@ -16,10 +16,10 @@ from .test_native3d import NATIVE
 @unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class StandardModuleTests(unittest.TestCase):
     def test_immutable_opt_in_and_no_file_capability(self):
-        src = HEADER + """import {box as cube, bounds} from "std:3d";
+        src = HEADER + """import {box as cube} from "std:3d";
         import {box} from 'std:3d';
-        svg data-same=$(String(cube===box)) data-size=$(bounds(cube(3)).size.join());"""
-        expected = compile_svg(HEADER + 'svg data-same=true data-size="3,3,3";')
+        svg data-same=$(String(cube===box)) data-corner=$(cube(3).vertices[0].join());"""
+        expected = compile_svg(HEADER + 'svg data-same=true data-corner="-1.5,-1.5,-1.5";')
         for backend in BACKENDS:
             for program in (src, format_source(src, compact=True)):
                 vm = Compiler(program, limits=Limits(modules=0, module_depth=0), backend=backend)
@@ -34,6 +34,13 @@ class StandardModuleTests(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(VelaError) as caught:
                 compile_svg(HEADER + body)
             self.assertEqual(caught.exception.code, code)
+
+    def test_removed_exports_fail_at_the_imported_name(self):
+        for name in ("transform", "join", "uv", "bounds", "faceNormal", "raycast"):
+            src = HEADER + f'import {{{name} as removed}} from "std:3d"; svg;'
+            with self.subTest(name=name), self.assertRaises(VelaError) as caught:
+                compile_svg(src)
+            self.assertEqual((caught.exception.code, caught.exception.offset), ("E_EXPORT", src.index(name)))
 
     def test_import_location_and_library_call_site(self):
         entry = HEADER + "import {shape} from part;svg { !space3d {mesh ...shape;} }"

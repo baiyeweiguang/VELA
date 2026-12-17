@@ -21,7 +21,7 @@ from .checks import (
     validate,
 )
 from .matrix import Matrix, matrix2d
-from .model import SVG, Attribute
+from .model import SVG, XLINK, Attribute
 from .structure import SIGNATURES, element
 from .transform_motion import sample_transform
 
@@ -148,14 +148,23 @@ def sampled(vm, node, fn, at, clock):
 def make_element(vm, tag, fields, env, sink):
     local = tag.value.split(":")[-1]
     signature = SIGNATURES.get(local, ())
+    embedded = None
 
     def is_sequence(name):
         return (local in ANIMATIONS and name in SEQUENCES
                 or local in ("polyline", "polygon") and name == "points")
 
     def capture(name, value, at):
+        nonlocal embedded
         # Enforce insertion types now. Array shape, ranges and callback clocks
         # depend on the final fields and are checked after merging.
+        if isinstance(value, bytes) and local in ("image", "feImage") and name.split(":")[-1] == "href":
+            from ..image import data_uri
+
+            if embedded is None:
+                embedded = set()
+            embedded.add(name)
+            return Token("string", data_uri(vm, value, at), at)
         if isinstance(value, list) and (is_sequence(name) or accepts_array(local, name)):
             return value
         if isinstance(value, Matrix) and name in TRANSFORM_FIELDS:
@@ -200,6 +209,10 @@ def make_element(vm, tag, fields, env, sink):
         else:
             named.append((key, token))
     node, scope = element(tag, args, named, sink.lexical)
+    if embedded:
+        for attr in node.attributes:
+            if attr.name in embedded and (node.namespace != SVG or attr.namespace not in ("", XLINK)):
+                raise VelaError(attr.offset, "Image Bytes require SVG href or xlink:href", "E_SVG_VALUE")
     node.drawing = drawing
     if node.namespace != SVG:
         if typed:

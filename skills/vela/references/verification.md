@@ -3,7 +3,7 @@
 Copy `old.vela` to `new.vela`, changing only `teal` to `gold`.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 macro cue(){
   circle 40 30 6 id=dot { animate r from=6 to=12; }
   !sound 50ms $(s=>.1*Math.sin(2*Math.PI*440*s));

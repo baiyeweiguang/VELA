@@ -6,12 +6,13 @@ The basic syntax below works with pure Python. Read additional references only f
 
 | Task | Read |
 | --- | --- |
-| Generate meshes, combine solids, follow 3D curves, query surfaces or generate UVs with `std:3d` | [Modeling](modeling.md) |
+| Use a Three.js mesh | [Interop](interop.md#meshes-and-pcm) |
+| Build meshes, follow curves or project points with `std:3d` | [Modeling](modeling.md) |
 | Use multiple lights, materials, shadows, contours or hidden line styles | [Shading and line drawing](shading.md) |
 | Attach SVG artwork to a plane or mesh, or clip an overlay to visible faces | [Surfaces and clips](surfaces.md) |
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const V=[[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]];
 const F=[[0,1,3],[1,2,3],[2,0,3],[0,2,1]];
 svg "0 0 240 180" {
