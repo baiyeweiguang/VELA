@@ -7,6 +7,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from vela.__main__ import main
 
@@ -62,6 +63,20 @@ class BuildLocateTests(unittest.TestCase):
         self.build("--manifest", "details.json")
         self.assertEqual(self.locate(self.svg.resolve(), "--path", "2"), target)
         self.assertEqual(self.locate(self.svg, "--manifest", "details.json", "--index", "3"), target)
+
+    def test_project_root_alias_preserves_lookup_and_reserved_paths(self):
+        self.build()
+        svg = self.svg.resolve()
+        reserved = (self.directory / "release.map.json").resolve()
+        target = self.locate(self.svg, "--index", "3")
+        # Simulate a Windows short working directory without requiring 8.3 names.
+        alias = Path.cwd() / "src" / ".."
+        with patch("os.getcwd", return_value=str(alias)):
+            for path in (self.svg, svg):
+                with self.subTest(path=path):
+                    self.assertEqual(self.locate(path, "--index", "3"), target)
+            self.build("--manifest", str(reserved), status=2)
+        self.assertFalse(reserved.exists())
 
     def test_no_cache_and_release_keep_separate_maps(self):
         self.build("--no-cache")

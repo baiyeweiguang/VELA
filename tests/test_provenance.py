@@ -65,7 +65,7 @@ class ProvenanceTests(unittest.TestCase):
             self.assertNotEqual(result["instance"], mapping.summary(4)["instance"])
             with TemporaryDirectory() as path:
                 file = Path(path) / "scene.vela"
-                file.write_text(source, encoding="utf-8")
+                file.write_bytes(source.encode("utf-8"))
                 doc = file.with_suffix(".svg")
                 doc.write_bytes(svg)
                 meta = dict(vm.manifest(svg), source=str(file))

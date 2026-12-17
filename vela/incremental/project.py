@@ -95,7 +95,8 @@ def check_paths(prefix, directory, manifest):
 
 def check_destinations(destinations):
     """An explicit output must not corrupt a project's automatic lookup data."""
-    root = BUILD.absolute()
+    # Destinations are resolved and may use the long form of a Windows 8.3 root.
+    root = Path.cwd().resolve() / BUILD
     for path in destinations:
         if not path.is_relative_to(root):
             continue
@@ -106,8 +107,13 @@ def check_destinations(destinations):
 
 def find_map(svg):
     """Resolve a project product by path, never following filenames from its record."""
+    absolute = svg.absolute()
+    root = Path.cwd()
+    # Accept both spellings of the root. Keep the SVG path intact for safe().
+    if not absolute.is_relative_to(root):
+        root = root.resolve()
     try:
-        path = svg.absolute().relative_to(Path.cwd())
+        path = absolute.relative_to(root)
     except ValueError:
         return None
     if (len(path.parts) < 2 or Path(path.parts[0]) not in (BUILD, RELEASE)
