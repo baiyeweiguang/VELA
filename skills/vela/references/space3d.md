@@ -2,7 +2,7 @@
 
 Place `!space3d` at the root SVG child level, optionally inside a timeline. Put objects that must occlude each other in the same block. Separate blocks draw in document order. Spaces cannot nest.
 
-The basic syntax below works with pure Python. Read additional references only for the features you need.
+Read additional references only for the features you need.
 
 | Task | Read |
 | --- | --- |
@@ -12,7 +12,7 @@ The basic syntax below works with pure Python. Read additional references only f
 | Attach SVG artwork to a plane or mesh, or clip an overlay to visible faces | [Surfaces and clips](surfaces.md) |
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 const V=[[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]];
 const F=[[0,1,3],[1,2,3],[2,0,3],[0,2,1]];
 svg "0 0 240 180" {

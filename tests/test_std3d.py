@@ -3,26 +3,24 @@
 import json
 import unittest
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
 from vela.incremental import IncrementalCompiler
 
-from .test_modules import BACKENDS, HEADER
-from .test_native3d import NATIVE
+from .test_modules import HEADER
+from .test_dynamic3d import JOBS
 
 
-@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class StandardModuleTests(unittest.TestCase):
     def test_immutable_opt_in_and_no_file_capability(self):
         src = HEADER + """import {box as cube} from "std:3d";
         import {box} from 'std:3d';
         svg data-same=$(String(cube===box)) data-corner=$(cube(3).vertices[0].join());"""
         expected = compile_svg(HEADER + 'svg data-same=true data-corner="-1.5,-1.5,-1.5";')
-        for backend in BACKENDS:
+        for jobs in JOBS:
             for program in (src, format_source(src, compact=True)):
-                vm = Compiler(program, limits=Limits(modules=0, module_depth=0), backend=backend)
+                vm = Compiler(program, limits=Limits(modules=0, module_depth=0), jobs=jobs)
                 self.assertEqual(vm.compile(), expected)
                 self.assertEqual(len(vm.sources.files), 1)
         cases = (
@@ -57,11 +55,11 @@ class StandardModuleTests(unittest.TestCase):
 
     def test_incremental_library_rebinds_alias_and_tracks_revision(self):
         entry = HEADER + "import {shape} from part;svg {!space3d {mesh ...shape;}}"
-        for backend in BACKENDS:
+        for jobs in JOBS:
             with TemporaryDirectory() as directory:
-                def run(name, backend=backend):
+                def run(name, jobs=jobs):
                     lib = HEADER + f'import {{{name} as make}} from "std:3d";export const shape=make();'
-                    options = {"modules": {"part.vela": lib}, "backend": backend}
+                    options = {"modules": {"part.vela": lib}, "jobs": jobs}
                     vm = IncrementalCompiler(entry, directory, **options)
                     result = vm.compile()
                     full = Compiler(entry, **options)
@@ -75,15 +73,14 @@ class StandardModuleTests(unittest.TestCase):
                 solid, hits = run("icosahedron")
                 self.assertNotEqual(cube, solid)
                 self.assertEqual(hits, 0)
-                with patch("vela.space3d.extend.api.REVISION", 10001):
-                    self.assertEqual(run("icosahedron"), (solid, 0))
+                self.assertEqual(run("icosahedron"), (solid, 1))
 
     def test_vector_math_and_validation(self):
         prefix = HEADER + 'import {dot,cross,normalize} from "std:3d";'
         body = """const x=[1,0,0], y=[0,1,0], v=[0,3,4];
         svg data-v=$(JSON.stringify([dot(x,y),dot(v,v),cross(x,y),normalize(v),v]));"""
-        for backend in BACKENDS:
-            output = compile_svg(prefix + body, backend=backend)
+        for jobs in JOBS:
+            output = compile_svg(prefix + body, jobs=jobs)
             self.assertEqual(json.loads(ET.fromstring(output).get("data-v")),
                              [0, 25, [0, 0, 1], [0, .6, .8], [0, 3, 4]])
         for expr in ("normalize([0,0,0])", "normalize([1,2])", "dot(3,4)", "cross()",

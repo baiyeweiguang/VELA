@@ -1,9 +1,9 @@
 # VELA · Lighting, shadows and line drawing
 
-Use the native 3D renderer (auto or cpp). Lighting and line styles work on manual meshes without importing any module. Hex colors only. Use a single `light` or a `lights` array, optionally a function returning the array per frame. A point light uses `{type:"point",position:[2,4,3],color:"#ffd289",intensity:1,decay:0}`. A shadow needs a directional or point light, a caster and a filled plane such as a rect.
+Lighting and line styles work on manual meshes without importing any module. Hex colors only. Use a single `light` or a `lights` array, optionally a function returning the array per frame. A point light uses `{type:"point",position:[2,4,3],color:"#ffd289",intensity:1,decay:0}`. A shadow needs a directional or point light, a caster and a filled plane such as a rect.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {box} from "std:3d";
 const finishes=["#156774",{fill:"#bc4b25",specular:.35,shininess:24}];
 const lamps=[{type:"ambient",intensity:.3},{type:"directional",direction:[2,4,3]}];

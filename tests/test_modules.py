@@ -1,6 +1,5 @@
 """Compilation units, isolated module resolution, and shared visual/audio state."""
 
-import importlib.util
 import json
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -24,9 +23,7 @@ from vela.preview import SourceMap
 from .examples import EXAMPLES
 
 HEADER = "!vela 0.5;\n"
-BACKENDS = (
-    ("python", "cpp") if importlib.util.find_spec("_vela_nativevm") else ("python",)
-)
+BACKENDS = ("rust",)
 USE = HEADER + 'import { draw } from "./lib.vela";\n'
 MAIN = USE + "svg { draw(); }"
 LIB = HEADER + "export macro draw(){ circle 8 8 4 fill=red; }"
@@ -369,24 +366,28 @@ class ModuleTests(unittest.TestCase):
                 )
 
     def test_mdct_decode_once(self):
-        from vela.audio.extend import mdct
+        from vela.incremental import IncrementalCompiler
 
         lib = HEADER + 'import {mdct} from "std:audio";'
         lib += "export const voice=mdct([[16000,512,9],[1,-16,[[0,[27,9]]]]]);"
         src = HEADER + 'import {voice} from lib;import {voice as v} from "./lib.vela";'
-        for backend in BACKENDS:
-            with patch.object(mdct, "decode", wraps=mdct.decode) as decoder:
-                vm = Compiler(
-                    src + "svg{!sound 10ms $voice;!sound 10ms $v begin=.02;}",
-                    modules={"lib.vela": lib},
-                    backend=backend,
-                )
-                vm.compile()
-                self.assertEqual(decoder.call_count, 1)
-                self.assertEqual(vm.audio_events[0].pcm, vm.audio_events[1].pcm)
-            self.assertIsNone(
-                compile_media(src + "svg;", modules={"lib.vela": lib}).audio
+        # Unequal lengths preclude replaying the first event's PCM. A single
+        # spectral frame should be decoded once for both imported aliases.
+        with TemporaryDirectory() as directory:
+            vm = IncrementalCompiler(
+                src + "svg{!sound 10ms $voice;!sound 11ms $v begin=.02;}",
+                directory, modules={"lib.vela": lib},
             )
+            vm.compile()
+            self.assertEqual(vm.store.stats["mdct_stores"], 1)
+            self.assertEqual(vm.store.stats["mdct_hits"], 0)
+            first, second = vm.audio_events
+            self.assertTrue(any(first.pcm))
+            self.assertEqual(first.pcm, second.pcm[:len(first.pcm)])
+            silent = IncrementalCompiler(src + "svg;", directory, modules={"lib.vela": lib})
+            silent.compile()
+            self.assertIsNone(silent.audio)
+            self.assertEqual(silent.store.stats["mdct_stores"], 0)
 
     def test_shared_budgets_and_deep_graph(self):
         files = {
@@ -585,5 +586,5 @@ class ModuleCLITests(unittest.TestCase):
             patch("builtins.open", side_effect=AssertionError("no disk reads")),
             self.assertRaises(VelaError) as cm,
         ):
-            compile_svg(MAIN, filename=self.file, backend="python", backend3d="python")
+            compile_svg(MAIN, filename=self.file, backend="rust")
         self.assertEqual(cm.exception.code, "E_IMPORT_DISABLED")

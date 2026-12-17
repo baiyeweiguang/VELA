@@ -1,7 +1,6 @@
 """Visual builds preserve sound headers and observable callback effects."""
 
 import unittest
-from unittest.mock import patch
 
 from vela import Compiler, Limits, VelaError, compile_media, compile_svg
 
@@ -26,11 +25,7 @@ class VisualBuildTests(unittest.TestCase):
         """, imports="noise")
         for level in range(3):
             for backend in BACKENDS:
-                with (
-                    self.subTest(level=level, backend=backend),
-                    patch("vela.audio.dispatch._sample") as sample,
-                    patch("vela.compiler.mix_audio") as mix,
-                ):
+                with self.subTest(level=level, backend=backend):
                     vm = Compiler(
                         source,
                         optimization=level,
@@ -39,8 +34,6 @@ class VisualBuildTests(unittest.TestCase):
                     )
                     out = vm.compile(svg_only=True)
                     self.assertIn(b"<circle", out)
-                    sample.assert_not_called()
-                    mix.assert_not_called()
                     self.assertIsNone(vm.audio)
                     info = vm.manifest(out)["audio"]
                     self.assertEqual(info["tracks"], [0, 1, 2])

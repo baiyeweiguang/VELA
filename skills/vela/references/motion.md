@@ -3,7 +3,7 @@
 Put SVG animation children on the target. Use SVG durations such as `2s`. A normal `animate` can use `from` and `to` without a timeline. Use `!timeline` inside `svg` to share timing. Explicit animation attributes override inherited defaults.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 const ts=[0,8.4,12];
 svg "0 0 120 60" {
   !timeline $ts fill=freeze {

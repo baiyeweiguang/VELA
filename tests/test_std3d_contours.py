@@ -2,17 +2,16 @@
 
 import itertools
 import unittest
-from dataclasses import asdict
 from xml.etree import ElementTree as ET
 
-from vela import Limits, VelaError, compile_svg
+from vela import VelaError, compile_svg
 
-from .test_native3d import NATIVE
 
-SQUARE = (
+FLAT_MESH = (
     'mesh $([[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]]) '
-    '$([[0,1,2],[0,2,3]]) mode=hidden stroke=blue '
+    '$([[0,1,2],[0,2,3]]) '
 )
+SQUARE = FLAT_MESH + 'mode=hidden stroke=blue '
 FOLDED_MESH = (
     'mesh $([[-2,0,0],[2,0,0],[0,1,-1],[0,-1,-1]]) '
     '$([[0,1,2],[1,0,3]]) '
@@ -23,12 +22,39 @@ DASHES = 'hiddenStyle=$({stroke:"red","stroke-width":2,"stroke-dasharray":[2,3]}
 
 def scene(body, view='eye="0 0 10"', **options):
     src = '!vela 0.5;svg "0 0 100 100" { !space3d ' + view + ' mode=ortho fx=10 fy=10 { '
-    svg = compile_svg(src + body + " } }", backend3d="cpp", strict_svg=True, **options)
+    svg = compile_svg(src + body + " } }", strict_svg=True, **options)
     return ET.fromstring(svg)
 
 
-@unittest.skipUnless(NATIVE, "requires native 3D contours")
 class ContourTests(unittest.TestCase):
+    def test_coplanar_fill_removes_the_diagonal_but_wireframe_keeps_it(self):
+        for mesh in (FLAT_MESH, FLAT_MESH.replace("[0,2,3]", "[3,2,0]")):
+            with self.subTest(mesh=mesh):
+                solid = scene(mesh + "mode=solid fill=teal;")
+                self.assertEqual(len(solid), 1)
+                self.assertEqual(solid[0].get("d"), "M60 40L60 60L40 60L40 40Z")
+
+                wire = scene(mesh + "mode=wireframe stroke=blue;")
+                self.assertEqual(len(wire), 1)
+                self.assertEqual(wire[0].get("d").count("L"), 5)
+                self.assertIn("M60 40L40 60", wire[0].get("d"))
+
+    def test_solid_mesh_preserves_material_boundaries_and_crease_strokes(self):
+        split = scene(FLAT_MESH + 'mode=solid stroke=blue contours=material '
+                      'groups=$([0,1]) materials=$([{fill:"#f00"},{fill:"#00f"}]);')
+        self.assertEqual([(p.get("fill"), p.get("d")) for p in split], [
+            ("#f00", "M60 40L60 60L40 60Z"),
+            ("#00f", "M40 40L60 40L40 60Z"),
+            ("none", "M60 40L40 60"),
+        ])
+
+        # The two faces share one fill, but the fold still has its own stroke.
+        folded = scene(FOLDED_MESH + "mode=solid fill=teal stroke=blue contours=crease;")
+        self.assertEqual([(p.get("stroke"), p.get("d")) for p in folded], [
+            ("none", "M50 40L70 50L50 60L30 50Z"),
+            ("blue", "M30 50L70 50"),
+        ])
+
     def test_border_and_material_on_flat_mesh(self):
         for square in (SQUARE, SQUARE.replace("[0,2,3]", "[3,2,0]")):
             with self.subTest(square=square):
@@ -126,36 +152,3 @@ class ContourTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(VelaError) as error:
                 scene(SQUARE + options + ";")
             self.assertEqual(error.exception.code, "E_3D")
-
-    @staticmethod
-    def raw(config=None, samples=2):
-        import _vela_native3d as native
-
-        mesh = ["mesh", [(0, 0, 0), (1, 0, 0), (0, 1, 0)], [((0, 1, 2), None)],
-                [(0, 1)], None, True, False, False]
-        data = {
-            "camera": ((0, 0, 4), (0, 0, 0), (0, 1, 0), 0.01, 1e9),
-            "lens": (10, 10, 50, 50, False), "viewport": None, "paints": 0,
-            "orbit": (0, [0] * samples), "shapes": [mesh if config is None else mesh + [(*config, False)]],
-        }
-        state = {"steps": 0, "allocated": 0, "limits": asdict(Limits())}
-        return native.render_scene(data, {"projection_digits": 6}, state, None)
-
-    def test_static_topology_is_built_once_for_all_frames(self):
-        def overhead(samples):
-            baseline = self.raw(samples=samples)
-            filtered = self.raw((("border",), 30, None, False), samples)
-            self.assertEqual(len(filtered["frames"]), samples)
-            self.assertEqual(filtered["frames"], baseline["frames"])
-            return tuple(filtered["counters"][k] - baseline["counters"][k]
-                         for k in ("steps", "allocated"))
-
-        short = overhead(2)
-        self.assertTrue(all(n > 0 for n in short))
-        self.assertEqual(short, overhead(32))
-
-    def test_binding_rejects_invalid_options_before_rendering(self):
-        for config in ((("border",), 30, [], False), (("bad",), 30, None, False),
-                       ((), -1, None, False), ((), 30, None, 1)):
-            with self.subTest(config=config), self.assertRaises(ValueError):
-                self.raw(config)

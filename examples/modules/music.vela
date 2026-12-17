@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 
 // Each pair gives a time in seconds and a bell index from left to right.
 export const notes=[

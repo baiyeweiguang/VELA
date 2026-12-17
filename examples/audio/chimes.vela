@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 import {envelope,gain,mix,pan,sine} from "std:audio";
 
 // Each point gives local seconds and amplitude. The same curve lights the bell.

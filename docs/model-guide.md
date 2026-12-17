@@ -1,6 +1,6 @@
 Compile-time SVG/audio. Browser runs animations/CSS/scripts.
 
-`!vela 0.6;` then imports. One svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag {children}`. Quote keywords. Macros capture xmlns:prefix.
+`!vela 0.7;` then imports. One svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag {children}`. Quote keywords. Macros capture xmlns:prefix.
 
 Bare, JSON or `"""raw"""`. XML escaped. `tag {|literal text|}` preserves whitespace and $ (style/script too). For `|}` use `{=|...|=}`. `!text $s;` !cdata !comment !pi.
 
@@ -10,7 +10,7 @@ svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/
 Unquoted $name or $(expr). Last value wins at first position (...pen stroke=blue).
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {sine,gain,fade} from "std:audio";
 macro hit(x,ts){
   !timeline $ts{circle $x 10 5{animate r values=$(t=>9-4*t);}}
@@ -40,4 +40,4 @@ Arrays for points, viewBox, stroke-dasharray, text positions, filter matrices, v
 
 transform accepts SVG strings, six-number arrays or `M=matrix(array)`. `M*N` (N first), `M*[x,y]`, `M*[x,y,z]`, M.T(), M.inverse(). Local/cumulative getLocalMatrix()/getCTM().
 
-`!space3d{mesh $V $F;}` uses XYZ, zero-based indices. `import {box} from "std:3d";` (C++) enables `mesh ...(box());`. !camera, !intrinsic first. 3D transform takes 16 column-major affine numbers or matrices. camera.project([x,y,z],degrees) → [u,v,sx,depth,sy,inView] or null. Animate !camera eye, !light direction or g transform in !timeline. !orbit takes keyTimes. clipId exports visible clipPath. SVG on `plane x y z width height {...}` or `mesh $V $F uv=$UV {...}` ([u,v] per vertex, 0–1 from top left).
+`!space3d{mesh $V $F;}` uses XYZ, zero-based indices. `import {box} from "std:3d";` enables `mesh ...(box());`. !camera, !intrinsic first. 3D transform takes 16 column-major affine numbers or matrices. camera.project([x,y,z],degrees) → [u,v,sx,depth,sy,inView] or null. Animate !camera eye, !light direction or g transform in !timeline. !orbit takes keyTimes. clipId exports visible clipPath. SVG on `plane x y z width height {...}` or `mesh $V $F uv=$UV {...}` ([u,v] per vertex, 0–1 from top left).

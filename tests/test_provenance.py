@@ -29,7 +29,7 @@ class ProvenanceTests(unittest.TestCase):
         source = """!vela 0.5;
         macro row(label){for(let i=0;i<100;i++){circle $i 5 2;}}
         svg{row("shared");}"""
-        vm = Compiler(source, backend="python")
+        vm = Compiler(source)
         data = vm.manifest(vm.compile())["inspection"]
         self.assertEqual(len(data["frames"]), 101)
         self.assertEqual(data["frames"][0], [0, {"args": {"label": "shared"}}])
@@ -117,9 +117,8 @@ class ProvenanceTests(unittest.TestCase):
                 self.assertGreater(vm.store.stats["macro_hits"], 0)
                 point = SourceMap(vm).summary(37)
                 self.assertEqual(point["instances"], 100)
-                if backend == "python" or vm.vm["capabilities"]["loop_context"]:
-                    self.assertEqual(point["loops"][0]["index"], 36)
-                    self.assertEqual(point["loops"][0]["bindings"], {"i": 36})
+                self.assertEqual(point["loops"][0]["index"], 36)
+                self.assertEqual(point["loops"][0]["bindings"], {"i": 36})
                 self.assertEqual(point["fields"]["cx"]["offset"], text.index("$x")+1)
 
     def test_projection_rebinds_arguments_when_geometry_is_unchanged(self):

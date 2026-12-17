@@ -2,12 +2,12 @@
 
 **English** · [简体中文](std-image_CN.md)
 
-Use `read(path)` to embed a PNG, JPEG or WebP in an SVG. You can share the SVG or [export offline HTML](usage.md#media-export) without the original file. Embedding works in pure Python without Node.js or a native extension.
+Use `read(path)` to embed a PNG, JPEG or WebP in an SVG. You can share the SVG or [export offline HTML](usage.md#media-export) without the original file. Embedding requires no Node.js.
 
-Save `card.vela` beside `img.png` and run `python -m vela build card.vela -o card.svg`.
+Save `card.vela` beside `img.png` and run `vela build card.vela -o card.svg`.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {read} from "std:image";
 const data=read("./img.png");
 svg "0 0 176 106" {
@@ -29,7 +29,7 @@ VELA checks the format, structure and dimensions by content without decoding pix
 
 Start paths with `./` or `../`. VELA resolves them relative to the source file containing the `read` call. A library can keep images beside its own source.
 
-The file must stay within the [project root](usage.md#multi-file-projects), which defaults to the entry file’s directory. For shared assets, choose a common parent with `python -m vela build art/card.vela --module-root .`. Programs read from stdin need an explicit `--module-root` to load images. With `--no-imports`, importing `read` still works, but calling it fails.
+The file must stay within the [project root](usage.md#multi-file-projects), which defaults to the entry file’s directory. For shared assets, choose a common parent with `vela build art/card.vela --module-root .`. Programs read from stdin need an explicit `--module-root` to load images. With `--no-imports`, importing `read` still works, but calling it fails.
 
 [Incremental builds](usage.md#editing-imported-modules) read the file again. The `images` list in the manifest records each path, SHA-256 hash, byte size, format and dimensions. The [execution budgets](usage.md#execution-budgets) apply to each image file (`--max-export-bytes`) and the complete SVG after Base64 encoding (`--max-output`).
 

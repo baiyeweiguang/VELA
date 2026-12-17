@@ -1,4 +1,4 @@
-"""Fresh-process comparisons. Run python -m tests.bench_incremental."""
+"""Fresh-process CLI comparisons via the Python package entry point. Run python -m tests.bench_incremental."""
 
 import argparse
 import hashlib
@@ -81,10 +81,8 @@ def main():
     p.add_argument("--rounds", type=int, default=3, choices=range(1, 21))
     p.add_argument("--only", nargs="+", choices=CASES)
     p.add_argument("--out", type=Path)
-    p.add_argument("--3d-backend", choices=("python", "cpp", "auto"), default="auto", dest="backend3d")
     args = p.parse_args()
-    options = ["--backend", "python", "--3d-backend", args.backend3d, "-O1",
-               "--projection-digits", "2", "--seed", "123"]
+    options = ["-O1", "--projection-digits", "2", "--seed", "123"]
     data = dict(platform=platform.platform(), python=platform.python_version(),
                 options=options, rounds=args.rounds, cases=[])
     for case in args.only or CASES:

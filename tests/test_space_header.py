@@ -1,4 +1,4 @@
-"""Scene header sugar shares the directive evaluator and both VM backends."""
+"""Scene header sugar shares the directive evaluator."""
 
 import unittest
 from tempfile import TemporaryDirectory
@@ -6,15 +6,13 @@ from tempfile import TemporaryDirectory
 from vela import Compiler, VelaError, compile_svg, format_source
 from vela.incremental import IncrementalCompiler
 
-from .examples import NATIVE_3D
-from .test_modules import BACKENDS, HEADER
+from .test_modules import HEADER
+from .test_dynamic3d import JOBS
 
-# Header semantics remain testable with an explicit mesh and the core projection API.
-IMPORT = HEADER + ('import {box,project} from "std:3d";\n' if NATIVE_3D else '')
-TRIANGLE = '$([[-1,-1,0],[1,-1,0],[0,1,0]]) $([[0,1,2]])'
-MESH = 'mesh ' + ('...(box(2))' if NATIVE_3D else TRIANGLE) + ' fill=#45abcd stroke=navy;'
-UNIT = '...(box())' if NATIVE_3D else TRIANGLE
-PROJECT = 'project(view,[0,0,0])' if NATIVE_3D else 'camera.project([0,0,0])'
+IMPORT = HEADER + 'import {box,project} from "std:3d";\n'
+MESH = 'mesh ...(box(2)) fill=#45abcd stroke=navy;'
+UNIT = '...(box())'
+PROJECT = 'project(view,[0,0,0])'
 
 
 class SpaceHeaderTests(unittest.TestCase):
@@ -23,9 +21,9 @@ class SpaceHeaderTests(unittest.TestCase):
         suffix = body + ' } ' + after + ' }'
         source = prefix + head + ' { ' + suffix
         original = prefix + '{ ' + settings + suffix
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                options = {"backend": backend, "strict_svg": True, "strict_refs": True}
+        for jobs in JOBS:
+            with self.subTest(jobs=jobs):
+                options = {"jobs": jobs, "strict_svg": True, "strict_refs": True}
                 expected = compile_svg(original, **options)
                 for program in (source, format_source(source, compact=True)):
                     self.assertEqual(compile_svg(program, **options), expected)
@@ -80,9 +78,9 @@ class SpaceHeaderTests(unittest.TestCase):
             f'!camera eye=$(mark("E",[0,0,9])); !intrinsic {lens}; '
             '!light direction=$(mark("L",[1,2,3])); }',
         ):
-            for backend in BACKENDS:
-                with self.subTest(scene=scene, backend=backend):
-                    svg = compile_svg(prefix + scene + 'g data-calls=$trace;}', backend=backend)
+            for jobs in JOBS:
+                with self.subTest(scene=scene, jobs=jobs):
+                    svg = compile_svg(prefix + scene + 'g data-calls=$trace;}', jobs=jobs)
                     self.assertIn(b'data-calls="EEEXYXYXYLLL"', svg)
 
     def test_header_captures_vectors_before_later_fields(self):
@@ -125,12 +123,12 @@ class SpaceHeaderTests(unittest.TestCase):
     def test_local_module_relocation_and_incremental_edit(self):
         entry = HEADER + 'import {draw} from part;svg {draw();}'
         library = IMPORT + 'export macro draw(){!space3d eye="3 4 9" {' + MESH + '}}'
-        for backend in BACKENDS:
+        for jobs in JOBS:
             with TemporaryDirectory() as root:
                 previous = None
                 for eye, same in ((3, False), (5, False), (5, True)):
                     src = library.replace('3 4 9', f'{eye} 4 9')
-                    options = {"modules": {"part.vela": src}, "backend": backend}
+                    options = {"modules": {"part.vela": src}, "jobs": jobs}
                     full = Compiler(entry, **options)
                     cached = IncrementalCompiler(entry, root, **options)
                     actual = cached.compile()

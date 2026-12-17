@@ -12,7 +12,6 @@ from vela import Compiler, VelaError
 from vela.__main__ import main
 from vela.incremental import IncrementalCompiler
 
-from .test_audio import BACKENDS
 
 HEADER = "!vela 0.5;\n"
 
@@ -43,8 +42,8 @@ class IncrementalModuleTests(unittest.TestCase):
         wav = Path("build/src/main.wav")
         return svg, wav.read_bytes() if wav.exists() else None
 
-    def check(self, backend):
-        options = ("--backend", backend, "--module-root", ".", "-O1")
+    def check(self):
+        options = ("--module-root", ".", "-O1")
         stats = self.build(*options)
         products = self.products()
         report = Path("report.json")
@@ -72,30 +71,28 @@ class IncrementalModuleTests(unittest.TestCase):
         )
         frame = "export macro frame(){rect 0 0 8 8 fill=none;}"
         palette = 'const color="red";export function paint(){return color;}'
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                # Same-length, private data change and an unrelated source location change.
-                self.write("src/frame.vela", frame)
-                self.write("palette.vela", palette)
-                self.build("--backend", backend, error="E_IMPORT_PATH")
-                _, before = self.check(backend)
-                self.write("src/frame.vela", "// 边框\n" + frame)
-                self.write("palette.vela", palette.replace("red", "tan"))
-                stats, after = self.check(backend)
-                self.assertEqual(stats["macro_hits"], 1)
-                self.assertIn(b'fill="tan"', self.products()[0])
-                self.assertEqual(before["source_sha256"], after["source_sha256"])
-                self.assertNotEqual(before["project_sha256"], after["project_sha256"])
-                self.assertEqual(after["origins"][-1]["line"], 3)
-                self.assertEqual(Path(after["origins"][-1]["file"]).name, "frame.vela")
+        # Same-length, private data change and an unrelated source location change.
+        self.write("src/frame.vela", frame)
+        self.write("palette.vela", palette)
+        self.build(error="E_IMPORT_PATH")
+        _, before = self.check()
+        self.write("src/frame.vela", "// 边框\n" + frame)
+        self.write("palette.vela", palette.replace("red", "tan"))
+        stats, after = self.check()
+        self.assertEqual(stats["macro_hits"], 1)
+        self.assertIn(b'fill="tan"', self.products()[0])
+        self.assertEqual(before["source_sha256"], after["source_sha256"])
+        self.assertNotEqual(before["project_sha256"], after["project_sha256"])
+        self.assertEqual(after["origins"][-1]["line"], 3)
+        self.assertEqual(Path(after["origins"][-1]["file"]).name, "frame.vela")
 
     def test_header_edit_updates_metadata_and_reuses_imported_macro(self):
         body = "import {dot} from shapes; svg{dot();}"
         self.write("src/main.vela", body)
         self.write("src/shapes.vela", "export macro dot(){circle 2 2 1;}")
-        _, before = self.check("python")
+        _, before = self.check()
         Path("src/main.vela").write_text("!vela 12.34;\n" + body, encoding="utf-8")
-        stats, after = self.check("python")
+        stats, after = self.check()
         self.assertEqual(after["syntax"], "12.34")
         self.assertNotEqual(after["project_sha256"], before["project_sha256"])
         self.assertEqual(stats["macro_hits"], 1)
@@ -111,22 +108,20 @@ class IncrementalModuleTests(unittest.TestCase):
                 !sound 3ms $tone;
                 !sound 3ms $tone begin=.01;
             }"""
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                self.write("src/music.vela", music)
-                self.write("src/bells.vela", "export macro bell(){circle 2 2 1;}")
-                self.check(backend)
-                svg, wav = self.products()
-                self.write("src/bells.vela", "export macro bell(){circle 2 2 2;}")
-                stats, report = self.check(backend)
-                self.assertEqual(stats["pcm_hits"], 2)
-                self.assertEqual(report["audio"]["cache_hits"], 0)
-                self.assertNotEqual(svg, self.products()[0])
-                self.assertEqual(wav, self.products()[1])
-                self.write("src/music.vela", music.replace(".1", ".2"))
-                stats, _ = self.check(backend)
-                self.assertEqual(stats["macro_hits"], 1)
-                self.assertNotEqual(wav, self.products()[1])
+        self.write("src/music.vela", music)
+        self.write("src/bells.vela", "export macro bell(){circle 2 2 1;}")
+        self.check()
+        svg, wav = self.products()
+        self.write("src/bells.vela", "export macro bell(){circle 2 2 2;}")
+        stats, report = self.check()
+        self.assertEqual(stats["pcm_hits"], 2)
+        self.assertEqual(report["audio"]["cache_hits"], 0)
+        self.assertNotEqual(svg, self.products()[0])
+        self.assertEqual(wav, self.products()[1])
+        self.write("src/music.vela", music.replace(".1", ".2"))
+        stats, _ = self.check()
+        self.assertEqual(stats["macro_hits"], 1)
+        self.assertNotEqual(wav, self.products()[1])
 
     def test_initializer_captures_and_equal_downstream_values(self):
         self.write("src/main.vela", "import {path} from art; svg{path();}")
@@ -137,30 +132,28 @@ class IncrementalModuleTests(unittest.TestCase):
             "const n=x+y,points=Array.from({length:3},(_,i)=>[i,n]);"
             "export macro path(){polyline $points;}",
         )
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
 
-                def config(v):
-                    self.write(
-                        "src/config.vela",
-                        f"const v={v};export function scale(){{return Math.floor(v/10);}}",
-                    )
+        def config(v):
+            self.write(
+                "src/config.vela",
+                f"const v={v};export function scale(){{return Math.floor(v/10);}}",
+            )
 
-                config(10)
-                self.check(backend)
-                old = self.products()
-                stats, _ = self.check(backend)
-                self.assertEqual(stats["module_const_hits"], 2)
-                config(11)
-                stats, _ = self.check(backend)
-                self.assertEqual(self.products(), old)
-                self.assertEqual(stats["module_const_hits"], 1)
-                self.assertEqual(stats["macro_hits"], 1)
-                config(21)
-                stats, _ = self.check(backend)
-                self.assertNotEqual(self.products(), old)
-                self.assertEqual(stats.get("module_const_hits", 0), 0)
-                self.assertEqual(stats.get("macro_hits", 0), 0)
+        config(10)
+        self.check()
+        old = self.products()
+        stats, _ = self.check()
+        self.assertEqual(stats["module_const_hits"], 2)
+        config(11)
+        stats, _ = self.check()
+        self.assertEqual(self.products(), old)
+        self.assertEqual(stats["module_const_hits"], 1)
+        self.assertEqual(stats["macro_hits"], 1)
+        config(21)
+        stats, _ = self.check()
+        self.assertNotEqual(self.products(), old)
+        self.assertEqual(stats.get("module_const_hits", 0), 0)
+        self.assertEqual(stats.get("macro_hits", 0), 0)
 
     def test_shared_objects_and_effects_reexecute(self):
         self.write(
@@ -178,12 +171,10 @@ class IncrementalModuleTests(unittest.TestCase):
             "src/right.vela",
             'import {shared} from "./data.vela";const push=shared.push(2);export const c=shared;',
         )
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                self.check(backend)
-                stats, _ = self.check(backend)
-                self.assertEqual(stats["module_const_hits"], 1)
-                self.assertIn(b'same="true" order="1-2"', self.products()[0])
+        self.check()
+        stats, _ = self.check()
+        self.assertEqual(stats["module_const_hits"], 1)
+        self.assertIn(b'same="true" order="1-2"', self.products()[0])
 
     def test_nested_macro_boundaries_and_sound(self):
         self.write("src/main.vela", "import {scene} from stage; svg{scene();}")
@@ -193,17 +184,15 @@ class IncrementalModuleTests(unittest.TestCase):
             "export macro scene(){a();b();!sound 2ms $(s=>.2);g{circle 2 2 2;}}",
         )
         self.write("src/second.vela", "export macro b(){rect 1 2 5 6;}")
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                self.write("src/first.vela", "export macro a(){circle 0 0 1;}")
-                self.check(backend)
-                self.write(
-                    "src/first.vela", "// moved\nexport macro a(){circle 0 0 3;}"
-                )
-                stats, _ = self.check(backend)
-                self.assertEqual(stats["macro_hits"], 1)
-                self.assertEqual(stats["visual_hits"], 1)
-                self.assertEqual(stats["pcm_hits"], 1)
+        self.write("src/first.vela", "export macro a(){circle 0 0 1;}")
+        self.check()
+        self.write(
+            "src/first.vela", "// moved\nexport macro a(){circle 0 0 3;}"
+        )
+        stats, _ = self.check()
+        self.assertEqual(stats["macro_hits"], 1)
+        self.assertEqual(stats["visual_hits"], 1)
+        self.assertEqual(stats["pcm_hits"], 1)
 
     def test_projection_retargets_source_after_import_change(self):
         self.write(
@@ -212,18 +201,16 @@ class IncrementalModuleTests(unittest.TestCase):
         stage = "import {wire} from first;export macro scene(){!space3d {wire();}}"
         wire = "export macro wire(){line -1 1 0 1 1 0;}"
         self.write("src/first.vela", wire)
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                self.write("src/stage.vela", stage)
-                self.write("src/second.vela", "// moved\n" + wire)
-                self.check(backend)
-                self.write("src/stage.vela", stage.replace("first", "second"))
-                stats, moved = self.check(backend)
-                self.assertEqual(stats["projection_hits"], 1)
-                self.assertEqual(Path(moved["origins"][-1]["file"]).name, "second.vela")
-                self.write("src/second.vela", wire.replace("-1", "-2"))
-                stats, _ = self.check(backend)
-                self.assertEqual(stats.get("projection_hits", 0), 0)
+        self.write("src/stage.vela", stage)
+        self.write("src/second.vela", "// moved\n" + wire)
+        self.check()
+        self.write("src/stage.vela", stage.replace("first", "second"))
+        stats, moved = self.check()
+        self.assertEqual(stats["projection_hits"], 1)
+        self.assertEqual(Path(moved["origins"][-1]["file"]).name, "second.vela")
+        self.write("src/second.vela", wire.replace("-1", "-2"))
+        stats, _ = self.check()
+        self.assertEqual(stats.get("projection_hits", 0), 0)
 
     def test_failed_relink_preserves_previous_build(self):
         self.write("src/main.vela", "import {dot} from lib;svg{dot();}")
@@ -248,7 +235,7 @@ class IncrementalModuleTests(unittest.TestCase):
     def test_cached_function_cannot_bypass_initialization_rules(self):
         src = HEADER + "import {draw} from lib; const x=draw();svg x=$x;"
         files = {"lib.vela": HEADER + "export function draw(){return Math.random();}"}
-        options = {"modules": files, "seed": 2, "backend": "python"}
+        options = {"modules": files, "seed": 2, "backend": "rust"}
         first = IncrementalCompiler(src, "cache", **options)
         first.compile()
         first.store.commit()

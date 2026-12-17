@@ -10,6 +10,22 @@ from .test_space import PINHOLE, document, space
 from .test_uvmesh import FOLDED
 
 
+class DrawingIdentityTests(unittest.TestCase):
+    def test_fill_and_outline_share_only_their_own_expansion(self):
+        for body in (
+            "macro card(x){rect $x -1 0 1 1 fill=teal stroke=red;} card(-2); card(2);",
+            "for(let i=-2;i<=2;i+=4){rect $i -1 0 1 1 fill=teal stroke=red;}",
+        ):
+            with self.subTest(body=body):
+                vm = Compiler(space(body))
+                vm.compile()
+                left, right, left_edge, right_edge = vm.document.nodes[0].children
+                self.assertEqual(left.offset, right.offset)
+                self.assertNotEqual(left.drawing, right.drawing)
+                self.assertEqual(left.drawing, left_edge.drawing)
+                self.assertEqual(right.drawing, right_edge.drawing)
+
+
 @unittest.skipUnless(AVAILABLE, "optional render dependencies and system Chromium")
 class ProjectionLookupTests(unittest.TestCase):
     def test_plane_tracks_the_same_macro_window_at_two_poses(self):

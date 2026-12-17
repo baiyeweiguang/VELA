@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 import {bezier,catmullRom,project} from "std:3d";
 
 // Look slightly up into the bell. Project the curves ourselves so the

@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 from vela import Compiler, Limits, VelaError, compile_svg
 from vela.preview import inspect_frames
 
-from .test_dynamic3d import BACKENDS, animated
+from .test_dynamic3d import JOBS, animated
 from .test_preview import AVAILABLE
 from .test_space import VIEW, document, space
 
@@ -32,13 +32,12 @@ def clip(root, name="roof"):
 class VisibleClip(unittest.TestCase):
     def compile(self, source, **options):
         reference = None
-        for vm_kind, renderer in BACKENDS:
+        for jobs in JOBS:
             vm = Compiler(
                 source,
                 strict_refs=True,
                 strict_svg=True,
-                backend=vm_kind,
-                backend3d=renderer,
+                jobs=jobs,
                 **options,
             )
             out = vm.compile()

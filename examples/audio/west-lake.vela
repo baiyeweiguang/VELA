@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 import {noise} from "std:audio";
 // 湖心晚照  /  SUNSET OVER WEST LAKE
 // A 24-second closed orbit. All geometry, optics and timing run in VELA.

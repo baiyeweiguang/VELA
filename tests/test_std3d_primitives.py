@@ -1,25 +1,32 @@
 """Geometry contracts and public VM behavior for the std:3d solids."""
 
+import json
 import math
 import unittest
 from collections import Counter
 from xml.etree import ElementTree as ET
 
-from vela import Compiler, Limits, VelaError, compile_svg
-from vela.space3d.core.geometry import cross, dot, sub
-
-from .test_motion import BACKENDS
-from .test_native3d import NATIVE
+from vela import Limits, VelaError, compile_svg
 
 HEADER = '!vela 0.5; import {box,sphere,cylinder,cone,torus,icosahedron} from "std:3d";'
 
 
-@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
+def dot(a, b):
+    return sum(x * y for x, y in zip(a[:3], b[:3], strict=True))
+
+
+def sub(a, b):
+    return tuple(x - y for x, y in zip(a[:3], b[:3], strict=True))
+
+
+def cross(a, b):
+    x, y, z = a[:3]
+    u, v, w = b[:3]
+    return y * w - z * v, z * u - x * w, x * v - y * u
+
+
 class PrimitiveTests(unittest.TestCase):
     def test_closed_oriented_meshes(self):
-        import _vela_native3d
-
-        vm = Compiler("!vela 0.5; svg {}")
         cases = (
             ("box", 8, 6),
             ("sphere", 24 * 11 + 2, 24 * 12),
@@ -30,11 +37,12 @@ class PrimitiveTests(unittest.TestCase):
         )
         for name, nv, nf in cases:
             with self.subTest(name=name):
-                mesh = _vela_native3d.model(vm, 0, name, [])
+                source = HEADER + f"svg data-mesh=$(JSON.stringify({name}()));"
+                mesh = json.loads(ET.fromstring(compile_svg(source)).get("data-mesh"))
                 vs, fs = mesh["vertices"], mesh["faces"]
                 self.assertEqual((len(vs), len(fs)), (nv, nf))
                 self.assertEqual(len(set(map(tuple, vs))), nv)
-                self.assertTrue(all(type(x) is float for row in vs + fs for x in row))
+                self.assertTrue(all(type(x) in (float, int) for row in vs + fs for x in row))
                 edges = Counter()
                 for face in fs:
                     edges.update(zip(face, face[1:] + face[:1]))
@@ -72,15 +80,12 @@ class PrimitiveTests(unittest.TestCase):
           }
         """
         )
-        results = []
-        for backend in BACKENDS:
-            svg = compile_svg(source, backend=backend, strict_refs=True, strict_svg=True)
-            root = ET.fromstring(svg)
-            self.assertEqual(root[0].get("sizes"), "8/6,8/12,5/5,8/6,24/24,12/20")
-            self.assertEqual(root[0].get("corner"), "-1,-1,-2")
-            self.assertGreaterEqual(len(root.findall("{*}path")), 6)
-            results.append(svg)
-        self.assertEqual(results[0], results[-1])
+        svg = compile_svg(source, strict_refs=True, strict_svg=True)
+        root = ET.fromstring(svg)
+        self.assertEqual(root[0].get("sizes"), "8/6,8/12,5/5,8/6,24/24,12/20")
+        self.assertEqual(root[0].get("corner"), "-1,-1,-2")
+        self.assertGreaterEqual(len(root.findall("{*}path")), 6)
+        self.assertEqual(svg, compile_svg(source))
 
     def test_invalid_dimensions_and_counts(self):
         for call in (

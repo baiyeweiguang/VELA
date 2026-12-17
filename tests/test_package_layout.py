@@ -1,5 +1,7 @@
-"""Public Python exports and callbacks resolved by separately installed native wheels."""
+"""Public Python API and Rust compiler delivered by one wheel."""
 
+import subprocess
+import sys
 import unittest
 from importlib import import_module
 from importlib.util import find_spec
@@ -18,9 +20,11 @@ class PackageLayoutTests(unittest.TestCase):
 
     def test_public_exports(self):
         exports = {
-            "audio.core.pcm": "AudioBuffer AudioOptions",
+            "audio": "AudioBuffer AudioOptions",
             "common.errors": "VelaError",
             "compiler": "Compiler compile_svg parse",
+            "modules": "FileModules",
+            "observation": "Expansion",
             "media.compile": "CompiledMedia VisualTiming compile_media",
             "media.export": "ExportReport export_assets export_html export_wav",
             "svg.model": "Document",
@@ -38,48 +42,41 @@ class PackageLayoutTests(unittest.TestCase):
                     self.assertIn(name, vela.__all__)
                     self.assertIs(getattr(vela, name), getattr(module, name))
 
-    def test_native_callback_paths(self):
-        # Native API versions 2 (VM) and 7 (3D) resolve these names at runtime.
-        # In particular, exception types and sentinel values must be identical.
-        callbacks = {
-            "bytecode": ("vm.bytecode", "lower"),
-            "geometry": ("space3d.core.geometry", "scalar vector"),
-            "matrix": ("svg.matrix", "Matrix"),
-            "model": ("common.errors", "VelaError"),
-            "path_metrics": ("svg.path_metrics", "Path2D"),
-            "rotation": ("common.rotation", "sincos"),
-            "runtime": ("vm.runtime", "GLOBALS UNDEFINED UNSET Cell Closure Env Expr Jump "
-                        "Native VelaError binding_names validate_seed"),
-            "space": ("space3d.core.scene", "Scene canvas_size"),
-            "spatial_motion": ("space3d.core.motion", "ColorTrack"),
-            "std3d_extrude": ("space3d.extend.extrude", "_svg_rings"),
-            "values": ("vm.values", "UNDEFINED"),
-        }
-        for path, (target, names) in callbacks.items():
-            public, internal = import_module("vela." + path), import_module("vela." + target)
-            for name in names.split():
-                with self.subTest(module=path, name=name):
-                    self.assertIs(getattr(public, name), getattr(internal, name))
+    def test_rust_core_with_audio_and_modeling(self):
+        source = """!vela 0.7;
+        import {box} from "std:3d";
+        import {sine} from "std:audio";
+        svg "0 0 64 64" {
+          !space3d { mesh ...(box()) fill=navy; }
+          !sound 5ms $(sine(440));
+        }"""
+        media = vela.compile_media(source)
+        self.assertIn(b"<path", media.svg)
+        self.assertEqual(media.audio.frames, 240)
+        self.assertTrue(any(media.audio.pcm))
+        self.assertEqual(media.manifest["vm"]["used"], "rust")
+        self.assertEqual(media.manifest["backend3d"]["used"], "rust")
+        self.assertEqual(media.svg, vela.compile_svg(source))
 
-    @unittest.skipUnless(find_spec("_vela_nativevm") and find_spec("_vela_native3d"),
-                         "optional native extensions")
-    def test_vm_with_pre_vector_compiler(self):
-        # Earlier Python builds using the same VM API have no vector counter.
-        src = '!vela 0.5; import {dot} from "std:3d"; svg { circle $(dot([1,2,3],[4,5,6])) 1 2; }'
-        vm = vela.Compiler(src, backend="cpp", optimization=1)
-        del vm.numeric_stats["vector_calls"]
-        self.assertEqual(vm.compile(), vela.compile_svg(src, backend="python", numeric=False))
-        self.assertEqual(vm.backend3d.counters["model_calls"], 1)
-        self.assertNotIn("vector_calls", vm.numeric_stats)
+    def test_module_entry_point_shares_rust_compiler(self):
+        source = '!vela 0.7; import {dot} from "std:3d"; svg { circle $(dot([1,2,3],[4,5,6])) 1 2; }'
+        with TemporaryDirectory() as directory:
+            output = subprocess.check_output(
+                [sys.executable, "-m", "vela", "build", "-"],
+                input=source.encode(), cwd=directory,
+            )
+        self.assertEqual(output, vela.compile_svg(source))
+        self.assertIn(b'cx="32"', output)
+        self.assertEqual(output, vela.compile_svg(source.replace("0.7", "0.5")))
 
     def test_compiler_digest_includes_nested_sources_and_paths(self):
         with TemporaryDirectory() as tmp, patch.object(metadata, "PACKAGE", Path(tmp)):
-            source = Path(tmp, "audio", "extend", "api.py")
+            source = Path(tmp, "media", "compile.py")
             source.parent.mkdir(parents=True)
             source.write_text("REVISION = 1")
             first = metadata.provenance()["compiler_sha256"]
             source.write_text("REVISION = 2")
             second = metadata.provenance()["compiler_sha256"]
             self.assertNotEqual(first, second)
-            source.rename(source.with_name("graph.py"))
+            source.rename(source.with_name("export.py"))
             self.assertNotEqual(second, metadata.provenance()["compiler_sha256"])

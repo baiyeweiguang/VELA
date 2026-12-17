@@ -3,7 +3,7 @@
 In 2D SVG content use `!sound [track] duration $fn [begin=time];`. Omit track for 0 or give an integer from 0 to 255. Use seconds or `ms`. Absolute begin defaults to the enclosing timeline's begin or zero. For shared timing, `!sound 1 $ts $fn;` uses the first and last absolute seconds of the same array as `!timeline $ts`. Use 2–2049 nonnegative, nondecreasing numbers spanning at least one sample. Omit `begin`. Intermediate marks do not restart the sound. Keep audio outside timelines with repeats, `repeatDur` or `end`. Use a loop to schedule repeated events.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {sine,fade,gain,pan} from "std:audio";
 const tone=pan(fade(gain(sine(440hz),-14db),.25,.005,.1),.5);
 svg "0 0 80 40" {
@@ -19,7 +19,7 @@ The callback receives local seconds and zero-based sample index, with `s=n/sampl
 
 ## Synthesizing audio
 
-Write `s=>.2amp*Math.sin(2*Math.PI*440hz*s)` without imports. `440hz` is 440, `.5amp` is 0.5 and `-6db` gives about half amplitude. For DSP, import the names you use from `"std:audio"` after the header, including `noise` and `mdct`. Use seconds. Python alone works.
+Write `s=>.2amp*Math.sin(2*Math.PI*440hz*s)` without imports. `440hz` is 440, `.5amp` is 0.5 and `-6db` gives about half amplitude. For DSP, import the names you use from `"std:audio"` after the header, including `noise` and `mdct`. Use seconds.
 
 - **Sources.** `sine(freq)`, `saw(freq)`, `triangle(freq)`, `square(freq,duty=.5)` accept 0 to `sampleRate/2` Hz. Keep duty strictly between 0 and 1. `white(seed=0)` and `pink(seed=0)` return waves. `noise(n,seed=0)` returns one deterministic sample independent of `Math.random()`. Use nonnegative safe integers for n and seed.
 - **Control.** `fade(w,d,a=.005,r=.02)` fades in and out over duration d. `envelope([[s,value],...])` linearly interpolates at increasing local seconds and holds the endpoints.

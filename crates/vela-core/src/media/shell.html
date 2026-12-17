@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@hash@'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+<title>VELA</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111621;color:#f7f9ff;font:15px/1.5 system-ui,sans-serif;
+  display:flex;flex-direction:column;height:100vh;height:100dvh}
+main{position:relative;min-height:0;flex:1;overflow:hidden}
+iframe{position:absolute;left:50%;top:50%;border:0;background:white;pointer-events:none}
+footer{padding:12px clamp(14px,3vw,32px);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+[hidden]{display:none}
+button{font:inherit;cursor:pointer;border:0;border-radius:6px;color:inherit;
+  background:#293446;padding:6px 14px}
+#play,[aria-pressed=true]{color:#112436;background:#86ddcc}
+button:hover{filter:brightness(1.15)}
+input{margin:0;accent-color:#86ddcc;cursor:pointer}
+#seek{width:100%}
+#volume{width:96px}
+output{font-variant-numeric:tabular-nums;margin-right:auto;font-size:14px}
+@media(max-width:600px){footer{gap:8px}button{padding:6px 10px}output{font-size:12px}}
+</style>
+<main><iframe title="VELA animation" sandbox="allow-same-origin" tabindex="-1" inert></iframe></main>
+<footer hidden>
+  <input id="seek" type="range" aria-label="Time" min="0" step="any" value="0">
+  <button id="play">Play</button>
+  <output id="time"></output>
+  <button id="replay">Replay</button>
+  <button id="loop" aria-pressed="false">Loop</button>
+  <button id="mute" aria-pressed="false">Mute</button>
+  <input id="volume" type="range" aria-label="Volume" min="0" max="1" step=".01" value="1">
+</footer>
+<script type="application/json" id="config">@config@</script>
+<script type="application/octet-stream" id="image">@image@</script>
+<script type="application/octet-stream" id="pcm">@pcm@</script>
+<script>

@@ -5,24 +5,15 @@ import unittest
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
-from vela import Compiler, Limits, VelaError, compile_svg
+from vela import Limits, VelaError, compile_svg
 from vela.incremental import IncrementalCompiler
-
-from .test_motion import BACKENDS
-from .test_native3d import NATIVE
 
 HEADER = '!vela 0.5;\nimport {project} from "std:3d";\n'
 
 
-@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class Std3dQueries(unittest.TestCase):
     def render(self, body):
-        results = []
-        for backend in BACKENDS:
-            vm = Compiler(HEADER + body, backend=backend, strict_svg=True)
-            results.append((vm.compile(), vm.steps, vm.allocated))
-        self.assertEqual(results[0], results[-1])
-        return ET.fromstring(results[0][0])
+        return ET.fromstring(compile_svg(HEADER + body, strict_svg=True))
 
     def test_default_scale_has_one_binary64_value_on_every_host(self):
         root = self.render("""
@@ -99,16 +90,15 @@ class Std3dQueries(unittest.TestCase):
         self.assertEqual(exc.exception.details["budget"]["metric"], "array")
 
     def test_incremental_project_tracks_root_canvas(self):
-        for backend in BACKENDS:
-            with TemporaryDirectory() as directory:
-                for width in (200, 300, 300):
-                    source = f"""!vela 0.5; import {{project as screen}} from "std:3d";
-                    function center() {{return screen({{}},[0,0,0]);}}
-                    svg "0 0 {width} 100" {{const c=center();circle $(c[0]) $(c[1]) 5;}}"""
-                    vm = IncrementalCompiler(source, directory, backend=backend)
-                    result = vm.compile()
-                    self.assertEqual(result, compile_svg(source, backend=backend))
-                    self.assertEqual(
-                        ET.fromstring(result)[0].get("cx"), str(width // 2)
-                    )
-                    vm.store.commit()
+        with TemporaryDirectory() as directory:
+            for width in (200, 300, 300):
+                source = f"""!vela 0.5; import {{project as screen}} from "std:3d";
+                function center() {{return screen({{}},[0,0,0]);}}
+                svg "0 0 {width} 100" {{const c=center();circle $(c[0]) $(c[1]) 5;}}"""
+                vm = IncrementalCompiler(source, directory)
+                result = vm.compile()
+                self.assertEqual(result, compile_svg(source))
+                self.assertEqual(
+                    ET.fromstring(result)[0].get("cx"), str(width // 2)
+                )
+                vm.store.commit()

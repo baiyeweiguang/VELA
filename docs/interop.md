@@ -13,7 +13,7 @@ Use Node.js 24 or a version with `registerHooks` in `node:module` (22.15+ on Nod
 For a dot plot, install `d3-array` in the project with `npm install --save-exact d3-array@3.2.4` and save `dots.vela`. The vertical line marks the mean at x=50.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {mean} from "npm:d3-array";
 const xs=[12,42,61,85], x=mean(xs);
 svg "0 0 100 32" {
@@ -25,8 +25,8 @@ svg "0 0 100 32" {
 Replace the path below with the absolute path of the Node executable. Only `check`, `build` and `export` accept `--node`.
 
 ```bash
-python -m vela check dots.vela --node /absolute/path/to/node --json-errors
-python -m vela build dots.vela --node /absolute/path/to/node -o dots.svg
+vela check dots.vela --node /absolute/path/to/node --json-errors
+vela build dots.vela --node /absolute/path/to/node -o dots.svg
 ```
 
 - Local modules use relative paths ending in `.js`, `.mjs` or `.cjs`, e.g. `from "./photo.mjs"`.
@@ -48,7 +48,7 @@ export function thumbnail(data) {
 Save `thumb.vela` in that directory. VELA passes the bytes from [`std:image`](std-image.md) to `thumbnail` as a `Buffer`, waits for the promise and embeds the returned PNG in the SVG.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {read} from "std:image";
 import {thumbnail} from "./photo.mjs";
 const data=thumbnail(read("./img.png"));
@@ -56,7 +56,7 @@ svg "0 0 160 90" { image 0 0 160 90 href=$data; }
 ```
 
 ```bash
-python -m vela build thumb.vela --node /absolute/path/to/node -o thumb.svg
+vela build thumb.vela --node /absolute/path/to/node -o thumb.svg
 ```
 
 ## Meshes and PCM
@@ -85,7 +85,7 @@ export function chord(rate) {
 Save `scene.vela` alongside it. Each triangle uses three indices. For [`sample`](std-audio.md#sources-and-units), `2` means interleaved stereo (left, right).
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {cube,chord} from "./scene.mjs";
 import {sample} from "std:audio";
 const geometry=cube(), tone=sample(chord(sampleRate),sampleRate,2);
@@ -97,7 +97,7 @@ svg "0 0 160 120" {
 }
 ```
 
-Run `python -m vela build scene.vela --node /absolute/path/to/node` for SVG and WAV. The [mesh](spec.md#94-mesh-visibility-and-lighting) needs no C++ extension. Importing [`std:3d`](std-3d.md) requires one.
+Run `vela build scene.vela --node /absolute/path/to/node` for SVG and WAV.
 
 ## Python
 

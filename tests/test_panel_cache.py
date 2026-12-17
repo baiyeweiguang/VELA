@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 from vela import Compiler, Limits, VelaError
 from vela.incremental import IncrementalCompiler
 
-from .test_dynamic3d import BACKENDS
 from .test_space import document, space
 from .test_uvmesh import FOLDED
 
@@ -27,7 +26,7 @@ class PanelCacheTests(unittest.TestCase):
         a, b = full.manifest(expected), vm.manifest(actual)
         for key in ("budget_used", "origins", "inspection", "pending", "duplicates", "svg_optimization"):
             self.assertEqual(a[key], b[key], key)
-        self.assertEqual(a["backend3d"]["counters"], b["backend3d"]["counters"])
+        self.assertEqual(a["backend3d"], b["backend3d"])
         vm.store.commit()
         return vm.store.stats
 
@@ -47,23 +46,19 @@ class PanelCacheTests(unittest.TestCase):
             text { !text $calls; }
         """)
         edited = original.replace('"gold"', '"#ffd27a"').replace("calls++;", "calls+=2; g {circle 1 1 1;}")
-        for backend, renderer in BACKENDS:
-            opts = dict(backend=backend, backend3d=renderer, optimization=1, strict_svg=True)
-            with self.subTest(**opts):
-                self.build(original, **opts)
-                stats = self.build("// moved\n" + edited, **opts)
-                self.assertEqual(stats["projection_hits"], 1)
-                self.assertEqual(stats["projection_stores"], 0)
+        opts = dict(optimization=1, strict_svg=True)
+        self.build(original, **opts)
+        stats = self.build("// moved\n" + edited, **opts)
+        self.assertEqual(stats["projection_hits"], 1)
+        self.assertEqual(stats["projection_stores"], 0)
 
     def test_uv_content_edits_and_geometry_invalidation(self):
         edited = space(FOLDED.replace("fill=red", "fill=black"))
-        for backend, renderer in BACKENDS:
-            opts = dict(backend=backend, backend3d=renderer, optimization=2, optimize_2d=True)
-            with self.subTest(**opts):
-                self.build(space(FOLDED), **opts)
-                self.assertEqual(self.build(edited, **opts)["projection_hits"], 1)
-                moved = edited.replace("10 20 200 80", "10 20 210 80")
-                self.assertEqual(self.build(moved, **opts)["projection_hits"], 0)
+        opts = dict(optimization=2, optimize_2d=True)
+        self.build(space(FOLDED), **opts)
+        self.assertEqual(self.build(edited, **opts)["projection_hits"], 1)
+        moved = edited.replace("10 20 200 80", "10 20 210 80")
+        self.assertEqual(self.build(moved, **opts)["projection_hits"], 0)
 
     def test_empty_panels_and_identifier_sequence(self):
         src = document("""

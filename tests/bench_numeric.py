@@ -1,9 +1,9 @@
-"""Time complete compile_media calls in fresh processes, alternating checkout order.
+"""Time complete compile_media calls in fresh processes, alternating build order.
 
-python tests/bench_numeric.py --before ../base --after . --runs 3 --json timings.json
-
-Use the same Python for both checkouts. For different C++ builds, put each build's
-_vela_native*.so in its checkout root (searched before PYTHONPATH and site-packages).
+Install each revision with the same Python in separate directories:
+python -m pip install --no-deps --target /tmp/vela-base ../base
+python -m pip install --no-deps --target /tmp/vela-new .
+python tests/bench_numeric.py --before /tmp/vela-base --after /tmp/vela-new --runs 3 --json timings.json
 """
 
 import argparse
@@ -27,11 +27,14 @@ CASES = (
 
 def worker(options):
     sys.path.insert(0, str(Path.cwd()))
-    from vela import compile_media
+    from vela import _core, compile_media
+
+    if not Path(_core.__file__).resolve().is_relative_to(Path.cwd()):
+        raise RuntimeError("Loaded a compiler outside the selected package directory")
 
     source = sys.stdin.buffer.read().decode()
     # Warm up the VM and platform detection without compiling the measured source.
-    compile_media("!vela 0.4; svg {}", **options)
+    compile_media("!vela 0.7; svg {}", **options)
     gc.collect()
     wall, cpu = perf_counter(), process_time()
     media = compile_media(source, **options)
@@ -45,7 +48,7 @@ def worker(options):
     print(json.dumps({
         "cpu_ms": cpu * 1000, "wall_ms": wall * 1000, "checks": checks,
         "numeric": m.get("numeric"),
-        "native": {k: v.__file__ for k, v in sys.modules.items() if k.startswith("_vela_native")},
+        "core": _core.__file__,
     }))
 
 
@@ -81,7 +84,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", required=True, type=Path)
     parser.add_argument("--after", type=Path)
-    parser.add_argument("--backend", choices=("cpp", "python"), default="cpp")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--json", type=Path)
     parser.add_argument("sources", nargs="*", type=Path)
@@ -93,15 +95,14 @@ def main():
         roots["after"] = args.after.resolve()
     for root in roots.values():
         if not (root / "vela" / "__init__.py").is_file():
-            parser.error(f"No VELA checkout in {root}")
+            parser.error(f"No installed VELA package in {root}")
     cases = {}
     labels = "  ".join(f"{k:>17}" for k in roots)
     print("Median CPU / wall (ms)".ljust(34), labels, " CPU speedup" if args.after else "")
     for path in args.sources or [EXAMPLES / f"{name}.vela" for name in CASES]:
         name = str(path.relative_to(EXAMPLES)) if path.is_relative_to(EXAMPLES) else str(path)
         print(f"{name:<34}", end=" ", flush=True)
-        options = dict(seed=42, backend=args.backend, backend3d=args.backend,
-                       projection_digits=6, optimization=1)
+        options = dict(seed=42, projection_digits=6, optimization=1)
         options.update(EXAMPLE_OPTIONS.get(path.stem, {}))
         result = benchmark(roots, path.read_bytes(), options, args.runs)
         cases[name] = result

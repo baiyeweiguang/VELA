@@ -13,7 +13,7 @@
 在项目中运行 `npm install --save-exact d3-array@3.2.4`，将下例保存为 `dots.vela`。竖线标出横坐标的平均值 50。
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {mean} from "npm:d3-array";
 const xs=[12,42,61,85], x=mean(xs);
 svg "0 0 100 32" {
@@ -25,8 +25,8 @@ svg "0 0 100 32" {
 把示例路径替换为 Node 可执行文件的绝对路径。只有 `check`、`build`、`export` 接受 `--node`。
 
 ```bash
-python -m vela check dots.vela --node /absolute/path/to/node --json-errors
-python -m vela build dots.vela --node /absolute/path/to/node -o dots.svg
+vela check dots.vela --node /absolute/path/to/node --json-errors
+vela build dots.vela --node /absolute/path/to/node -o dots.svg
 ```
 
 - 本地模块用以 `.js`、`.mjs` 或 `.cjs` 结尾的相对路径，如 `from "./photo.mjs"`。
@@ -48,7 +48,7 @@ export function thumbnail(data) {
 在同一目录保存 `thumb.vela`。[`std:image`](std-image_CN.md) 读取的字节会以 `Buffer` 传给 `thumbnail`。VELA 等待 Promise 完成，将返回的 PNG 嵌入 SVG。
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {read} from "std:image";
 import {thumbnail} from "./photo.mjs";
 const data=thumbnail(read("./img.png"));
@@ -56,7 +56,7 @@ svg "0 0 160 90" { image 0 0 160 90 href=$data; }
 ```
 
 ```bash
-python -m vela build thumb.vela --node /absolute/path/to/node -o thumb.svg
+vela build thumb.vela --node /absolute/path/to/node -o thumb.svg
 ```
 
 ## 网格与 PCM
@@ -85,7 +85,7 @@ export function chord(rate) {
 在同一目录保存 `scene.vela`。每三个索引构成一个三角形。[`sample`](std-audio_CN.md#信号源与单位) 的第三个参数 `2` 表示左右声道交错排列，左声道在前。
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {cube,chord} from "./scene.mjs";
 import {sample} from "std:audio";
 const geometry=cube(), tone=sample(chord(sampleRate),sampleRate,2);
@@ -97,7 +97,7 @@ svg "0 0 160 120" {
 }
 ```
 
-运行 `python -m vela build scene.vela --node /绝对路径/node` 生成 SVG 和 WAV。绘制这个[网格](spec_CN.md#94-网格消隐和光照)无需 C++ 扩展。导入 [`std:3d`](std-3d_CN.md) 时需要该扩展。
+运行 `vela build scene.vela --node /绝对路径/node` 生成 SVG 和 WAV。
 
 ## Python
 

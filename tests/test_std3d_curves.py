@@ -8,24 +8,16 @@ from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg
 from vela.incremental import IncrementalCompiler
-from vela.space3d.core.geometry import cross, dot
 
-from .test_motion import BACKENDS
-from .test_native3d import NATIVE
+from .test_std3d_primitives import cross, dot
 
 HEADER = '!vela 0.5;import {bezier,catmullRom,sweep} from "std:3d";'
 LOOP = "[[0,0,0],[2,0,1],[3,2,0],[0,3,2],[-1,1,-2]]"
 
 
-@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class CurveTests(unittest.TestCase):
     def render(self, body):
-        results = []
-        for backend in BACKENDS:
-            vm = Compiler(HEADER + body, backend=backend, strict_svg=True)
-            results.append((vm.compile(), vm.steps, vm.allocated))
-        self.assertEqual(results[0], results[-1])
-        return ET.fromstring(results[0][0])
+        return ET.fromstring(compile_svg(HEADER + body, strict_svg=True))
 
     def values(self, setup, expression):
         root = self.render(setup + f"svg data-result=$(JSON.stringify({expression}));")
@@ -112,13 +104,11 @@ class CurveTests(unittest.TestCase):
                 }}
             }
         """
-        outputs = []
-        for backend in BACKENDS:
-            for renderer in ("python", "cpp"):
-                vm = Compiler(source, backend=backend, backend3d=renderer)
-                outputs.append((vm.compile(), vm.steps, vm.allocated))
-        self.assertIn(b"<animate", outputs[0][0])
-        self.assertTrue(all(result == outputs[0] for result in outputs))
+        first, replay = Compiler(source), Compiler(source)
+        output = first.compile()
+        self.assertIn(b"<animate", output)
+        self.assertEqual(output, replay.compile())
+        self.assertEqual((first.steps, first.allocated), (replay.steps, replay.allocated))
 
     def test_invalid_calls_and_budget(self):
         setup = "const c=bezier([[0,0,0],[1,1,1],[2,0,0]]);"
@@ -133,23 +123,21 @@ class CurveTests(unittest.TestCase):
             with self.subTest(expr=expr), self.assertRaises(VelaError) as cm:
                 self.render(setup + "const x=" + expr + ";svg;")
             self.assertEqual(cm.exception.code, "E_TYPE")
-        for backend in BACKENDS:
-            with self.assertRaises(VelaError) as cm:
-                compile_svg(HEADER + setup + "const p=c.getSpacedPoints(10);svg;",
-                            backend=backend, limits=Limits(array=10))
-            self.assertEqual(cm.exception.code, "E_BUDGET")
-            self.assertEqual(cm.exception.details["budget"]["used"], 11)
+        with self.assertRaises(VelaError) as cm:
+            compile_svg(HEADER + setup + "const p=c.getSpacedPoints(10);svg;",
+                        limits=Limits(array=10))
+        self.assertEqual(cm.exception.code, "E_BUDGET")
+        self.assertEqual(cm.exception.details["budget"]["used"], 11)
 
     def test_incremental_capture(self):
-        for backend in BACKENDS:
-            with TemporaryDirectory() as directory:
-                for height in (1, 4, 4):
-                    source = HEADER + f"const c=bezier([[0,0,0],[2,{height},0],[4,0,0]]);" + """
-                        function center(){return c.getPointAt(.5);}
-                        svg { const p=center();circle $(p[0]) $(p[1]) 1; }
-                    """
-                    vm = IncrementalCompiler(source, directory, backend=backend)
-                    result = vm.compile()
-                    self.assertEqual(result, compile_svg(source, backend=backend))
-                    self.assertAlmostEqual(float(ET.fromstring(result)[0].get("cy")), height / 2)
-                    vm.store.commit()
+        with TemporaryDirectory() as directory:
+            for height in (1, 4, 4):
+                source = HEADER + f"const c=bezier([[0,0,0],[2,{height},0],[4,0,0]]);" + """
+                    function center(){return c.getPointAt(.5);}
+                    svg { const p=center();circle $(p[0]) $(p[1]) 1; }
+                """
+                vm = IncrementalCompiler(source, directory)
+                result = vm.compile()
+                self.assertEqual(result, compile_svg(source))
+                self.assertAlmostEqual(float(ET.fromstring(result)[0].get("cy")), height / 2)
+                vm.store.commit()

@@ -4,6 +4,7 @@ import json
 import os
 import unittest
 from contextlib import redirect_stderr
+from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,10 +13,23 @@ from unittest.mock import patch
 from vela import AudioOptions, Compiler, Limits, VelaError
 from vela.__main__ import main
 from vela.incremental import IncrementalCompiler
-from vela.incremental.store import ABI
-from .test_audio import BACKENDS, document
 from .test_space import space
 from .test_uvmesh import FOLDED
+
+
+def document(body, *, imports=""):
+    use = f'import {{{imports}}} from "std:audio"; ' if imports else ""
+    return "!vela 0.4; " + use + "svg {" + body + "}"
+
+
+def incompatible_cache(directory):
+    # Simulate an older compiler by changing only the ABI tag. The index
+    # checksum must remain valid to exercise version rejection.
+    index = Path(directory, "dep-graph.bin")
+    _, payload = index.read_bytes().split(b"\n", 1)
+    abi, graph = json.loads(payload)
+    payload = json.dumps([abi + ["next"], graph], separators=(",", ":")).encode()
+    index.write_bytes(sha256(payload).hexdigest().encode() + b"\n" + payload)
 
 
 class IncrementalTests(unittest.TestCase):
@@ -25,7 +39,6 @@ class IncrementalTests(unittest.TestCase):
         self.root = Path(directory.name)
 
     def check(self, source, **options):
-        options.setdefault("backend", "python")
         full = Compiler(source, **options)
         expected = full.compile()
         vm = IncrementalCompiler(source, self.root, **options)
@@ -37,7 +50,7 @@ class IncrementalTests(unittest.TestCase):
         for key in ("budget_used", "origins", "inspection", "pending", "duplicates", "svg_optimization",
                     "random_position", "random_calls", "seed", "active_seed"):
             self.assertEqual(a[key], b[key], key)
-        self.assertEqual(a["backend3d"]["counters"], b["backend3d"]["counters"])
+        self.assertEqual(a["backend3d"], b["backend3d"])
         self.assertEqual(a["audio"]["events"], b["audio"]["events"])
         self.assertEqual([(w.offset, w.stack) for w in full.warnings],
                          [(w.offset, w.stack) for w in vm.warnings])
@@ -67,21 +80,19 @@ class IncrementalTests(unittest.TestCase):
 
     def test_transitive_capture_and_missing_name(self):
         src = document('const a=3, f=t=>a*t, g=t=>f(t); g {circle 0 0 $(g(2));}')
-        for backend in BACKENDS:
-            self.check(src, backend=backend)
-            self.assertFalse(self.check(src.replace('a=3', 'a=4'), backend=backend)['visual_hits'])
-            missing = document('g { text { !text $(typeof present); } }')
-            self.check(missing, backend=backend)
-            self.check(missing.replace("svg", "const present=true;svg"), backend=backend)
+        self.check(src)
+        self.assertFalse(self.check(src.replace('a=3', 'a=4'))['visual_hits'])
+        missing = document('g { text { !text $(typeof present); } }')
+        self.check(missing)
+        self.check(missing.replace("svg", "const present=true;svg"))
 
     def test_per_instance_macro_and_moving_source_locations(self):
         src = """!vela 0.4;
         macro dot(x){g {use #unknown x=$x;}}
         svg {for(const x of [2,4,6]){dot(x);}}"""
-        for backend in BACKENDS:
-            self.check(src, backend=backend)
-            moved = "// comment\n" + src.replace("2,4,6", "2,45,6").replace("use", "  use")
-            self.assertEqual(self.check(moved, backend=backend)["macro_hits"], 2)
+        self.check(src)
+        moved = "// comment\n" + src.replace("2,4,6", "2,45,6").replace("use", "  use")
+        self.assertEqual(self.check(moved)["macro_hits"], 2)
 
     def test_writes_identity_and_aliasing(self):
         cases = [
@@ -128,46 +139,45 @@ class IncrementalTests(unittest.TestCase):
             !timeline keyTimes=$([0,.2,.2,1]) dur=2s {
               g {animate x values=$(t=>t*t);}
             }""")
-        for backend in BACKENDS:
-            self.check(src, backend=backend)
-            stats = self.check(src.replace(".2,.2", ".3,.7"), backend=backend)
-            self.assertEqual(stats["visual_hits"], 1)
+        self.check(src)
+        stats = self.check(src.replace(".2,.2", ".3,.7"))
+        self.assertEqual(stats["visual_hits"], 1)
 
     def test_random_stream_consumption_and_reset(self):
         src = document("g {circle $(Math.random()) 1 2;} circle $(Math.random()) 1 2;")
-        for backend in BACKENDS:
-            self.check(src, backend=backend, seed=2)
-            self.assertEqual(self.check(src, backend=backend, seed=2)["visual_hits"], 1)
-            self.assertFalse(self.check(src, backend=backend, seed=3)["visual_hits"])
-            reset = src.replace("g {circle", "g {!seed 777;circle")
-            self.check(reset, backend=backend, seed=3)
-            self.assertEqual(self.check(reset, backend=backend, seed=3)["visual_hits"], 1)
-        with patch("vela.vm.runtime.secrets.randbits", return_value=77):
-            self.check(src)
-            self.assertFalse(self.check(src)["visual_hits"])
+        self.check(src, seed=2)
+        self.assertEqual(self.check(src, seed=2)["visual_hits"], 1)
+        self.assertFalse(self.check(src, seed=3)["visual_hits"])
+        reset = src.replace("g {circle", "g {!seed 777;circle")
+        self.check(reset, seed=3)
+        self.assertEqual(self.check(reset, seed=3)["visual_hits"], 1)
+        for _ in range(2):
+            unseeded = IncrementalCompiler(src, self.root)
+            actual = unseeded.compile()
+            self.assertEqual(actual, Compiler(src, seed=unseeded.seed).compile())
+            self.assertEqual(unseeded.store.stats["visual_hits"], 0)
+            unseeded.store.commit()
 
     def test_audio_tracks_schedule_and_capture(self):
         src = document("""const level=.08, helper=x=>level*x;
             const wave=(s,n)=>[helper(s),helper(n%4)];
             !sound 1 4ms $wave; !sound 2 4ms $wave begin=.1;""")
-        for backend in BACKENDS:
-            opts = dict(backend=backend, optimization=1)
-            self.check(src, **opts)
-            moved = src.replace("begin=.1", "begin=.2" if backend == "python" else "begin=.3")
-            stats = self.check(moved, **opts)
-            self.assertEqual(stats["pcm_hits"], 2)
-            self.assertGreater(stats["mix_hits"], 0)
-            self.assertGreater(stats["mix_stores"], 0)
-            self.check(moved, audio=AudioOptions(tracks=(2,)), **opts)
-            self.check(moved, audio=AudioOptions(44100), **opts)
-            self.check(moved.replace(".08", ".12"), **opts)
+        opts = dict(optimization=1)
+        self.check(src, **opts)
+        moved = src.replace("begin=.1", "begin=.2")
+        stats = self.check(moved, **opts)
+        self.assertEqual(stats["pcm_hits"], 2)
+        self.assertGreater(stats["mix_hits"], 0)
+        self.assertGreater(stats["mix_stores"], 0)
+        self.check(moved, audio=AudioOptions(tracks=(2,)), **opts)
+        self.check(moved, audio=AudioOptions(44100), **opts)
+        self.check(moved.replace(".08", ".12"), **opts)
 
     def test_stateful_audio_is_never_skipped(self):
         src = document("""let v=0; const tone=s=>{v+=.001;return v;};
             g { !sound 1ms $tone; circle $v 0 1; } circle $v 0 1;""")
-        for backend in BACKENDS:
-            self.check(src, backend=backend)
-            self.assertEqual(self.check(src, backend=backend)["pcm_hits"], 0)
+        self.check(src)
+        self.assertEqual(self.check(src)["pcm_hits"], 0)
 
     def test_mdct_snapshot_and_clip(self):
         src = document("""const data=[[48000,16,2],[0,-30,[[0,[1,1,2]]]]];
@@ -200,33 +210,30 @@ class IncrementalTests(unittest.TestCase):
                 g {animate opacity calcMode=discrete values=$(ts.map(s=>s<0.11000000000000001?0:1));}
             }""")
         changed = src.replace("0.11,", "0.11000000000000001,")
-        for backend in BACKENDS:
-            self.check(src, backend=backend)
-            self.assertEqual(self.check(src, backend=backend)["visual_hits"], 1)
-            self.assertFalse(self.check(changed, backend=backend)["visual_hits"])
-            self.assertEqual(self.check(changed, backend=backend)["visual_hits"], 1)
+        self.check(src)
+        self.assertEqual(self.check(src)["visual_hits"], 1)
+        self.assertFalse(self.check(changed)["visual_hits"])
+        self.assertEqual(self.check(changed)["visual_hits"], 1)
 
     def test_projection_replay_and_camera_changes(self):
         src = space("!orbit samples=5; line -1 1 0 1 1 0;")
-        for backend in BACKENDS:
-            opts = dict(backend=backend, optimization=1, backend3d=backend)
-            self.check(src, **opts)
-            self.assertEqual(self.check("   " + src, **opts)["projection_hits"], 1)
-            self.assertFalse(self.check(src.replace("samples=5", "samples=6"), **opts)["projection_hits"])
-            self.check(space(FOLDED), **opts)
-            self.assertEqual(self.check("// x\n" + space(FOLDED), **opts)["projection_hits"], 1)
-            self.check(space(FOLDED.replace("fill=red", "fill=black")), **opts)
+        opts = dict(optimization=1)
+        self.check(src, **opts)
+        self.assertEqual(self.check("   " + src, **opts)["projection_hits"], 1)
+        self.assertFalse(self.check(src.replace("samples=5", "samples=6"), **opts)["projection_hits"])
+        self.check(space(FOLDED), **opts)
+        self.assertEqual(self.check("// x\n" + space(FOLDED), **opts)["projection_hits"], 1)
+        self.check(space(FOLDED.replace("fill=red", "fill=black")), **opts)
 
     def test_projected_overlay_tracks_the_current_camera(self):
         src = """!vela 0.4; svg "0 0 100 100" {
             !space3d { !camera 0 0 10; !intrinsic 80 80; }
             g { circle $(camera.project([1,0,0])[0]) 50 2; }
         }"""
-        for backend in BACKENDS:
-            self.check(src, backend=backend)
-            self.assertEqual(self.check(src, backend=backend)["visual_hits"], 1)
-            moved = src.replace("!camera 0 0 10", "!camera 0 0 20")
-            self.assertEqual(self.check(moved, backend=backend)["visual_hits"], 0)
+        self.check(src)
+        self.assertEqual(self.check(src)["visual_hits"], 1)
+        moved = src.replace("!camera 0 0 10", "!camera 0 0 20")
+        self.assertEqual(self.check(moved)["visual_hits"], 0)
 
     def test_nested_transforms_and_mutable_captures(self):
         src = document("""
@@ -239,10 +246,9 @@ class IncrementalTests(unittest.TestCase):
             g transform="translate(10 5)" {g {marker();}}
             circle $x 1 2;
         """)
-        for backend in BACKENDS:
-            self.check(src, backend=backend)
-            self.check(src, backend=backend)
-            self.check(src.replace("10 5", "20 4"), backend=backend)
+        self.check(src)
+        self.check(src)
+        self.check(src.replace("10 5", "20 4"))
 
     def test_replay_still_validates_references_and_remaining_budget(self):
         src = document('defs {circle 1 2 3 id=dot;} g {use #dot;}')
@@ -269,8 +275,8 @@ class IncrementalTests(unittest.TestCase):
         index = self.root / "dep-graph.bin"
         index.write_bytes(b"truncated")
         self.assertFalse(self.check(src)["visual_hits"])
-        with patch("vela.incremental.store.ABI", [*ABI, "next"]):
-            self.assertFalse(self.check(src)["visual_hits"])
+        incompatible_cache(self.root)
+        self.assertFalse(self.check(src)["visual_hits"])
         with self.assertRaises(VelaError) as exc:
             IncrementalCompiler(src, self.root, limits=Limits(nodes=1)).compile()
         self.assertEqual(exc.exception.code, "E_BUDGET")

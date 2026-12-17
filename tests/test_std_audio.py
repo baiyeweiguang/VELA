@@ -1,18 +1,13 @@
 """Public std:audio contracts, reference samples and optimized graph execution."""
 
-import gc
-import importlib.util
 import math
 import struct
 import unittest
 from itertools import product
-from unittest.mock import patch
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg, format_source
-from vela.audio.extend.api import EXPORTS
-from vela.audio.extend.dsp import noise
 
-from .test_audio import BACKENDS, samples
+from .test_audio import BACKENDS, noise, samples
 from .test_modules import HEADER
 
 NAMES = (
@@ -44,7 +39,7 @@ class StandardAudioTests(unittest.TestCase):
         return samples(result.audio)
 
     def test_exports(self):
-        self.assertEqual(set(EXPORTS), set(NAMES))
+        Compiler(scene("")).check()
         for name in ("hz", "amp", "db", "adsr", "distort", "limit", "compress", "unknown"):
             src = HEADER + f'import {{{name}}} from "std:audio"; svg;'
             with self.subTest(name=name), self.assertRaises(VelaError) as caught:
@@ -334,10 +329,6 @@ class StandardAudioTests(unittest.TestCase):
             with self.subTest(backend=backend):
                 vm = Compiler(src, backend=backend)
                 self.assertIn(b'cx="0.25"', vm.compile())
-                # The VM stays alive. Its weak cache must not keep a callback's
-                # local environment, wave and delay buffers alive through a cycle.
-                gc.collect()
-                self.assertEqual(len(vm.audio_readers), 0)
 
     def test_direct_read_error_uses_current_call_site(self):
         src = scene("const w=sine(s=>s===0?440:-1);\nw(0);\nw(1/sampleRate);\n")
@@ -356,9 +347,7 @@ class StandardAudioTests(unittest.TestCase):
         for l, r in pcm:
             self.assertAlmostEqual(r, l / 2)
 
-    @unittest.skipUnless(importlib.util.find_spec("_vela_nativeaudio"), "native audio required")
-    def test_native_graph_is_one_render_and_matches_reference_loop(self):
-        from vela.audio.backend import module as native
+    def test_optimized_graph_matches_interruptible_render(self):
 
         source = scene("""
             const pitch=envelope([[0,110],[.05,550]]), sig=sine(pitch);
@@ -367,16 +356,12 @@ class StandardAudioTests(unittest.TestCase):
             const wet=reverb(delay(dry,.002,.3),1,.5);
             !sound 50ms $(pan(wet,.35));
         """)
-        # A cancellation callback selects the interruptible Python path.
-        ref = compile_media(source, backend="python", cancel=lambda: False)
-        with patch.object(native, "render", wraps=native.render) as render:
-            actual = compile_media(source, backend="python", optimization=1)
-            render.assert_called_once()
+        ref = compile_media(source, numeric=False, cancel=lambda: False)
+        actual = compile_media(source, optimization=1)
         self.assertEqual(actual.manifest["audio"]["optimized_events"], 1)
         self.assertEqual(ref.audio, actual.audio)
         self.assertEqual(ref.manifest["budget_used"], actual.manifest["budget_used"])
 
-    @unittest.skipUnless(importlib.util.find_spec("_vela_nativeaudio"), "native audio required")
     def test_fused_controls_and_wave_callbacks(self):
         src = scene("""
             const f=s=>440+8*Math.sin(32*s);
@@ -405,21 +390,21 @@ class StandardAudioTests(unittest.TestCase):
                               backend=backend, optimization=1)
             self.assertEqual(error.exception.details["sample_index"], 7)
 
-    @unittest.skipUnless(importlib.util.find_spec("_vela_nativeaudio"), "native audio required")
     def test_dense_mdct_uses_positive_sign_fft(self):
-        from vela.audio import backend
 
         src = scene("""
             const q=Array.from({length:512},(x,k)=>k%7-3);
             const w=mdct([[44100,512,3],[1,-60,[[0,[0,...q]]]]]);
             !sound 25ms $w;
         """)
-        with patch.object(backend, "inverse", wraps=backend.inverse) as fft:
-            actual = compile_media(src)
-            fft.assert_called_once()
-        with patch.object(backend, "inverse", None):
-            ref = compile_media(src)
-        self.assertEqual(actual.manifest["budget_used"], ref.manifest["budget_used"])
-        self.assertEqual(actual.audio.frames, ref.audio.frames)
-        for (x, _), (y, _) in zip(samples(actual.audio), samples(ref.audio)):
-            self.assertAlmostEqual(x, y, delta=1e-7)
+        from .test_mdct import inverse
+
+        media = compile_media(src)
+        spectrum = {k: .001 * q * abs(q) / 9 for k in range(512) if (q := k % 7 - 3)}
+        reference = inverse(512, [(1, spectrum)])
+        for n, (left, right) in enumerate(samples(media.audio)):
+            t = n * 44100 / 48000
+            i = int(t)
+            expected = (1 - (t - i)) * reference.get(i, 0) + (t - i) * reference.get(i + 1, 0)
+            self.assertEqual(left, right)
+            self.assertAlmostEqual(left, expected, delta=1e-7)

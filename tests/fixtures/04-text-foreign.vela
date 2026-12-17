@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 !pi a-example "purpose=\"roundtrip\"";
 svg "0 0 420 220" width=420 height=220 xmlns:ex=urn:a-svg:example xml:space=preserve {
   !comment "Text nodes and their order are intentional.";

@@ -3,13 +3,10 @@
 import json
 import math
 import unittest
-from unittest.mock import patch
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg
-from vela.audio.extend.dsp import noise
-from vela.audio.extend.mdct import decode
 
-from .test_audio import BACKENDS, samples
+from .test_audio import BACKENDS, noise, samples
 
 HEADER = '!vela 0.4; import {mdct} from "std:audio";'
 
@@ -263,12 +260,10 @@ class MDCTTests(unittest.TestCase):
         visual = "svg x=$(f(0)) y=$(f(1/48000)) { !sound 1ms $f; }"
         for backend in BACKENDS:
             expected = compile_media(prefix + visual, backend=backend)
-            with patch("vela.audio.extend.mdct.decode", wraps=decode) as decoder:
-                compile_svg(prefix + "svg { !sound 1ms $f; circle $sampleRate 2 3; }", backend=backend)
-                decoder.assert_not_called()
-                result = compile_svg(prefix + change + visual, backend=backend)
-                self.assertEqual(result, expected.svg)
-                self.assertEqual(decoder.call_count, 1)
-                media = compile_media(prefix + change + visual, backend=backend)
-                self.assertEqual(media.audio, expected.audio)
-                self.assertEqual(decoder.call_count, 2)
+            skipped = Compiler(prefix + "svg { !sound 1ms $f; circle $sampleRate 2 3; }", backend=backend)
+            skipped.compile(svg_only=True)
+            self.assertEqual(skipped.audio_stats["skipped_events"], 1)
+            result = compile_svg(prefix + change + visual, backend=backend)
+            self.assertEqual(result, expected.svg)
+            media = compile_media(prefix + change + visual, backend=backend)
+            self.assertEqual(media.audio, expected.audio)

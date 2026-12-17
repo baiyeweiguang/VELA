@@ -4,12 +4,20 @@
 
 ## Installation and first build
 
-The main package requires Python 3.10 or later. Programs that import `std:3d` also need the [C++ extension](std-3d.md#installation-and-verification). Run the commands below from the project root. After `python -m pip install .` you can substitute `vela` for `python -m vela`.
+The standalone CLI runs without Python. From the repository root, install it with [stable Rust and Cargo](https://rustup.rs/).
+
+```bash
+cargo install --path crates/vela-cli --locked
+```
+
+To build locally, use `cargo build --release -p vela-cli --locked` and run `target/release/vela` (`vela.exe` on Windows). The CLI includes `std:3d`, `std:audio` and `std:image`.
+
+For the [Python API](#python-api), run `python -m pip install .` with Python 3.10 or later. Pip uses maturin to build the same Rust compiler. To install without Rust, pass pip a compatible `vela-svg` wheel instead. Both `vela` and `python -m vela` invoke the same CLI in the Python environment.
 
 Save this program as `dots.vela`. See the [language specification](spec.md) for syntax and SVG mapping.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 const points=[[10,20],[30,20],[50,20]];
 svg "0 0 60 40" {
   for (const [i,[x,y]] of points.entries()) {
@@ -19,13 +27,13 @@ svg "0 0 60 40" {
 ```
 
 ```bash
-python -m vela check dots.vela --strict-refs
-python -m vela build dots.vela
+vela check dots.vela --strict-refs
+vela build dots.vela
 ```
 
 `check` validates the program. Open `build/dots.svg` in a browser after `build` to see three circles that grow larger from left to right.
 
-`!vela 0.6;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
+`!vela 0.7;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
 
 ## Multi-file projects
 
@@ -34,9 +42,9 @@ Compile the entry file. [Night Chimes](../examples/modules/main.vela) imports a 
 `from music` is shorthand for `from "./music.vela"`. It resolves only in the importing file’s directory. Use a quoted relative path for other directories or hyphenated names, as in `from "../audio/wind-bell.vela"`. See [Modules](spec.md#11-modules).
 
 ```bash
-python -m vela check examples/modules/music.vela
-python -m vela check examples/modules/main.vela --strict-refs --strict-svg
-python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest chimes.json
+vela check examples/modules/music.vela
+vela check examples/modules/main.vela --strict-refs --strict-svg
+vela export examples/modules/main.vela -O1 -o chimes.html --manifest chimes.json
 ```
 
 The module root defaults to the directory containing the entry file. Use `--module-root .` to allow files across the current directory tree. The compiler resolves real paths and rejects symlinks that escape the root, absolute imports, network addresses and output collisions. File imports from stdin are disabled unless `--module-root` specifies a base for relative paths. `--no-imports` disables file imports, JavaScript and npm imports, and image reads.
@@ -47,7 +55,7 @@ Standard modules remain available with stdin, `--no-imports` or a Python call wi
 
 `check`, `build` and `export` accept `--node /absolute/path/to/node` for [trusted JavaScript and npm functions](interop.md). This enables unsandboxed code execution during linking and evaluation. VELA never looks up or installs Node and starts it only for a JavaScript import.
 
-Linking checks standard imports in the entry and all dependencies. [`std:audio`](std-audio.md) works in pure Python. [`std:3d`](std-3d.md) requires the C++ extension. Without it the import raises `E_BACKEND` even for unused functions or `import {} from "std:3d";`. File imports require at least one name.
+The compiler checks imports from [`std:audio`](std-audio.md) and [`std:3d`](std-3d.md) across the entry and its dependencies during linking. File imports require at least one name.
 
 `check` accepts library files with exports, validates dependencies and runs initialization. Check the entry to catch errors that require a macro call. `fmt` reads only the current file. `optimize` preserves imports, so keep relative paths valid for the compact entry. It cannot execute JavaScript imports.
 
@@ -56,8 +64,8 @@ The Python API disables file imports by default. Pass a `modules` mapping of pro
 ```python
 from vela import compile_svg
 
-files = {"lib/dots.vela": "!vela 0.6; export macro dot(x){ circle $x 20 6; }"}
-source = '''!vela 0.6;
+files = {"lib/dots.vela": "!vela 0.7; export macro dot(x){ circle $x 20 6; }"}
+source = '''!vela 0.7;
 import {dot} from "../lib/dots.vela";
 svg "0 0 80 40" { dot(20); dot(60); }
 '''
@@ -77,10 +85,10 @@ Choose the output by how you invoke `build`.
 Explicit SVG output and stdin builds create no project directory. Use [`export`](#media-export) for other formats.
 
 ```bash
-python -m vela build examples/audio/beats.vela -O1 --stats
-python -m vela build examples/audio/beats.vela --release
-python -m vela build examples/audio/beats.vela -O1 --no-cache
-python -m vela clean
+vela build examples/audio/beats.vela -O1 --stats
+vela build examples/audio/beats.vela --release
+vela build examples/audio/beats.vela -O1 --no-cache
+vela clean
 ```
 
 A project build preserves the entry’s path relative to the working directory. Here the outputs are `build/examples/audio/beats.svg` and `build/examples/audio/beats.wav`. The directory `build/examples/audio/beats/` holds intermediate data. A path digest distinguishes same-named entries outside the project.
@@ -104,7 +112,7 @@ When only the SVG artwork inside a `plane` or UV-mapped `mesh` changes, the comp
 Always build the entry file. For [Night Chimes](../examples/modules/main.vela), change the bell color in [chimes.vela](../examples/modules/chimes.vela) between two runs of the same command.
 
 ```bash
-python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
+vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 ```
 
 The compiler rereads the entry and all direct and transitive VELA dependencies. It checks syntax, exports, cycles and directory boundaries. `from music` and `from "./music.vela"` identify one dependency. Changing only a library updates `project_sha256` while preserving `source_sha256` in the manifest. A link failure preserves the last successful outputs and cache.
@@ -117,35 +125,22 @@ Reuse operates on individual results. Library functions and macros are rebound t
 
 `clean` uses records in `build/` to remove intermediate data and unmodified outputs in both directories. `export` always performs a full build.
 
-## Selecting the VM
-
-`check`, `build` and `export` default to the Python reference interpreter. Install the [C++20 extension](std-3d.md#installation-and-verification) and use `--backend cpp` for compute-intensive programs. `--backend auto` prefers the native VM when available. An explicit flag overrides `VELA_BACKEND`.
-
-```bash
-python -m pip install ./native
-python -m vela build examples/pelican.vela --backend cpp -o pelican.svg --manifest pelican.json
-```
-
-`--backend` selects the VM for VELA code. `--3d-backend` selects the engine for basic 3D primitives and `camera.project`. For reproducible random programs, use the same `--seed` on each run.
-
 ## Media export
 
 Pass a waveform directly to `!sound` or import oscillators, envelopes, filters and effects from [`std:audio`](std-audio.md). To migrate programs that used the global `noise` or `mdct`, add `import {noise,mdct} from "std:audio";` immediately after the version header in each file that uses them. Keep just the names you need. Calls stay the same.
 
-`python -m pip install ./native` installs the optional C++ audio kernels. Graphs built from library oscillators, envelopes and effects accelerate automatically with either VM. Some pure numeric callbacks run together with the processing chain by default. `--no-numeric` disables callback acceleration. Other callbacks retain their per-frame evaluation order. Dense inverse MDCT uses the bundled [PocketFFT](../native/third_party/pocketfft/README.md) and may round differently from pure Python.
-
-With the extensions installed, run `python -m tests.bench_audio` from the repository root to compare kernels. Defaults are the Python VM, 48 kHz and `-O1`. Each implementation warms up once, then they alternate for five measured runs. The report gives median end-to-end `compile_media` time and maximum PCM error.
+The compiler evaluates eligible numeric callbacks with the audio processing chain. `--no-numeric` disables callback acceleration. Dense inverse MDCT uses [RustFFT](https://docs.rs/rustfft/).
 
 For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`-o` or stdin) report `W_AUDIO_OMITTED`. These builds omit mixing and skip sampling when it cannot affect the visuals. Use `check` to validate both audio and visuals. `export` requires `-o` and infers the format from the suffix unless you specify `--format assets|wav|html`.
 
 | Command | Output |
 | --- | --- |
-| `python -m vela export examples/beats.vela --format assets -o build/beats` | Full `build/beats.svg` and stereo PCM16 `build/beats.wav`. Silent works produce SVG only. |
-| `python -m vela export examples/beats.vela -o beats.wav` | A WAV ending at the last sound by default. Silent works require `--duration` to set the length of silence. |
-| `python -m vela export examples/beats.vela -O1 -o beats.html` | A self-contained offline player ending at the later of the visual and audio end times. Specify `--duration` for infinite or unknown durations. |
-| `python -m vela export examples/audio/chimes.vela -O1 -o build/chimes.html` | Chimes synthesized with `std:audio` and synchronized to motion with shared time marks. |
-| `python -m vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | Twilight Viaduct, 14 seconds. |
-| `python -m vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | Sunset over West Lake, 24 seconds |
+| `vela export examples/beats.vela --format assets -o build/beats` | Full `build/beats.svg` and stereo PCM16 `build/beats.wav`. Silent works produce SVG only. |
+| `vela export examples/beats.vela -o beats.wav` | A WAV ending at the last sound by default. Silent works require `--duration` to set the length of silence. |
+| `vela export examples/beats.vela -O1 -o beats.html` | A self-contained offline player ending at the later of the visual and audio end times. Specify `--duration` for infinite or unknown durations. |
+| `vela export examples/audio/chimes.vela -O1 -o build/chimes.html` | Chimes synthesized with `std:audio` and synchronized to motion with shared time marks. |
+| `vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | Twilight Viaduct, 14 seconds. |
+| `vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | Sunset over West Lake, 24 seconds |
 
 - `--start` and `--duration` apply to WAV and HTML only, in seconds. Start defaults to 0. The compiler rounds both endpoints on the original audio timeline, trimming or padding with silence. Full assets always start at 0 and preserve leading silence.
 - Repeat `--track ID` to mix selected tracks (0–255). All tracks are included by default. Individual tracks keep the common origin and total duration. In `viaduct.vela`, track 0 is the sound of wheels on rails and track 1 is the whistle.
@@ -154,12 +149,12 @@ For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`
 
 ## Compiling 3D graphics
 
-Pure Python supports all basic [3D primitives](spec.md#9-3d-space), including `mesh` from vertex and face arrays, and `camera.project`. For [multiple lights, materials, shadows, outlines or hidden lines](spec.md#94-mesh-visibility-and-lighting), install `./native` and use `--3d-backend auto` or `--3d-backend cpp`. These attributes need no imports.
+[3D primitives](spec.md#9-3d-space), `camera.project` and [lighting and material attributes](spec.md#94-mesh-visibility-and-lighting) work directly inside VELA. Import modeling functions such as `extrude` from [`std:3d`](std-3d.md).
 
 This single-file example uses `std:3d` to extrude a profile with a hole. It outlines the outer rim, hole and side edges. Save it as `frame.vela`.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {extrude} from "std:3d";
 const frame=extrude("M-2 -2H2V2H-2Z M-1 -1H1V1H-1Z",.6);
 svg "0 0 320 240" {
@@ -171,27 +166,20 @@ svg "0 0 320 240" {
 }
 ```
 
-Install the extension and compile the example from the repository root.
-
 ```bash
-python -m pip install ./native
-python -m vela build frame.vela --no-imports -o frame.svg
+vela build frame.vela --no-imports -o frame.svg
 ```
-
-`check`, `build` and `export` accept `--3d-backend auto|python|cpp`. The flag overrides `VELA_3D_BACKEND`. For `!space3d` and `camera.project`, the default `auto` uses Python when the extension is absent. `cpp` requires the native kernel. `std:3d` functions always use C++, even with `--3d-backend python`. Callbacks passed to `surface` and similar functions run on the VM chosen by `--backend`.
 
 The default `!space3d` camera looks at the origin from `(0,0,10)`, with a centered principal point and a vertical field of view of 60°. Use `!camera 4 3 8;` to change the viewpoint. Later blocks inherit the last camera and intrinsics. Reset both with `!camera; !intrinsic;`.
 
-`visibility.vela` and `orbit.vela` import `std:3d`. The other examples below work in pure Python.
-
 ```bash
-python -m vela check examples/visibility.vela --strict-refs
-python -m vela build examples/visibility.vela -o visibility.svg
-python -m vela build examples/orbit.vela -o orbit.svg --manifest orbit.json
-python -m vela build examples/orbit.vela --projection-digits 3 -o orbit-small.svg
-python -m vela build examples/west-lake.vela --projection-digits 2 -o west-lake.svg
-python -m vela build examples/summit.vela --projection-digits 2 -O1 -o summit.svg
-python -m vela build examples/crane-lantern.vela --projection-digits 2 -O1 -o crane-lantern.svg
+vela check examples/visibility.vela --strict-refs
+vela build examples/visibility.vela -o visibility.svg
+vela build examples/orbit.vela -o orbit.svg --manifest orbit.json
+vela build examples/orbit.vela --projection-digits 3 -o orbit-small.svg
+vela build examples/west-lake.vela --projection-digits 2 -o west-lake.svg
+vela build examples/summit.vela --projection-digits 2 -O1 -o summit.svg
+vela build examples/crane-lantern.vela --projection-digits 2 -O1 -o crane-lantern.svg
 ```
 
 [`visibility.vela`](../examples/visibility.vela) draws a torus in orthographic projection. `mode=hidden` keeps only visible mesh lines. Switch to `mode=wireframe` to show all lines. [`orbit.svg`](../examples/orbit.svg) plays a precomputed camera orbit in the browser. For complex models, start with fewer faces and a lower `samples` count to check composition.
@@ -211,7 +199,7 @@ Save the [sign example](spec.md#95-timelines-and-3d-motion) as `sign.vela`. Chec
 In diagnostics, `frame` is zero-based and `keyframe_time` is the normalized time within the cycle. Open `sign.svg` in a browser to inspect the animation.
 
 ```bash
-python -m vela build sign.vela --strict-svg --strict-refs -O1 -o sign.svg
+vela build sign.vela --strict-svg --strict-refs -O1 -o sign.svg
 ```
 
 Even at `-O0`, the compiler chooses interpolation per primitive and attempts to refine samples near occlusion changes. Refinement reuses evaluated poses without rerunning user functions. Increase `samples` or add `keyTimes` to check fast turns and brief crossings between samples.
@@ -220,19 +208,19 @@ To confine highlights, export a primitive’s [visible region](spec.md#visible-r
 
 ## Numeric optimization
 
-Numeric acceleration defaults to on, independently of SVG encoding. It handles fixed loops, table lookups, scalar recurrences, fixed-length array destructuring and 3D vector operations. Use `--no-numeric` (`numeric=False` in Python) to check ordinary VM execution. Native `std:audio` processors and MDCT remain available.
+Numeric optimization is on by default, independently of SVG encoding. Use `--no-numeric` (`numeric=False` in Python) to compare with regular execution. The `std:audio` processors and MDCT remain available.
 
-The C++ 3D kernel samples frames in parallel automatically. `--jobs N` (`jobs=N` in Python) limits workers to 1–64, with a default cap of 4. Use `--jobs 1` for serial execution.
+The renderer samples 3D frames in parallel. `--jobs N` (`jobs=N` in Python) limits workers to 1–64. Use `--jobs 1` for serial execution.
 
-In `--manifest`, `numeric.calls` counts avoided VM calls, `numeric.batches` counts execution plans used and `numeric.vector_calls` counts accelerated `dot`, `cross` and `normalize` calls. Check the installed C++ extension’s [`vm.capabilities`](std-3d.md#installation-and-verification) for available features.
+See `numeric` in the [manifest](#step-debugging-and-source-tracing) for acceleration counters.
 
 ## Compressing SVG animation
 
-`check`, `build` and `export` accept `-O` to optimize SVG output. Both backends share this step. For reducing VELA source tokens see [Exact optimization](#exact-optimization).
+`check`, `build` and `export` accept `-O` to optimize SVG output. For reducing VELA source tokens see [Exact optimization](#exact-optimization).
 
 ```bash
-python -m vela build examples/west-lake.vela --projection-digits 2 -O1 -o lake-compact.svg
-python -m vela build examples/west-lake.vela --projection-digits 2 -O2 --visual-error 0.15 -o lake-smooth.svg --manifest lake.json
+vela build examples/west-lake.vela --projection-digits 2 -O1 -o lake-compact.svg
+vela build examples/west-lake.vela --projection-digits 2 -O2 --visual-error 0.15 -o lake-smooth.svg --manifest lake.json
 ```
 
 | Option | Use when | Output |
@@ -263,11 +251,11 @@ Structural reuse skips documents with animation, scripts or existing style sheet
 Use `check` to validate, `build` to produce SVG and optional WAV files, `export` to write media and `locate` to trace SVG elements to source. `fmt` formats source, `optimize` reduces token count, `import-svg` converts SVG to VELA and `clean` removes generated project files.
 
 ```bash
-python -m vela build examples/pelican.vela -o pelican.svg --manifest pelican.json
-python -m vela check examples/filter.vela --strict-refs --strict-svg
-python -m vela check --steps examples/filter.vela --snapshot-dir snapshots
-python -m vela import-svg examples/smil.svg --fidelity exact -o smil.vela
-python -m vela fmt smil.vela --compact -o compact.vela
+vela build examples/pelican.vela -o pelican.svg --manifest pelican.json
+vela check examples/filter.vela --strict-refs --strict-svg
+vela check --steps examples/filter.vela --snapshot-dir snapshots
+vela import-svg examples/smil.svg --fidelity exact -o smil.vela
+vela fmt smil.vela --compact -o compact.vela
 ```
 
 Commands that accept an optional input file read stdin when it is omitted. `fmt`, `optimize` and `import-svg` write to stdout by default. Only one output can use stdout. Write the manifest to a file when stdout carries SVG or the event stream from `check --steps`.
@@ -300,7 +288,7 @@ For lines longer than 240 code points, `snippet_column` gives the first column o
 | `E_LOCATE` | Missing or stale source map, ambiguous ID or invalid element location |
 | `E_NAMESPACE`, `E_XML`, `E_REFERENCE` | Prefix, XML validity or static reference |
 | `E_3D` | Space block placement, camera parameters, indices, faces, transforms or projection |
-| `E_BACKEND` | Missing or incompatible extension, loading or execution failure |
+| `E_BACKEND` | Internal rendering or encoding failure |
 | `E_BUDGET` | Budget exceeded or compilation canceled |
 
 Runtime `bindings` lists up to 12 visible numeric bindings such as loop indices and geometry parameters. Nonfinite numbers appear as strings. Animation failures may include `attribute`, zero-based `keyframe`, `keyframe_count` and normalized `keyframe_time` for a failed callback. Path `subpath` and `segment` start at 1, including moves. `coordinate` names the component and `value_offset` is its character offset within the path string. A 3D `frame` starts at 0.
@@ -312,13 +300,13 @@ Audio diagnostics use zero-based `track`, `event_index`, `sample_index`, `global
 ## SVG element lookup
 
 ```bash
-python -m vela build examples/filter.vela
-python -m vela locate build/examples/filter.svg --id shadow
-python -m vela locate build/examples/filter.svg --id shadow --path 2 1
-python -m vela locate build/examples/filter.svg --index 3
+vela build examples/filter.vela
+vela locate build/examples/filter.svg --id shadow
+vela locate build/examples/filter.svg --id shadow --path 2 1
+vela locate build/examples/filter.svg --index 3
 
-python -m vela build examples/filter.vela -o filter.svg --manifest filter.json
-python -m vela locate filter.svg --id shadow
+vela build examples/filter.vela -o filter.svg --manifest filter.json
+vela locate filter.svg --id shadow
 ```
 
 Run `locate` from the project root. For project builds under `build/` or `release/`, it finds the element map automatically. For a standalone SVG, save the manifest when building. `locate` looks for a sibling JSON file with the same stem, such as `filter.json`. An explicit `--manifest FILE` takes precedence over both.
@@ -345,14 +333,14 @@ In [The Summit Line](../examples/summit.vela), one `rect` in `glazing` paints ei
 
 With 2D reuse enabled, a shared template in `defs` retains one representative origin. Look up a specific `use` element for that instance’s macro arguments and loop context.
 
-Each macro or loop frame inspects its first 16 bindings and records only `null`, booleans, finite numbers and printable strings up to 96 characters. Names over 80 characters are omitted. Older native VMs with `vm.capabilities.loop_context=false` omit loop data.
+Each macro or loop frame inspects its first 16 bindings and records only `null`, booleans, finite numbers and printable strings up to 96 characters. Names over 80 characters are omitted.
 
 ## Reproducible randomness
 
 `Math.random()` runs at compile time. Save this program as `stars.vela`. The SVG stores each star’s position and twinkle period for playback in a browser.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 svg "0 0 320 180" {
   rect 0 0 320 180 fill=#112640;
   for (let i=0;i<60;i++) {
@@ -365,9 +353,9 @@ svg "0 0 320 180" {
 ```
 
 ```bash
-python -m vela build stars.vela -o stars.svg --manifest stars.json
-python -m vela build stars.vela --seed 42 -o stars-42.svg
-python -m vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
+vela build stars.vela -o stars.svg --manifest stars.json
+vela build stars.vela --seed 42 -o stars-42.svg
+vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 ```
 
 The first command chooses a seed and records it in the `seed` field of `stars.json`. If compilation fails after a random draw, diagnostics report the seed. With `--json-errors`, read the `seed` field. Pass that value to `--seed` to replay the run. The last two commands share seed 42 for comparing outputs and snapshots. Use the same source, compiler version, environment and options.
@@ -395,9 +383,9 @@ When compiling VELA source, use `--manifest FILE` with `check`, `build` or `expo
 | `strict_svg` | Whether global SVG semantic checks are on |
 | `timing`, `export` | For `export`, visual duration class, selected range, actual duration, output hashes and trimming or silence padding |
 | `budget_used` | Steps, estimated allocation bytes, nodes, final SVG bytes, sound events, samples and mixed frames |
-| `syntax`, `backend`, `platform`, `serialization` | Entry version, compute backend, platform and serialization |
-| `vm` | VM `requested` and `used`. C++ adds extension version and counts of compiled blocks and expressions. |
-| `backend3d` | Basic 3D backend `requested` and `used`, plus build information and counters. `stdlib` is `cpp` when `std:3d` is imported. |
+| `syntax`, `backend`, `serialization` | Declared source version, compiler identifier and serialization |
+| `vm` | Execution engine and version |
+| `backend3d` | 3D renderer and worker limit (`jobs`) |
 | `projection_digits` | Maximum fractional digits for projected 3D coordinates |
 | `limits`, `steps`, `step_version` | Limits, executed steps and counting rules version |
 | `seed`, `random_algorithm`, `random_calls` | Initial seed, algorithm (`splitmix64-v1`) and total draws. `seed` is `null` when no seed or draws were requested. |
@@ -435,7 +423,7 @@ Append `M` to an integer for `--max-steps` or `--max-allocation` to specify mill
 
 For configurable limits, `budget` reports the metric, count, limit and CLI option. For example, `{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` means node 101 triggered the limit. Counts include the rejected operation. A batch can overshoot by multiple items. Intermediate output before optimization also counts. Cancellation, host stack and system memory limits have no configurable counter.
 
-The manifest reports `step_version` 2. Charges include statements, expressions, calls, parameter binding, loops, destructuring, collection traversal, array spread, sorting and batch work. Iterators, callbacks, macros, 3D vertices, faces, potential occluders, split fragments, animation sampling and output share the budget. Allocation is an interpreter estimate. Process memory also includes the syntax tree, Python runtime and output buffers. Deep nesting is subject to Python stack limits. Platform math libraries may differ slightly on transcendental functions. Ctrl+C interrupts the CLI.
+The manifest reports `step_version` 2. Charges include statements, expressions, calls, parameter binding, loops, destructuring, collection traversal, array spread, sorting and batch work. Iterators, callbacks, macros, 3D vertices, faces, potential occluders, split fragments, animation sampling and output share the budget. The allocation budget tracks estimated cumulative allocations. It does not measure peak memory. Platform math libraries may differ slightly on transcendental functions. Ctrl+C interrupts the CLI.
 
 ## XML import and formatting
 
@@ -452,11 +440,11 @@ Structured import rejects DTDs. Use [whole-document mode](spec.md#1-execution-mo
 ```bash
 python -m pip install '.[optimize]'
 python -m vela.tools.token_count
-python -m vela optimize examples/smil.vela --encoding o200k_base -o small.vela
-python -m vela build small.vela -o small.svg
+vela optimize examples/smil.vela --encoding o200k_base -o small.vela
+vela build small.vela -o small.svg
 ```
 
-`python -m vela.tools.token_count` downloads and verifies tokenizer data in `.cache/vela-tokenizers` under the working directory. Override the directory with `VELA_TOKENIZERS`. Subsequent counting is offline. For static input the optimizer tries semicolon sequences, string reuse, identical subtrees and attribute sets. Each candidate is counted over the full source and recompiled. Only cheaper, structurally identical candidates are accepted. Ordered search cannot guarantee a global minimum. For programs with computation statements, only original and compact formatting are compared to avoid reordering side effects. Programs with sound are checked for both SVG and audio equality.
+`python -m vela.tools.token_count` downloads and verifies tokenizer data under `.cache/vela-tokenizers` in the working directory. Set `VELA_TOKENIZERS` to use another directory. Subsequent counting is offline. `optimize` compacts the source and checks the compiled result using the same seed. For programs with sound, it checks SVG and audio. Compare token counts over both complete sources with the same tokenizer.
 
 ## Python API
 
@@ -491,8 +479,6 @@ except VelaError as error:
     print(error.diagnostic(short, "short.vela"))
 ```
 
-In `Compiler`, `compile_media`, `compile_svg` and `parse`, `backend` selects the VM and `backend3d` selects the basic 3D renderer. `std:3d` always requires the C++ extension. Both options accept `"python"`, `"cpp"` and `"auto"` and honor the environment and defaults above when omitted. `Compiler(source, profile3d=True)` records seconds per stage under `backend3d.timings`.
-
 Create a fresh `Compiler` per compilation. `on_step(event, document)` runs synchronously with the current document. Save `serialize(document)` bytes inside the callback to retain snapshots. A truthy return from `cancel` stops execution. `Parser(source).parse()` returns the syntax tree. `parse(source)` returns the evaluated XML tree.
 
 ### Observing macro calls and loop iterations
@@ -502,7 +488,7 @@ Use `observe` to check what one macro call produced. Here the animation and soun
 ```python
 from vela import Compiler
 
-source = """!vela 0.6;
+source = """!vela 0.7;
 macro cue(x) {
   circle $x 20 6 { animate r values="6;12;6"; }
   !sound 50ms $(s=>.2*Math.sin(2*Math.PI*440*s));
@@ -527,7 +513,7 @@ Pass `observe=callback` for all macro calls and visual loop iterations. A mappin
 - `sounds` is a tuple of schedules with `source`, `track`, `index`, `start_frame`, `frames`, `sample_rate` and `sampled`. It contains no PCM. `sampled=False` means sampling was skipped. The waveform may still be audible in a media build. Parent results include descendant output, so avoid counting it twice.
 - `timeline` is the enclosing timeline at entry or `None`. It exposes `samples`, normalized `times` (a tuple or `None`) and the `defaults` mapping. Read the emitted nodes for actual animation attributes.
 
-Observation preserves `svg_only` sampling rules, random draws and execution budgets. It adds no manifest fields and does not enable `--steps`. Incremental compilation skips fragment reuse that would hide expansions. Older C++ VMs without loop context raise `E_BACKEND` when observing. Update the extension or use `backend="python"`.
+Observation preserves `svg_only` sampling rules, random draws and execution budgets. It adds no manifest fields and does not enable `--steps`. Incremental compilation skips fragment reuse that would hide expansions.
 
 ### Checking compiled output
 
@@ -557,9 +543,10 @@ Pass two times to compare two frames. To compare two SVG byte strings, use `vela
 
 ## Testing and reproduction
 
-Run from the repository root. The default suite covers the main language and compiler features. CI runs the full suite.
+Run the Rust tests from the repository root. Install the [Python package](#installation-and-first-build) to run the Python suite.
 
 ```bash
+cargo test --locked -p vela-core -p vela-cli
 python -m unittest                                      # quick checks
 python -m unittest tests.test_audio                      # one module
 python -m unittest discover -k mdct                      # search all tests

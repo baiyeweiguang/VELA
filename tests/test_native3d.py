@@ -1,133 +1,53 @@
-"""Exercise the optional scene backend through VELA's public compiler API."""
+"""The standalone renderer through VELA's public compiler API."""
 
-from __future__ import annotations
-
-import importlib
-import importlib.util
-import json
-import os
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from types import SimpleNamespace
-from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg
-from vela.__main__ import main
 
 from .examples import EXAMPLES
 from .test_space import CUBE, ORTHO, PINHOLE, SEG, document, space
 
-EXTENSION = "_vela_native3d"
-NATIVE = importlib.util.find_spec(EXTENSION) is not None
 
+class RendererTests(unittest.TestCase):
+    def test_single_renderer_and_legacy_selector(self):
+        for src, scenes in ((space(SEG), 1), (document("circle 3 4 5;"), 0)):
+            vm = Compiler(src)
+            output = vm.compile()
+            info = vm.manifest(output)["backend3d"]
+            self.assertEqual(info["used"], "rust")
+            self.assertEqual(info["counters"]["scenes"], scenes)
+            for name in ("auto", "rust"):
+                self.assertEqual(compile_svg(src, backend3d=name), output)
+            with self.assertWarns(DeprecationWarning):
+                self.assertEqual(compile_svg(src, backend3d="python"), output)
+        with self.assertRaises(ValueError):
+            Compiler(space(SEG), backend3d="unknown")
 
-class BackendSelectionTests(unittest.TestCase):
-    def test_no_extension_import_for_2d_or_forced_python(self):
-        with (
-            patch.dict(os.environ, VELA_3D_BACKEND="cpp"),
-            patch.object(importlib, "import_module", side_effect=AssertionError("import")),
-        ):
-            vm = Compiler(document("circle 3 4 5;"))
-            info = vm.manifest(vm.compile())["backend3d"]
-            self.assertEqual(info["requested"], "cpp")
-            self.assertIsNone(info["used"])
-            self.assertNotIn("timings", info)
-            vm = Compiler(space(SEG), backend3d="python")
-            self.assertEqual(vm.manifest(vm.compile())["backend3d"]["used"], "python")
-
-    def test_auto_only_falls_back_for_absent_extension(self):
-        src = space(SEG)
-        expected = compile_svg(src, backend3d="python")
-        missing = ModuleNotFoundError("not installed", name=EXTENSION)
-        with (
-            patch.object(importlib, "import_module", side_effect=missing),
-            patch.object(importlib.util, "find_spec", return_value=None),
-        ):
-            vm = Compiler(src, backend3d="auto")
-            out = vm.compile()
-            self.assertEqual(out, expected)
-            self.assertEqual(vm.manifest(out)["backend3d"]["used"], "python")
-            with self.assertRaises(VelaError) as err:
-                compile_svg(src, backend3d="cpp")
-            self.assertEqual(err.exception.code, "E_BACKEND")
-
-        for problem in (
-            {"side_effect": ModuleNotFoundError("missing dependency", name="dependency")},
-            {"side_effect": ImportError("broken binary")},
-            {"side_effect": OSError("missing shared library")},
-            {"return_value": SimpleNamespace(API_VERSION=-1)},
-            {"return_value": SimpleNamespace(API_VERSION=1)},
-            {"return_value": SimpleNamespace(API_VERSION=2)},
-            {"return_value": SimpleNamespace(API_VERSION=3)},
-            {"return_value": SimpleNamespace(API_VERSION=4)},
-            {"return_value": SimpleNamespace(API_VERSION=5)},
-            {"return_value": SimpleNamespace(API_VERSION=6)},
-            {"return_value": SimpleNamespace(API_VERSION=7)},
-        ):
-            with (
-                self.subTest(problem=problem),
-                patch.object(importlib, "import_module", **problem),
-            ):
-                for mode in ("auto", "cpp"):
-                    with self.assertRaises(VelaError) as err:
-                        compile_svg(src, backend3d=mode)
-                    self.assertEqual(err.exception.code, "E_BACKEND")
-                    self.assertEqual(err.exception.offset, src.index("!space3d"))
-
-    def test_broken_install_is_not_absence(self):
-        with (
-            patch.object(importlib, "import_module", side_effect=ModuleNotFoundError(name=EXTENSION)),
-            patch.object(importlib.util, "find_spec", return_value=object()),
-        ):
-            with self.assertRaises(VelaError) as err:
-                compile_svg(space(SEG), backend3d="auto")
-            self.assertEqual(err.exception.code, "E_BACKEND")
-
-    def test_cli_overrides_environment(self):
-        with (
-            TemporaryDirectory() as folder,
-            patch.dict(os.environ, VELA_3D_BACKEND="cpp"),
-        ):
-            src = Path(folder) / "case.vela"
-            manifest = src.with_suffix(".json")
-            src.write_text(space(SEG), encoding="utf-8")
-            args = [
-                "check",
-                str(src),
-                "--manifest",
-                str(manifest),
-                "--3d-backend",
-                "python",
-            ]
-            self.assertEqual(main(args), 0)
-            info = json.loads(manifest.read_text(encoding="utf-8"))["backend3d"]
-            self.assertEqual((info["requested"], info["used"]), ("python", "python"))
-
-
-@unittest.skipUnless(NATIVE, "install the optional native extension")
-class NativeParityTests(unittest.TestCase):
     def compare(self, source, **options):
-        """Compare actual outputs and accounting, including the step event stream."""
-        runs = {}
-        for backend in ("python", "cpp"):
+        """Step hooks serialize sampling. Check both instrumented and parallel runs."""
+        outcomes = []
+        for jobs, hook in ((1, True), (4, True), (4, False)):
             events = []
             vm = Compiler(
                 source,
-                backend3d=backend,
+                jobs=jobs,
                 strict_refs=True,
                 seed=47,
-                on_step=lambda event, doc, events=events: events.append(event),
+                on_step=(lambda event, doc, events=events: events.append(event)) if hook else None,
                 **options,
             )
             out = vm.compile()
             manifest = vm.manifest(out)
-            info = manifest["backend3d"]
-            self.assertEqual(info["used"], backend)
-            runs[backend] = (out, vm.steps, vm.allocated, manifest["origins"], events)
-        self.assertEqual(runs["python"], runs["cpp"])
-        return out, info["counters"]
+            counters = manifest["backend3d"]["counters"]
+            outcomes.append((out, vm.steps, vm.allocated, manifest["origins"], counters))
+            if jobs == 1:
+                reference_events = events
+            elif hook:
+                self.assertEqual(events, reference_events)
+        self.assertEqual(outcomes[0], outcomes[1])
+        self.assertEqual(outcomes[0], outcomes[2])
+        return out, counters
 
     def test_orbit_reference_and_accounting(self):
         out, counters = self.compare((EXAMPLES / "orbit.vela").read_text(encoding="utf-8"))
@@ -135,19 +55,15 @@ class NativeParityTests(unittest.TestCase):
         self.assertEqual(counters["frames"], 120)
         self.assertGreater(counters["refinement_frames"], 0)
 
-    def test_large_limits_and_opt_in_timing(self):
-        huge = 1 << 80
+    def test_large_limits(self):
+        huge = (1 << 63) - 1
         source = space(SEG)
-        vm = Compiler(source, backend3d="auto", profile3d=True,
-                      limits=Limits(steps=huge, allocation=huge, string=huge))
-        out = vm.compile()
-        self.assertEqual(out, compile_svg(source, backend3d="python"))
-        info = vm.manifest(out)["backend3d"]
-        self.assertEqual(info["used"], "cpp")
-        self.assertEqual(set(info["timings"]), {"collect", "pack", "kernel", "unpack", "assemble"})
-        self.assertTrue(all(number >= 0 for number in info["timings"].values()))
+        vm = Compiler(source, limits=Limits(steps=huge, allocation=huge, string=huge))
+        self.assertEqual(vm.compile(), compile_svg(source))
+        self.assertGreater(vm.backend3d.counters["steps"], 0)
+        self.assertGreater(vm.backend3d.counters["allocated"], 0)
 
-    def test_one_native_call_per_frozen_scene(self):
+    def test_scene_and_frame_counts_preserve_single_evaluation(self):
         source = document("""
             !space3d {
                 !orbit -360 samples=8;
@@ -158,13 +74,7 @@ class NativeParityTests(unittest.TestCase):
             !space3d { !orbit -160 samples=5; line 0 0 0 1 1 0; }
             !space3d { text 1 0 0 { !text "A & B"; } }
         """)
-        native = importlib.import_module(EXTENSION)
-        with (
-            patch.dict(os.environ, VELA_3D_BACKEND="python"),
-            patch.object(native, "render_scene", wraps=native.render_scene) as render,
-        ):
-            out, counters = self.compare(source)
-            self.assertEqual(render.call_count, 3)
+        out, counters = self.compare(source)
         self.assertEqual(counters["frames"], 8 + 6 + 1)
         self.assertEqual(counters["scenes"], 3)
         self.assertEqual(out.count(b'id="dot"'), 1)
@@ -172,7 +82,7 @@ class NativeParityTests(unittest.TestCase):
         vm = Compiler(source, backend3d="auto", seed=47)
         self.assertEqual(vm.compile(), out)
         self.assertEqual(vm.random_calls, 1)
-        self.assertEqual(vm.manifest(out)["backend3d"]["used"], "cpp")
+        self.assertEqual(vm.manifest(out)["backend3d"]["used"], "rust")
 
     def test_random_occlusion_and_precision(self):
         # Include more faces than fit in a BVH leaf, both depth signs and frustum cuts.
@@ -242,13 +152,27 @@ class NativeParityTests(unittest.TestCase):
         self.assertIn(b'calcMode="discrete"', out)
 
 
-@unittest.skipUnless(NATIVE, "install the optional native extension")
-class NativeFailureTests(unittest.TestCase):
-    def assert_uncommitted(self, vm, events):
-        self.assertEqual(vm.references.ids, {"existing"})
-        self.assertFalse(vm.references.pending)
-        self.assertEqual(len(vm.document.nodes[0].children), 1)
-        self.assertEqual([e["name"] for e in events if e["kind"] == "node"], ["circle"])
+class SceneFailureTests(unittest.TestCase):
+    def test_invalid_indices_aliases_and_clock_options(self):
+        for body in (
+            "mesh $([[0,0,0]]) $([[0,1,2]]);",
+            "mesh $([[0,0,0],[0,1,0],[1,0,0]]) $([[0,-1,1]]);",
+            "mesh $([[0,0,0],[0,1,0],[1,0,0]]) $([[0,1,1e25]]);",
+            "mesh $([[0,0,0],[0,1,0],[1,0,0]]) $([[0,1]]);",
+            "polyline $([[0,0],[0,0,1]]);",
+            "polyline $([[0,0,0],[0,NaN,1]]);",
+            "!orbit 360 samples=2049; point 0 0 0;",
+            "!orbit $(NaN); point 0 0 0;",
+        ):
+            with self.subTest(body=body), self.assertRaises(VelaError):
+                compile_svg(space(body))
+        for digits in (-1, 7, 2.5, True):
+            with self.assertRaises(ValueError):
+                Compiler(space(SEG), projection_digits=digits)
+        src = space("const v=[[0,0,0],[0,1,0],[1,0,0]]; for(let i=0;i<20000;i++){mesh $v $([[0,1,2]]);}")
+        with self.assertRaises(VelaError) as err:
+            compile_svg(src, limits=Limits(allocation=4096))
+        self.assertEqual(err.exception.details["budget"]["metric"], "allocation")
 
     def test_limits_restore_counts_and_shape_origin(self):
         src = document("""
@@ -259,41 +183,24 @@ class NativeFailureTests(unittest.TestCase):
                 line -4 0 -1 4 0 -1;
             }
         """)
-        native = importlib.import_module(EXTENSION)
-        render = native.render_scene
-        vm = Compiler(src, backend3d="cpp")
-
-        def measured(*args, **kwargs):
-            nonlocal start_steps, start_allocated
-            start_steps, start_allocated = vm.steps, vm.allocated
-            return render(*args, **kwargs)
-
-        start_steps = start_allocated = None
-        with patch.object(native, "render_scene", measured):
-            vm.compile()
+        base = Compiler(src)
+        base.compile()
         for limit in (
-            Limits(steps=start_steps + 1),
-            Limits(allocation=start_allocated + 1),
+            Limits(steps=base.steps // 2),
+            Limits(allocation=base.allocated // 2),
             Limits(string=25),
             Limits(nodes=3),
             Limits(output=150),
         ):
             with self.subTest(limit=limit):
                 outcomes = []
-                for mode in ("python", "cpp"):
-                    events = []
-                    vm = Compiler(
-                        src,
-                        backend3d=mode,
-                        limits=limit,
-                        on_step=lambda event, doc, events=events: events.append(event),
-                    )
+                for jobs in (1, 4):
+                    vm = Compiler(src, jobs=jobs, limits=limit)
                     with self.assertRaises(VelaError) as error:
                         vm.compile()
                     e = error.exception
                     self.assertEqual(e.code, "E_BUDGET")
-                    self.assert_uncommitted(vm, events)
-                    outcomes.append((vm.steps, vm.allocated, e.offset))
+                    outcomes.append((vm.steps, vm.allocated, e.offset, e.details))
                 self.assertEqual(*outcomes)
                 if e.offset == src.index("rect"):
                     self.assertEqual(e.origin, ("rect", e.offset))
@@ -302,9 +209,9 @@ class NativeFailureTests(unittest.TestCase):
     def test_camera_numerical_error_is_not_attributed_to_shape(self):
         # +/-100 at a 1e-15 clipping threshold yields a zero depth after interpolation.
         src = space("line 0 0 110 1 0 -90;", "!camera near=1e-15;" + ORTHO)
-        for mode in ("cpp", "python"):
+        for jobs in (1, 4):
             with self.assertRaises(VelaError) as err:
-                compile_svg(src, backend3d=mode)
+                compile_svg(src, jobs=jobs)
             self.assertEqual(err.exception.code, "E_3D")
             self.assertEqual(err.exception.offset, src.index("!camera"))
 
@@ -316,52 +223,27 @@ class NativeFailureTests(unittest.TestCase):
                 for(let i=0;i<500;i++){ rect -1 -1 $(-i/1000) 2 2; }
             }
         """)
-        native = importlib.import_module(EXTENSION)
-        render = native.render_scene
+        for failure in (None, LookupError("interrupt"), KeyboardInterrupt()):
+            events = []
+            polls = 0
 
-        def checked(*args, **kwargs):
-            nonlocal active, before
-            active, before = True, vm.steps
-            try:
-                return render(*args, **kwargs)
-            finally:
-                active = False
+            def cancel():
+                nonlocal polls
+                if any(e["kind"] == "node" for e in events):
+                    polls += 1
+                    if polls == 50:
+                        if failure:
+                            raise failure
+                        return True
+                return False
 
-        def cancel():
-            nonlocal polls
-            if active:
-                polls += 1
-                if polls == 3:
-                    if failure:
-                        raise failure
-                    return True
-            return False
-
-        with patch.object(native, "render_scene", checked):
-            for failure in (None, LookupError("interrupt"), KeyboardInterrupt()):
-                active = False
-                before = polls = 0
-                events = []
-                vm = Compiler(
-                    src,
-                    backend3d="cpp",
-                    cancel=cancel,
-                    on_step=lambda event, doc, events=events: events.append(event),
-                )
-                with self.assertRaises(type(failure) if failure else VelaError) as err:
-                    vm.compile()
-                self.assertEqual(polls, 3)
-                if failure:
-                    self.assertIs(err.exception, failure)
-                else:
-                    self.assertEqual(err.exception.code, "E_BUDGET")
-                    self.assertGreater(vm.steps, before)
-                self.assert_uncommitted(vm, events)
-
-    def test_auto_does_not_retry_on_failed_render(self):
-        native = importlib.import_module(EXTENSION)
-        with patch.object(native, "render_scene", side_effect=RuntimeError("broken kernel")) as run:
-            with self.assertRaisesRegex(VelaError, "broken kernel") as err:
-                compile_svg(space(SEG), backend3d="auto")
-            self.assertEqual(err.exception.code, "E_BACKEND")
-            run.assert_called_once()
+            vm = Compiler(src, cancel=cancel, on_step=lambda event, doc: events.append(event))
+            with self.assertRaises(type(failure) if failure else VelaError) as error:
+                vm.compile()
+            self.assertEqual(polls, 50)
+            self.assertEqual([e["name"] for e in events if e["kind"] == "node"], ["circle"])
+            if failure:
+                self.assertIs(error.exception, failure)
+            else:
+                self.assertEqual(error.exception.code, "E_BUDGET")
+                self.assertGreater(vm.steps, 0)

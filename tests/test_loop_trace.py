@@ -1,34 +1,30 @@
-"""Iteration context at the boundary between both VMs and the visual sink."""
+"""Iteration context from the compiler and public expansion observer."""
 
 import unittest
-from unittest.mock import patch
 
 from vela import Compiler
-from vela.compiler import Sink
 from vela.preview import SourceMap
-
-from .test_motion import BACKENDS
 
 
 class LoopTraceTests(unittest.TestCase):
-    def trace(self, source, backend):
-        vm = Compiler(source, backend=backend)
+    def trace(self, source):
+        vm = Compiler(source)
         svg = vm.compile()
         mapping = SourceMap(vm)
         contexts = [
             [(loop["offset"], loop["index"], loop["bindings"]) for loop in mapping.summary(i).get("loops", ())]
             for i in range(len(mapping.nodes))
         ]
-        # Earlier native engines still compile the same SVG without the hook.
-        supported = backend == "python" or vm.vm["capabilities"]["loop_context"]
-        return svg, contexts, supported
+        return svg, contexts
 
-    @unittest.skipUnless("cpp" in BACKENDS, "optional computation VM")
-    def test_native_loop_accepts_older_sink(self):
+    def test_trace_with_and_without_observer(self):
         source = "!vela 0.5; svg {for(let i=0;i<2;i++){circle $i 0 1;}}"
-        expected = Compiler(source, backend="python").compile()
-        with patch.object(Sink, "iteration", None):
-            self.assertEqual(Compiler(source, backend="cpp").compile(), expected)
+        expected, contexts = self.trace(source)
+        iterations = []
+        actual = Compiler(source, observe=iterations.append).compile()
+        self.assertEqual(actual, expected)
+        self.assertEqual([e.index for e in iterations], [0, 1])
+        self.assertEqual([dict(e.args) for e in iterations], [row[0][2] for row in contexts[1:]])
 
     def test_nested_loops_snapshot_bindings_on_entry(self):
         source = """!vela 0.5;
@@ -42,16 +38,14 @@ class LoopTraceTests(unittest.TestCase):
           }
         }"""
         outer, inner = source.index("for(let"), source.index("for(const")
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                svg, contexts, supported = self.trace(source, backend)
-                self.assertEqual(svg.count(b"<circle "), 2)
-                expected = [
-                    [],
-                    [(outer, 0, {"i": 2}), (inner, 1, {"x": 7, "y": 8})],
-                    [(outer, 1, {"i": 4}), (inner, 1, {"x": 7, "y": 8})],
-                ]
-                self.assertEqual(contexts, expected if supported else [[], [], []])
+        svg, contexts = self.trace(source)
+        self.assertEqual(svg.count(b"<circle "), 2)
+        expected = [
+            [],
+            [(outer, 0, {"i": 2}), (inner, 1, {"x": 7, "y": 8})],
+            [(outer, 1, {"i": 4}), (inner, 1, {"x": 7, "y": 8})],
+        ]
+        self.assertEqual(contexts, expected)
 
     def test_only_entered_visual_iterations(self):
         source = """!vela 0.5;
@@ -63,8 +57,6 @@ class LoopTraceTests(unittest.TestCase):
           for(const x of []){g;}
         }"""
         at = source.index("while(i")
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                _, contexts, supported = self.trace(source, backend)
-                expected = [[], [(at, 0, {})], [(at, 1, {})], [(source.index("do {"), 0, {})]]
-                self.assertEqual(contexts, expected if supported else [[], [], [], []])
+        _, contexts = self.trace(source)
+        expected = [[], [(at, 0, {})], [(at, 1, {})], [(source.index("do {"), 0, {})]]
+        self.assertEqual(contexts, expected)

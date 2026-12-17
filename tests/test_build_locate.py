@@ -7,7 +7,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from vela.__main__ import main
 
@@ -69,13 +68,13 @@ class BuildLocateTests(unittest.TestCase):
         svg = self.svg.resolve()
         reserved = (self.directory / "release.map.json").resolve()
         target = self.locate(self.svg, "--index", "3")
-        # Simulate a Windows short working directory without requiring 8.3 names.
+        # Exercise the real CLI paths without monkey-patching Python's getcwd.
         alias = Path.cwd() / "src" / ".."
-        with patch("os.getcwd", return_value=str(alias)):
-            for path in (self.svg, svg):
-                with self.subTest(path=path):
-                    self.assertEqual(self.locate(path, "--index", "3"), target)
-            self.build("--manifest", str(reserved), status=2)
+        os.chdir(alias)
+        for path in (self.svg, svg):
+            with self.subTest(path=path):
+                self.assertEqual(self.locate(path, "--index", "3"), target)
+        self.build("--manifest", str(alias / self.directory / reserved.name), status=2)
         self.assertFalse(reserved.exists())
 
     def test_no_cache_and_release_keep_separate_maps(self):

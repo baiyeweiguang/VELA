@@ -16,13 +16,7 @@ from vela import compile_media, compile_svg, format_source, optimize
 from vela.tools.importer import equivalent
 from vela.tools.token_count import asset
 
-from .examples import (
-    EXAMPLE_OPTIONS,
-    EXAMPLES,
-    FIXTURES,
-    compiling_sample,
-    missing_modeling_import,
-)
+from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES
 
 # Timeline seconds, click target at the last sample, optional viewport size.
 IMPORT_CASES = {
@@ -266,10 +260,6 @@ class RenderTest(unittest.TestCase):
         for name, schedule in CASES.items():
             with self.subTest(pair=name):
                 pretty = sources[name].read_bytes().decode()
-                if missing_modeling_import(pretty):
-                    with compiling_sample(self, pretty):
-                        compile_svg(pretty, strict_refs=True)
-                    continue
                 reference = sources[name].with_suffix(".svg").read_bytes()
                 expected = self.capture(reference, *schedule)
                 if name in ORIGINALS:

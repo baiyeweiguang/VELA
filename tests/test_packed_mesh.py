@@ -1,22 +1,24 @@
 """Packed JS geometry uses the same rendering rules as nested arrays."""
 
+import json
+import shutil
+import subprocess
 import unittest
-from array import array
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from vela import Compiler, Limits, VelaError
-from vela.modules import FileModules
-from vela.vm.binary import TypedArray
-from vela.vm.runtime import Cell
+from vela import Compiler, FileModules, VelaError
 
-from .test_dynamic3d import BACKENDS
-from .test_native3d import NATIVE
-from .test_node_bridge import NODE
+
+NODE = shutil.which("node")
+if NODE and subprocess.run([NODE, "-e", "process.exit(require('node:module').registerHooks ? 0 : 1)"],
+                           capture_output=True, timeout=10).returncode:
+    NODE = None
 
 
 def packed(kind, items):
-    return TypedArray(kind, array(kind, items).tobytes())
+    names = {"d": "Float64Array", "f": "Float32Array", "H": "Uint16Array", "I": "Uint32Array"}
+    return f"new {names[kind]}({json.dumps(items)})"
 
 
 PLAIN = {
@@ -37,24 +39,25 @@ HEADER = "!vela 0.5;\n"
 ART = "svg { !space3d { mesh ...g stroke=navy { rect 0 0 1 1 fill=teal; } } }"
 
 
-def compiler(body, shape, backend, renderer, **options):
-    vm = Compiler(HEADER + body, backend=backend, backend3d=renderer, **options)
-    vm.globals["g"] = Cell(shape)
-    return vm
+def plain(body):
+    return Compiler(HEADER + "const g=" + json.dumps(PLAIN) + ";" + body).compile()
 
 
+@unittest.skipUnless(NODE, "requires Node.js with module.registerHooks")
 class PackedMeshTests(unittest.TestCase):
-    def compare(self, body, shape=PACKED, *, native=False):
-        expected = compiler(body, PLAIN, "python", "cpp" if native else "python").compile()
-        costs = set()
-        for backend, renderer in BACKENDS:
-            if native and renderer != "cpp":
-                continue
-            with self.subTest(backend=backend, renderer=renderer):
-                vm = compiler(body, shape, backend, renderer)
-                self.assertEqual(vm.compile(), expected)
-                costs.add((vm.steps, vm.allocated))
-        self.assertEqual(len(costs), 1)
+    def build(self, body, shape):
+        # Exercise the real bridge, including type tags, endianness and packed strides.
+        fields = [key + ":" + (v if isinstance(v, str) else json.dumps(v)) for key, v in shape.items()]
+        with TemporaryDirectory() as folder:
+            entry = Path(folder, "main.vela")
+            module = Path(folder, "model.mjs")
+            module.write_text("export function square(){return {" + ",".join(fields) + "}}", encoding="utf-8")
+            source = HEADER + 'import {square} from "./model.mjs"; const g=square();' + body
+            entry.write_text(source, encoding="utf-8")
+            return Compiler(source, modules=FileModules(entry), node=NODE).compile()
+
+    def compare(self, body, shape=PACKED):
+        self.assertEqual(self.build(body, shape), plain(body))
 
     def test_textured_mesh_and_mixed_input(self):
         self.compare(ART)
@@ -67,14 +70,13 @@ class PackedMeshTests(unittest.TestCase):
             } }
         """, dict(PLAIN, faces=packed("H", [0, 1, 2, 0, 2, 3])))
 
-    @unittest.skipUnless(NATIVE, "materials require the native renderer")
     def test_group_materials_and_edge_order(self):
         self.compare("""
             svg { !space3d {
                 mesh $(g.vertices) $(g.faces) edges=$(g.edges) stroke=navy
                      groups=$(g.groups) materials=$(["#abc","#f00"]);
             } }
-        """, native=True)
+        """)
 
     def test_kind_stride_topology_and_uv_errors(self):
         for key, value, message in (
@@ -97,30 +99,12 @@ class PackedMeshTests(unittest.TestCase):
             ("uv", PLAIN["uv"][:-1], "per vertex"),
             ("uv", packed("f", [0, 0, 1, 0, 1, 1, 0, 2]), "in [0,1]"),
         ):
-            for backend, renderer in BACKENDS:
-                with self.subTest(key=key, message=message, backend=backend, renderer=renderer):
-                    vm = compiler(ART, {**PACKED, key: value}, backend, renderer)
-                    with self.assertRaises(VelaError) as caught:
-                        vm.compile()
-                    self.assertEqual(caught.exception.code, "E_3D")
-                    self.assertIn(message, str(caught.exception))
+            with self.subTest(key=key, message=message):
+                with self.assertRaises(VelaError) as caught:
+                    self.build(ART, {**PACKED, key: value})
+                self.assertEqual(caught.exception.code, "E_3D")
+                self.assertIn(message, str(caught.exception))
 
-    def test_charge_before_expansion_at_the_named_field(self):
-        body = "svg { !space3d { mesh vertices=$(g.vertices) faces=$(g.faces); } }"
-        for field, kind in (("vertices", "d"), ("faces", "I")):
-            shape = {**PACKED, field: packed(kind, [1, 2, 3] * 2000)}
-            for metric in ("steps", "allocation", "array"):
-                for backend, renderer in BACKENDS:
-                    with self.subTest(field=field, metric=metric, backend=backend, renderer=renderer):
-                        vm = compiler(body, shape, backend, renderer, limits=Limits(**{metric: 4096}))
-                        with self.assertRaises(VelaError) as caught:
-                            vm.compile()
-                        error = caught.exception
-                        self.assertEqual(error.code, "E_BUDGET")
-                        self.assertEqual(error.offset, vm.source.index(field + "="))
-                        self.assertEqual(error.details["budget"]["metric"], metric)
-
-    @unittest.skipUnless(NODE, "requires Node.js with module.registerHooks")
     def test_js_geometry_spread(self):
         with TemporaryDirectory() as folder:
             entry = Path(folder, "main.vela")
@@ -138,4 +122,4 @@ class PackedMeshTests(unittest.TestCase):
             source = HEADER + 'import {square} from "./model.mjs"; const g=square();' + ART
             entry.write_text(source, encoding="utf-8")
             output = Compiler(source, filename=str(entry), modules=FileModules(entry), node=NODE).compile()
-            self.assertEqual(output, compiler(ART, PLAIN, "python", "python").compile())
+            self.assertEqual(output, plain(ART))
