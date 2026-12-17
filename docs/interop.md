@@ -1,28 +1,8 @@
-# Images and JavaScript at compile time
+# JavaScript interop at compile time
 
 **English** · [简体中文](interop_CN.md)
 
-Embed pictures with `std:image`. Enable Node.js to call JavaScript or npm functions during compilation. Viewing the SVG requires no Node.js.
-
-## Embed a local image
-
-Save `card.vela` beside `img.png`. Run `python -m vela build card.vela -o card.svg`.
-
-```vela
-!vela 0.6;
-import {read} from "std:image";
-const data=read("./img.png");
-svg "0 0 176 106" {
-  rect 0 0 176 106 fill=#173f52;
-  image 8 8 160 90 href=$data;
-}
-```
-
-`read` returns the original encoded file as immutable `Bytes`. Check its size with `data.byteLength`. The `href` of `image` or `feImage` converts those bytes to a Base64 data URI, also suitable for offline HTML. A string like `href="./img.png"` stays an external link.
-
-- Supply PNG, JPEG or WebP up to 100,000,000 pixels. VELA checks the file structure and dimensions by content, without decoding pixels. A successful check cannot guarantee that a viewer will decode the image.
-- Start paths with `./` or `../`. They resolve from the source file containing the `read` call. A library can keep its own assets beside it.
-- The entry file's directory is the default project root. For shared assets outside it, use a common parent, e.g. `python -m vela build art/card.vela --module-root .`. Stdin requires an explicit root. `--no-imports` blocks file imports, JavaScript and npm imports, and image reads.
+Use Node.js to call functions from local JavaScript modules or npm packages during compilation. Viewing the SVG requires no Node.js. To embed an image without running JavaScript, use [`std:image`](std-image.md).
 
 ## Call a named function
 
@@ -65,7 +45,7 @@ export function thumbnail(data) {
 }
 ```
 
-Save `thumb.vela` in that directory. VELA waits for the returned promise. The resulting PNG goes straight into the SVG.
+Save `thumb.vela` in that directory. VELA passes the bytes from [`std:image`](std-image.md) to `thumbnail` as a `Buffer`, waits for the promise and embeds the returned PNG in the SVG.
 
 ```vela
 !vela 0.6;
@@ -121,7 +101,7 @@ Run `python -m vela build scene.vela --node /absolute/path/to/node` for SVG and 
 
 ## Python
 
-Pass `FileModules` explicitly for disk access. A `filename` or a mapping of virtual VELA files alone grants no disk access. Omit `node` for `card.vela`.
+To compile `thumb.vela` above, pass `FileModules` for project file access and set `node` to the absolute path of the Node executable.
 
 ```python
 from pathlib import Path
@@ -146,6 +126,6 @@ VELA copies arguments and results between processes. For an imported JS function
 | [JS typed arrays](spec.md#114-javascript-functions) | Use finite floats for coordinates and PCM, unsigned integers for indices. These are read-only in VELA. Use `Array.from(a)` to edit a copy. |
 
 - Each import or call times out after 30 seconds. Each direction allows 128 levels of nesting, 1,000,000 values (one per typed array), 16 MiB of metadata and 128 MiB of binary data.
-- VELA's [budgets](usage.md#execution-budgets) cover transfers. They cannot meter instructions or heap use in Node. `--max-array` limits elements per typed array. `--max-export-bytes` limits images and binary transfers. Embedded images count toward `--max-output` after Base64 encoding.
+- VELA's [budgets](usage.md#execution-budgets) cover transfers. They cannot meter instructions or heap use in Node. `--max-array` limits elements per typed array. `--max-export-bytes` limits binary data per message.
 - Use `--json-errors` to see `javascript_stack` when available. Node's standard output and error streams are discarded.
-- [Incremental builds](usage.md#editing-imported-modules) rerun JavaScript calls and image reads. A manifest records direct JavaScript imports and files read with `std:image`. Pin versions and track transitive dependencies and other inputs separately. VELA's `--seed` does not seed JavaScript's `Math.random()`.
+- [Incremental builds](usage.md#editing-imported-modules) rerun JavaScript calls. The manifest records direct JavaScript imports. Pin versions and track transitive dependencies and other inputs separately. VELA's `--seed` does not seed JavaScript's `Math.random()`.

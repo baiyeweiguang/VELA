@@ -1031,7 +1031,7 @@ svg "0 0 100 40" {
 
 ### 11.3 图片字节
 
-`std:image` 只导出 `read(path)`，以不可变的 `Bytes` 返回 PNG、JPEG 或 WebP 文件的原始字节。路径以 `./` 或 `../` 开头，相对于写下调用表达式的源文件解析，须在项目根目录内。读取需要文件访问权限。编译器检查格式和基本结构，不解码像素。
+[`std:image`](std-image_CN.md) 只导出 `read(path)`，以不可变的 `Bytes` 返回 PNG、JPEG 或 WebP 文件的原始字节。路径以 `./` 或 `../` 开头，相对于写下调用表达式的源文件解析，须在项目根目录内。读取需要文件访问权限。编译器检查格式和基本结构，不解码像素。
 
 `data.byteLength` 表示字节数。`Bytes` 按引用比较，不支持索引、迭代、文本或数值转换，也不能直接序列化为 JSON。[JavaScript 函数](#114-javascript-函数)也能返回 `Bytes`。作为字段值时，只能用于 SVG `image` 和 `feImage` 的 `href` 或 `xlink:href`，且仅接受上述三种图片格式。
 

@@ -1,28 +1,8 @@
-# 编译期图片与 JavaScript
+# 编译期 JavaScript 互操作
 
 [English](interop.md) · **简体中文**
 
-嵌入图片直接用 `std:image`。要在编译期调用 JavaScript 或 npm 函数，再启用 Node.js。查看 SVG 无需 Node.js。
-
-## 嵌入本地图片
-
-把 `card.vela` 和 `img.png` 放在同一目录，运行 `python -m vela build card.vela -o card.svg`。
-
-```vela
-!vela 0.6;
-import {read} from "std:image";
-const data=read("./img.png");
-svg "0 0 176 106" {
-  rect 0 0 176 106 fill=#173f52;
-  image 8 8 160 90 href=$data;
-}
-```
-
-`read` 以不可变的 `Bytes` 返回原始文件，可用 `data.byteLength` 查看字节数。`image` 或 `feImage` 的 `href` 会把这些字节转换成 Base64 数据 URI，也可导出离线 HTML。写成字符串 `href="./img.png"` 则保留外部链接。
-
-- 支持 PNG、JPEG 和 WebP，每张图片最多 1 亿像素。VELA 根据文件内容检查基本结构与尺寸，不解码像素。即使检查通过，查看器解码时仍可能出错。
-- 路径以 `./` 或 `../` 开头，相对于写下 `read` 调用的源文件解析。库可以把配套图片放在自己的目录。
-- 项目根目录默认为入口文件所在目录。若共享图片在其他目录，指定共同的上级目录，如 `python -m vela build art/card.vela --module-root .`。从标准输入编译时必须显式指定根目录。`--no-imports` 禁止文件导入、JavaScript 和 npm 导入以及图片读取。
+用 Node.js 在编译期调用本地 JavaScript 或 npm 包中的函数。查看生成的 SVG 无需 Node.js。若只需嵌入图片，直接用 [`std:image`](std-image_CN.md)。
 
 ## 调用具名函数
 
@@ -65,7 +45,7 @@ export function thumbnail(data) {
 }
 ```
 
-在同一目录保存 `thumb.vela`。VELA 自动等待返回的 Promise，将处理后的 PNG 直接嵌入 SVG。
+在同一目录保存 `thumb.vela`。[`std:image`](std-image_CN.md) 读取的字节会以 `Buffer` 传给 `thumbnail`。VELA 等待 Promise 完成，将返回的 PNG 嵌入 SVG。
 
 ```vela
 !vela 0.6;
@@ -121,7 +101,7 @@ svg "0 0 160 120" {
 
 ## Python
 
-显式传入 `FileModules` 才能读取磁盘。只给出 `filename` 或虚拟 VELA 文件映射不会开放磁盘访问。编译 `card.vela` 时可省略 `node`。
+编译上面的 `thumb.vela` 时，用 `FileModules` 允许 VELA 读取项目文件，用 `node` 指定 Node 可执行文件的绝对路径。
 
 ```python
 from pathlib import Path
@@ -146,6 +126,6 @@ VELA 跨进程复制参数和返回值。若 `f` 是导入的 JS 函数，`xs.ma
 | [JS 类型化数组](spec_CN.md#114-javascript-函数) | 坐标和 PCM 用有限浮点数，网格索引用无符号整数。这些数组在 VELA 中只读。用 `Array.from(a)` 获取可编辑的副本。 |
 
 - 每次导入或调用的超时为 30 秒。单向传输上限为 128 层嵌套、1,000,000 个值（每个类型化数组算一个值）、16 MiB 元数据和 128 MiB 二进制数据。
-- VELA 的[执行预算](usage_CN.md#执行预算)限制数据传输，不跟踪 Node 内部指令数和堆内存。`--max-array` 限制每个类型化数组的元素个数。`--max-export-bytes` 限制图片文件和二进制传输大小。嵌入图片按 Base64 编码后的大小计入 `--max-output`。
+- VELA 的[执行预算](usage_CN.md#执行预算)限制数据传输，不跟踪 Node 内部指令数和堆内存。`--max-array` 限制每个类型化数组的元素个数。`--max-export-bytes` 限制每条消息传输的二进制数据大小。
 - Node 的标准输出和标准错误会被丢弃。可用 `--json-errors` 查看异常的 `javascript_stack`（如有）。
-- [增量构建](usage_CN.md#修改导入的模块)会重新执行 JavaScript 调用和图片读取。清单记录直接导入的 JavaScript 模块和 `std:image` 读取的图片。请固定依赖版本，单独跟踪间接依赖和其他输入。VELA 的 `--seed` 不影响 JavaScript 的 `Math.random()`。
+- [增量构建](usage_CN.md#修改导入的模块)会重新执行 JavaScript 调用。清单记录直接导入的 JavaScript 模块。请固定依赖版本，单独跟踪间接依赖和其他输入。VELA 的 `--seed` 不影响 JavaScript 的 `Math.random()`。

@@ -1031,7 +1031,7 @@ Functions and macros capture the lexical environment of their declaration. In th
 
 ### 11.3 Image bytes
 
-`std:image` exports only `read(path)`. It returns the original PNG, JPEG or WebP file as immutable `Bytes`. Resolve `./` or `../` paths from the file containing the call, within the project root. Reading requires file access. The compiler checks the format and basic structure without decoding pixels.
+[`std:image`](std-image.md) exports only `read(path)`. It returns the original PNG, JPEG or WebP file as immutable `Bytes`. Resolve `./` or `../` paths from the file containing the call, within the project root. Reading requires file access. The compiler checks the format and basic structure without decoding pixels.
 
 `data.byteLength` gives the byte count. Values compare by reference and do not support indexing, iteration, text or number conversion, or direct JSON serialization. A [JavaScript function](#114-javascript-functions) can also return `Bytes`. SVG accepts `Bytes` only in `href` or `xlink:href` on `image` and `feImage`, and only for the three supported image formats.
 

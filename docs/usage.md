@@ -43,7 +43,7 @@ The module root defaults to the directory containing the entry file. Use `--modu
 
 Standard modules remain available with stdin, `--no-imports` or a Python call without `modules`. They consume no file count, import depth or dependency source bytes. Execution still consumes computation and allocation budgets.
 
-[`std:image`](interop.md) embeds PNG, JPEG and WebP without Node.js. Importing `read` needs no file access. Calling it does.
+[`std:image`](std-image.md) embeds PNG, JPEG and WebP without Node.js. Importing `read` needs no file access. Calling it does.
 
 `check`, `build` and `export` accept `--node /absolute/path/to/node` for [trusted JavaScript and npm functions](interop.md). This enables unsandboxed code execution during linking and evaluation. VELA never looks up or installs Node and starts it only for a JavaScript import.
 
@@ -51,7 +51,7 @@ Linking checks standard imports in the entry and all dependencies. [`std:audio`]
 
 `check` accepts library files with exports, validates dependencies and runs initialization. Check the entry to catch errors that require a macro call. `fmt` reads only the current file. `optimize` preserves imports, so keep relative paths valid for the compact entry. It cannot execute JavaScript imports.
 
-The Python API disables file imports by default. Pass a `modules` mapping of project-relative paths to UTF-8 decoded text to `Compiler`, `compile_svg`, `compile_media`, `parse` or `optimize`. `filename` defaults to `main.vela`. Specifying a filename alone grants no disk access. For disk access, see [FileModules and `node=`](interop.md#python).
+The Python API disables file imports by default. Pass a `modules` mapping of project-relative paths to UTF-8 decoded text to `Compiler`, `compile_svg`, `compile_media`, `parse` or `optimize`. `filename` defaults to `main.vela`. Specifying a filename alone grants no disk access. Pass [`FileModules`](std-image.md#python) for disk access. To call JavaScript, also supply [`node=`](interop.md#python).
 
 ```python
 from vela import compile_svg

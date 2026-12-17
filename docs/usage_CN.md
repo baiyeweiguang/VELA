@@ -43,7 +43,7 @@ python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest c
 
 通过标准输入编译、启用 `--no-imports` 或在 Python 调用中省略 `modules` 时，仍可导入标准模块。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
 
-[`std:image`](interop_CN.md) 可直接嵌入 PNG、JPEG 和 WebP，无需 Node.js。导入 `read` 不需要文件权限，调用时才需要。
+[`std:image`](std-image_CN.md) 可直接嵌入 PNG、JPEG 和 WebP，无需 Node.js。导入 `read` 不需要文件权限，调用时才需要。
 
 `check`、`build`、`export` 接受 `--node /绝对路径/node`，用于调用[可信的 JavaScript 和 npm 函数](interop_CN.md)。启用后，链接和求值阶段可以执行未经沙箱隔离的代码。VELA 不查找或安装 Node，只在导入 JavaScript 时启动它。
 
@@ -51,7 +51,7 @@ python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest c
 
 `check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。该命令无法执行 JavaScript 导入。
 
-Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码后的文本作为 `modules` 映射传给 `Compiler`、`compile_svg`、`compile_media`、`parse` 或 `optimize`。`filename` 默认为 `main.vela`。只提供文件名不会开放磁盘访问。需要读取磁盘文件时，参见 [FileModules 和 `node=`](interop_CN.md#python)。
+Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码后的文本作为 `modules` 映射传给 `Compiler`、`compile_svg`、`compile_media`、`parse` 或 `optimize`。`filename` 默认为 `main.vela`。只提供文件名不会开放磁盘访问。读取磁盘文件时传入 [`FileModules`](std-image_CN.md#python)。调用 JavaScript 还需指定 [`node=`](interop_CN.md#python)。
 
 ```python
 from vela import compile_svg
