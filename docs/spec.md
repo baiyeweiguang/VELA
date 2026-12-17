@@ -146,7 +146,8 @@ svg "0 0 120 60" {
 - Descendants, visual loops and called macros use the current timeline. Nested timelines have independent settings and restore the outer timeline on exit. A timeline may enclose `!space3d` under the root canvas (section 9.5). It leaves CSS and scripts unchanged.
 - `samples=N` divides one cycle into N equal intervals. N is an integer from 1 to 2048, default 48. Samples use `t=i/N` for `i` from 0 through N, including both endpoints.
 - `!timeline keyTimes=$([0,.2,.5,1])` and `!timeline keyTimes="0;.2;.5;1"` specify the same schedule. Supply 2–2049 nondecreasing times from 0 to 1 including both endpoints. Each marks a sample in the cycle. When specifying both `samples` and `keyTimes`, both must be valid and `keyTimes` determines sampling.
-- Timeline sampling applies to function-valued `values`, 2D `transform` and 3D motion. Array and string `values` stay unchanged. Put `keyTimes` on the animation element to time those values.
+- Function-valued `values`, 2D `transform` and 3D motion use the timeline's sampling schedule. A `values` array inherits the explicit times of `!timeline $ts` or `!timeline keyTimes=…` when it has one item per time. Element `keyTimes` takes priority. Strings, arrays of other lengths and paced animations keep SVG timing. The default mode for `animateMotion` arrays is paced.
+- For a cut at 8.4 seconds with `ts=[0,8.4,12]`, use `animate opacity calcMode=discrete values=$(ts.map(s=>s<8.4?0:1));`. Multiplying normalized progress by the duration can round across a cut. A transform or 3D callback can read `ts[i]` while the array and sampling schedule stay unchanged.
 - All three `animate*` elements accept `values=$(fn)` inside a timeline. Element `keyTimes` overrides the timeline and follows section 2.4. After evaluating the header, the compiler calls `fn(t,i)` in order, with zero-based index `i`, including a call for every repeated time. Each scalar, string or vector result is captured immediately. The function must ensure continuity at the ends of a loop.
 - Callbacks use normal function scope and budgets and run only at compile time. Function sampling rejects `calcMode=paced`. Function-driven `animateMotion` defaults to explicit `linear`. With `discrete` and no explicit `keyTimes`, the compiler writes the actual sample times.
 
@@ -948,7 +949,7 @@ svg "0 0 40 40" {
   const ts=[.5,.54,.66], bell=1;
   const tone=s=>.2amp*Math.sin(2*Math.PI*660hz*s)*Math.exp(-30*s);
   !timeline $ts {
-    circle 20 20 6 { animate r values=$((t,i)=>[6,12,6][i]); }
+    circle 20 20 6 { animate r values=$([6,12,6]); }
   }
   !sound $bell $ts $tone;
 }
@@ -969,7 +970,7 @@ The read-only global `sampleRate` gives the output sample rate in Hz (48000 by d
 - For an explicit duration, `K=Q(begin)` and `N=Q(duration)`. Independent rounding of the start and length can cause a one-frame overlap or gap between adjacent events.
 - For time markers, `K=Q(ts[0])` and `N=Q(ts.at(-1))-K`. Adjacent events sharing an endpoint meet exactly.
 
-Fields evaluate from left to right. At the declaration, `wave(s,n)` runs for `n=0…N−1` in order, where `s=n/Fs` is local time in seconds. Return a finite number or a pair of finite numbers `[left,right]`. Keep the same form throughout the event. Each frame is immediately copied as finite float32 values. Visual callbacks use normalized time `t`. Sound and visuals can [share a beat table](../examples/beats.vela) by multiplying `t` by the animation duration in seconds to obtain a time offset.
+Fields evaluate from left to right. At the declaration, `wave(s,n)` runs for `n=0…N−1` in order, where `s=n/Fs` is local time in seconds. Return a finite number or a pair of finite numbers `[left,right]`. Keep the same form throughout the event. Each frame is immediately copied as finite float32 values. Visual callbacks use normalized time `t`. Sound and visuals can [share a beat table](../examples/beats.vela). For absolute marks, pass the same `ts` to `!timeline` and `!sound`.
 
 Waveform functions follow the usual closure and side effect rules. Changing the sample rate changes the call count. Writes to enclosing variables or calls to `Math.random()` may affect subsequent graphics.
 

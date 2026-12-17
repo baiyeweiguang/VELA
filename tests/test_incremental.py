@@ -193,6 +193,19 @@ class IncrementalTests(unittest.TestCase):
         with self.assertRaises(VelaError):
             IncrementalCompiler(src.replace(".001", ".005"), self.root).compile()
 
+    def test_mapped_values_observe_marks_with_identical_normalized_times(self):
+        # Both middle marks normalize to the same binary64 key, but the cut moves.
+        src = document("""const ts=[0,0.11,12];
+            !timeline $ts {
+                g {animate opacity calcMode=discrete values=$(ts.map(s=>s<0.11000000000000001?0:1));}
+            }""")
+        changed = src.replace("0.11,", "0.11000000000000001,")
+        for backend in BACKENDS:
+            self.check(src, backend=backend)
+            self.assertEqual(self.check(src, backend=backend)["visual_hits"], 1)
+            self.assertFalse(self.check(changed, backend=backend)["visual_hits"])
+            self.assertEqual(self.check(changed, backend=backend)["visual_hits"], 1)
+
     def test_projection_replay_and_camera_changes(self):
         src = space("!orbit samples=5; line -1 1 0 1 1 0;")
         for backend in BACKENDS:

@@ -16,7 +16,7 @@ svg "0 0 160 40" {
     const ts=[at,at+.02,at+.2];
     !timeline $ts {
       circle $x 20 5 fill=#168197 {
-        animate r values=$((t,i)=>[5,14,5][i]);
+        animate r values=$([5,14,5]);
       }
     }
     const note=fade(gain(sine(f),-16db),.2);

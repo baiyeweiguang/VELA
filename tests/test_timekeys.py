@@ -63,6 +63,71 @@ class TimeKeys(unittest.TestCase):
             self.assertEqual(e.get("keyTimes"), "0;0.125;1")
         self.assertEqual(compile_svg(format_source(source, True)), compile_svg(source))
 
+    def test_arrays_match_only_the_active_explicit_clock(self):
+        root = self.render(document("""
+            const opacity = [0,1,1,0];
+            const points = [[0,0],[5,5],[6,6],[9,9]];
+            macro fade() { animate opacity values=$opacity; }
+            g {
+                !timeline $([1,1.25,1.25,3]) {
+                    fade();
+                    animateTransform transform translate ...({values:points});
+                    !timeline dur=2s keyTimes="0;.2;.6;1" {
+                        animateMotion values=$points calcMode=linear;
+                    }
+                    !timeline dur=2s samples=3 { fade(); }
+                    animate x values=$opacity calcMode=discrete;
+                    animate y values=$opacity keyTimes=$([0,.1,.7,1]);
+                    animate r values=$([0,1]);
+                    animate x values=$opacity values="0;1;1;0";
+                    animate y values=$opacity calcMode=paced;
+                    animateMotion values=$points;
+                }
+            }
+        """))[0]
+        outer = "0;0.125;0.125;1"
+        self.assertEqual([n.get("keyTimes") for n in root], [
+            outer, outer, "0;0.2;0.6;1", None, outer, "0;0.1;0.7;1",
+            None, None, None, None,
+        ])
+        self.assertEqual(root[0].get("values"), "0;1;1;0")
+        self.assertEqual(root[1].get("values"), "0 0;5 5;6 6;9 9")
+        self.assertEqual((root[0].get("begin"), root[0].get("dur")), ("1", "2"))
+
+    def test_map_uses_authored_seconds_and_callbacks_keep_ordinary_arithmetic(self):
+        root = self.render(document("""
+            const ts=[0,8.4,12], k=12;
+            !timeline $ts {
+                g {
+                    animate opacity calcMode=discrete values=$(ts.map(s=>s<8.4?0:1));
+                    animate x values=$((t,i)=>ts[i]);
+                    animate y values=$(t=>t*12);
+                    animate r values=$(t=>{if(false){const k=4;} return t*k;});
+                    animate rx values=$((t,i,factor=12)=>(t+0)*factor);
+                }
+            }
+        """))[0]
+        for node in root:
+            self.assertEqual(node.get("keyTimes"), "0;0.7;1")
+        self.assertEqual(root[0].get("values"), "0;1;1")
+        self.assertEqual(root[1].get("values"), "0;8.4;12")
+        for node in root[2:]:
+            self.assertEqual(node.get("values"), f"0;{.7 * 12};12")
+
+    def test_equal_orbit_override_keeps_camera_and_object_in_sync(self):
+        root = self.render(document("""
+            !timeline $([0,8.4,12]) {
+                !space3d {
+                    !intrinsic ortho 10 10;
+                    !camera eye=$(t=>[t*12<8.4?0:2,0,10]) target=$(t=>[t*12<8.4?0:2,0,0]);
+                    !orbit 0 keyTimes="0;.7;1";
+                    point 0 0 0 transform=$(t=>"translate("+(t*12<8.4?0:2)+" 0 0)");
+                }
+            }
+        """))
+        self.assertEqual(root[0].get("cx"), "50")
+        self.assertFalse(tracks(root, "cx"))
+
     def test_orbit_angles_and_query_use_true_times(self):
         root = self.render(
             document("""

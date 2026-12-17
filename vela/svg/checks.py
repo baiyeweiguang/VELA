@@ -338,6 +338,12 @@ def timing_attribute(attr, code="E_SVG_ANIMATION"):
         raise problem(attr, "Expected a positive SVG duration or indefinite", code)
 
 
+def animation_mode(tag, attrs):
+    if "calcMode" in attrs:
+        return attrs["calcMode"].value.strip()
+    return "paced" if tag == "animateMotion" else "linear"
+
+
 def animation(node, attrs, parent, strict):
     def value(k, default=""):
         return attrs[k].value.strip() if k in attrs else default
@@ -347,7 +353,7 @@ def animation(node, attrs, parent, strict):
     tag = node.local
     motion = tag == "animateMotion"
     key = value("attributeName")
-    mode = value("calcMode", "paced" if motion else "linear")
+    mode = animation_mode(tag, attrs)
     if not motion and not key:
         raise VelaError(node.offset, "Animation requires attributeName", "E_SVG_ANIMATION")
     if strict and tag == "animate" and key in TRANSFORM_FIELDS:
