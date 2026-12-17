@@ -9,7 +9,7 @@ const tone=pan(fade(gain(sine(440hz),-14db),.25,.005,.1),.5);
 svg "0 0 80 40" {
   const ts=[.5,.55,.75];
   !timeline $ts {
-    circle 40 20 8 fill=#168197 { animate r values=$((t,i)=>[8,16,8][i]); }
+    circle 40 20 8 fill=#168197 { animate r values=$([8,16,8]); }
   }
   !sound 1 $ts $tone;
 }

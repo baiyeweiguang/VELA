@@ -13,14 +13,12 @@ def context(sink, positions):
     clock = sink.timeline
     if clock:
         positions.extend(a.offset for a in clock.defaults)
-        # Different authored instants can round to identical SVG keyTimes.
-        ratios = [r.as_integer_ratio() for r in clock.ratios] if clock.ratios else None
     parent = sink.parent
     return [
         sink.lexical, sink.actual, bool(sink.canvas),
         [parent.name, parent.namespace, [(a.name, a.value, a.namespace) for a in parent.attributes]]
         if parent else None,
-        [clock.samples, clock.times, ratios, [(a.name, a.value) for a in clock.defaults]] if clock else None,
+        [clock.samples, clock.times, [(a.name, a.value) for a in clock.defaults]] if clock else None,
     ]
 
 

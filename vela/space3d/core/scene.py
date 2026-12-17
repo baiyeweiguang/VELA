@@ -263,11 +263,9 @@ class Scene:
             camera = self.native.orbit_camera(camera, angle) if self.native else camera.orbit(angle)
         return camera, lens
 
-    def bind_track(self, vm, fn, at, *, batch=True):
+    def bind_track(self, vm, fn, at):
         clock = self.orbit or self.timeline
-        # !orbit may replace the schedule, even with keys that compare equal.
-        shared = self.timeline if self.timeline and clock.times is self.timeline.times else None
-        return vm.bind_motion(fn, at, clock.samples + 1 if clock else 0, shared, batch=batch)
+        return vm.bind_callback(fn, at, clock.samples + 1 if clock else 0)
 
     def configure_header(self, vm, fields, env):
         """Evaluate the header once, then apply the usual scene declarations."""
@@ -328,16 +326,15 @@ class Scene:
             return
         field = {"!camera": "camera", "!intrinsic": "lens", "!light": "light"}[name]
         # A second callback could mutate the first one's captures between frames.
-        first = callbacks[0][1]
-        calls = {(id(fn), pos): self.bind_track(vm, fn, pos, batch=len(callbacks) == 1)
-                 for fn, pos in callbacks}
+        fn, first = callbacks[0]
+        call = self.bind_track(vm, fn, first) if len(callbacks) == 1 else None
 
         # A callback may reuse one array for all samples. Snapshot its return
         # before evaluating the next field or advancing the clock.
         def pose(i, params):
             def get(v, pos):
                 if vm.is_callable(v):
-                    v = calls[id(v), pos](params)
+                    v = call(params) if call else vm.call(v, params, pos)
                 if isinstance(v, list):
                     if len(v) not in (3, 6):
                         raise invalid(pos, "3D sampling accepts only three-component vectors or six-component camera values")
