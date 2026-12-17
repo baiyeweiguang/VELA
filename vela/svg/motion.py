@@ -16,6 +16,7 @@ from .arrays import accepts_array, array_value, sequence
 from .checks import (
     ANIMATIONS,
     TRANSFORM_FIELDS,
+    animation_mode,
     times_of,
     timing_attribute,
     validate,
@@ -175,6 +176,7 @@ def make_element(vm, tag, fields, env, sink):
 
     args, named = [], []
     typed = False
+    value_count = None
     callbacks = {}
     motion = kernel_shape = None
     drawing = Drawing(sink.trace)
@@ -190,6 +192,8 @@ def make_element(vm, tag, fields, env, sink):
             typed = True
             if isinstance(value, list):
                 if is_sequence(name):
+                    if name == "values":
+                        value_count = len(value)
                     data = sequence(vm, name, value, len(value), at)
                 else:
                     data = array_value(vm, local, name, value, at)
@@ -219,8 +223,13 @@ def make_element(vm, tag, fields, env, sink):
             raise tag.error("Arrays, matrices and animation callbacks are only valid in the SVG namespace", "E_SVG_VALUE")
         return node, scope, motion
     if sink.timeline and (local in ANIMATIONS or local == "set"):
-        names = {a.name for a in node.attributes}
-        node.attributes.extend(a for a in sink.timeline.defaults if a.name not in names)
+        attrs = {a.name: a for a in node.attributes}
+        node.attributes.extend(a for a in sink.timeline.defaults if a.name not in attrs)
+        times = sink.timeline.times
+        if (times is not None and value_count == len(times) and "keyTimes" not in attrs
+                and animation_mode(local, attrs) != "paced"):
+            at = attrs["values"].offset
+            node.attributes.append(Attribute("keyTimes", vm.join(times, ";", at), at))
     if callbacks:
         for i, attr in enumerate(node.attributes):
             if attr.name not in callbacks:
