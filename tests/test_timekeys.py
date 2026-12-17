@@ -6,12 +6,127 @@ from xml.etree import ElementTree as ET
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
 from vela.svg.tracks import optimize_track
 
+from .test_audio import BACKENDS as VM_BACKENDS
 from .test_dynamic3d import BACKENDS, MOVE, animated, tracks
 from .test_space import document, space
 from .test_svg_optimization import decode
 
 
 class TimeKeys(unittest.TestCase):
+    def test_marked_progress_rounds_once_when_scaled(self):
+        source = document("""
+            const seconds=12, ts=Array.from({length:241},(_,i)=>i/20);
+            !timeline $ts {
+                g {
+                    animate x values=$(t=>t*12);
+                    animate y values=$(u=>seconds*u);
+                    animate opacity values=$(t=>t*12<8.4 ? 0 : 1);
+                    animate r values=$(t=>t*120);
+                }
+            }
+        """)
+        for backend in VM_BACKENDS:
+            for numeric in (False, True):
+                root = ET.fromstring(compile_svg(source, backend=backend, numeric=numeric))[0]
+                x, y, cuts, radii = [[float(s) for s in a.get("values").split(";")] for a in root]
+                self.assertEqual(x, [i / 20 for i in range(241)])
+                self.assertEqual(y, x)
+                self.assertEqual(cuts[167:170], [0, 1, 1])
+                self.assertEqual(radii, [i / 2 for i in range(241)])
+
+    def test_only_the_original_marked_progress_is_scaled(self):
+        root = self.render(document("""
+            const ts=[1,9.3999,9.4,9.4,13];
+            const f=t=>t*12;
+            !timeline $ts {
+                ts[2]=9;
+                g {
+                    animate x values=$f;
+                    animate y values=$(t=>t);
+                    animate x values=$(t=>.7*12);
+                    animate y values=$f keyTimes="0;.7;1";
+                    animate r values=$(t=>{ t=.7; return t*12; });
+                    animate rx values=$(t=>t*t);
+                }
+            }
+            !timeline dur=12s keyTimes="0;.7;1" {g {animate x values=$f;}}
+            text { !text $(f(.7)); }
+        """))
+        x, y, literal, override, write, square = (n.get("values") for n in root[0])
+        self.assertEqual(x, "0;8.3999;8.4;8.4;12")
+        self.assertEqual(y, root[0][0].get("keyTimes"))
+        self.assertEqual(y.split(";")[2], "0.7")
+        self.assertEqual(literal, ";".join([str(.7 * 12)] * 5))
+        self.assertEqual(write, literal)
+        self.assertEqual(square.split(";")[2], str(.7 * .7))
+        self.assertEqual(override, root[1][0].get("values"))
+        self.assertEqual(override, f"0;{.7 * 12};12")
+        self.assertEqual(root[2].text, str(.7 * 12))
+
+    def test_scale_capture_and_callback_scope(self):
+        root = self.render(document("""
+            macro key(d) {
+                const seconds=d;
+                animate x values=$(t=>seconds*t);
+            }
+            !timeline $([0,8.4,12]) {
+                g {
+                    key(12); key(6);
+                    const k=12;
+                    animate x values=$(t=>{ if(t===.7){return (t)*k;} return 0; });
+                    animate y values=$(t=>{ let k=5; return t*k; });
+                    animate x values=$(t=>t===0 ? t*(-12) : -12*t);
+                    animate y values=$(t=>t>=0 ? t*12 : t*missing);
+                    animate r values=$(t=>t===0 && 1/(t*(-12))<0 ? 1 : 0);
+                }
+            }
+        """))[0]
+        self.assertEqual([n.get("values") for n in root], [
+            "0;8.4;12", "0;4.2;6", "0;8.4;0", "0;3.5;5",
+            "0;-8.4;-12", "0;8.4;12", "1;0;0",
+        ])
+
+    def test_scaled_callback_runs_once_and_preserves_user_bindings(self):
+        src = document("""
+            let calls=0;
+            !timeline $([0,8.4,12]) {
+                g {animate x values=$(t=>{
+                    calls++;
+                    return t*12<8.4 ? 0 : missing;
+                });}
+            }
+        """)
+        for backend in VM_BACKENDS:
+            with self.assertRaises(VelaError) as caught:
+                compile_svg(src, backend=backend)
+            details = caught.exception.details
+            self.assertEqual((details["keyframe"], details["keyframe_time"]), (1, .7))
+            self.assertEqual(details["bindings"], {"t": .7, "calls": 2})
+
+    def test_marked_2d_transforms_and_3d_callbacks_share_the_cut(self):
+        root = self.render(document("""
+            !timeline $([0,8.4,12]) {
+                g transform=$(t=>[1,0,0,1,t*12<8.4?0:4,0]);
+                !space3d {
+                    !intrinsic ortho 10 10;
+                    point 0 0 0 transform=$(t=>"translate("+(t*12<8.4?0:4)+" 0 0)");
+                }
+                !space3d {
+                    !intrinsic ortho 10 10;
+                    !camera eye=$(t=>[t*12<8.4?0:2,0,10]) target=$(t=>[t*12<8.4?0:2,0,0]);
+                    point 0 0 0;
+                }
+                !space3d {
+                    !intrinsic ortho 10 10;
+                    !orbit 0 keyTimes="0;.7;1";
+                    point 0 0 0 transform=$(t=>"translate("+(t*12<8.4?0:4)+" 0 0)");
+                }
+            }
+        """))
+        self.assertEqual(root[0][0].get("values"), "0 0;4 0;4 0")
+        self.assertEqual([n.get("values") for n in tracks(root, "cx")],
+                         ["50;90;90", "50;30;30", "50;50;90"])
+
     def render(self, source, level=0):
         expected = None
         for backend, renderer in BACKENDS:

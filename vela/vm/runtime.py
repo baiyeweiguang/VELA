@@ -208,7 +208,7 @@ class Runtime(Library):
                 break
             for key, cell in env.items():
                 v = cell.value
-                if isinstance(v, float):
+                if isinstance(key, str) and isinstance(v, float):
                     values.setdefault(key, v if math.isfinite(v) else decimal(v))
                     if len(values) == 12:
                         break

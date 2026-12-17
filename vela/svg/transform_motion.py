@@ -153,7 +153,7 @@ def sample_transform(vm, fn, at, clock, node):
         timing.append(Attribute("keyTimes", vm.join(times, ";", at), at))
 
     frames, commands = [], []
-    call = vm.bind_callback(fn, at, count)
+    call = vm.bind_motion(fn, at, count, clock)
     for i, t in enumerate(times):
         try:
             with vm.sampling_at(t, i, clock):

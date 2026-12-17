@@ -35,6 +35,7 @@ class Timeline:
     samples: int
     defaults: tuple[Attribute, ...]
     times: tuple[float, ...] | None = None
+    ratios: tuple[Fraction, ...] | None = None
 
 
 def key_times(vm, value, at):
@@ -59,10 +60,10 @@ def visual_clock(marks):
     # SMIL clock values (unlike keyTimes) do not accept exponents.
     start = Fraction(str(marks[0]))
     duration = Fraction(str(marks[-1])) - start
-    times = tuple(float((Fraction(str(t)) - start) / duration) for t in marks)
+    ratios = tuple((Fraction(str(t)) - start) / duration for t in marks)
     begin = format(Decimal(decimal(marks[0])), "f")
     dur = format(Decimal(decimal(float(duration))), "f")
-    return begin, dur, times
+    return begin, dur, ratios
 
 
 def timeline(vm, fields, env):
@@ -74,18 +75,20 @@ def timeline(vm, fields, env):
     samples = 48
     times = None
     defaults = {}
-    marked = False
+    ratios = None
     for key, value, at in vm.fields(fields, env, capture=capture):
         if key is None:
-            if marked:
+            if ratios is not None:
                 raise VelaError(at, "!timeline accepts only one set of time marks", "E_TIMELINE")
-            begin, dur, times = visual_clock(time_marks(vm, value, at, "E_TIMELINE"))
+            marks = time_marks(vm, value, at, "E_TIMELINE")
+            vm.charge(at, len(marks), 192 * len(marks))
+            begin, dur, ratios = visual_clock(marks)
+            times = tuple(map(float, ratios))
             for name, text in (("begin", begin), ("dur", dur)):
                 defaults[name] = Attribute(name, vm.svg_value(text, at).value, at)
-            marked = True
             continue
         name = key.value
-        if marked and name in ("begin", "dur", "samples", "keyTimes"):
+        if ratios is not None and name in ("begin", "dur", "samples", "keyTimes"):
             raise VelaError(at, f"Time marks cannot be combined with {name}", "E_TIMELINE")
         if name == "keyTimes":
             times = key_times(vm, value, at)
@@ -98,7 +101,7 @@ def timeline(vm, fields, env):
         attr = Attribute(name, value, at)
         timing_attribute(attr, "E_TIMELINE")
         defaults[name] = attr
-    return Timeline(len(times) - 1 if times else samples, tuple(defaults.values()), times)
+    return Timeline(len(times) - 1 if times else samples, tuple(defaults.values()), times, ratios)
 
 
 def sampled(vm, node, fn, at, clock):
@@ -130,7 +133,7 @@ def sampled(vm, node, fn, at, clock):
             node.attributes.append(Attribute("keyTimes", vm.join(times, ";", at), at))
 
     def generate():
-        call = vm.bind_callback(fn, at, size)
+        call = vm.bind_motion(fn, at, size, shared_clock)
         for i, t in enumerate(times):
             with vm.sampling_at(t, i, shared_clock):
                 value = call([t, float(i)])

@@ -193,6 +193,18 @@ class IncrementalTests(unittest.TestCase):
         with self.assertRaises(VelaError):
             IncrementalCompiler(src.replace(".001", ".005"), self.root).compile()
 
+    def test_marks_with_identical_rounded_keys_are_distinct_inputs(self):
+        # These consecutive seconds both normalize to 0.009166666666666667.
+        src = document("""const duration=12;
+            !timeline $([0,0.11,12]) {g {animate x values=$(t=>t*duration);}}""")
+        for backend in BACKENDS:
+            self.check(src, backend=backend)
+            self.assertEqual(self.check(src, backend=backend)["visual_hits"], 1)
+            changed = src.replace("0.11", "0.11000000000000001")
+            self.assertFalse(self.check(changed, backend=backend)["visual_hits"])
+            self.assertFalse(self.check(changed.replace("duration=12", "duration=24"),
+                                        backend=backend)["visual_hits"])
+
     def test_projection_replay_and_camera_changes(self):
         src = space("!orbit samples=5; line -1 1 0 1 1 0;")
         for backend in BACKENDS:

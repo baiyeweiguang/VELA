@@ -40,6 +40,7 @@ from .syntax.parser import VERSION, Parser
 from .vm.backend import execution, select_backend
 from .vm.numeric import try_call
 from .vm.runtime import RANDOM_ALGORITHM, Cell, Jump, Runtime
+from .vm.timing import bind_motion
 from .vm.values import decimal
 
 BACKEND = f"vela-interpreter/4 {platform.python_implementation()}/{platform.python_version()}"
@@ -115,6 +116,7 @@ def reconcile(node, parent):
 class Compiler(Runtime):
     # Both VM backends resolve extension calls through this compiler instance.
     extension_method = std3d.method
+    bind_motion = bind_motion
     numeric_extensions = stdaudio.NUMERIC
 
     def invoke_extension(self, name, args, receiver, at):
@@ -217,6 +219,7 @@ class Compiler(Runtime):
         self.version = VERSION
         self.camera = self.lens = None
         self.spatial_context = self.transform_context = self.sample = None
+        self.motion_plans = {}
 
     @contextmanager
     def sampling_at(self, t, i, clock):
@@ -647,6 +650,7 @@ class Compiler(Runtime):
             raise
         finally:
             self.audio_dependencies = None
+            self.motion_plans.clear()
             if self.observer is not None:
                 self.observer.clear()
             self.backend3d.pool = None

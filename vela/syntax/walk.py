@@ -8,7 +8,7 @@ def is_declaration(node):
     return node.kind in ("let", "const") and isinstance(node.args[0], tuple)
 
 
-def walk(root):
+def walk(root, *, enter_functions=True):
     """Visit syntax once, including parameter defaults, without recursing on blocks."""
     pending = [root]
     while pending:
@@ -17,6 +17,8 @@ def walk(root):
             pending.extend(node.code)
         elif isinstance(node, Expr):
             yield node
+            if not enter_functions and node.kind in ("function", "lambda", "macro"):
+                continue
             if is_declaration(node):
                 for pattern, init in node.args:
                     # Declaring a scalar binding does not read it.
