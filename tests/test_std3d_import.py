@@ -46,15 +46,16 @@ class ModelingDependency(unittest.TestCase):
             error = caught.exception.diagnostic(ENTRY)
             self.assertEqual((error["code"], error["file"], error["line"]), ("E_BACKEND", "parts.vela", 2))
 
-    def test_broken_extension_fails_even_for_an_empty_import(self):
+    def test_api_7_fails_even_for_an_empty_import(self):
         source = HEADER + 'import {} from "std:3d"; svg;'
         with (
-            patch.dict(sys.modules, {MODULE: SimpleNamespace(API_VERSION=-1)}),
+            patch.dict(sys.modules, {MODULE: SimpleNamespace(API_VERSION=7)}),
             self.assertRaises(VelaError) as caught,
         ):
             compile_svg(source, backend="python", backend3d="auto")
         self.assertEqual(caught.exception.code, "E_BACKEND")
-        self.assertIn("API version mismatch", str(caught.exception))
+        self.assertEqual(caught.exception.offset, source.index('"std:3d"'))
+        self.assertIn("API version mismatch. Expected version 8", str(caught.exception))
 
     def test_core_geometry_remains_standalone(self):
         source = HEADER + """

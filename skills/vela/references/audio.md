@@ -26,7 +26,7 @@ Write `s=>.2amp*Math.sin(2*Math.PI*440hz*s)` without imports. `440hz` is 440, `.
 - **Mixing.** `gain(w,value)` multiplies amplitude. `mix(...waves)` sums without normalization. `pan(w,p)` positions mono audio from −1 (left) to 1 (right). `stereo(left,right)` pairs two mono waves.
 - **Filters.** `lowpass(w,f,q=.707)`, `highpass(w,f,q=.707)`, `bandpass(w,f,q=1)`, `notch(w,f,q=1)`. Use `0<f<sampleRate/2` and q in [.001,1000].
 - **Effects.** `delay(w,time,feedback=0,mix=.5)` and `reverb(w,decay=1.5,mix=.25)` take a wet fraction in [0,1]. Leave time in the event for echoes.
-- **Data.** `sample(data,rate=sampleRate)` interpolates mono samples or stereo pairs. For [interleaved stereo from JS](interop.md#meshes-and-pcm) use `sample(pcm,rate,2)`. Use [`mdct(data)`](mdct.md) for grouped spectra.
+- **Data.** `sample(data,rate=sampleRate)` interpolates mono samples or stereo pairs. Call JS once for the whole buffer. For [interleaved stereo](interop.md#meshes-and-pcm) use `sample(pcm,rate,2)`. Use [`mdct(data)`](mdct.md) for grouped spectra.
 
 Frequency, duty, gain, pan position, filter frequency and Q accept a number or a mono callback. For example, `lowpass(saw(110),envelope([[0,3000],[.2,500]]))` sweeps the cutoff over 200 ms. Build a wave once before sampling. Each `!sound` starts fresh DSP state. Within one graph, a shared wave such as w in `stereo(w,w)` runs once per frame. Handwritten callbacks retain their captured variables. If calling a stateful wave directly, supply sequential `(n/sampleRate,n)` starting at n=0.
 

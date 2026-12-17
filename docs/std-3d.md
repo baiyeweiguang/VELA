@@ -113,7 +113,7 @@ python -m pip install ./native
 python -m vela build examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
-The second command builds the extensions from source. This revision uses `vela-svg-native` 0.6.0, 3D API version 7 and VM API version 2. Reinstall `./native` in the same environment after upgrading. To use a prebuilt wheel, replace `./native` with the path to a `.whl` matching the OS, CPU architecture and CPython minor version. Installing a wheel requires no compiler, NumPy, GPU or display server. The compiler and native extensions ship separately. The extension version is independent of the language version.
+The second command builds the extensions from source. This revision uses `vela-svg-native` 0.6.0, 3D API version 8 and VM API version 2. Reinstall `./native` in the same environment after upgrading. To use a prebuilt wheel, replace `./native` with the path to a `.whl` matching the OS, CPU architecture and CPython minor version. Installing a wheel requires no compiler, NumPy, GPU or display server. The compiler and native extensions ship separately. The extension version is independent of the language version.
 
 Building from source requires Python development headers, CMake 3.18 or later and a compiler and standard library with C++20 support. An isolated pip build installs scikit-build-core and pybind11, plus CMake and Ninja as needed.
 

@@ -28,9 +28,11 @@ export const thumbnail = data => sharp(data).resize(160,90).png().toBuffer();
 
 Add `import {thumbnail} from "./photo.mjs";` and use `href=$(thumbnail(read("./img.png")))`. VELA awaits promises. A returned `Buffer` or `Uint8Array` becomes `Bytes`.
 
+Each call copies arguments across processes. With an imported `double`, `xs.map(double)` sends `(value,index,xs)` for every element. Move the loop into JS with `export const doubleAll = xs => xs.map(double);` and call `doubleAll(xs)` once in VELA.
+
 ## Meshes and PCM
 
 JS typed arrays are read-only in VELA. Use `Array.from(a)` to edit a copy.
 
 - For `mesh ...geometry`, return `{vertices:g.attributes.position.array, faces:g.index.array}` from indexed Three.js geometry. Use finite floats for XYZ and UV, unsigned indices for triangles, edge pairs and face groups.
-- Use [`sample(pcm,rate)`](audio.md) for mono floats or `sample(pcm,rate,2)` for interleaved stereo (L,R).
+- Return the whole PCM buffer from JS once. Passing a JS function to `!sound` calls Node per sample. Import [`sample`](audio.md) from `std:audio` and use `sample(pcm,rate)` for mono floats or `sample(pcm,rate,2)` for interleaved stereo (L,R).

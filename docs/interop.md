@@ -137,7 +137,7 @@ svg = vm.compile(svg_only=True)
 
 ## Data, limits and rebuilds
 
-Pass a whole image or batch of points in one call. VELA copies arguments and results.
+VELA copies arguments and results between processes. For an imported JS function, `xs.map(f)` sends `(value,index,xs)` on every call. Pass the whole array to JS and run the loop there. For audio, return one PCM buffer and use `sample` as above. Passing a JS function directly to `!sound` calls Node once per sample.
 
 | Data | What crosses between VELA and Node |
 | --- | --- |
