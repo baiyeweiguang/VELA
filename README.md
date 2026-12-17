@@ -19,7 +19,7 @@
 - **Animation** Synchronize keyframes and time-dependent functions on a [timeline](docs/spec.md#25-timelines-and-function-sampling).
 - **Audio** Schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export). Combine oscillators, envelopes, filters and reverb from [`std:audio`](docs/std-audio.md) and [share time marks with animation](examples/audio/chimes.vela).
 - **SVG compatibility** Use the full range of SVG elements and attributes and compile directly to standard SVG.
-- **LLM support** Familiar JavaScript syntax and a small standard library keep the learning cost low. [Step through a program](docs/usage.md#step-debugging-and-source-tracing) and use [rendering feedback](docs/usage.md#rendering-comparison-and-source-lookup) from existing SVG tools for model post-training.
+- **LLM support** Familiar JavaScript syntax and a small standard library keep the learning cost low. Agents can [step through a program](docs/usage.md#step-debugging-and-source-tracing) or [inspect what each macro call produces](docs/usage.md#observing-macro-calls-and-loop-iterations) in Python.
 
 ## Why VELA?
 
@@ -137,12 +137,20 @@ Run these commands from the repository root with Python 3.10 or later.
 
 ```bash
 python -m vela check examples/pelican.vela --strict-refs --strict-svg
-python -m vela compile examples/pelican.vela -o pelican.svg
-python -m vela build examples/modules/main.vela -O1 --stats
-python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
+python -m vela build examples/pelican.vela
 ```
 
-[Night Chimes](examples/modules/main.vela) imports its score from the adjacent [music.vela](examples/modules/music.vela) with `import { notes } from music;`. The same notes drive both the motion and the sound. Rerun `build` after editing either module for an [incremental build](docs/usage.md#incremental-builds). Use `python -m vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
+Open `build/examples/pelican.svg` in a browser to check the animation. To find where the wing shape is defined, [trace its SVG ID](docs/usage.md#svg-element-lookup) back to the source.
+
+```bash
+python -m vela locate build/examples/pelican.svg --id wing
+```
+
+If you know the time and pixel coordinates, Python's optional [`inspect_frames`](docs/usage.md#checking-compiled-output) can help identify which shapes affect that pixel.
+
+For just the SVG, use `python -m vela build examples/pelican.vela -o pelican.svg`.
+
+[Night Chimes](examples/modules/main.vela) imports its score from the adjacent [music.vela](examples/modules/music.vela) with `import { notes } from music;`. The same notes drive both the motion and the sound. Run `python -m vela build examples/modules/main.vela -O1 --stats` for an [incremental build](docs/usage.md#incremental-builds) of the SVG and WAV. Use `python -m vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
 
 For 3D animation, `-O1` compresses SVG while keeping frame transition times. `-O2` can also interpolate to reduce the number of keyframes. See [Compressing SVG animation](docs/usage.md#compressing-svg-animation).
 

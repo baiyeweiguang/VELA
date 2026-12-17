@@ -6,6 +6,7 @@ from pathlib import Path
 # Select existing cases by name so a rename fails loudly. Keep browser runs,
 # whole-gallery comparisons and optional benchmark assets in full discovery.
 QUICK = (
+    "cli.CommandLineTests.test_public_commands",
     "compiler.StructureTests.test_signatures",
     "compiler.StructureTests.test_mixed_gradient_and_spread",
     "compiler.StructureTests.test_namespace_scope",
@@ -15,9 +16,10 @@ QUICK = (
     "compile_time.RandomTests.test_source_seed_and_macro_replay",
     "execution.ExpansionTests.test_recursive_branches_and_callback",
     "execution.ExpansionTests.test_macro_spread_and_format",
+    "observation.ObservationTests.test_nested_scopes",
     "modules.ModuleTests.test_names_aliases_closures_and_format",
     "modules.ModuleTests.test_link_errors_precede_execution",
-    "modules.ModuleCLITests.test_cli_compile_check_steps_and_source_hash",
+    "modules.ModuleCLITests.test_cli_build_check_steps_and_source_hash",
     "numeric_engine.NumericEngineTests.test_counted_loop_with_indexed_coefficients",
     "numeric_engine.NumericEngineTests.test_recurrence_preserves_assignment_order_and_final_state",
     "motion.TimelineTests",

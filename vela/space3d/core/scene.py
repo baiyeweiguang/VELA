@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 
 from ...common.errors import VelaError
 from ...common.rotation import sincos
+from ...provenance import Drawing
 from ...svg.matrix import Matrix
 from .geometry import (
     IDENTITY,
@@ -161,6 +162,7 @@ class Shape:
     hidden_style: dict | None = None
     shadow: bool = False
     receiver: bool = False
+    drawing: Drawing | None = field(default=None, repr=False, compare=False)
 
     def samples(self, vm):
         """Materialize the fallback perimeter only if some view needs it."""
@@ -563,7 +565,11 @@ class SpaceContext:
 
         args, attrs = [], {}
         offsets = {}
-        for key, value, pos in vm.fields(fields, env, capture=capture_style if kind in SIGNATURES else None):
+        drawing = Drawing(sink.trace) if kind in SIGNATURES else None
+        for key, value, pos in vm.fields(
+            fields, env, capture=capture_style if drawing else None,
+            drawing=drawing, signature=SIGNATURES[kind].split() if drawing else (),
+        ):
             if key is None:
                 args.append(value)
             else:
@@ -620,7 +626,7 @@ class SpaceContext:
             raise invalid(at, "A mesh texture requires mode=solid, uv and a 2D SVG child block")
         shape = Shape(
             at, tuple(vm.stack), kind, style, [], motion=motion, motion_group=self.motion_group,
-            scopes=self.scopes,
+            scopes=self.scopes, drawing=drawing,
         )
         # Animated geometry stays in local coordinates. Apply absolute poses,
         # never compound the previous sample's transform.

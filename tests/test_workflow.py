@@ -19,10 +19,12 @@ from vela import (
 )
 from vela.__main__ import main
 from vela.svg.model import SVG
-from vela.tools.bench import lines, projection_options, summarize
+from vela.tools import token_count
 from vela.tools.importer import equivalent
 from vela.tools.token_count import asset, sha, tokenizer
 
+from . import bench
+from .bench_repr import lines, projection_options, summarize
 from .examples import EXAMPLE_OPTIONS, EXAMPLES, FIXTURES, compiling_sample
 from .test_compiler import HEADER
 
@@ -177,7 +179,7 @@ class ConversionTests(unittest.TestCase):
                 compact = format_source(pretty, compact=True)
                 self.assertEqual(compact, import_svg(xml, compact=True))
                 # Exercise the optimizer offline. Token costs are checked separately.
-                with patch("vela.tools.optimizer.tokenizer", return_value=(len, {})):
+                with patch("vela.tools.token_count.tokenizer", return_value=(len, {})):
                     optimized = optimize(pretty)
                 for variant in (pretty, compact, optimized):
                     output = compile_svg(variant, strict_refs=True)
@@ -276,16 +278,16 @@ class ConversionTests(unittest.TestCase):
             svg = folder / "test.svg"
             info = folder / "manifest.json"
             src.write_text(HEADER + "macro m(){g;}svg{m();}")
-            self.assertEqual(main(["compile", str(src), "-o", str(svg), "--manifest", str(info)]), 0)
+            self.assertEqual(main(["build", str(src), "-o", str(svg), "--manifest", str(info)]), 0)
             self.assertEqual(json.loads(info.read_text())["origins"][1]["calls"][0][0], "m")
             original = svg.read_bytes()
             src.write_text(HEADER + "macro m(){g;missing();}svg{use #x;m();}")
             with patch("sys.stderr", new_callable=StringIO) as errors:
-                self.assertEqual(main(["compile", str(src), "-o", str(svg), "--json-errors"]), 1)
+                self.assertEqual(main(["build", str(src), "-o", str(svg), "--json-errors"]), 1)
                 self.assertEqual(json.loads(errors.getvalue())["code"], "E_NAME")
                 self.assertEqual(svg.read_bytes(), original)
                 with redirect_stdout(StringIO()) as output:
-                    self.assertEqual(main(["steps", str(src), "--snapshot-dir", str(folder)]), 1)
+                    self.assertEqual(main(["check", str(src), "--steps", "--snapshot-dir", str(folder)]), 1)
             events = [json.loads(line) for line in output.getvalue().splitlines()]
             self.assertEqual(
                 [e["kind"] for e in events], ["syntax", "computed", "reference_pending", "node"]
@@ -309,9 +311,47 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(info["inputs"], info["failed"])
         self.assertEqual(info["excluded"], {"bad": "bad input"})
 
+    def test_optimizer_requires_explicit_tokenizer_preparation(self):
+        tokenizer.cache_clear()
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(token_count, "CACHE", Path(directory)),
+            patch.object(token_count, "urlopen") as download,
+            self.assertRaisesRegex(ValueError, "python -m vela.tools.token_count"),
+        ):
+            optimize(HEADER + "svg;")
+        download.assert_not_called()
 
-@unittest.skipUnless(READY, "run vela bench prepare for real tokenizer tests")
+    def test_tokenizer_preparation_checks_dependencies_before_downloading(self):
+        with (
+            patch.object(token_count, "find_spec", return_value=None),
+            patch.object(token_count, "prepare") as prepare,
+            patch("sys.stderr", new_callable=StringIO) as errors,
+            self.assertRaises(SystemExit),
+        ):
+            token_count.main([])
+        prepare.assert_not_called()
+        self.assertIn("vela-svg[optimize]", errors.getvalue())
+
+
+@unittest.skipUnless(READY, "run python -m vela.tools.token_count for real tokenizer tests")
 class BenchmarkTests(unittest.TestCase):
+    def test_representation_report(self):
+        with TemporaryDirectory() as directory, patch("tests.bench_repr.FILES", ("o200k_base",)):
+            folder = Path(directory)
+            manifest = folder / "cases.jsonl"
+            (folder / "tiny.svg").write_text(f'<svg xmlns="{SVG}"><g/></svg>')
+            manifest.write_text('{"case_id":"tiny","svg":"tiny.svg"}\n')
+            out = folder / "out.jsonl"
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(bench.main(["repr", "--manifest", str(manifest), "--out", str(out)]), 0)
+            row, = lines(out)
+            self.assertTrue(row["eligible"])
+            self.assertTrue(row["variants"]["optimized"]["structure_equal"])
+            summary = json.loads(out.with_suffix(".summary.json").read_text())
+            self.assertEqual(summary, json.loads(output.getvalue()))
+            self.assertEqual(summary["o200k_base"]["success"], 1)
+
     def test_optimizer_preserves_version_and_space(self):
         for src in (
             "!vela 0.3;svg{" + "circle cx=2 cy=4 r=5 fill=navy;" * 10 + "}",
@@ -390,11 +430,11 @@ class BenchmarkTests(unittest.TestCase):
             out = Path(directory) / "out.jsonl"
             task.write_text('{"case_id":"x","prompt":"test"}\n')
             args = [
-                "bench", "generate", "--config", str(config),
+                "generate", "--config", str(config),
                 "--out", str(out), "--tasks", str(task),
             ]
-            with patch("vela.tools.generation.request") as request, redirect_stdout(StringIO()):
-                self.assertEqual(main(args), 0)
+            with patch("tests.bench_generation.request") as request, redirect_stdout(StringIO()):
+                self.assertEqual(bench.main(args), 0)
                 request.assert_not_called()
             self.assertTrue(
                 all(row["api_usage"] is None and row["repair_count"] is None for row in lines(out))
@@ -425,10 +465,10 @@ class BenchmarkTests(unittest.TestCase):
 
             with (
                 patch.dict("os.environ", {"VELA_TEST_KEY": "test-only"}),
-                patch("vela.tools.generation.request", side_effect=reply),
+                patch("tests.bench_generation.request", side_effect=reply),
                 redirect_stdout(StringIO()),
             ):
-                self.assertEqual(main(args + ["--live"]), 0)
+                self.assertEqual(bench.main(args + ["--live"]), 0)
             self.assertEqual(len(list(lines(out))), 10)
             for entry in json.loads(out.with_suffix(".summary.json").read_text()).values():
                 self.assertEqual(entry["total_usage"]["total_tokens"], 24)

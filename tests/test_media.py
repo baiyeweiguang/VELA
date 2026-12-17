@@ -95,7 +95,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(optimized.svg, compile_svg(TILES, **PORTABLE))
 
     def test_source_compaction_checks_pcm_too(self):
-        with patch("vela.tools.optimizer.tokenizer", return_value=(len, {})):
+        with patch("vela.tools.token_count.tokenizer", return_value=(len, {})):
             compact = optimize(PROGRAM)
             self.assertEqual(compact, format_source(PROGRAM, compact=True))
             self.assertEqual(compile_media(compact).audio, compile_media(PROGRAM).audio)
@@ -190,7 +190,7 @@ class MediaCliTests(unittest.TestCase):
 
     def test_svg_warning_check_and_event_log(self):
         dst = self.root / "output.svg"
-        _, errors = self.run_command("compile", "-o", dst, "--manifest", self.manifest)
+        _, errors = self.run_command("build", "-o", dst, "--manifest", self.manifest)
         self.assertEqual(json.loads(errors)["code"], "W_AUDIO_OMITTED")
         self.assertIn("Use vela export to include audio", json.loads(errors)["message"])
         self.assertEqual(dst.read_bytes(), compile_svg(PROGRAM))
@@ -203,21 +203,19 @@ class MediaCliTests(unittest.TestCase):
         self.assertIsNone(audio["peak"])
         self.assertIsNone(audio["events"][0]["channels"])
         self.assertEqual(self.run_command("check"), (b"", ""))
-        out, _ = self.run_command("steps")
+        out, _ = self.run_command("check", "--steps")
         events = [json.loads(row) for row in out.splitlines()]
         self.assertEqual([r["frames"] for r in events if r["kind"] == "sound"], [48])
 
     def test_visual_build_does_not_validate_samples_but_check_and_export_do(self):
         self.src.write_text("!vela 0.4; svg { !sound 1ms $(s=>NaN); }", encoding="utf-8")
-        _, warning = self.run_command("compile", "-o", self.root / "ok.svg", "--max-audio-samples", 0)
+        _, warning = self.run_command("build", "-o", self.root / "ok.svg", "--max-audio-samples", 0,
+                                      "--manifest", self.manifest)
         self.assertEqual(json.loads(warning)["code"], "W_AUDIO_OMITTED")
-        for name, times in (("render", ["0"]), ("diff", ["0", ".1"])):
-            with patch("vela.preview.inspect_frames", return_value=(b"frame", {"browser_messages": []})):
-                self.run_command(name, "-o", self.root / "frame.png", "--time", *times,
-                                 "--max-audio-samples", 0, "--manifest", self.manifest)
-                info = json.loads(self.manifest.read_text(encoding="utf-8"))["audio"]
-                self.assertEqual(info["sample_calls"], 0)
-        for argv in (("check",), ("steps",), ("export", "-o", self.root / "bad.wav")):
+        info = json.loads(self.manifest.read_bytes())["audio"]
+        self.assertEqual(info["sample_calls"], 0)
+        self.assertEqual(info["skipped_events"], 1)
+        for argv in (("check",), ("check", "--steps"), ("export", "-o", self.root / "bad.wav")):
             _, errors = self.run_command(*argv, status=1)
             self.assertEqual(json.loads(errors)["code"], "E_AUDIO_SAMPLE")
 
@@ -292,7 +290,7 @@ class MediaCliTests(unittest.TestCase):
         self.src.write_text(PROGRAM.replace("1ms", "-1ms"), encoding="utf-8")
         svg = self.root / "output.svg"
         svg.write_bytes(b"keep")
-        _, err = self.run_command("compile", "-o", svg, status=1)
+        _, err = self.run_command("build", "-o", svg, status=1)
         self.assertEqual(json.loads(err)["code"], "E_AUDIO_TIME")
         self.assertEqual(svg.read_bytes(), b"keep")
 

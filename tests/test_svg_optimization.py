@@ -302,7 +302,7 @@ class CompilerOptimizationTests(unittest.TestCase):
             source = document('path "M600 350 620 350 620 370 600 370Z";')
             path = root / "test.vela"
             path.write_text(source, encoding="utf-8")
-            args = ["steps", str(path), "-O1", "--optimize-2d", "--snapshot-dir", folder]
+            args = ["check", "--steps", str(path), "-O1", "--optimize-2d", "--snapshot-dir", folder]
             self.assertEqual(main(args), 0)
             last = max(root.glob("[0-9]*.svg")).read_bytes()
             self.assertIn(b"M600 350h20v20H600Z", last)
@@ -354,9 +354,9 @@ class CompilerOptimizationTests(unittest.TestCase):
                 args = [str(src), f"-O{level}", "--manifest", str(manifest)]
                 if level == 2:
                     args.extend(["--visual-error", ".25"])
-                self.assertEqual(main(["compile", *args, "-o", str(target)]), 0)
+                self.assertEqual(main(["build", *args, "-o", str(target)]), 0)
                 self.assertEqual(main(["check", *args]), 0)
-                self.assertEqual(main(["steps", *args, "--snapshot-dir", folder]), 0)
+                self.assertEqual(main(["check", "--steps", *args, "--snapshot-dir", folder]), 0)
                 info = json.loads(manifest.read_text(encoding="utf-8"))
                 self.assertEqual(info["svg_optimization"]["level"], level)
                 self.assertEqual(info["output_bytes"], target.stat().st_size)

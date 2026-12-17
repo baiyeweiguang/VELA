@@ -123,7 +123,7 @@ svg "0 0 240 160" {
 ```sh
 python -m pip install .
 python -m pip install ./native
-python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
+python -m vela build examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
 第二条命令从源代码构建扩展。当前源码对应 `vela-svg-native` 0.5.0，三维接口版本为 7，计算虚拟机接口版本为 2。升级时请在同一环境重新安装 `./native`。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
@@ -147,7 +147,7 @@ python -m vela compile examples/orbit.vela --backend cpp --3d-backend cpp -o orb
 | 编译期计算 | `--backend` | `backend` | `VELA_BACKEND` | `python` |
 | `!space3d` 与 `camera.project` | `--3d-backend` | `backend3d` | `VELA_3D_BACKEND` | `auto` |
 
-`compile`、`export`、`build`、`check`、`steps`、`render`、`diff` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
+`check`、`build`、`export` 都接受这两个选项。显式指定的值优先于环境变量。`python` 使用参考实现，`cpp` 强制加载对应的原生模块，`auto` 仅在模块未安装时使用 Python。
 
 已安装的扩展如果缺少动态库、接口版本不匹配或初始化失败，`auto` 和 `cpp` 都会报错。原生执行失败后不会切换到 Python 重算。出现加载问题时，可用 `python -m pip show vela-svg-native` 检查安装位置，并在同一解释器里重新安装匹配的版本。
 

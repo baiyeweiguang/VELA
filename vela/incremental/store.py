@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 # Change this revision when the interpreter, input fingerprints or codecs change.
-ABI = ["vela-incremental-7", sys.implementation.cache_tag, platform.python_version(),
+ABI = ["vela-incremental-8", sys.implementation.cache_tag, platform.python_version(),
        sys.byteorder, sys.platform, platform.machine()]
 MAX_OBJECT = 64 << 20
 MAX_CACHE = 256 << 20
@@ -82,8 +82,9 @@ class Store:
     miss, including if another writer retired it since we opened the index.
     """
 
-    def __init__(self, directory):
+    def __init__(self, directory, *, read_only=False):
         self.root = Path(directory)
+        self.read_only = read_only
         self.index = self.root / "dep-graph.bin"
         self.objects = self.root / "objects"
         self.stats = Counter()
@@ -112,7 +113,7 @@ class Store:
         return data
 
     def put(self, key, kind, inputs, data, meta, reads=()):
-        if len(data) > MAX_OBJECT or self.bytes + len(data) > MAX_CACHE:
+        if self.read_only or len(data) > MAX_OBJECT or self.bytes + len(data) > MAX_CACHE:
             return
         out = digest(data)
         old = self.graph.pop(key, [])
@@ -140,6 +141,8 @@ class Store:
         return None
 
     def commit(self):
+        if self.read_only:
+            return
         live, graph, total = set(), {}, 0
         for key in reversed(self.graph):
             if len(graph) >= MAX_KEYS:

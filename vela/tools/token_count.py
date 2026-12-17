@@ -7,6 +7,7 @@ import json
 import os
 import tarfile
 from functools import lru_cache
+from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
 from urllib.request import urlopen
@@ -71,14 +72,21 @@ def prepare():
         target.write_bytes(data)
 
 
+def _require(*libraries):
+    for library in libraries:
+        if find_spec(library) is None:
+            raise ImportError(f"Missing {library}. Install vela-svg[optimize]")
+
+
 @lru_cache(maxsize=4)
 def tokenizer(name):
     if name not in FILES:
         raise ValueError(f"Unknown tokenizer {name}")
     target = asset(name)
     if not target.is_file() or sha(target.read_bytes()) != FILES[name][2]:
-        raise ValueError(f"No verified tokenizer data for {name}. Run python -m vela bench prepare")
+        raise ValueError(f"No verified tokenizer data for {name}. Run python -m vela.tools.token_count")
     if name.endswith("_base"):
+        _require("tiktoken")
         import tiktoken
 
         old = os.environ.get("TIKTOKEN_CACHE_DIR")
@@ -95,6 +103,7 @@ def tokenizer(name):
         def count(text):
             return len(encoder.encode_ordinary(text))
     else:
+        _require("tokenizers")
         import tokenizers
 
         encoder = tokenizers.Tokenizer.from_file(str(target))
@@ -110,3 +119,24 @@ def tokenizer(name):
         "sha256": FILES[name][2],
         "special_tokens_added": False,
     }
+
+
+def main(argv=None):
+    import argparse
+
+    cli = argparse.ArgumentParser(
+        prog="python -m vela.tools.token_count",
+        description="Download and verify pinned vocabularies for offline token counting.",
+    )
+    cli.parse_args(argv)
+    try:
+        _require("tiktoken", "tokenizers")
+        prepare()
+        for name in FILES:
+            print(json.dumps(tokenizer(name)[1]))
+    except (OSError, ValueError, ImportError, KeyError, tarfile.TarError) as error:
+        cli.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

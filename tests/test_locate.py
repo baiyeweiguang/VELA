@@ -28,7 +28,7 @@ class LocateTests(unittest.TestCase):
 
     def compile(self, source, *options):
         self.entry.write_bytes(source.encode())
-        args = ["compile", str(self.entry), "-o", str(self.svg), "--manifest", str(self.manifest)]
+        args = ["build", str(self.entry), "-o", str(self.svg), "--manifest", str(self.manifest)]
         with redirect_stderr(StringIO()) as err:
             result = main([*args, *options])
         self.assertEqual(result, 0, err.getvalue())

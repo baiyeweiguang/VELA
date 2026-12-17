@@ -9,6 +9,7 @@ from fractions import Fraction
 
 from ..common.errors import VelaError
 from ..common.time_marks import time_marks
+from ..provenance import Drawing
 from ..syntax.lexer import Token
 from ..vm.values import decimal
 from .arrays import accepts_array, array_value, sequence
@@ -167,7 +168,8 @@ def make_element(vm, tag, fields, env, sink):
     typed = False
     callbacks = {}
     motion = kernel_shape = None
-    for key, value, at in vm.fields(fields, env, capture=capture):
+    drawing = Drawing(sink.trace)
+    for key, value, at in vm.fields(fields, env, capture=capture, drawing=drawing, signature=signature):
         if key is None:
             name = signature[len(args)] if len(args) < len(signature) else ""
             value = capture(name, value, at)
@@ -198,6 +200,7 @@ def make_element(vm, tag, fields, env, sink):
         else:
             named.append((key, token))
     node, scope = element(tag, args, named, sink.lexical)
+    node.drawing = drawing
     if node.namespace != SVG:
         if typed:
             raise tag.error("Arrays, matrices and animation callbacks are only valid in the SVG namespace", "E_SVG_VALUE")

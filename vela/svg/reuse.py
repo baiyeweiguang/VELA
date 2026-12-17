@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import replace
 
 from ..common.errors import VelaError
+from ..provenance import expansion_counts
 from .checks import path_signature
 from .model import SVG, Attribute, Element, Literal
 from .serializer import ATTRIBUTE, _parts
@@ -190,6 +191,10 @@ class Reuse:
         if size[0] >= self.size[0] or size[1] > self.size[1]:
             return False
 
+        # Count authored children before collapsing entire groups into one
+        # template. Every use keeps the caller's own arguments and loop path.
+        if vm.expansion_counts is None and any(n.children for n, _ in edits):
+            vm.expansion_counts = expansion_counts(vm, (n for n in _walk(root) if isinstance(n, Element)))
         for new, source in created:
             vm.count_node(new.offset)
             vm.origins[id(new)] = vm.origins.get(id(source), ())

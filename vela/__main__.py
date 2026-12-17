@@ -26,6 +26,7 @@ from .compiler import VERSION
 from .media.compile import compiled_media
 from .modules import FileModules
 from .space3d.backend import BACKENDS
+from .tools.metadata import provenance
 from .vm.runtime import BUDGET_M, budget_text, validate_seed
 
 
@@ -65,7 +66,7 @@ def report(exc, text, filename, level="error", as_json=False):
     if as_json:
         print(json.dumps({**d, "level": level}, ensure_ascii=False), file=sys.stderr)
         return
-    col = d["column"] - 1
+    col = d["column"] - d.get("snippet_column", 1)
     start = max(0, col - 60)
     snippet = d["snippet"][start : col + 80].expandtabs(4)
     prefix = d["snippet"][start:col].expandtabs(4)
@@ -75,12 +76,22 @@ def report(exc, text, filename, level="error", as_json=False):
         if not unicodedata.combining(c)
     )
     print(
-        f"{d['file']}:{d['line']}:{col + 1}: {level}: {exc.code} {exc}\n  {snippet}\n  {' ' * width}^",
+        f"{d['file']}:{d['line']}:{d['column']}: {level}: {exc.code} {d['message']}\n  {snippet}\n  {' ' * width}^",
         file=sys.stderr,
     )
-    for item in d.get("imports", []):
+
+    def frames(key):
+        gap = d.get(key + "_omitted")
+        for i, item in enumerate(d.get(key, [])):
+            if gap and i == gap["after"]:
+                print(f"  … {gap['count']} {key} omitted", file=sys.stderr)
+            yield item
+        if key == "calls" and d["node"]:
+            yield d["node"]
+
+    for item in frames("imports"):
         print(f"  import {item['file']}:{item['line']}:{item['column']}", file=sys.stderr)
-    for item in d["calls"] + ([d["node"]] if d["node"] else []):
+    for item in frames("calls"):
         print(f"  → {item['name']} ({item.get('file', filename)}:{item['line']}:{item['column']})",
               file=sys.stderr)
     if "frame" in d and "keyframe" not in d:
@@ -95,30 +106,52 @@ def report(exc, text, filename, level="error", as_json=False):
         print(f"  Replay the random sequence with --seed {d['seed']}", file=sys.stderr)
 
 
-def arguments(argv):
+def command_parser():
     cli = argparse.ArgumentParser(prog="vela", description=f"VELA {VERSION} → SVG / WAV / HTML")
     cli.add_argument("--version", action="version", version=f"VELA {VERSION}")
-    commands = cli.add_subparsers(dest="command", required=True)
-    commands.add_parser("clean", help="Remove this project's VELA build outputs")
-    p = commands.add_parser("locate", help="Trace a compiled SVG element to its VELA source and macro call stack")
-    p.add_argument("input", metavar="SVG")
-    p.add_argument("--manifest", type=Path, help="Compiler manifest (default: a .json file next to the SVG with the same stem)")
-    anchor = p.add_mutually_exclusive_group()
-    anchor.add_argument("--id", help="Element id or xml:id without the leading #")
-    anchor.add_argument("--index", type=int, help="Element index in preorder, starting at 0 for the SVG root")
-    p.add_argument("--path", type=int, nargs="+", default=(), metavar="N",
-                   help="Zero-based child element indices relative to the selected element or SVG root")
-    p.add_argument("--json-errors", action="store_true")
-    builds = ("build", "compile", "check", "steps", "render", "diff", "export")
-    for name in (*builds, "import-svg", "fmt", "optimize"):
-        p = commands.add_parser(name)
-        p.add_argument("input", nargs="?", default="-")
+    commands = cli.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    descriptions = {
+        "check": "Validate a work or library and optionally trace execution",
+        "build": "Build SVG and optional WAV in build/, or use -o for SVG only",
+        "export": "Export WAV, HTML or a set of media files",
+        "locate": "Trace a compiled SVG element to its VELA source",
+        "fmt": "Format VELA source",
+        "optimize": "Reduce the token count of VELA source",
+        "import-svg": "Convert SVG to VELA source",
+        "clean": "Remove this project's VELA build outputs",
+    }
+    builds = ("check", "build", "export")
+    for name, description in descriptions.items():
+        p = commands.add_parser(name, help=description, description=description)
+        if name == "clean":
+            continue
         p.add_argument("--json-errors", action="store_true")
+        if name == "locate":
+            p.epilog = (
+                "Given VELA source, a playback time and pixel coordinates, the optional Python function "
+                "vela.preview.inspect_frames can trace candidate shapes in Chromium. "
+                "See docs/usage.md#checking-compiled-output."
+            )
+            p.add_argument("input", metavar="SVG")
+            p.add_argument("--manifest", type=Path, help="Use this manifest instead of the project map or adjacent .json")
+            anchor = p.add_mutually_exclusive_group()
+            anchor.add_argument("--id", help="Element id or xml:id without the leading #")
+            anchor.add_argument("--index", type=int, help="Element index in preorder, starting at 0 for the SVG root")
+            p.add_argument("--path", type=int, nargs="+", default=(), metavar="N",
+                           help="Zero-based child element indices relative to the selected element or SVG root")
+            continue
+        p.add_argument("input", nargs="?", default="-", help="Input file or - for stdin (default)")
         if name == "build":
-            p.add_argument("--release", action="store_true", help="Write to release/ with -O2 by default")
+            target = p.add_mutually_exclusive_group()
+            target.add_argument("--release", action="store_true", help="Write to release/ with -O2 by default")
+            target.add_argument("-o", "--output", metavar="SVG",
+                                help="Write SVG only. Use - for stdout (default with stdin)")
             p.add_argument("--no-cache", action="store_true", help="Build from scratch without reading or writing the incremental cache")
             p.add_argument("--stats", action="store_true", help="Write incremental build statistics as JSON to stderr")
-        if name not in ("check", "steps", "build"):
+        elif name == "check":
+            p.add_argument("--steps", action="store_true", help="Write execution events as JSON Lines to stdout")
+            p.add_argument("--snapshot-dir", type=Path, help="Save SVG snapshots during --steps")
+        else:
             p.add_argument("-o", "--output", required=name == "export")
         if name == "export":
             p.add_argument("--format", choices=("assets", "wav", "html"),
@@ -157,7 +190,7 @@ def arguments(argv):
                            help="Optimize 2D polylines and linear d animations and reuse static shapes and styles. Requires -O1 or -O2")
             p.add_argument("--svg-target", choices=("portable", "chromium"), default="portable",
                            help="The chromium target can share layered paths using the CSS d property. Requires -O2 --optimize-2d")
-            p.add_argument("--manifest")
+            p.add_argument("--manifest", help="Write the compiler manifest to a JSON file or - for stdout")
             for field in fields(Limits):
                 unit = BUDGET_M.get(field.name)
                 help_text = None
@@ -170,79 +203,48 @@ def arguments(argv):
                     default=field.default,
                     help=help_text,
                 )
-        if name in ("render", "diff"):
-            p.add_argument(
-                "--time",
-                nargs=1 if name == "render" else "+",
-                type=float,
-                default=[0.0] if name == "render" else None,
-                required=name == "diff",
-                help="Time in seconds from the start of the document",
-            )
-            p.add_argument("--width", type=int)
-            p.add_argument("--height", type=int)
-            p.add_argument(
-                "--region",
-                nargs=4,
-                type=int,
-                metavar=("X", "Y", "W", "H"),
-                help="Trace pixels in this region without cropping the image",
-            )
-            p.add_argument(
-                "--probe", type=int, default=8, help="Maximum number of candidate shapes to hide one at a time (0 to 64)"
-            )
-            p.add_argument("--report", help="Save the source trace as JSON. Use - for stdout")
-            if name == "diff":
-                p.add_argument("--against", type=Path, help="Compare one frame against a reference PNG of the same size")
-                p.add_argument(
-                    "--threshold", type=int, default=0, help="Per-channel difference threshold for premultiplied RGBA (0 to 255)"
-                )
-        if name == "steps":
-            p.add_argument("--snapshot-dir", type=Path)
         if name in ("fmt", "import-svg"):
             p.add_argument("--compact", action="store_true")
         if name == "import-svg":
             p.add_argument("--fidelity", choices=["exact"], default="exact")
         if name == "optimize":
             p.add_argument("--encoding", default="o200k_base")
-    bench = commands.add_parser("bench").add_subparsers(dest="action", required=True)
-    bench.add_parser("prepare")
-    p = bench.add_parser("repr")
-    p.add_argument("--manifest", type=Path, required=True)
-    p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--encoding", default="o200k_base")
-    p.add_argument("--save-dir", type=Path)
-    p.add_argument("--render-evidence", type=Path)
-    p = bench.add_parser("generate")
-    p.add_argument("--config", type=Path, required=True)
-    p.add_argument("--tasks", type=Path, required=True)
-    p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--live", action="store_true", help="Send API requests. The default is a dry run")
-    args = cli.parse_args(argv)
-    if args.command == "locate":
-        return args
-    if args.command in builds and any(not 0 <= t < TRACK_COUNT for t in args.track):
-        cli.error(f"--track must be an integer from 0 to {TRACK_COUNT - 1}")
-    if args.command in ("render", "diff") and args.report == "-" and args.output in (None, "-"):
-        cli.error("PNG and JSON cannot both use stdout")
-    if args.command == "diff" and len(args.time) != (1 if args.against else 2):
-        cli.error("diff requires --time T1 T2 or --time T --against reference.png")
-    outputs = [getattr(args, "output", None)]
-    if args.command == "build":
-        from .incremental.project import paths
+    return cli
 
-        if args.input == "-":
-            cli.error("build requires a .vela file path")
+
+def arguments(argv):
+    cli = command_parser()
+    args = cli.parse_args(argv)
+    if args.command in ("clean", "locate"):
+        return args
+    if any(not 0 <= t < TRACK_COUNT for t in getattr(args, "track", ())):
+        cli.error(f"--track must be an integer from 0 to {TRACK_COUNT - 1}")
+    if args.command == "check" and args.snapshot_dir and not args.steps:
+        cli.error("--snapshot-dir requires --steps")
+    args.project = False
+    if args.command == "build":
+        if args.release and args.input == "-":
+            cli.error("--release requires a source file")
+        if args.input == "-" and args.output is None:
+            args.output = "-"
+        args.project = args.output is None
         if args.optimization is None:
             args.optimization = 2 if args.release else 0
         if args.release and args.optimization:
             args.optimize_2d = True
+    outputs = [getattr(args, "output", None)]
+    if args.project:
+        from .incremental.project import map_path, paths
+
         try:
             args.output, args.directory = paths(args.input, args.release)
         except ValueError as exc:
             cli.error(str(exc))
         outputs = [str(args.output) + ext for ext in (".svg", ".wav")]
-    if args.command == "export":
+        outputs.append(map_path(args.output, args.directory))
+    elif args.command == "check" and args.steps:
+        outputs = ["-"]
+    elif args.command == "export":
         if args.output == "-":
             cli.error("export requires an output file path")
         if not args.format:
@@ -253,31 +255,16 @@ def arguments(argv):
             if args.start or args.duration is not None:
                 cli.error("The assets format exports the entire work. Omit --start and --duration")
             outputs = [args.output + ext for ext in (".svg", ".wav")]
-    destinations = [
-        Path(d).resolve()
-        for d in [
-            getattr(args, "out", None),
-            getattr(args, "report", None),
-            *outputs,
-            getattr(args, "manifest", None) if args.command != "bench" else None,
-        ]
-        if d and d != "-"
-    ]
-    if len(destinations) != len(set(destinations)) or any(
-        path in other.parents for path in destinations for other in destinations
-    ):
+    outputs.append(getattr(args, "manifest", None))
+    if outputs.count("-") > 1:
+        cli.error("Only one output can use stdout")
+    destinations = [Path(d).resolve() for d in outputs if d and d != "-"]
+    unique = set(destinations)
+    parents = {parent for path in destinations for parent in path.parents}
+    if len(destinations) != len(unique) or unique & parents:
         cli.error("Output paths conflict")
-    for key in (
-        "input",
-        "against",
-        "config",
-        "tasks",
-        "render_evidence",
-        "manifest" if args.command == "bench" else "",
-    ):
-        source = getattr(args, key, None)
-        if source and source != "-" and Path(source).resolve() in destinations:
-            cli.error("Input and output files must be distinct")
+    if args.input != "-" and Path(args.input).resolve() in unique | parents:
+        cli.error("Input and output files must be distinct")
     args.destinations = destinations
     return args
 
@@ -288,8 +275,36 @@ def module_files(args):
     return FileModules(args.input, args.module_root, args.destinations)
 
 
+def write_svg(args, vm, svg, manifest):
+    """Finish all validation and disk writes before committing stdout."""
+    from .media.export import publish_files
+
+    total = len(svg) + len(manifest)
+    if total > vm.limits.export_bytes:
+        raise vm.exceeded(0, "export_bytes", total)
+    files = {}
+    if args.output != "-":
+        files["svg"] = Path(args.output), svg
+    if args.manifest and args.manifest != "-":
+        files["manifest"] = Path(args.manifest), manifest
+    publish_files(files)
+    if args.output == "-":
+        sys.stdout.buffer.write(svg)
+    elif args.manifest == "-":
+        sys.stdout.buffer.write(manifest)
+
+
 def build(args, text, filename):
     snapshots = 0
+
+    def snapshot(event, doc):
+        path = args.snapshot_dir / f"{snapshots:06d}.svg"
+        target = path.resolve()
+        if target in args.destinations or (args.input != "-" and target == Path(filename).resolve()):
+            raise ValueError(f"Snapshot path conflicts with an input or output file ({path})")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic(path, serialize(doc))
+        event["snapshot"] = str(path)
 
     def step(event, doc):
         nonlocal snapshots
@@ -297,22 +312,18 @@ def build(args, text, filename):
             event.update(vm.sources.position(event["offset"]))
         if args.snapshot_dir and event["kind"] == "node" and vm.root_count == 1:
             snapshots += 1
-            args.snapshot_dir.mkdir(parents=True, exist_ok=True)
-            path = args.snapshot_dir / f"{snapshots:06d}.svg"
-            atomic(path, serialize(doc))
-            event["snapshot"] = str(path)
-        if (
+            snapshot(event, doc)
+        elif (
             args.snapshot_dir and event["kind"] == "document"
             and any(vm.svg_stats[k] for k in ("style_rules", "paths_2d", "reuse_bytes_saved"))
         ):
             # Document-wide passes need the full tree. Keep the last snapshot in sync.
-            path = args.snapshot_dir / f"{snapshots:06d}.svg"
-            atomic(path, serialize(doc))
-            event["snapshot"] = str(path)
+            snapshot(event, doc)
         print(json.dumps(event, ensure_ascii=False), flush=True)
 
     compiler, extra = Compiler, {}
-    if args.command == "build":
+    svg_only = args.command == "build" and not args.project
+    if args.project:
         from .incremental.project import check_paths
 
         check_paths(args.output, args.directory, args.manifest)
@@ -320,6 +331,15 @@ def build(args, text, filename):
             from .incremental import IncrementalCompiler
 
             compiler, extra = IncrementalCompiler, {"directory": args.directory}
+    elif svg_only and args.input != "-" and not args.no_cache:
+        from .incremental.project import preview_store
+
+        # Revalidate the source, modules and settings. A build's final SVG may
+        # be stale or include side effects from sampling its sound events.
+        if store := preview_store(args.input):
+            from .incremental import IncrementalCompiler
+
+            compiler, extra = IncrementalCompiler, {"store": store}
     vm = compiler(
         text, filename=filename, modules=module_files(args), **extra,
         strict_refs=args.strict_refs,
@@ -336,97 +356,49 @@ def build(args, text, filename):
         seed=args.seed,
         audio=AudioOptions(sample_rate=args.sample_rate, clip=args.clip, tracks=tuple(args.track)),
         limits=Limits(**{f.name: getattr(args, "max_" + f.name) for f in fields(Limits)}),
-        on_step=step if args.command == "steps" else None,
+        on_step=step if args.command == "check" and args.steps else None,
     )
-    output = vm.check() if args.command == "check" else vm.compile(
-        svg_only=args.command in ("compile", "render", "diff")
-    )
+    output = vm.check() if args.command == "check" else vm.compile(svg_only=svg_only)
     for warning in vm.warnings:
         report(warning, text, filename, "warning", args.json_errors)
-    if args.command in ("export", "build"):
+    store = getattr(vm, "store", None)
+    manifest = b""
+    if args.manifest and not args.project and args.command != "export":
+        data = {**provenance(), **vm.manifest(output), "source": filename}
+        manifest = json.dumps(data, indent=2, ensure_ascii=False).encode()
+    if args.project or args.command == "export":
         from .media.export import export_files
 
         media = compiled_media(vm, output)
         if args.manifest:
-            from .tools.bench import provenance
-
             media.manifest.update({**provenance(), **media.manifest, "source": filename})
-        store = getattr(vm, "store", None)
+        mapping = None
+        if args.project:
+            from .incremental.project import record, source_map
+
+            mapping = source_map(args.output, args.directory, filename, media.manifest)
         result = export_files(
-            media, getattr(args, "format", "assets"), args.output, store=store,
+            media, getattr(args, "format", "assets"), args.output, store=store, mapping=mapping,
             start=getattr(args, "start", 0), duration=getattr(args, "duration", None),
             manifest_path=None if args.manifest == "-" else args.manifest,
             manifest_stream=sys.stdout.buffer if args.manifest == "-" else None,
         )
-        if args.command == "build":
-            from .incremental.project import record
-
-            record(args.output, args.directory, result)
+        if args.project:
+            record(args.output, args.directory, result, mapping)
             if store:
                 store.commit()
-            if args.stats:
-                print(json.dumps(dict(store.stats) if store else {"disabled": True}), file=sys.stderr)
-        return
-    elif args.command == "compile" and vm.audio_events:
-        warning = VelaError(vm.audio_events[0].at, "SVG contains visuals only. Use vela export to include audio",
-                            "W_AUDIO_OMITTED")
-        warning.stack = vm.audio_events[0].calls
-        report(vm.locate_error(warning), text, filename, "warning", args.json_errors)
-    elif args.command in ("render", "diff"):
-        from .preview import inspect_frames
-
-        reference = getattr(args, "against", None)
-        try:
-            image, result = inspect_frames(
-                vm,
-                output,
-                args.time,
-                width=args.width,
-                height=args.height,
-                region=args.region,
-                threshold=getattr(args, "threshold", 0),
-                probe=args.probe,
-                reference=reference.read_bytes() if reference else None,
-            )
-        except VelaError:
-            raise
-        except ValueError as error:
-            raise VelaError(0, str(error), "E_RENDER") from error
-        result["source"] = filename
-        if reference:
-            result["reference"] = str(reference)
-        if args.report:
-            atomic(args.report, json.dumps(result, ensure_ascii=False, indent=2).encode())
-        elif not args.json_errors and (args.command == "diff" or args.region):
-            if args.command == "diff":
-                print(
-                    f"Changed pixels {result['changed_pixels']}, maximum channel difference {result['max_delta']}, bounds {result['bbox']}",
-                    file=sys.stderr,
-                )
-            for node in result["nodes"]:
-                chain = " → ".join(
-                    f"{a['name']}@{a['file']}:{a['line']}" if "file" in a else f"{a['name']}@{a['line']}"
-                    for a in node["calls"] + [node]
-                )
-                print(
-                    f"  {node.get('file', filename)}:{node['line']}:{node['column']}  "
-                    f"{chain}  pixels affected {node['affected_pixels']}",
-                    file=sys.stderr,
-                )
-        for message in result["browser_messages"]:
-            if args.json_errors:
-                report(VelaError(0, message, "E_RENDER"), text, filename, "warning", True)
-            else:
-                print("  Chromium " + message, file=sys.stderr)
-        atomic(args.output, image)
-    if args.manifest:
-        from .tools.bench import provenance
-
-        manifest = {**provenance(), **vm.manifest(output)}
-        manifest["source"] = filename
-        atomic(args.manifest, json.dumps(manifest, indent=2, ensure_ascii=False).encode())
-    if args.command == "compile":
-        atomic(args.output, output)
+    elif args.command == "build":
+        if vm.audio_events:
+            warning = VelaError(vm.audio_events[0].at, "SVG contains visuals only. Use vela export to include audio",
+                                "W_AUDIO_OMITTED")
+            warning.stack = vm.audio_events[0].calls
+            report(vm.locate_error(warning), text, filename, "warning", args.json_errors)
+        write_svg(args, vm, output, manifest)
+    elif manifest:
+        atomic(args.manifest, manifest)
+    if args.command == "build" and args.stats:
+        stats = dict(store.stats) if store else {}
+        print(json.dumps({"disabled": True} if args.no_cache else stats), file=sys.stderr)
 
 
 def main(argv=None):
@@ -438,10 +410,6 @@ def main(argv=None):
 
             clean()
             return 0
-        if args.command == "bench":
-            from .tools.bench import run
-
-            return run(args)
         if args.command == "locate":
             from .tools.locate import locate
 
@@ -450,6 +418,10 @@ def main(argv=None):
                             index=args.index, path=args.path)
             print(json.dumps(result, ensure_ascii=False))
             return 0
+        if not args.project and args.destinations:
+            from .incremental.project import check_destinations
+
+            check_destinations(args.destinations)
         if args.input != "-":
             filename = args.input
         data = sys.stdin.buffer.read() if args.input == "-" else Path(filename).read_bytes()

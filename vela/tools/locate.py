@@ -1,4 +1,4 @@
-"""Map a compiled SVG element to its source using the matching CLI manifest."""
+"""Map an SVG element to its source using a project map or CLI manifest."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from xml.parsers import expat
 
 from ..common.errors import VelaError
 from ..common.sources import Source
+from ..incremental.project import find_map, paths
+from ..provenance import describe
 from ..syntax.lexer import XML_NAME
 
 
@@ -150,16 +152,24 @@ def _trace(meta, origin):
 
 def locate(svg: Path, manifest: Path | None = None, *, element_id=None, index=None, path=()):
     """Resolve a zero-based element path relative to an ID, preorder index or root."""
-    manifest = manifest or svg.with_suffix(".json")
     try:
-        if not manifest.is_file():
-            raise ValueError(f"Compiler manifest {manifest} not found. Specify it with --manifest")
-        meta = json.loads(manifest.read_bytes())
+        project = find_map(svg) if manifest is None else None
+        if project:
+            manifest, product = project
+            meta = json.loads(_checked(manifest, product["map"]))
+            _, directory = paths(meta["source"], False)
+            if directory != manifest.parent or meta["output_sha256"] != product["svg"]:
+                raise ValueError(f"Source map {manifest} does not match the build record")
+        else:
+            manifest = manifest or svg.with_suffix(".json")
+            if not manifest.is_file():
+                raise ValueError(f"Compiler manifest {manifest} not found. Specify it with --manifest")
+            meta = json.loads(manifest.read_bytes())
         if meta["opaque"]:
             raise ValueError("Whole-document !raw-svg has no element-level source map")
         data = _checked(svg, meta["output_sha256"])
         node, origin = _element(data, meta["origins"], element_id, index, path)
-        return {**node, **_trace(meta, origin)}
+        return describe({**node, **_trace(meta, origin)}, meta.get("inspection"), node["index"])
     except (KeyError, TypeError, IndexError, AttributeError) as exc:
         raise VelaError(0, f"Invalid compiler manifest {manifest} ({exc})", "E_LOCATE") from None
     except (OSError, ValueError, expat.ExpatError) as exc:

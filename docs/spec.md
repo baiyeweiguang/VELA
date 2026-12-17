@@ -967,7 +967,7 @@ Fields evaluate from left to right. At the declaration, `wave(s,n)` runs for `n=
 
 Waveform functions follow the usual closure and side effect rules. Changing the sample rate changes the call count. Writes to enclosing variables or calls to `Math.random()` may affect subsequent graphics.
 
-Visual-only compilation still evaluates and checks sound declaration arguments in order. When the compiler can prove that sampling cannot affect later evaluation, it skips waveform callbacks and their sampling budget. With observable or uncertain side effects, sampling runs in order. Visual-only compilation omits mixing. Full media compilation, `check` and `steps` execute all sound events and check the samples and mix.
+Visual-only compilation still evaluates and checks sound declaration arguments in order. When the compiler can prove that sampling cannot affect later evaluation, it skips waveform callbacks and their sampling budget. With observable or uncertain side effects, sampling runs in order. Visual-only compilation omits mixing. Project builds, media exports and `check` (including `check --steps`) execute all sound events and check the samples and mix.
 
 ### 10.3 Mixing
 

@@ -19,7 +19,7 @@
 - **Animation**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
 - **Audio**　用 `!sound` 编排[多轨音频](examples/audio/)，可[按轨导出 WAV](docs/usage_CN.md#音画导出)。按需导入 [`std:audio`](docs/std-audio_CN.md)，组合振荡器、包络、滤波器与混响，让[声音和动画共用时间标记](examples/audio/chimes.vela)。
 - **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
-- **LLM Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，降低模型首次使用 VELA 的学习成本。支持[步骤级验证](docs/usage_CN.md#分步调试与来源追踪)，可将现有 SVG 工具链的[渲染反馈](docs/usage_CN.md#渲染差异检测与源码反查)用于模型后训练。
+- **LLM Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，降低模型首次使用 VELA 的学习成本。Agent 可以[分步调试](docs/usage_CN.md#分步调试与来源追踪)，也可以用 Python [检查每次宏调用的产出](docs/usage_CN.md#观察宏调用和循环迭代)。
 
 ## 为什么需要 VELA？
 
@@ -137,12 +137,20 @@ svg "-120 -165 240 180" {
 
 ```bash
 python -m vela check examples/pelican.vela --strict-refs --strict-svg
-python -m vela compile examples/pelican.vela -o pelican.svg
-python -m vela build examples/modules/main.vela -O1 --stats
-python -m vela export examples/audio/beats.vela -O1 -o build/beats.html
+python -m vela build examples/pelican.vela
 ```
 
-[夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。修改任一模块后，重新运行上面的 `build` 命令即可[增量构建](docs/usage_CN.md#增量构建)。运行 `python -m vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage_CN.md#编译多文件项目)。
+在浏览器中打开 `build/examples/pelican.svg` 检查动画。要找到鹈鹕翅膀的轮廓定义，可以[用 SVG 元素的 ID 反查源码](docs/usage_CN.md#svg-元素反查)。
+
+```bash
+python -m vela locate build/examples/pelican.svg --id wing
+```
+
+如果已知播放时刻和像素坐标，Python 的可选接口 [`inspect_frames`](docs/usage_CN.md#检查编译产物) 可以帮你找出影响该像素的图元。
+
+只需要一份 SVG 时，可用 `python -m vela build examples/pelican.vela -o pelican.svg`。
+
+[夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。运行 `python -m vela build examples/modules/main.vela -O1 --stats` 即可[增量构建](docs/usage_CN.md#增量构建) SVG 和 WAV。运行 `python -m vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage_CN.md#编译多文件项目)。
 
 编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage_CN.md#压缩-svg-动画)。
 

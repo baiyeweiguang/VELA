@@ -20,10 +20,10 @@ class IncrementalCompiler(Compiler):
 
     active_query = None
 
-    def __init__(self, source, directory, **options):
+    def __init__(self, source, directory=None, *, store=None, **options):
         super().__init__(source, **options)
         self.syntax = Syntax()
-        self.store = Store(directory)
+        self.store = store if store is not None else Store(directory)
         self.prefix = None
         self.calls_per_body = {}
 
@@ -93,7 +93,9 @@ class IncrementalCompiler(Compiler):
         q.publish(lambda: encode(detached([env[name].value for name in targets], q.reads)))
 
     def fragment_boundary(self, sink):
-        if self.active_scene or self.cancel or self.on_step:
+        # Cached SVG fragments skip macro and iteration commits. Keep executing
+        # these boundaries when observed. Other value and projection caches remain usable.
+        if self.active_scene or self.cancel or self.on_step or self.observer is not None:
             return False
         if self.module_graph and self.stack:
             # An imported scene can own the whole canvas, or combine audio and
@@ -144,7 +146,7 @@ class IncrementalCompiler(Compiler):
             yield from execute
 
     def expand(self, fn, env, sink, at):
-        if self.active_scene or sink.root or self.cancel or self.on_step:
+        if self.active_scene or sink.root or self.cancel or self.on_step or self.observer is not None:
             return super().expand(fn, env, sink, at)
         if self.active_query:
             if not self.module_graph:
@@ -188,7 +190,7 @@ class IncrementalCompiler(Compiler):
                     target.extend(value)
                 else:
                     target.value = value
-            nodes = tree.unpack(self, fragment, q.reads.anchors)
+            nodes = tree.unpack(self, fragment, q.reads.anchors, prefix=sink.trace)
             sink.nodes.extend(nodes)
             if sink.visible:
                 for child in nodes:
@@ -199,24 +201,26 @@ class IncrementalCompiler(Compiler):
         first = len(sink.nodes)
         with q.evaluate(names):
             yield True
-        if not q.reads.valid or (sink.root and len(sink.nodes) > first):
+        if self.store.read_only or not q.reads.valid or (sink.root and len(sink.nodes) > first):
             return
         writes = q.reads.loop_writes() if loop else []
         if len(sink.nodes) > first or writes:
             def pack():
                 detached([value for _, value in writes], q.reads)
-                return encode([tree.pack(self, sink.nodes[first:], q.reads.anchors, ()), writes])
+                return encode([tree.pack(self, sink.nodes[first:], q.reads.anchors, (), prefix=sink.trace), writes])
 
             q.publish(pack, loop=loop)
 
     def render_scene(self, scene):
+        from . import projection
+
         # By this point camera changes, callbacks and state writes have run.
         if self.active_query:
             self.active_query.reads.valid = False
         if self.cancel or self.on_step or self.backend3d.timings:
             return super().render_scene(scene)
         try:
-            inputs, anchors = tree.scene_inputs(self, scene)
+            inputs, anchors, artwork = tree.scene_inputs(self, scene)
         except DECLINE:
             return super().render_scene(scene)
         backend = self.backend3d
@@ -229,11 +233,13 @@ class IncrementalCompiler(Compiler):
                 data = self.store.get(key, row)
                 if data is not None:
                     meter.apply(row["meta"])
-                    return tree.unpack(self, json.loads(data), anchors)
+                    return projection.unpack(self, json.loads(data), anchors, scene.shapes)
         first = len(self.projected)
         nodes = list(super().render_scene(scene))
+        if self.store.read_only:
+            return nodes
         try:
-            data = encode(tree.pack(self, nodes, anchors, self.projected[first:]))
+            data = encode(projection.pack(self, nodes, anchors, self.projected[first:], scene.shapes, artwork))
             self.store.put(key, "projection", inputs, data, meter.delta())
         except DECLINE:
             pass

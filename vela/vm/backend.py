@@ -65,6 +65,7 @@ def execution(compiler):
     info["capabilities"] = {
         "numeric_call": getattr(module, "NUMERIC_CALL", legacy_hook),
         "sincos": callable(sincos),
+        "loop_context": getattr(module, "LOOP_CONTEXT", False),
     }
     # The shared SVG sink, library callbacks and destructuring helpers must
     # re-enter this same machine. Restore the instance even on cancellation

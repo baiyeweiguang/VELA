@@ -135,7 +135,7 @@ class ModuleTests(unittest.TestCase):
                         compile_svg(entry, modules=files, backend=backend), expected
                     )
                     self.assertEqual(format_source(entry, compact=compact), entry)
-        with patch("vela.tools.optimizer.tokenizer", return_value=(len, {})):
+        with patch("vela.tools.token_count.tokenizer", return_value=(len, {})):
             result = optimize(source, modules={"lights.vela": module})
             self.assertIn("import", result)
             self.assertEqual(
@@ -495,16 +495,16 @@ class ModuleCLITests(unittest.TestCase):
         self.assertEqual(result, exit_code, stderr.getvalue())
         return stdout.getvalue(), stderr.getvalue()
 
-    def test_cli_compile_check_steps_and_source_hash(self):
+    def test_cli_build_check_steps_and_source_hash(self):
         self.cli("check", src=self.lib)
         self.cli("check")
         manifest = self.root / "build.json"
-        self.cli("compile", "-o", self.out, "--manifest", manifest)
+        self.cli("build", "-o", self.out, "--manifest", manifest)
         self.assertIn(b"circle", self.out.read_bytes())
         a = json.loads(manifest.read_bytes())
         self.assertEqual([s["path"] for s in a["sources"]], ["main.vela", "lib.vela"])
         self.assertEqual(a["origins"][1]["file"], str(self.lib))
-        output, _ = self.cli("steps")
+        output, _ = self.cli("check", "--steps")
         steps = [json.loads(line) for line in output.splitlines()]
         self.assertEqual(
             next(e["file"] for e in steps if e["kind"] == "module"), str(self.lib)
@@ -513,10 +513,10 @@ class ModuleCLITests(unittest.TestCase):
         self.assertEqual(steps[-1]["offset"], len(MAIN))
         self.cli("check", "--no-imports", exit_code=1)
         self.cli("check", "--max-modules", 0, exit_code=1)
-        self.cli("compile", "-o", self.lib, exit_code=1)
+        self.cli("build", "-o", self.lib, exit_code=1)
         self.assertEqual(self.lib.read_text(encoding="utf-8"), LIB)
         self.lib.write_text(LIB.replace("fill=red", "fill=$bad"), encoding="utf-8")
-        _, error = self.cli("compile", "-o", self.out, exit_code=1)
+        _, error = self.cli("build", "-o", self.out, exit_code=1)
         d = json.loads(error)
         self.assertEqual(d["file"], str(self.lib))
         self.assertEqual(d["calls"][0]["file"], str(self.file))
@@ -528,11 +528,11 @@ class ModuleCLITests(unittest.TestCase):
             HEADER + 'import {draw} from lib;import {draw as other} from "./lib.vela";'
         )
         self.file.write_text(src + "svg{draw();other();}", encoding="utf-8")
-        self.cli("compile", "--max-modules", 1, "-o", self.out)
+        self.cli("build", "--max-modules", 1, "-o", self.out)
         self.assertEqual(self.out.read_bytes().count(b"<circle"), 2)
         _, err = self.cli("check", "--no-imports", exit_code=1)
         self.assertEqual(json.loads(err)["code"], "E_IMPORT_DISABLED")
-        _, err = self.cli("compile", "-o", self.lib, exit_code=1)
+        _, err = self.cli("build", "-o", self.lib, exit_code=1)
         self.assertEqual(json.loads(err)["code"], "E_IMPORT_PATH")
         self.assertEqual(self.lib.read_text(encoding="utf-8"), LIB)
 
@@ -546,10 +546,10 @@ class ModuleCLITests(unittest.TestCase):
             self.cli("check", "--module-root", self.src, src="-")
         self.lib.rename(self.root / "lib.vela")
         self.file.write_text(MAIN.replace("./lib", "../lib"), encoding="utf-8")
-        _, err = self.cli("compile", "-o", self.out, exit_code=1)
+        _, err = self.cli("build", "-o", self.out, exit_code=1)
         self.assertEqual(json.loads(err)["code"], "E_IMPORT_PATH")
         self.assertFalse(self.out.exists())
-        self.cli("compile", "-o", self.out, "--module-root", self.root)
+        self.cli("build", "-o", self.out, "--module-root", self.root)
         self.assertIn(b"circle", self.out.read_bytes())
         self.cli("fmt", "-o", self.root / "new.vela")
         self.assertIn(
@@ -572,7 +572,7 @@ class ModuleCLITests(unittest.TestCase):
         self.lib.write_text(
             HEADER + "export macro draw(){!sound 1ms $(s=>.125);}", encoding="utf-8"
         )
-        _, warning = self.cli("compile", "-o", self.out)
+        _, warning = self.cli("build", "-o", self.out)
         self.assertEqual(json.loads(warning)["file"], str(self.lib))
         self.cli("export", "-o", wav, "--manifest", report)
         self.assertTrue(wav.read_bytes().startswith(b"RIFF"))
