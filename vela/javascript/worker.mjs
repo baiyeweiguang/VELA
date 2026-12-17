@@ -11,6 +11,14 @@ const MAX_METADATA = 16 * 1024 ** 2;
 const MAX_BINARY = 128 * 1024 ** 2;
 const MAX_DEPTH = 128;
 const MAX_VALUES = 1_000_000;
+// Native byte order, shared with vm.binary.WIDTHS on the same host.
+const BINARY_TYPES = new Map([
+  ["b", [Uint8Array, types.isUint8Array]],
+  ["f", [Float32Array, types.isFloat32Array]],
+  ["d", [Float64Array, types.isFloat64Array]],
+  ["H", [Uint16Array, types.isUint16Array]],
+  ["I", [Uint32Array, types.isUint32Array]],
+]);
 const functions = new Map();
 const tokens = new Map();
 const commonJS = new Set();
@@ -90,23 +98,34 @@ function decode(args, data) {
   function read(value) {
     if (!Array.isArray(value)) return value;
     const [tag, body] = value;
+    const binary = BINARY_TYPES.get(tag);
+    if (binary) {
+      const [Type] = binary;
+      if (!Number.isSafeInteger(body) || body < 0 || body % Type.BYTES_PER_ELEMENT ||
+          body > data.length - offset) throw new Error("Invalid Node.js binary length");
+      const start = data.byteOffset + offset;
+      offset += body;
+      // Isolate each argument from the rest of the frame and the Buffer
+      // pool. Slicing also aligns a view after an odd number of raw bytes.
+      const buffer = body && body === data.buffer.byteLength
+        ? data.buffer : data.buffer.slice(start, start + body);
+      return tag === "b" ? Buffer.from(buffer) : new Type(buffer);
+    }
     switch (tag) {
       case "z": return -0;
       case "a": return body.map(read);
       case "o": return Object.fromEntries(body.map(([k, v]) => [k, read(v)]));
-      case "b": {
-        const start = offset;
-        offset += body;
-        return Buffer.from(data.subarray(start, offset));
-      }
       default: throw new Error("Invalid Node.js argument");
     }
   }
-  return args.map(read);
+  const result = args.map(read);
+  if (offset !== data.length) throw new Error("Unused Node.js binary data");
+  return result;
 }
 
-function encode(result, binary) {
+function encode(result) {
   const active = new Set();
+  const binary = [];
   let count = 0, bytes = 0, characters = 0;
 
   function string(s) {
@@ -128,17 +147,24 @@ function encode(result, binary) {
       throw new Error(`Unsupported Node.js result of type ${typeof value}`);
     }
     const proto = Object.getPrototypeOf(value);
-    if (types.isUint8Array(value) && (proto === Buffer.prototype || proto === Uint8Array.prototype)) {
-      if (Object.hasOwn(value, "byteLength")) throw new Error("Invalid byte array");
-      bytes += value.byteLength;
-      if (bytes > MAX_BINARY) throw new Error("Node.js binary data too large");
-      const copy = new Uint8Array(value);
-      binary.push(copy);
-      return ["b", copy.byteLength];
+    if (types.isTypedArray(value)) {
+      for (const [tag, [Type, matches]] of BINARY_TYPES) {
+        if (!matches(value)) continue;
+        if (proto !== Type.prototype && !(tag === "b" && proto === Buffer.prototype)) break;
+        if (["buffer", "byteOffset", "byteLength", "length"].some(k => Object.hasOwn(value, k))) {
+          throw new Error("Invalid Node.js typed array");
+        }
+        const { buffer, byteOffset, byteLength } = value;
+        bytes += byteLength;
+        if (bytes > MAX_BINARY) throw new Error("Node.js binary data too large");
+        binary.push(new Uint8Array(buffer, byteOffset, byteLength));
+        return [tag, byteLength];
+      }
+      throw new Error("Unsupported Node.js typed array");
     }
     const array = Array.isArray(value);
     if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) {
-      throw new Error("Expected a plain object, array, Buffer or Uint8Array");
+      throw new Error("Expected a plain object, array, Buffer or supported typed array");
     }
     if (depth >= MAX_DEPTH) throw new Error("Node.js value nested too deeply");
     if (active.has(value)) throw new Error("Circular Node.js result");
@@ -162,16 +188,18 @@ function encode(result, binary) {
     active.delete(value);
     return [array ? "a" : "o", items];
   }
-  return read(result, 0);
+  const value = read(result, 0);
+  // Snapshot all views once, before returning control to user microtasks.
+  return { value, binary: Buffer.concat(binary, bytes) };
 }
 
-async function dispatch(request, data, binary) {
-  if (request.op === "link") return link(request);
+async function dispatch(request, data) {
+  if (request.op === "link") return { value: await link(request) };
   if (request.op !== "call" || !functions.has(request.id)) throw new Error("Unknown Node.js call");
   const fn = functions.get(request.id);
   const result = fn(...decode(request.args, data));
   // Do not probe ordinary objects for a then getter.
-  return encode(types.isPromise(result) ? await result : result, binary);
+  return encode(types.isPromise(result) ? await result : result);
 }
 
 // Logging from dependencies must never reach the protocol. POSIX inherits a
@@ -210,10 +238,9 @@ async function receive(n) {
   return data;
 }
 
-function send(reply, binary = []) {
+function send(reply, data = Buffer.alloc(0)) {
   const meta = Buffer.from(JSON.stringify(reply));
   if (meta.length > MAX_METADATA) throw new Error("Node.js message too large");
-  const data = binary.length === 1 ? binary[0] : Buffer.concat(binary);
   const header = Buffer.alloc(8);
   header.writeUInt32BE(meta.length);
   header.writeUInt32BE(data.length, 4);
@@ -231,8 +258,7 @@ for (;;) {
   const request = JSON.parse(await receive(size));
   const data = await receive(bytes);
   try {
-    const binary = [];
-    const value = await dispatch(request, data, binary);
+    const { value, binary } = await dispatch(request, data);
     send({ ok: true, value }, binary);
   } catch (error) {
     let message = "JavaScript exception", stack;

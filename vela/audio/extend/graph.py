@@ -18,7 +18,8 @@ from .dsp import make_kernel
 
 def _storage(op, args, data, rate):
     size = 512 + len(args) * 16
-    if data:
+    if isinstance(data, tuple):
+        # Packed PCM is borrowed directly by both renderers.
         size += len(data) * 16
     if op == "delay":
         size += max(1, int(rate * args[1] + .5)) * 16
@@ -147,6 +148,9 @@ def _expressions(vm, nodes):
 
 
 def _native(vm, nodes, frames, rate):
+    if not getattr(backend.module, "packed_pcm", False) and any(
+            isinstance(data, memoryview) for _, _, data in nodes):
+        return None
     result = backend.module.render(nodes, frames, rate)
     if result is not None:
         vm.audio_stats["optimized_events"] += 1

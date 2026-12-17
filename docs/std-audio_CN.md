@@ -42,7 +42,7 @@ svg "0 0 160 40" {
 | `sine(freq)`、`saw(freq)`、`square(freq,duty=.5)`、`triangle(freq)` | 单声道正弦波、锯齿波、脉冲波、三角波。相位以周为单位，从 0 开始。固定频率时相位为 `s*freq`，频率由函数给出时每帧累加 `freq/sampleRate`。`0≤freq≤sampleRate/2`，`0<duty<1`。锯齿波和脉冲波用 PolyBLEP 平滑跳变，三角波用 PolyBLAMP 平滑折角 |
 | `noise(n,seed=0)` | 返回单个确定性噪声值，范围为 [−1,1)。`n` 和 `seed` 为 0 至 9007199254740991 的整数。取该种子对应的 SplitMix64 序列第 `n+1` 个值，乘 2 再减 1。独立于 `Math.random()` 和 `!seed` |
 | `white(seed=0)`、`pink(seed=0)` | 单声道白噪声、粉红噪声，种子范围同 `noise`。白噪声第 `n` 个样本等于 `noise(n,seed)`，粉红噪声叠加以不同速率更新的噪声 |
-| `sample(data,rate=sampleRate)` | 复制非空 PCM 数组，元素全为数值或全为 `[左,右]`。`rate` 为正安全整数。采样率相同时逐帧读取原值，其余情况在位置 `s*rate` 处对相邻样本做线性插值，越界样本取 0 |
+| `sample(data,rate=sampleRate,channels=1)` | PCM 数据须非空。传普通数组时，`sample` 复制数值（单声道）或 `[左,右]` 数对（双声道）。仅 [`Float32Array` 或 `Float64Array`](interop_CN.md#类型化数组) 可指定 `channels`，取 1（单声道）或 2（按左、右交错，样本须成对）。`rate` 为正安全整数。采样率相同时逐帧读取原值，其余情况在位置 `s*rate` 处对相邻样本做线性插值，越界样本取 0 |
 | `mdct(data)` | 解码分组频谱，见[MDCT 波形](#mdct-波形) |
 | `hz(midi)`、`amp(db)`、`db(amp)` | 返回数值。`hz` 按十二平均律计算 `440*2**((midi-69)/12)`。`amp` 将分贝转为振幅倍率 `10**(db/20)`，`db` 对正振幅倍率做逆换算 |
 

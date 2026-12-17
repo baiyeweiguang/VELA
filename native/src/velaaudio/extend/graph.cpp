@@ -78,6 +78,7 @@ Slot slot(py::handle x, std::size_t limit) {
 // direct Python callers or repeated aliases of a large table.
 struct Input {
     std::size_t remaining = 1u << 30;
+    std::vector<py::buffer_info> buffers;
 
     void reserve(std::size_t count, std::size_t width) {
         core::require(count <= remaining / width);
@@ -117,7 +118,36 @@ struct Input {
         expr.right = node.channels == 2 ? slot(outputs[1], count) : expr.left;
     }
 
+    void packed_sample(Node& node, py::handle data) {
+        // Keep the export alive across GIL-free rendering. A readonly view
+        // alone could still alias mutable storage, so require a bytes owner.
+        try {
+            buffers.push_back(py::reinterpret_borrow<py::buffer>(data).request());
+        } catch (const py::error_already_set& error) {
+            if (error.matches(PyExc_ValueError) || error.matches(PyExc_BufferError))
+                throw core::Decline{};
+            throw;
+        }
+        const auto& view = buffers.back();
+        const auto owner = PyMemoryView_GET_BASE(data.ptr());
+        core::require(owner && PyBytes_CheckExact(owner) && view.readonly);
+        core::require(view.ptr && PyBuffer_IsContiguous(view.view(), 'C'));
+        core::require(view.ndim == 1 || (view.ndim == 2 && view.shape[1] == 2));
+        core::require(view.shape[0] > 0);
+        node.pcm_float32 = view.item_type_is_equivalent_to<float>();
+        core::require(node.pcm_float32 || view.item_type_is_equivalent_to<double>());
+        node.channels = static_cast<int>(view.ndim);
+        node.pcm_frames = static_cast<std::size_t>(view.shape[0]);
+        reserve(node.pcm_frames, sizeof(core::Frame));
+        core::require(view.view()->len == view.shape[0] * node.channels * view.itemsize);
+        // The bridge checks the complete input once. Render validates each
+        // sample node's output, including nonfinite interpolation results.
+        node.pcm = static_cast<const char*>(view.ptr);
+    }
+
     void table(Node& node, py::handle data) {
+        if (node.op == Op::sample && PyMemoryView_Check(data.ptr()))
+            return packed_sample(node, data);
         auto rows = sequence(data);
         const auto n = py::len(rows);
         core::require(n > 0);
@@ -250,6 +280,7 @@ py::object render_graph(py::handle raw, std::size_t frames, int rate) {
 } // namespace
 
 void bind_graph(py::module_& m) {
+    m.attr("packed_pcm") = true;
     m.def("render", &render_graph, py::arg("nodes"), py::arg("frames"), py::arg("rate"));
 }
 

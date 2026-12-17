@@ -6,6 +6,7 @@ The basic syntax below works with pure Python. Read additional references only f
 
 | Task | Read |
 | --- | --- |
+| Pass typed mesh arrays from Node.js or Three.js | [Interop](interop.md#typed-arrays) |
 | Generate meshes, combine solids, follow 3D curves, query surfaces or generate UVs with `std:3d` | [Modeling](modeling.md) |
 | Use multiple lights, materials, shadows, contours or hidden line styles | [Shading and line drawing](shading.md) |
 | Attach SVG artwork to a plane or mesh, or clip an overlay to visible faces | [Surfaces and clips](surfaces.md) |

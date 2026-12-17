@@ -10,6 +10,7 @@ from ...common.errors import VelaError
 from ...common.rotation import sincos
 from ...provenance import Drawing
 from ...svg.matrix import Matrix
+from ..packed import unpack
 from .geometry import (
     IDENTITY,
     Camera,
@@ -624,6 +625,12 @@ class SpaceContext:
             raise invalid(offsets["mode"], "mesh mode must be solid, hidden or wireframe")
         if textured and (mode != "solid" or "uv" not in attrs or children is None):
             raise invalid(at, "A mesh texture requires mode=solid, uv and a 2D SVG child block")
+        if kind == "mesh":
+            for i, key in enumerate(("vertices", "faces")):
+                values[i] = unpack(vm, key, values[i], offsets.get(key, at))
+            for key in ("edges", "uv"):
+                if key in attrs:
+                    attrs[key] = unpack(vm, key, attrs[key], offsets[key])
         shape = Shape(
             at, tuple(vm.stack), kind, style, [], motion=motion, motion_group=self.motion_group,
             scopes=self.scopes, drawing=drawing,

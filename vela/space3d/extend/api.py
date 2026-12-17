@@ -5,7 +5,7 @@ from ...vm.builtins import Native
 from ...vm.values import UNSET
 
 # Bump when a model operation changes its result or resource charges.
-REVISION = 3
+REVISION = 4
 
 EXPORTS = {
     name: Native(f"std:3d.{name}")

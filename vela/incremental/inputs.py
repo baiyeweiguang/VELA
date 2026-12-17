@@ -12,7 +12,7 @@ from ..svg.path_metrics import Path2D
 from ..syntax.lexer import Token
 from ..syntax.parser import Block, Expr
 from ..syntax.walk import walk
-from ..vm.binary import Bytes
+from ..vm.binary import Bytes, TypedArray
 from ..vm.builtins import Native
 from ..vm.runtime import Closure
 from ..vm.values import UNDEFINED, UNSET
@@ -137,6 +137,8 @@ class Snapshot:
             # Immutable data can key downstream work. Keep raw bytes out of
             # the JSON index and decline binary results in detached().
             return ["bytes", digest(value)]
+        if isinstance(value, TypedArray):
+            return ["typed", value.kind, self.vm.buffer_digest(value, value.data)]
         if type(value) is list:
             if not value or id(value) in self.restore:
                 self.initial[id(value)] = None
@@ -167,7 +169,11 @@ class Snapshot:
             if isinstance(value, Wave):
                 if value in self.vm.audio_readers:
                     raise Uncacheable
-                return ["audio", REVISION, rate, value.op, value.data,
+                data = value.data
+                if isinstance(data, memoryview):
+                    # An identical byte sequence can describe mono or stereo PCM.
+                    data = ["pcm", data.format, data.shape, self.vm.buffer_digest(value, data)]
+                return ["audio", REVISION, rate, value.op, data,
                         [self.value(arg) for arg in value.args]]
             return ["native", value.name, REVISION, rate]
         if type(value) is Native and value.name.startswith("std:3d."):

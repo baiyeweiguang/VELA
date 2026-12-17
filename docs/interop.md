@@ -79,6 +79,46 @@ svg "0 0 160 90" { image 0 0 160 90 href=$data; }
 python -m vela build thumb.vela --node /absolute/path/to/node -o thumb.svg
 ```
 
+## Typed arrays
+
+Use named functions to pass a Three.js mesh and stereo PCM directly to VELA. Run `npm install --save-exact three@0.180.0` and save `scene.mjs`.
+
+```js
+import {BoxGeometry} from "three";
+
+export function cube() {
+  const g = new BoxGeometry(2, 2, 2);
+  return {vertices: g.attributes.position.array, faces: g.index.array};
+}
+
+export function chord(rate) {
+  const pcm = new Float32Array(rate);
+  for (let i = 0; i < rate / 2; i++) {
+    const t = 2 * Math.PI * i / rate;
+    pcm[2*i] = .1 * Math.sin(440 * t);
+    pcm[2*i+1] = .1 * Math.sin(660 * t);
+  }
+  return pcm;
+}
+```
+
+Save `scene.vela` beside it. Each triangle uses three indices. For [`sample`](std-audio.md#sources-and-units), the third argument `2` means each frame contains two samples, left then right.
+
+```vela
+!vela 0.5;
+import {cube,chord} from "./scene.mjs";
+import {sample} from "std:audio";
+const geometry=cube(), tone=sample(chord(sampleRate),sampleRate,2);
+svg "0 0 160 120" {
+  !space3d eye="3 2 5" light="2 4 3" {
+    mesh ...geometry fill=#178a97;
+  }
+  !sound 500ms $tone;
+}
+```
+
+Run `python -m vela build scene.vela --node /absolute/path/to/node` for SVG and WAV. [Mesh fields](spec.md#94-mesh-visibility-and-lighting) can mix ordinary and typed arrays. This example works without a C++ extension. Importing [`std:3d`](std-3d.md) requires one.
+
 ## Python
 
 Pass `FileModules` explicitly for disk access. A `filename` or a mapping of virtual VELA files alone grants no disk access. Omit `node` for `card.vela`.
@@ -101,10 +141,11 @@ Pass a whole image or batch of points in one call. VELA copies arguments and res
 
 | Data | What crosses between VELA and Node |
 | --- | --- |
-| Values | `null`, booleans, finite numbers, strings, dense arrays and plain objects with enumerable data properties. Cycles, `__proto__`, `undefined`, class instances and callbacks are unsupported. |
-| Binary | Node receives `Bytes` as a `Buffer`. A returned `Buffer` or `Uint8Array` transfers only its bytes. Return `{data, width, height}` to include dimensions. |
+| Values | `null`, booleans, finite numbers, strings, dense arrays and plain objects with enumerable data properties. Cycles, `__proto__`, `undefined`, custom class instances and callbacks are unsupported. |
+| Bytes | Node receives `Bytes` as a `Buffer`. A returned `Buffer` or `Uint8Array` transfers only its bytes. Return `{data, width, height}` to include dimensions. |
+| [Typed arrays](spec.md#114-javascript-functions) | `Float32Array`, `Float64Array`, `Uint16Array` and `Uint32Array` preserve the element type and copy only the selected view in both directions. Floats must be finite. |
 
-- Each import or call times out after 30 seconds. Each direction allows 128 levels of nesting, 1,000,000 values, 16 MiB of metadata and 128 MiB of binary data.
-- VELA's [budgets](usage.md#execution-budgets) apply to transfers. They cannot meter instructions or heap use in Node. `--max-export-bytes` limits images and binary transfers. Embedded images count toward `--max-output` after Base64 encoding.
+- Each import or call times out after 30 seconds. Each direction allows 128 levels of nesting, 1,000,000 values (one per typed array), 16 MiB of metadata and 128 MiB of binary data.
+- VELA's [budgets](usage.md#execution-budgets) apply to transfers. They cannot meter instructions or heap use in Node. `--max-array` counts elements per typed array. `--max-export-bytes` limits images and binary transfers, including typed arrays. Embedded images count toward `--max-output` after Base64 encoding.
 - Use `--json-errors` to see `javascript_stack` when available. Node's standard output and error streams are discarded.
 - [Incremental builds](usage.md#editing-imported-modules) rerun JavaScript calls and image reads. A manifest records direct JavaScript imports and files read with `std:image`. Pin versions and track transitive dependencies and other inputs separately. VELA's `--seed` does not seed JavaScript's `Math.random()`.

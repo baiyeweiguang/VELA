@@ -4,7 +4,7 @@ import json
 import math
 
 from ..common.errors import VelaError
-from ..vm.binary import Bytes, from_buffer
+from ..vm.binary import WIDTHS, Bytes, TypedArray, from_buffer
 from ..vm.values import negative
 
 
@@ -41,7 +41,14 @@ class Values:
         self.vm, self.at = vm, at
         self.count = self.characters = 0
         self.active = set()
-        self.binary = bytearray()
+        self.parts = []
+        self.byte_length = 0
+
+    @property
+    def binary(self):
+        # A single immutable payload can be sent directly, and several
+        # slots need only one allocation for the concatenated frame.
+        return b"".join(self.parts)
 
     def visit(self):
         self.vm.charge(self.at)
@@ -79,12 +86,19 @@ class Values:
             if not math.isfinite(value):
                 raise VelaError(self.at, "Node.js requires finite numbers", "E_NODE")
             return ["z"] if value == 0 and negative(value) else value
-        if isinstance(value, Bytes):
-            size = len(value)
-            check_sizes(self.vm, self.at, 0, len(self.binary) + size)
+        if isinstance(value, (Bytes, TypedArray)):
+            if isinstance(value, TypedArray):
+                self.vm.capacity(len(value), self.at, 0)
+                tag, raw = value.kind, value.data
+            else:
+                tag, raw = "b", value
+            size = len(raw)
+            self.byte_length += size
+            check_sizes(self.vm, self.at, 0, self.byte_length)
             self.vm.charge(self.at, 1 + size // 64, size)
-            self.binary.extend(value)
-            return ["b", size]
+            if raw:
+                self.parts.append(raw)
+            return [tag, size]
         if type(value) not in (list, dict):
             kind = self.vm.type_of(value)
             raise VelaError(self.at, f"Unsupported Node.js argument of type {kind}", "E_NODE")
@@ -118,15 +132,26 @@ class Values:
                 return float(item)
             if item == ["z"]:
                 return -0.0
-            if type(item) is not list or len(item) != 2:
+            if type(item) is not list or len(item) != 2 or type(item[0]) is not str:
                 raise ValueError("invalid Node.js value")
             tag, data = item
-            if tag == "b":
-                if type(data) is not int or not 0 <= data <= len(remaining):
+            if tag == "b" or tag in WIDTHS:
+                width = WIDTHS.get(tag, 1)
+                if type(data) is not int or not 0 <= data <= len(remaining) or data % width:
                     raise ValueError("invalid binary length")
-                self.vm.charge(self.at, 1 + data // 64, data)
-                result = from_buffer(remaining[:data])
+                chunk = remaining[:data]
                 remaining = remaining[data:]
+                if tag == "b":
+                    self.vm.charge(self.at, 1 + data // 64, data)
+                    return from_buffer(chunk)
+                count = data // width
+                # Packed elements consume their actual width, with one
+                # array header shared by the whole view.
+                self.vm.capacity(count, self.at, 0)
+                self.vm.charge(self.at, count, data + 80)
+                result = TypedArray(tag, bytes(chunk))
+                if tag in ("f", "d") and not all(map(math.isfinite, result.view)):
+                    raise VelaError(self.at, "Node.js requires finite numbers", "E_NODE")
                 return result
             if type(data) is not list or tag not in ("a", "o"):
                 raise ValueError("invalid Node.js container")

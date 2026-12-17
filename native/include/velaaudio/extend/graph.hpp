@@ -32,6 +32,9 @@ struct Node {
     core::Frame output{};
     std::vector<Argument> args;
     std::vector<core::Frame> data;
+    const char* pcm{};
+    std::size_t pcm_frames{};
+    bool pcm_float32{};
     std::size_t segment{};
     Expression expression;
     Oscillator oscillator;
@@ -81,13 +84,20 @@ struct Node {
         return y0 * (1 - u) + y1 * u;
     }
 
+    core::Frame frame(std::size_t i) const {
+        if (!pcm) return data[i];
+        return pcm_float32 ? core::read_frame<float>(pcm, i, channels)
+                           : core::read_frame<double>(pcm, i, channels);
+    }
+
     core::Frame sample(double s, std::size_t n, double rate) const {
-        if (p(0) == rate) return n < data.size() ? data[n] : core::Frame{};
+        const auto size = pcm ? pcm_frames : data.size();
+        if (p(0) == rate) return n < size ? frame(n) : core::Frame{};
         const double t = s * p(0);
-        if (!(t >= 0 && t < double(data.size()))) return {};
+        if (!(t >= 0 && t < double(size))) return {};
         const auto i = static_cast<std::size_t>(t);
         const double u = t - double(i);
-        const auto a = data[i], b = i + 1 < data.size() ? data[i + 1] : core::Frame{};
+        const auto a = frame(i), b = i + 1 < size ? frame(i + 1) : core::Frame{};
         return {a[0] * (1 - u) + b[0] * u, a[1] * (1 - u) + b[1] * u};
     }
 

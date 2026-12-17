@@ -27,4 +27,10 @@ import sharp from "sharp";
 export const thumbnail = data => sharp(data).resize(160,90).png().toBuffer();
 ```
 
-Add `import {thumbnail} from "./photo.mjs";` after the first import. Use `href=$(thumbnail(read("./img.png")))`. VELA waits for promises. Pass whole batches of plain data or bytes (`Uint8Array` or `Buffer`, bytes only). Keep callbacks and class instances inside JavaScript.
+Add `import {thumbnail} from "./photo.mjs";` after the first import. Use `href=$(thumbnail(read("./img.png")))`. VELA waits for promises. Pass whole batches. Keep callbacks and custom classes in JavaScript. `Uint8Array` and `Buffer` transfer bytes only.
+
+## Typed arrays
+
+Node can send and receive `Float32Array`, `Float64Array`, `Uint16Array` and `Uint32Array`. Use finite values. In VELA, read `.length`, `.byteLength`, `[i]` or iterate with `for...of`. `Array.isArray(a)` returns false. Use `Array.from(a)` before mutation or JSON encoding.
+
+For `mesh ...geometry`, use flat float arrays for `vertices` (XYZ) and `uv` (pairs), unsigned integer arrays for `faces` (triangles), `edges` (pairs) and `groups` (per face). Other fields may keep ordinary arrays. `std:3d` also accepts this layout and requires C++. With Three.js return `{vertices:g.attributes.position.array, faces:g.index.array}` from an indexed geometry. For PCM use [`sample`](audio.md).

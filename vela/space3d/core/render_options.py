@@ -3,6 +3,8 @@
 import re
 
 from ...common.errors import VelaError
+from ...vm.binary import TypedArray
+from ..packed import layout
 from .geometry import invalid, scalar, vector
 
 
@@ -153,23 +155,27 @@ def _lines(vm, shape, attrs, mode, face_count):
     shape.style.setdefault("stroke", "currentColor")
 
 
+def _groups(vm, raw, count, at):
+    if not isinstance(raw, (list, TypedArray)) or len(raw) != count:
+        raise invalid(at, "mesh groups requires one nonnegative integer index per face")
+    if isinstance(raw, TypedArray):
+        # Shape stores integer IDs. Avoid an intermediate list of VELA numbers.
+        layout(vm, "groups", raw, at)
+        return raw.view.tolist()
+    vm.charge(at, count, 32 * count)
+    groups = []
+    for index in raw:
+        if not isinstance(index, float) or not index.is_integer() or not 0 <= index < 2**53:
+            raise invalid(at, "mesh groups indices must be nonnegative safe integers")
+        groups.append(int(index))
+    return groups
+
+
 def bind_options(vm, scene, shape, attrs, faces, textured, mode):
     """Groups index logical faces, even when UV mapping triangulates them later."""
     at = shape.at
     if shape.kind == "mesh" and "groups" in attrs:
-        raw = attrs.pop("groups")
-        if not isinstance(raw, list) or len(raw) != len(faces):
-            raise invalid(at, "mesh groups requires one nonnegative integer index per face")
-        vm.charge(at, len(raw), 32 * len(raw))
-        shape.groups = []
-        for index in raw:
-            if (
-                not isinstance(index, float)
-                or not index.is_integer()
-                or not 0 <= index < 2**53
-            ):
-                raise invalid(at, "mesh groups indices must be nonnegative safe integers")
-            shape.groups.append(int(index))
+        shape.groups = _groups(vm, attrs.pop("groups"), len(faces), at)
     if "material" in attrs or shape.kind == "mesh" and "materials" in attrs:
         require_renderer(scene, at, "3D materials")
         if not faces or mode != "solid" or shape.style.get("fill") == "none":

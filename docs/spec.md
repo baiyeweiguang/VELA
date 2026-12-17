@@ -191,7 +191,7 @@ Plain objects hold data fields with string keys. Read or write with `o.name` or 
 
 Enumeration starts with canonical array-index keys (decimal 0–4294967294 without redundant leading zeros) in ascending numeric order. Remaining string keys follow first insertion order. `Object.keys` and similar methods return string keys.
 
-`[...xs,x]` consumes iterable values in order. `{...base,[key]:value}` copies own enumerable fields and overrides matching keys. Both spreads are shallow, sharing nested references. Object spread ignores nullish values and uses index keys for arrays and strings. Read Map and Set contents through iteration.
+`[...xs,x]` consumes iterable values in order. `{...base,[key]:value}` copies own enumerable fields and overrides matching keys. Both spreads are shallow, sharing nested references. Object spread ignores nullish values and uses index keys for ordinary arrays, typed arrays and strings. Read Map and Set contents through iteration.
 
 ### 4.3 Collections and iteration
 
@@ -202,6 +202,7 @@ Enumeration starts with canonical array-index keys (decimal 0–4294967294 witho
 | Input | Values in order |
 | --- | --- |
 | Array | Values from index 0, reading the current length and item at each step |
+| [Typed array](#114-javascript-functions) | Numbers in index order |
 | String | One string per Unicode code point |
 | Map | `[key,value]` |
 | Set | Distinct values |
@@ -226,7 +227,7 @@ Enumeration starts with canonical array-index keys (decimal 0–4294967294 witho
 
 Bitwise operations truncate operands to 32 bits. Shifts use only the low five bits of the count. `>>>` shifts right unsigned. On `null` or `undefined`, `?.` skips the rest of an unbroken chain, including index and argument evaluation, returning `undefined`. Parentheses can end the chain. `??` evaluates the right operand only for a nullish left operand, preserving `0`, `false` and empty strings. Logical assignments write only when the corresponding operator evaluates the right side.
 
-`typeof expr` returns `"undefined"`, `"boolean"`, `"number"`, `"string"`, `"function"` or `"object"`. For `null`, arrays, collections, matrices, path objects, `Bytes`, `Math` and `JSON`, `typeof` returns `"object"`. Applying `typeof` to an undeclared identifier yields `"undefined"`. A declared but uninitialized binding raises `E_UNINITIALIZED`. Errors in member access and calls propagate normally. Macros cannot be values.
+`typeof expr` returns `"undefined"`, `"boolean"`, `"number"`, `"string"`, `"function"` or `"object"`. For `null`, ordinary and typed arrays, collections, matrices, path objects, `Bytes`, `Math` and `JSON`, `typeof` returns `"object"`. Applying `typeof` to an undeclared identifier yields `"undefined"`. A declared but uninitialized binding raises `E_UNINITIALIZED`. Errors in member access and calls propagate normally. Macros cannot be values.
 
 Ordinary binary operands evaluate left to right. A matrix on the left of `*` or `*=` triggers matrix multiplication as defined in section 7.8. Two ordinary arrays still use numeric multiplication. After primitive conversion, `+` concatenates if either operand is a string and adds numerically otherwise. Two strings compare in UTF-16 order. Other relational comparisons convert to numbers. `&&` and `||` return the decisive operand. A conditional evaluates only the chosen branch. Prefix updates return the new value, postfix updates the old one.
 
@@ -382,7 +383,7 @@ Only methods marked in-place modify the source array themselves. New arrays reta
 | Call | Behavior and result |
 | --- | --- |
 | `Array.from(source[,fn])` | Consume an iterable or read an array-like object by `length` and numeric keys, using `undefined` for missing items. Optionally map with `fn(value,index)`. Nullish sources raise an error. |
-| `Array.isArray(x)` | True only for arrays. Array-like objects and iterators return false. |
+| `Array.isArray(x)` | True only for ordinary arrays. Typed arrays, array-like objects and iterators return false. |
 | `xs.at([index])` | First item by default. Negative indices count from the end. Out-of-bounds indices yield `undefined`. |
 | `xs.includes(x[,fromIndex])` | Boolean SameValueZero search from the given index, default 0. Negative indices count from the end and clamp at 0. A start at or beyond length returns `false`. |
 | `xs.slice([start[,end]])` | Shallow copy of the slice or, by default, the whole array |
@@ -718,6 +719,8 @@ svg "0 0 300 240" {
 }
 ```
 
+A `mesh` can mix ordinary arrays and flat [typed arrays](interop.md#typed-arrays) across fields. Use `Float32Array` or `Float64Array` for `vertices` (XYZ triples) and `uv` (one pair per vertex). Use `Uint16Array` or `Uint32Array` for `faces` (three indices per triangle), `edges` (index pairs) and `groups` (one index per face).
+
 Each face needs at least three distinct valid integer indices. Do not repeat the first index at the end. Occluding faces must be planar convex polygons. A mesh may be concave, open, perforated or intersect other meshes. Triangulate individual concave faces and nonplanar quads first.
 
 By default strokes cover every face edge, including triangulation diagonals. Use `edges` to select edges explicitly. Each pair must connect adjacent vertices of a face in `faces`, including the last and first vertices. An undirected edge with shared indices is drawn once. `edges` has no effect on faces or occlusion. For example, `mesh $V $([[0,1,2],[0,2,3]]) edges=$([[0,1],[1,2],[2,3],[3,0]]) stroke=navy;` strokes only the perimeter, omitting diagonal `[0,2]`.
@@ -761,7 +764,7 @@ A filled face can specify `material` as a color string or an object. `fill` defa
 
 Each face is shaded using its transformed normal. The face center is the mean of its vertices or the center of an analytic circle or ellipse. Ambient, diffuse and specular contributions accumulate per RGB component across lights. Lit faces facing the camera use the half vector H, the normalized sum of the unit vectors toward the light and the camera. The specular factor is `max(0,N·H)` raised to `shininess`. Emission is added last and the result clamped to 0 through 255. Omitting lights retains the base color plus emission. Explicit `lights=$([])` leaves only emission.
 
-A `mesh` can supply a nonempty `materials` array in place of `material`. A single material applies to every face. With multiple materials, `groups` selects a material per face. Without `groups`, supply one material per face in face order. The `groups` array must have the same length as `faces`. Each entry is a zero-based nonnegative safe integer (at most 2⁵³−1) and must be in range when selecting among multiple materials. Triangles created by texture subdivision inherit the original face's group.
+A `mesh` can supply a nonempty `materials` array in place of `material`. A single material applies to every face. With multiple materials, `groups` selects a material per face. Without `groups`, supply one material per face in face order. `groups` must have one entry per face. Each entry is a zero-based nonnegative safe integer (at most 2⁵³−1) and must be in range when selecting among multiple materials. Triangles created by texture subdivision inherit the original face's group.
 
 `castShadow` and `receiveShadow` are booleans that default to `false`. With `castShadow=true`, occluding faces cast shadows. A receiver with `receiveShadow=true` must be a filled `rect`, `polygon`, `plane` or a single-face untextured `solid` mesh. If there are receivers, each sample time needs a directional or point light. Primitives do not cast shadows on themselves. Shadows on the same receiver are combined, clipped to its visible region and painted once in black at 0.25 opacity.
 
@@ -1034,7 +1037,12 @@ Functions and macros capture the lexical environment of their declaration. In th
 
 With [explicit Node.js access](interop.md), `import {mean} from "npm:d3-array";` or `import {thumbnail} from "./photo.mjs";` binds named functions at compile time. Node resolves packages from the importing VELA file. Loading a module can execute its top-level code during linking, even under `check`.
 
-Calls wait for a returned promise. Arguments and results cross by value. Supported values are `null`, booleans, finite numbers, strings, dense arrays, plain objects and binary data (`Bytes` in VELA, `Uint8Array` or `Buffer` in Node.js). Binary values transfer only the bytes. Extra properties on a `Buffer` or `Uint8Array` are discarded. Cycles, `undefined`, callbacks and class instances cannot cross.
+Calls wait for a returned promise. Arguments and results cross by value. Supported values include `null`, booleans, finite numbers, strings, dense arrays and plain objects. Cycles, `undefined`, callbacks and custom class instances cannot cross.
+
+- `Buffer` and `Uint8Array` transfer only their bytes as `Bytes`. Node receives a `Buffer` on return.
+- `Float32Array`, `Float64Array`, `Uint16Array` and `Uint32Array` retain their element type in both directions. Only the view's elements cross. Floats must be finite.
+
+In VELA, typed arrays are immutable and compare by reference. Read `a.length`, `a.byteLength` or `a[i]` (zero-based, `undefined` out of bounds). Use `for...of` to iterate. Direct conversion to text, numbers, JSON or image `Bytes` is unsupported. To serialize the elements, use `JSON.stringify(Array.from(a))`.
 
 ## Appendix Grammar summary
 

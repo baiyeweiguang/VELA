@@ -79,6 +79,46 @@ svg "0 0 160 90" { image 0 0 160 90 href=$data; }
 python -m vela build thumb.vela --node /absolute/path/to/node -o thumb.svg
 ```
 
+## 类型化数组
+
+用具名函数把 Three.js 网格和双声道 PCM 直接传给 VELA。运行 `npm install --save-exact three@0.180.0`，将下列代码保存为 `scene.mjs`。
+
+```js
+import {BoxGeometry} from "three";
+
+export function cube() {
+  const g = new BoxGeometry(2, 2, 2);
+  return {vertices: g.attributes.position.array, faces: g.index.array};
+}
+
+export function chord(rate) {
+  const pcm = new Float32Array(rate);
+  for (let i = 0; i < rate / 2; i++) {
+    const t = 2 * Math.PI * i / rate;
+    pcm[2*i] = .1 * Math.sin(440 * t);
+    pcm[2*i+1] = .1 * Math.sin(660 * t);
+  }
+  return pcm;
+}
+```
+
+在同一目录保存 `scene.vela`。每三个索引构成一个三角形。[`sample`](std-audio_CN.md#信号源与单位) 的第三个参数 `2` 表示每帧有两个样本，左声道在前。
+
+```vela
+!vela 0.5;
+import {cube,chord} from "./scene.mjs";
+import {sample} from "std:audio";
+const geometry=cube(), tone=sample(chord(sampleRate),sampleRate,2);
+svg "0 0 160 120" {
+  !space3d eye="3 2 5" light="2 4 3" {
+    mesh ...geometry fill=#178a97;
+  }
+  !sound 500ms $tone;
+}
+```
+
+运行 `python -m vela build scene.vela --node /绝对路径/node` 生成 SVG 和 WAV。[网格字段](spec_CN.md#94-网格消隐和光照)可混用普通数组和类型化数组。本例无需 C++ 扩展。导入 [`std:3d`](std-3d_CN.md) 时需要该扩展。
+
 ## Python
 
 显式传入 `FileModules` 才能读取磁盘。只给出 `filename` 或虚拟 VELA 文件映射不会开放磁盘访问。编译 `card.vela` 时可省略 `node`。
@@ -101,10 +141,11 @@ svg = vm.compile(svg_only=True)
 
 | 数据 | VELA 和 Node 之间可传递的内容 |
 | --- | --- |
-| 普通值 | `null`、布尔值、有限数、字符串、稠密数组和只含可枚举数据属性的普通对象。不支持循环引用、`__proto__`、`undefined`、类实例和回调。 |
-| 二进制 | Node 收到的 `Bytes` 是 `Buffer`，返回的 `Buffer` 或 `Uint8Array` 只保留字节。需要同时传递尺寸时，返回 `{data, width, height}`。 |
+| 普通值 | `null`、布尔值、有限数、字符串、稠密数组和只含可枚举数据属性的普通对象。不支持循环引用、`__proto__`、`undefined`、自定义类实例和回调。 |
+| 字节 | Node 收到的 `Bytes` 是 `Buffer`，返回的 `Buffer` 或 `Uint8Array` 只保留字节。需要同时传递尺寸时，返回 `{data, width, height}`。 |
+| [类型化数组](spec_CN.md#114-javascript-函数) | `Float32Array`、`Float64Array`、`Uint16Array` 和 `Uint32Array` 双向传递时保留元素类型，只复制当前视图范围内的数据。浮点数须有限。 |
 
-- 每次导入或调用的超时为 30 秒。单向传输上限为 128 层嵌套、1,000,000 个值、16 MiB 元数据和 128 MiB 二进制数据。
-- 传输还受 VELA 的[执行预算](usage_CN.md#执行预算)限制。预算不跟踪 Node 内部指令数和堆内存。图片文件和二进制传输受 `--max-export-bytes` 限制。嵌入图片按 Base64 编码后的大小计入 `--max-output`。
+- 每次导入或调用的超时为 30 秒。单向传输上限为 128 层嵌套、1,000,000 个值（每个类型化数组算一个值）、16 MiB 元数据和 128 MiB 二进制数据。
+- 传输还受 VELA 的[执行预算](usage_CN.md#执行预算)限制。预算不跟踪 Node 内部指令数和堆内存。`--max-array` 限制每个类型化数组的元素个数。图片文件和二进制传输（含类型化数组）受 `--max-export-bytes` 限制。嵌入图片按 Base64 编码后的大小计入 `--max-output`。
 - Node 的标准输出和标准错误会被丢弃。可用 `--json-errors` 查看异常的 `javascript_stack`（如有）。
 - [增量构建](usage_CN.md#修改导入的模块)会重新执行 JavaScript 调用和图片读取。清单记录直接导入的 JavaScript 模块和 `std:image` 读取的图片。请固定依赖版本，单独跟踪间接依赖和其他输入。VELA 的 `--seed` 不影响 JavaScript 的 `Math.random()`。

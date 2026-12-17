@@ -11,7 +11,7 @@ from ..common.errors import VelaError
 from ..svg.geometry_api import matrix_product
 from ..svg.matrix import Matrix
 from ..syntax.parser import Block, Expr, binding_names, run_blocks
-from .binary import Bytes
+from .binary import Bytes, TypedArray
 from .builtins import GLOBALS, Collection, Cursor, Library, Native, index_of, nullish
 from .values import (
     UNDEFINED,
@@ -290,16 +290,16 @@ class Runtime(Library):
             return "[object Object]"
         if isinstance(v, Collection):
             return "[object " + v.name + "]"
-        if isinstance(v, Bytes):
-            raise VelaError(at, "Cannot convert Bytes to text", "E_TYPE")
+        if isinstance(v, (Bytes, TypedArray)):
+            raise VelaError(at, "Cannot convert binary data to text", "E_TYPE")
         raise VelaError(at, "Cannot convert functions or standard objects to text", "E_UNSUPPORTED")
 
     def primitive(self, v, at):
         return self.text(v, at) if isinstance(v, (dict, list, Collection)) else v
 
     def numeric(self, v, at):
-        if isinstance(v, Bytes):
-            raise VelaError(at, "Cannot convert Bytes to a number", "E_TYPE")
+        if isinstance(v, (Bytes, TypedArray)):
+            raise VelaError(at, "Cannot convert binary data to a number", "E_TYPE")
         if isinstance(v, str):
             self.charge(at, 1 + len(v) // 64)
         return number(self.primitive(v, at))
@@ -351,10 +351,12 @@ class Runtime(Library):
             if key == "byteLength":
                 return float(len(v))
             raise VelaError(at, "Bytes support only the byteLength property", "E_TYPE")
+        if isinstance(v, TypedArray) and key == "byteLength":
+            return float(len(v.data))
         method = self.method(v, key)
         if method is not UNSET:
             return method
-        if isinstance(v, (list, str)):
+        if isinstance(v, (list, str, TypedArray)):
             i = index_of(key)
             if key == "length" or i is not None:
                 if isinstance(v, str) and not v.isascii():
@@ -386,8 +388,8 @@ class Runtime(Library):
             if key not in v:
                 self.capacity(len(v) + 1, at)
             v[key] = val
-        elif isinstance(v, Bytes):
-            raise VelaError(at, "Bytes are immutable", "E_TYPE")
+        elif isinstance(v, (Bytes, TypedArray)):
+            raise VelaError(at, "Binary data is immutable", "E_TYPE")
         elif isinstance(v, list) and (i := index_of(key)) is not None and i <= len(v):
             if i == len(v):
                 self.capacity(i + 1, at)
@@ -399,7 +401,7 @@ class Runtime(Library):
         return val
 
     def extend_sequence(self, out, value, at):
-        if isinstance(value, (list, str)):
+        if isinstance(value, (list, str, TypedArray)):
             self.capacity(len(out) + len(value), at, len(value))
             out.extend(value)
         else:
@@ -427,7 +429,7 @@ class Runtime(Library):
         if isinstance(value, dict):
             self.capacity(len(out) + len(value), at, len(value))
             out.update(value)
-        elif isinstance(value, (list, str, Collection, Cursor)):
+        elif isinstance(value, (list, str, TypedArray, Collection, Cursor)):
             for k, v in self.own_items(value, at):
                 self.capacity(len(out) + int(k not in out), at)
                 out[k] = v
