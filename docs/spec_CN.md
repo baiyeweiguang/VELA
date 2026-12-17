@@ -719,7 +719,7 @@ svg "0 0 300 240" {
 }
 ```
 
-`mesh` 各字段可混用普通数组和扁平的[类型化数组](interop_CN.md#类型化数组)。`vertices`（XYZ 三元组）和 `uv`（每个顶点一对坐标）可用 `Float32Array` 或 `Float64Array`。`faces`（每个三角形三个索引）、`edges`（索引对）和 `groups`（每个面一个组号）可用 `Uint16Array` 或 `Uint32Array`。
+`mesh` 各字段可混用普通数组和 [JavaScript 返回的扁平数组](interop_CN.md#网格与-pcm)。`vertices`（XYZ 三元组）和 `uv`（每个顶点一对坐标）用浮点数。`faces`（每个三角形三个索引）、`edges`（索引对）和 `groups`（每个面一个组号）用无符号整数。
 
 每个面至少含三个互异的有效整数索引，末尾不重复首点。参与遮挡的面需为共面凸多边形。网格整体可以凹陷、开口、带孔或与其他网格相交。单个凹面或非平面四边形须先拆成三角形。
 

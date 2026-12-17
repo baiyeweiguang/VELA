@@ -1,8 +1,8 @@
 # VELA · Images and JavaScript
 
-## Embed a project image
+## Embed an image
 
-A string `href` leaves a link. Set `embed=true` here for standalone SVG or offline HTML. No Node.js needed.
+Set `embed=true` to embed PNG, JPEG or WebP without Node. A string keeps the link.
 
 ```vela
 !vela 0.5;
@@ -13,24 +13,24 @@ svg "0 0 160 90" {
 }
 ```
 
-`read` returns immutable `Bytes` with `.byteLength`. Use `href=$data` on `image` or `feImage` for automatic embedding. Supply PNG, JPEG or WebP. Paths start with `./` or `../`, relative to the source containing the call. Keep files within the entry directory or set `--module-root`. Stdin needs an explicit root. `--no-imports` disables reads and JS/npm imports.
+`read` returns `Bytes` with `.byteLength` for `image` or `feImage`. Paths start with `./` or `../`, relative to the file containing `read`. Stay within the entry directory or `--module-root` (required for stdin). `--no-imports` blocks reads and JS imports.
 
-## Call trusted code at compile time
+## Call JavaScript
 
-Use `--node /absolute/path/to/node` on `check`, `build` or `export` only for trusted projects. Even `check` can execute unsandboxed module code. Manage Node.js (recommend 24), packages and lockfiles yourself.
+Use `--node /absolute/path/to/node` only with trusted code. Even `check` can run unsandboxed modules. Supply Node (24 recommended) and dependencies.
 
-- Import named functions after the header, e.g. `import {mean} from "npm:d3-array";` then `mean([4,8])`. Node resolves from the importing file. Scoped packages and subpaths work.
-- For default exports or method chains, write a local `.mjs`, `.js` or `.cjs` wrapper. With `sharp` installed, save this as `photo.mjs`.
+Import named functions with `import {mean} from "npm:d3-array";` and call `mean([4,8])`. For default exports or callbacks use a wrapper like `photo.mjs`.
 
 ```js
 import sharp from "sharp";
 export const thumbnail = data => sharp(data).resize(160,90).png().toBuffer();
 ```
 
-Add `import {thumbnail} from "./photo.mjs";` after the first import. Use `href=$(thumbnail(read("./img.png")))`. VELA waits for promises. Pass whole batches. Keep callbacks and custom classes in JavaScript. `Uint8Array` and `Buffer` transfer bytes only.
+Add `import {thumbnail} from "./photo.mjs";` and use `href=$(thumbnail(read("./img.png")))`. VELA awaits promises. A returned `Buffer` or `Uint8Array` becomes `Bytes`.
 
-## Typed arrays
+## Meshes and PCM
 
-Node can send and receive `Float32Array`, `Float64Array`, `Uint16Array` and `Uint32Array`. Use finite values. In VELA, read `.length`, `.byteLength`, `[i]` or iterate with `for...of`. `Array.isArray(a)` returns false. Use `Array.from(a)` before mutation or JSON encoding.
+JS typed arrays are read-only in VELA. Use `Array.from(a)` to edit a copy.
 
-For `mesh ...geometry`, use flat float arrays for `vertices` (XYZ) and `uv` (pairs), unsigned integer arrays for `faces` (triangles), `edges` (pairs) and `groups` (per face). Other fields may keep ordinary arrays. `std:3d` also accepts this layout and requires C++. With Three.js return `{vertices:g.attributes.position.array, faces:g.index.array}` from an indexed geometry. For PCM use [`sample`](audio.md).
+- For `mesh ...geometry`, return `{vertices:g.attributes.position.array, faces:g.index.array}` from indexed Three.js geometry. Use finite floats for XYZ and UV, unsigned indices for triangles, edge pairs and face groups.
+- Use [`sample(pcm,rate)`](audio.md) for mono floats or `sample(pcm,rate,2)` for interleaved stereo (L,R).

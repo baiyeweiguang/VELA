@@ -719,7 +719,7 @@ svg "0 0 300 240" {
 }
 ```
 
-A `mesh` can mix ordinary arrays and flat [typed arrays](interop.md#typed-arrays) across fields. Use `Float32Array` or `Float64Array` for `vertices` (XYZ triples) and `uv` (one pair per vertex). Use `Uint16Array` or `Uint32Array` for `faces` (three indices per triangle), `edges` (index pairs) and `groups` (one index per face).
+A `mesh` can mix ordinary arrays with [flat arrays from JavaScript](interop.md#meshes-and-pcm). Use floats for `vertices` (XYZ triples) and `uv` (one pair per vertex). Use unsigned indices for `faces` (three per triangle), `edges` (pairs) and `groups` (one per face).
 
 Each face needs at least three distinct valid integer indices. Do not repeat the first index at the end. Occluding faces must be planar convex polygons. A mesh may be concave, open, perforated or intersect other meshes. Triangulate individual concave faces and nonplanar quads first.
 

@@ -23,7 +23,7 @@ svg "0 0 320 200" {
 }
 ```
 
-Geometry inputs accept [typed mesh fields](spec.md#94-mesh-visibility-and-lighting). Returned geometry uses ordinary arrays with nonempty `vertices` (an array of XYZ triples) and `faces` (an array of index arrays). Optional `edges`, `groups` and `uv` record stroke candidates, per-face groups and per-vertex texture coordinates. Spreading the whole object retains these fields. With `uv`, also provide the 2D child block from [section 9.8](spec.md#98-mesh-textures). Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
+Geometry inputs accept [flat arrays from JavaScript](spec.md#94-mesh-visibility-and-lighting). Returned geometry uses ordinary arrays with nonempty `vertices` (an array of XYZ triples) and `faces` (an array of index arrays). Optional `edges`, `groups` and `uv` record stroke candidates, per-face groups and per-vertex texture coordinates. Spreading the whole object retains these fields. With `uv`, also provide the 2D child block from [section 9.8](spec.md#98-mesh-textures). Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
 
 ## Primitives
 
