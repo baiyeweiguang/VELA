@@ -23,7 +23,7 @@ svg{hit(10,[0,.05,.2]);}
 
 `import {sine,gain,fade,noise,mdct} from "std:audio";` `!sound .2s $(fade(gain(sine(440),.15),.2));` fade uses seconds, sine Hz. Frequency and gain accept numbers or mono callbacks. noise(index,seed=0) is deterministic. mdct(data) returns a mono wave.
 
-JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No prototypes, regex or host APIs.
+JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No prototypes, regex or host globals.
 
 - Math PI abs min max floor ceil round sqrt pow hypot log exp sin cos tan atan2. Seed Math.random() with `!seed 42;`, reset `!seed;`.
 - Array.from/isArray. Arrays at includes join slice concat flat flatMap map filter reduce forEach find some every toSorted toReversed. push pop splice fill reverse sort mutate.

@@ -1,4 +1,4 @@
-"""Execution and XML commit boundaries. No filesystem, network or script engine."""
+"""Execution and XML commit boundaries, with explicit file and Node.js capabilities."""
 
 from __future__ import annotations
 
@@ -124,13 +124,21 @@ class Compiler(Runtime):
             return std3d.invoke(self, name, args, receiver, at)
         if name.startswith(("std:audio.", "audio[", "mdct[")) or name in ("mdct", "noise"):
             return stdaudio.invoke(self, name, args, at)
+        if name == "std:image.read":
+            from .image import read
+
+            if len(args) != 1:
+                raise VelaError(at, "read() expects one image path", "E_TYPE")
+            return read(self, args[0], at)
+        if name.startswith("js."):
+            return self.node_bridge.call(name[3:], args, at)
         return super().invoke_extension(name, args, receiver, at)
 
     def __init__(
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None, observe=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
         optimization=0, visual_error=None, optimize_2d=False, strict_svg=False, svg_target="portable",
-        audio=None, filename=None, modules=None, numeric=True, jobs=None,
+        audio=None, filename=None, modules=None, numeric=True, jobs=None, node=None,
     ):
         super().__init__(limits, cancel, seed)
         if type(projection_digits) is not int or not 0 <= projection_digits <= 6:
@@ -187,6 +195,10 @@ class Compiler(Runtime):
         self.source = source
         self.sources = Sources(str(filename or "main.vela"), source)
         self.modules = modules
+        self.node_executable = node
+        self.node_bridge = None
+        self.js_modules = {}
+        self.image_resources = {}
         self.module_graph = None
         self.source_bytes = 0
         self.named_source = filename is not None or modules is not None
@@ -640,6 +652,9 @@ class Compiler(Runtime):
             self.backend3d.pool = None
             if previous != sys.getrecursionlimit():
                 sys.setrecursionlimit(previous)
+            if self.node_bridge is not None:
+                self.node_bridge.close()
+                self.node_bridge = None
 
     def _compile(self, check, svg_only):
         self.source_bytes = len(self.source.encode("utf-8", "surrogatepass"))
@@ -751,7 +766,7 @@ class Compiler(Runtime):
             "limits": asdict(self.limits),
             "budget_used": {
                 "source_bytes": self.source_bytes,
-                "modules": len(self.sources.files) - 1,
+                "modules": len(self.sources.files) - 1 + len(self.js_modules),
                 "module_depth": self.module_graph.entry.depth - 1 if self.module_graph else 0,
                 "steps": self.steps, "allocation": self.allocated,
                 "nodes": self.node_count, "output": len(output),

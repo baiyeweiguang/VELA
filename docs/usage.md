@@ -39,15 +39,19 @@ python -m vela check examples/modules/main.vela --strict-refs --strict-svg
 python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest chimes.json
 ```
 
-The module root defaults to the directory containing the entry file. Use `--module-root .` to allow files across the current directory tree. The compiler resolves real paths and rejects symlinks that escape the root, absolute imports, network addresses and output collisions. File imports from stdin are disabled unless `--module-root` specifies a base for relative paths. Use `--no-imports` for single-file evaluation.
+The module root defaults to the directory containing the entry file. Use `--module-root .` to allow files across the current directory tree. The compiler resolves real paths and rejects symlinks that escape the root, absolute imports, network addresses and output collisions. File imports from stdin are disabled unless `--module-root` specifies a base for relative paths. `--no-imports` disables file imports, JavaScript and npm imports, and image reads.
 
 Standard modules remain available with stdin, `--no-imports` or a Python call without `modules`. They consume no file count, import depth or dependency source bytes. Execution still consumes computation and allocation budgets.
 
+[`std:image`](interop.md) embeds PNG, JPEG and WebP without Node.js. Importing `read` needs no file access. Calling it does.
+
+`check`, `build` and `export` accept `--node /absolute/path/to/node` for [trusted JavaScript and npm functions](interop.md). This enables unsandboxed code execution during linking and evaluation. VELA never looks up or installs Node and starts it only for a JavaScript import.
+
 Linking checks standard imports in the entry and all dependencies. [`std:audio`](std-audio.md) works in pure Python. [`std:3d`](std-3d.md) requires the C++ extension. Without it the import raises `E_BACKEND` even for unused functions or `import {} from "std:3d";`. File imports require at least one name.
 
-`check` accepts library files with exports, validates dependencies and runs initialization. Check the entry to catch errors that require a macro call. `fmt` reads only the current file. `optimize` preserves imports, so keep relative paths valid for the compact entry.
+`check` accepts library files with exports, validates dependencies and runs initialization. Check the entry to catch errors that require a macro call. `fmt` reads only the current file. `optimize` preserves imports, so keep relative paths valid for the compact entry. It cannot execute JavaScript imports.
 
-The Python API disables file imports by default. Pass a `modules` mapping of project-relative paths to UTF-8 decoded text to `Compiler`, `compile_svg`, `compile_media`, `parse` or `optimize`. `filename` defaults to `main.vela`. Specifying a filename alone grants no disk access.
+The Python API disables file imports by default. Pass a `modules` mapping of project-relative paths to UTF-8 decoded text to `Compiler`, `compile_svg`, `compile_media`, `parse` or `optimize`. `filename` defaults to `main.vela`. Specifying a filename alone grants no disk access. For disk access, see [FileModules and `node=`](interop.md#python).
 
 ```python
 from vela import compile_svg
@@ -103,7 +107,9 @@ Always build the entry file. For [Night Chimes](../examples/modules/main.vela), 
 python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 ```
 
-The compiler rereads the entry and all direct and transitive dependencies. It checks syntax, exports, cycles and directory boundaries. `from music` and `from "./music.vela"` identify one dependency. Changing only a library updates `project_sha256` while preserving `source_sha256` in the manifest. A link failure preserves the last successful outputs and cache.
+The compiler rereads the entry and all direct and transitive VELA dependencies. It checks syntax, exports, cycles and directory boundaries. `from music` and `from "./music.vela"` identify one dependency. Changing only a library updates `project_sha256` while preserving `source_sha256` in the manifest. A link failure preserves the last successful outputs and cache.
+
+Calls to JavaScript and `std:image.read` run again on each build. Incremental compilation skips reuse that could hide these calls. Downstream computations can still reuse results for unchanged data.
 
 Reuse operates on individual results. Library functions and macros are rebound to the current source, with captured values and arguments checked. Equal upstream results can still yield downstream hits. Initializers with side effects or shared object identity run again. Editing a bell’s color allows audio reuse. Editing the shared score updates both motion and sound.
 
@@ -280,6 +286,8 @@ For lines longer than 240 code points, `snippet_column` gives the first column o
 | `E_IMPORT`, `E_EXPORT`, `E_MODULE` | Import syntax, missing or invalid exports, library initialization or output restrictions |
 | `E_IMPORT_PATH`, `E_IMPORT_DISABLED`, `E_IMPORT_NOT_FOUND` | Invalid path, disabled access, missing or unreadable file |
 | `E_IMPORT_CYCLE` | Dependency cycle |
+| `E_NODE` | Node executable, module loading, argument or result conversion, JavaScript exception or timeout. JSON diagnostics may include `javascript_stack`. |
+| `E_IMAGE_DISABLED`, `E_IMAGE_PATH`, `E_IMAGE_FORMAT` | Image read disabled, invalid or unreadable path, unsupported or malformed image |
 | `E_NAME`, `E_UNINITIALIZED`, `E_TYPE` | Binding, initialization or type |
 | `E_CONTROL_FLOW`, `E_MACRO_CONTEXT` | Jump scope, macro placement or return value |
 | `E_SVG_VALUE`, `E_DUP_ATTR` | Invalid SVG value, positional conflict or colliding XML names |
@@ -381,7 +389,8 @@ When compiling VELA source, use `--manifest FILE` with `check`, `build` or `expo
 | Field | Meaning |
 | --- | --- |
 | `source_sha256`, `output_sha256`, `output_bytes` | Source and SVG hashes and SVG size in bytes |
-| `sources`, `project_sha256` | For projects, paths and hashes of the entry and dependencies in first-read order, plus a hash of that list. `source_sha256` covers only the entry. |
+| `sources`, `project_sha256` | VELA files in first-read order. The project hash also covers images read and directly imported local JavaScript. `source_sha256` covers only the entry. |
+| `images`, `javascript` | Files read by `std:image` with hashes, sizes, formats and dimensions, and direct JavaScript imports. Present when used. The project hash cannot track arbitrary Node dependencies or I/O. |
 | `audio` | Sample rate, channel count, `tracks`, `selected_tracks` (`null` for all), event origins and timing, peak, PCM byte count and hash. `optimized_events` and `cache_hits` count optimizations and reuse. For visual-only builds, `skipped_events` counts skipped events and `sample_calls` counts actual samples. Unsampled channel counts and unmixed peaks are `null`. |
 | `strict_svg` | Whether global SVG semantic checks are on |
 | `timing`, `export` | For `export`, visual duration class, selected range, actual duration, output hashes and trimming or silence padding |
@@ -410,9 +419,9 @@ Append `M` to an integer for `--max-steps` or `--max-allocation` to specify mill
 | Option | Default limit |
 | --- | ---: |
 | `--max-steps` | `200M` (200 million steps) |
-| `--max-modules` | 256 distinct dependencies, excluding the entry |
+| `--max-modules` | 256 dependencies, excluding the entry. Each directly imported local JavaScript file counts once. Each npm specifier counts once per importing VELA file. |
 | `--max-module-depth` | 64 imports on the longest path from the entry |
-| `--max-source-bytes` | 33,554,432 UTF-8 bytes across the entry and dependencies, each module counted once |
+| `--max-source-bytes` | 33,554,432 bytes across VELA sources and directly imported local JavaScript files, each counted once |
 | `--max-depth` | 256 calls, also the JSON container nesting limit |
 | `--max-array` | 1,000,000 entries per array, object, Map, Set, arc-length index or expanded argument list |
 | `--max-string` | 8,000,000 UTF-16 code units per string |
@@ -422,7 +431,7 @@ Append `M` to an integer for `--max-steps` or `--max-allocation` to specify mill
 | `--max-audio-events` | 100,000 sound events |
 | `--max-audio-samples` | 28,800,000 waveform samples across all events |
 | `--max-audio-frames` | 14,400,000 frames including silence |
-| `--max-export-bytes` | 134,217,728 bytes per build or export, including any requested manifest. Automatic element maps are excluded. |
+| `--max-export-bytes` | 134,217,728 bytes per build or export, including any requested manifest. Automatic element maps are excluded. This limit also applies to each image and to binary data per Node.js message. |
 
 For configurable limits, `budget` reports the metric, count, limit and CLI option. For example, `{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` means node 101 triggered the limit. Counts include the rejected operation. A batch can overshoot by multiple items. Intermediate output before optimization also counts. Cancellation, host stack and system memory limits have no configurable counter.
 

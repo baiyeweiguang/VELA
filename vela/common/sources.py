@@ -65,10 +65,12 @@ class Sources:
             error.offset -= error.source_file.base
         return error
 
-    def manifest(self, names):
+    def manifest(self, names, **resources):
         records = [
             {"path": name, "sha256": hashlib.sha256(src.text.encode()).hexdigest()}
             for name, src in zip(names, self.files)
         ]
-        data = json.dumps(records, separators=(",", ":")).encode()
-        return {"sources": records, "project_sha256": hashlib.sha256(data).hexdigest()}
+        report = {"sources": records, **{k: list(v) for k, v in resources.items() if v}}
+        # Keep the existing digest for projects containing only VELA sources.
+        data = json.dumps(report if len(report) > 1 else records, separators=(",", ":")).encode()
+        return {**report, "project_sha256": hashlib.sha256(data).hexdigest()}

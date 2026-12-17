@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 # Change this revision when the interpreter, input fingerprints or codecs change.
-ABI = ["vela-incremental-8", sys.implementation.cache_tag, platform.python_version(),
+ABI = ["vela-incremental-9", sys.implementation.cache_tag, platform.python_version(),
        sys.byteorder, sys.platform, platform.machine()]
 MAX_OBJECT = 64 << 20
 MAX_CACHE = 256 << 20

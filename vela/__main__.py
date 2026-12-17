@@ -94,6 +94,11 @@ def report(exc, text, filename, level="error", as_json=False):
     for item in frames("calls"):
         print(f"  → {item['name']} ({item.get('file', filename)}:{item['line']}:{item['column']})",
               file=sys.stderr)
+    if d.get("javascript_stack"):
+        for line in d["javascript_stack"].splitlines():
+            if line.lstrip().startswith("at "):
+                print(f"  {line.strip()}", file=sys.stderr)
+                break
     if "frame" in d and "keyframe" not in d:
         print(f"  3D sample frame {d['frame']}", file=sys.stderr)
     if "global_frame" in d:
@@ -164,6 +169,8 @@ def command_parser():
             group.add_argument("--module-root", type=Path, help="Project directory for imports (default: entry file directory)")
             group.add_argument("--no-imports", action="store_true", help="Disable file imports")
         if name in builds:
+            p.add_argument("--node", type=Path, metavar="EXECUTABLE",
+                           help="Run trusted JavaScript imports using this absolute Node.js executable path")
             p.add_argument("--sample-rate", type=int, choices=(44100, 48000), default=48000)
             p.add_argument("--track", type=int, action="append", default=[], metavar="ID",
                            help=f"Mix only this track (0 to {TRACK_COUNT - 1}). Repeat to select more tracks. Default is all tracks")
@@ -265,6 +272,8 @@ def arguments(argv):
         cli.error("Output paths conflict")
     if args.input != "-" and Path(args.input).resolve() in unique | parents:
         cli.error("Input and output files must be distinct")
+    if getattr(args, "node", None) and args.node.resolve() in unique | parents:
+        cli.error("The Node.js executable and output files must be distinct")
     args.destinations = destinations
     return args
 
@@ -272,7 +281,14 @@ def arguments(argv):
 def module_files(args):
     if args.no_imports or (args.input == "-" and args.module_root is None):
         return None
-    return FileModules(args.input, args.module_root, args.destinations)
+    outputs = list(args.destinations)
+    if args.project:
+        from .incremental.project import RECORD
+
+        outputs.append(args.directory / RECORD)
+        if not args.no_cache:
+            outputs.append(args.directory / "dep-graph.bin")
+    return FileModules(args.input, args.module_root, outputs)
 
 
 def write_svg(args, vm, svg, manifest):
@@ -300,8 +316,16 @@ def build(args, text, filename):
     def snapshot(event, doc):
         path = args.snapshot_dir / f"{snapshots:06d}.svg"
         target = path.resolve()
-        if target in args.destinations or (args.input != "-" and target == Path(filename).resolve()):
+        if (path.is_symlink() or target in args.destinations
+                or args.input != "-" and target == Path(filename).resolve()
+                or args.node and target == args.node.resolve()):
             raise ValueError(f"Snapshot path conflicts with an input or output file ({path})")
+        # A later read() may still use this path as a raster image. Check the
+        # existing content before publishing any intermediate snapshots.
+        if path.is_file():
+            with path.open("rb") as stream:
+                if not stream.read(64).lstrip().startswith(b"<"):
+                    raise ValueError(f"Refusing to replace a non-XML file with a snapshot ({path})")
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic(path, serialize(doc))
         event["snapshot"] = str(path)
@@ -341,7 +365,7 @@ def build(args, text, filename):
 
             compiler, extra = IncrementalCompiler, {"store": store}
     vm = compiler(
-        text, filename=filename, modules=module_files(args), **extra,
+        text, filename=filename, modules=module_files(args), node=args.node, **extra,
         strict_refs=args.strict_refs,
         strict_svg=args.strict_svg,
         projection_digits=args.projection_digits,

@@ -5,6 +5,7 @@ from .common.errors import VelaError
 from .compiler import Compiler, compile_svg, parse
 from .media import CompiledMedia, VisualTiming, compile_media
 from .media.export import ExportReport, export_assets, export_html, export_wav
+from .modules import FileModules
 from .observation import Expansion
 from .svg.model import Document
 from .svg.serializer import serialize
@@ -22,6 +23,7 @@ __all__ = [
     "Document",
     "Expansion",
     "ExportReport",
+    "FileModules",
     "Limits",
     "Parser",
     "VelaError",

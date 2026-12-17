@@ -13,6 +13,7 @@ from ..svg import geometry_api
 from ..svg.matrix import Matrix
 from ..svg.path_metrics import Path2D
 from . import json_api
+from .binary import Bytes
 from .values import (
     INF,
     MATH,
@@ -491,6 +492,8 @@ class Library:
             size = len(source) if isinstance(source, (list, str)) else None
         elif nullish(source):
             raise VelaError(at, "Array.from cannot read null or undefined", "E_TYPE")
+        elif isinstance(source, Bytes):
+            raise VelaError(at, "Array.from cannot read Bytes", "E_TYPE")
         else:
             size = (
                 self.length(source.get("length", UNDEFINED), at) if isinstance(source, dict) else 0

@@ -39,15 +39,19 @@ python -m vela check examples/modules/main.vela --strict-refs --strict-svg
 python -m vela export examples/modules/main.vela -O1 -o chimes.html --manifest chimes.json
 ```
 
-文件输入默认以入口所在目录为模块根。项目跨目录时，使用 `--module-root .` 允许访问当前目录内的文件。编译器会检查实际路径，拒绝越界的符号链接、绝对导入路径、网络地址与输出文件冲突。标准输入默认关闭文件导入，显式指定 `--module-root` 时从该目录解析入口的相对路径。`--no-imports` 可用于单文件测评。
+文件输入默认以入口所在目录为模块根。项目跨目录时，使用 `--module-root .` 允许访问当前目录内的文件。编译器会检查实际路径，拒绝越界的符号链接、绝对导入路径、网络地址与输出文件冲突。标准输入默认关闭文件导入，显式指定 `--module-root` 时从该目录解析入口的相对路径。`--no-imports` 禁止文件导入、JavaScript 和 npm 导入以及图片读取。
 
 通过标准输入编译、启用 `--no-imports` 或在 Python 调用中省略 `modules` 时，仍可导入标准模块。标准模块不占用文件数、文件导入深度和依赖源码字节预算，函数执行仍计入计算和分配预算。
 
+[`std:image`](interop_CN.md) 可直接嵌入 PNG、JPEG 和 WebP，无需 Node.js。导入 `read` 不需要文件权限，调用时才需要。
+
+`check`、`build`、`export` 接受 `--node /绝对路径/node`，用于调用[可信的 JavaScript 和 npm 函数](interop_CN.md)。启用后，链接和求值阶段可以执行未经沙箱隔离的代码。VELA 不查找或安装 Node，只在导入 JavaScript 时启动它。
+
 链接时会检查入口及所有依赖中的标准库导入。[音频标准库](std-audio_CN.md) `std:audio` 可以用纯 Python 运行。[三维建模标准库](std-3d_CN.md) `std:3d` 需要 C++ 扩展，即使未调用三维建模函数或仅写 `import {} from "std:3d";`，缺少扩展也会在导入处报 `E_BACKEND`。文件模块的导入列表不能为空。
 
-`check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。
+`check` 能检查带有导出声明的纯库文件，验证依赖并执行初始化。调用宏时才能发现的错误需要用入口文件检查。`fmt` 只处理当前文件，不读取依赖。`optimize` 保留导入语句，压缩后的入口需要维持原有相对路径。该命令无法执行 JavaScript 导入。
 
-Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码后的文本作为 `modules` 映射传给 `Compiler`、`compile_svg`、`compile_media`、`parse` 或 `optimize`。`filename` 默认为 `main.vela`。只提供文件名不会开放磁盘访问。
+Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码后的文本作为 `modules` 映射传给 `Compiler`、`compile_svg`、`compile_media`、`parse` 或 `optimize`。`filename` 默认为 `main.vela`。只提供文件名不会开放磁盘访问。需要读取磁盘文件时，参见 [FileModules 和 `node=`](interop_CN.md#python)。
 
 ```python
 from vela import compile_svg
@@ -103,7 +107,9 @@ python -m vela clean
 python -m vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 ```
 
-编译器重新读取入口和所有直接、间接依赖，检查语法、导出名、循环依赖和目录边界。`from music` 与 `from "./music.vela"` 指向同一份依赖。仅修改库文件时，清单的 `source_sha256` 保持不变，`project_sha256` 随之变化。链接失败时保留上一次成功的产物和缓存。
+编译器重新读取入口和所有直接、间接依赖的 VELA 文件，检查语法、导出名、循环依赖和目录边界。`from music` 与 `from "./music.vela"` 指向同一份依赖。仅修改库文件时，清单的 `source_sha256` 保持不变，`project_sha256` 随之变化。链接失败时保留上一次成功的产物和缓存。
+
+每次构建都会重新调用 JavaScript 和 `std:image.read`。增量编译会跳过可能省略这些调用的缓存项。若返回数据相同，下游计算仍可复用。
 
 复用以计算结果为单位。库中的函数和宏按本次源码重新绑定，编译器检查它们使用的变量和传入的参数。上游修改后若计算结果相同，下游仍可命中。具有副作用或依赖共享对象身份的初始化表达式会重新执行。只改铃身颜色时可以复用声音，修改共享音符表时画面和声音都会按新节奏更新。
 
@@ -280,6 +286,8 @@ python -m vela fmt smil.vela --compact -o compact.vela
 | `E_IMPORT`、`E_EXPORT`、`E_MODULE` | 导入语法、缺失或无效的导出、库的初始化与输出限制 |
 | `E_IMPORT_PATH`、`E_IMPORT_DISABLED`、`E_IMPORT_NOT_FOUND` | 路径不合法、没有模块访问权限、文件缺失或不可读 |
 | `E_IMPORT_CYCLE` | 依赖图中出现循环 |
+| `E_NODE` | Node 路径、加载模块、转换参数或返回值、JavaScript 异常或超时。JSON 诊断可能包含 `javascript_stack` |
+| `E_IMAGE_DISABLED`、`E_IMAGE_PATH`、`E_IMAGE_FORMAT` | 禁止读图、路径无效或文件不可读、图片格式不支持或结构错误 |
 | `E_NAME`、`E_UNINITIALIZED`、`E_TYPE` | 绑定、初始化、数据类型 |
 | `E_CONTROL_FLOW`、`E_MACRO_CONTEXT` | 跳转范围、宏的调用位置和返回值 |
 | `E_SVG_VALUE`、`E_DUP_ATTR` | SVG 值无效、位置参数冲突或 XML 属性名冲突 |
@@ -381,7 +389,8 @@ python -m vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 | 字段 | 含义 |
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和 SVG 的摘要、SVG 字节数 |
-| `sources`、`project_sha256` | 多文件项目按首次读取顺序记录入口和依赖的项目内路径及源码摘要，再计算整份列表的摘要。`source_sha256` 只覆盖入口 |
+| `sources`、`project_sha256` | 按首次读取顺序列出 VELA 文件。项目摘要还包含已读取的图片和直接导入的本地 JavaScript 文件。`source_sha256` 只覆盖入口 |
+| `images`、`javascript` | 按需记录 `std:image` 读取的图片及其摘要、大小、格式、尺寸，以及直接导入的 JavaScript 模块。项目摘要无法跟踪 Node 的所有依赖和外部读写 |
 | `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数。仅编译画面时，`skipped_events` 记录跳过的事件数，`sample_calls` 为实际采样数，未采样事件的声道数和未混音的峰值为 `null` |
 | `strict_svg` | 是否启用全局 SVG 语义检查 |
 | `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
@@ -410,9 +419,9 @@ python -m vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 | 参数 | 默认上限 |
 | --- | ---: |
 | `--max-steps` | `200M`（2 亿步） |
-| `--max-modules` | 256 个不同的依赖文件，入口不计入 |
+| `--max-modules` | 256 个依赖项，入口不计入。直接导入的本地 JavaScript 文件各计一次。同一 npm 导入路径按发起导入的 VELA 文件分别计数 |
 | `--max-module-depth` | 入口到依赖的最长路径为 64 次导入 |
-| `--max-source-bytes` | 入口与依赖的 UTF-8 源码合计 33,554,432 字节。相同模块只计一次 |
+| `--max-source-bytes` | VELA 源码和直接导入的本地 JavaScript 文件合计 33,554,432 字节。相同文件只计一次 |
 | `--max-depth` | 256 次调用，JSON 容器嵌套也以此为上限 |
 | `--max-array` | 单个数组、对象、Map、Set、路径弧长索引或展开后的调用实参列表 1,000,000 项 |
 | `--max-string` | 单个字符串 8,000,000 个 UTF-16 码元 |
@@ -422,7 +431,7 @@ python -m vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 | `--max-audio-events` | 100,000 个声音事件 |
 | `--max-audio-samples` | 全部事件累计 28,800,000 次波形采样 |
 | `--max-audio-frames` | 14,400,000 帧，含静音区间 |
-| `--max-export-bytes` | 每次构建或导出合计 134,217,728 字节，包括显式请求的清单，不含自动保存的元素映射 |
+| `--max-export-bytes` | 每次构建或导出合计 134,217,728 字节，包括显式请求的清单，不含自动保存的元素映射。该限制也适用于单张图片和单次 Node.js 消息中的二进制数据 |
 
 超过可配置的上限时，错误的 `budget` 给出指标、触发错误时的计数、上限和对应命令行选项。例如，`{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` 表示第 101 个节点触发限制。计数包括本次未获准的操作，批量操作可一次超过上限多项。优化前的中间输出也受预算限制。取消、宿主栈或系统内存限制不对应某个可调计数器。
 

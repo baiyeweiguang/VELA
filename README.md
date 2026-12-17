@@ -192,3 +192,4 @@ To reproduce Sunset over West Lake, pass `--projection-digits 2`. For Summit and
 | [Compiler manual](docs/usage.md) | Installation, CLI, Python API, diagnostics, debugging, import, optimization and [tests](docs/usage.md#testing-and-reproduction) |
 | [`std:3d`](docs/std-3d.md) | Meshes, curves, surfaces, geometry queries and [native extensions](docs/std-3d.md#installation-and-verification) |
 | [`std:audio`](docs/std-audio.md) | Oscillators, envelopes, mixing, effects, PCM and MDCT |
+| [Images and JavaScript](docs/interop.md) | Embed PNG, JPEG or WebP with `std:image`. Use `--node` to call trusted local JavaScript and npm functions at compile time. |

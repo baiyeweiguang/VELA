@@ -74,7 +74,7 @@ svg "0 0 40 40" {
 
 ## Compute and emit
 
-Use `const` or `let`, semicolons, `===`, `!==` and braces around branch and loop bodies. Iterate dense arrays or `Object.entries(obj)` with `for...of`. Destructuring, spread, arrows, templates, closures, recursion, `?.` and `??` work. No host APIs, classes, `this`, prototypes, regex or async.
+Use `const` or `let`, semicolons, `===`, `!==` and braces around branch and loop bodies. Iterate dense arrays or `Object.entries(obj)` with `for...of`. Destructuring, spread, arrows, templates, closures, recursion, `?.` and `??` work. No host globals, classes, `this`, prototypes, regex or async.
 
 Functions and callbacks compute values. Start return expressions on the `return` line. Emit nodes in visual blocks, loops or macros. `map` and `forEach` callbacks cannot emit nodes. Call macros as statements. Here `row();` draws four circles by default and `row(2);` draws two.
 

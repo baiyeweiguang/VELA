@@ -20,3 +20,6 @@ optimize = ["tiktoken==0.14.0", "tokenizers==0.23.3"]
 [tool.setuptools.packages.find]
 include = ["vela", "vela.*"]
 namespaces = false
+
+[tool.setuptools.package-data]
+"vela.javascript" = ["*.mjs"]

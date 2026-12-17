@@ -192,3 +192,4 @@ python -m vela locate build/examples/pelican.svg --id wing
 | [编译器使用说明](docs/usage_CN.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与[测试](docs/usage_CN.md#测试与复现) |
 | [`std:3d`](docs/std-3d_CN.md) | 网格、曲线、曲面、几何查询与[原生扩展](docs/std-3d_CN.md#安装与检查) |
 | [`std:audio`](docs/std-audio_CN.md) | 振荡器、包络、混音、效果器、PCM 和 MDCT |
+| [图片与 JavaScript](docs/interop_CN.md) | 用 `std:image` 嵌入 PNG、JPEG、WebP，或用 `--node` 在编译期调用可信的本地 JavaScript 和 npm 函数 |

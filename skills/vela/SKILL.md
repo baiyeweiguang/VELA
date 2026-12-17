@@ -11,6 +11,7 @@ Load references as needed.
 | --- | --- |
 | SVG syntax, text, JavaScript, macros | [Core](references/core.md) |
 | Multi-file projects | [Modules](references/modules.md) |
+| Embed images, call Node.js or npm | [Interop](references/interop.md) |
 | Keyframes, timelines, sampled transforms | [Motion](references/motion.md) |
 | Paths and matrices | [Geometry](references/geometry.md) |
 | 3D scenes | [3D](references/space3d.md) |

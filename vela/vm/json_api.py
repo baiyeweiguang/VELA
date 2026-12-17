@@ -5,6 +5,7 @@ import math
 import re
 
 from ..common.errors import VelaError
+from .binary import Bytes
 from .values import UNDEFINED, decimal
 
 
@@ -158,6 +159,8 @@ def stringify(vm, value, replacer, space, at):
             yield "true" if item else "false"
         elif item is None or item is UNDEFINED:
             yield "null"
+        elif isinstance(item, Bytes):
+            raise VelaError(at, "JSON.stringify cannot encode Bytes", "E_TYPE")
         else:
             if id(item) in active:
                 raise VelaError(at, "JSON.stringify encountered a circular reference", "E_TYPE")

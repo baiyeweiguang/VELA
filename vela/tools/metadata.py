@@ -14,7 +14,7 @@ ROOT = PACKAGE.parent
 def provenance():
     digest = hashlib.sha256(b"".join(
         path.relative_to(PACKAGE).as_posix().encode() + b"\0" + path.read_bytes()
-        for path in sorted(PACKAGE.rglob("*.py"))
+        for path in sorted(PACKAGE.rglob("*")) if path.suffix in (".py", ".mjs") and path.is_file()
     )).hexdigest()
     try:
 

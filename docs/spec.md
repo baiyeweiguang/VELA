@@ -62,6 +62,7 @@ Optional positional arguments follow the tag, then named attributes and spreads 
 - Bare values contain ASCII letters, digits and `-+_./:#%@` only. `#197b92`, `2.5s` and `http://example.org` pass through verbatim. Quote values beginning with a comment opener or `...`.
 - Double-quoted strings use JSON decoding. Triple-double-quoted strings preserve their contents up to the next triple double quote. Both treat `$` literally.
 - `$name` and `$(expr)` each occupy a whole value. The identifier or opening parenthesis immediately follows `$`. Ordinary fields take strings or finite numbers. Sections 2.4, 2.5 and 9 describe fields accepting arrays, matrices and functions. Numbers use JavaScript decimal formatting. `r=1+2` emits `1+2` and `r=$(1+2)` emits `3`. Use literals to preserve spellings such as `.10`, `-0.00`, units or path data.
+- On `image` and `feImage`, `href=$data` accepts [image bytes](#113-image-bytes) and emits a Base64 data URI. A string `href` passes through unchanged.
 - `...name` or `...(expr)` spreads a plain object’s own fields into attributes. Keys must be valid QNames. Values follow the insertion rules. To omit a field, remove its key before spreading. `undefined` does not omit it.
 
 In an element or directive header, the compiler evaluates each expression once from left to right, including expressions whose results are later overridden. It captures each static value as it reads the field. Later mutations to an array or object cannot change that value.
@@ -225,7 +226,7 @@ Enumeration starts with canonical array-index keys (decimal 0–4294967294 witho
 
 Bitwise operations truncate operands to 32 bits. Shifts use only the low five bits of the count. `>>>` shifts right unsigned. On `null` or `undefined`, `?.` skips the rest of an unbroken chain, including index and argument evaluation, returning `undefined`. Parentheses can end the chain. `??` evaluates the right operand only for a nullish left operand, preserving `0`, `false` and empty strings. Logical assignments write only when the corresponding operator evaluates the right side.
 
-`typeof expr` returns `"undefined"`, `"boolean"`, `"number"`, `"string"`, `"function"` or `"object"`. For `null`, arrays, collections, matrices, path objects, `Math` and `JSON`, `typeof` returns `"object"`. Applying `typeof` to an undeclared identifier yields `"undefined"`. A declared but uninitialized binding raises `E_UNINITIALIZED`. Errors in member access and calls propagate normally. Macros cannot be values.
+`typeof expr` returns `"undefined"`, `"boolean"`, `"number"`, `"string"`, `"function"` or `"object"`. For `null`, arrays, collections, matrices, path objects, `Bytes`, `Math` and `JSON`, `typeof` returns `"object"`. Applying `typeof` to an undeclared identifier yields `"undefined"`. A declared but uninitialized binding raises `E_UNINITIALIZED`. Errors in member access and calls propagate normally. Macros cannot be values.
 
 Ordinary binary operands evaluate left to right. A matrix on the left of `*` or `*=` triggers matrix multiplication as defined in section 7.8. Two ordinary arrays still use numeric multiplication. After primitive conversion, `+` concatenates if either operand is a string and adds numerically otherwise. Two strings compare in UTF-16 order. Other relational comparisons convert to numbers. `&&` and `||` return the decisive operand. A conditional evaluates only the chosen branch. Prefix updates return the new value, postfix updates the old one.
 
@@ -573,8 +574,8 @@ The preceding sections define the syntax and built-ins available at compile time
 | `Symbol.iterator`, generators, custom iteration protocols | Only the built-in iterables and iterators in section 4 work. A plain object with a `next` field is not iterable. |
 | `thisArg`, macros as callbacks | Pass data through arguments or closures. To emit nodes, call a macro from a `for...of` loop in a visual block. |
 | Regular expressions | `split`, `replace` and `replaceAll` match literal strings. |
-| `try/catch`, `throw`, `async/await` | No equivalent syntax. The caller handles compiler diagnostics. |
-| `Date`, `eval`, the DOM, file and network APIs | No corresponding objects or methods at compile time. |
+| `try/catch`, `throw`, `async/await` | No equivalent syntax. VELA waits for promises returned by [imported JavaScript functions](#114-javascript-functions). The caller handles compiler diagnostics. |
+| `Date`, `eval`, the DOM, file and network APIs | No such globals in VELA. `std:image` can read project images. Trusted JavaScript modules have Node.js APIs. |
 
 ## 9 3D space
 
@@ -977,7 +978,7 @@ Audio frame 0 coincides with SVG time 0. Gaps are silent. A scalar feeds both ch
 
 ## 11 Modules
 
-Each file can statically import named bindings from the standard library or other `.vela` files. The entry file emits the document. Library files declare reusable computations, graphics and sounds. The entry and each library declare versions independently and can use different version numbers.
+Each file can statically import named bindings from the standard library, other `.vela` files and, when enabled, JavaScript modules. The entry file emits the document. Library files declare reusable computations, graphics and sounds. The entry and each library declare versions independently and can use different version numbers.
 
 ### 11.1 Imports and exports
 
@@ -1007,20 +1008,33 @@ svg "0 0 100 40" {
 }
 ```
 
-- `import` statements immediately follow the version declaration and precede other top-level statements. A file import needs at least one name in braces. Named lists allow a trailing comma. `as` gives a local alias. Without it, the exported name is used. Other statements can still use `as` and `from` as identifiers.
-- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](std-3d.md) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](std-audio.md). Other names starting with `std:` are errors. Both standard modules allow empty lists and use no file lookup.
+- `import` statements immediately follow the version declaration and precede other top-level statements. File and npm imports need at least one name in braces. Named lists allow a trailing comma. `as` gives a local alias. Without it, the exported name is used. Other statements can still use `as` and `from` as identifiers.
+- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](std-3d.md) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](std-audio.md). `import {read} from "std:image";` imports the [image reader](#113-image-bytes). Other names starting with `std:` are errors. Standard modules allow empty lists and use no file lookup at import.
 - A bare identifier after `from` names a module in the same directory. `from lights` means `from "./lights.vela"`. The compiler resolves it relative to the importing file without reading a variable of that name or searching other directories. Both forms share a single initialization when they resolve to the same file.
-- For imports across directories, filenames with hyphens or names matching reserved words, use quoted relative paths such as `from "../lib/lights.vela"` or `from "./night-sky.vela"`. A `modulePath` uses single or double quotes with no escapes, begins with `./` or `../`, ends with `.vela` and uses `/` as its directory separator. The host restricts access to the allowed project scope.
+- For imports across directories, filenames with hyphens or names matching reserved words, use quoted relative paths such as `from "../lib/lights.vela"` or `from "./night-sky.vela"`. A `modulePath` uses single or double quotes with no escapes, begins with `./` or `../`, ends with `.vela`, `.js`, `.mjs` or `.cjs` and uses `/` as its directory separator. The host restricts access to the allowed project scope.
+- A quoted `npmModule` names a package or exported subpath, e.g. `"npm:d3-array"` or `"npm:@scope/pkg/tools"`. Omit package versions and URLs. Node built-ins cannot be imported this way. [JavaScript imports](#114-javascript-functions) bind functions only.
 - `export` can modify top-level `const`, `function` and `macro` declarations. Multiple bindings and destructuring declarations export all their names. Other declarations stay private to the file. Imported names share a namespace with top-level declarations and cannot collide. Inner scopes may shadow imports.
 - Imported bindings are read-only. Their arrays and objects retain the reference semantics of section 4. This syntax excludes default imports, namespace imports, re-exports and dynamic imports.
 
 ### 11.2 Initialization and calls
 
-Before evaluation the compiler checks syntax and export names across all dependencies. If the entry or a dependency imports `std:3d`, linking loads the C++ 3D extension. An unavailable extension raises `E_BACKEND` at the import even with an empty list or no calls to the imported functions. The compiler visits imports depth first in each file's written order, initializes dependencies first and runs the entry last. Circular imports are errors. Each module initializes once per compilation. Bindings imported from the same module through multiple paths share their values. Separate compilations share no module state.
+Before evaluation the compiler checks syntax and export names across all VELA dependencies. If the entry or a dependency imports `std:3d`, linking loads the C++ 3D extension. An unavailable extension raises `E_BACKEND` at the import even with an empty list or no calls to the imported functions. The compiler visits imports depth first in each file's written order, initializes dependencies first and runs the entry last. Circular imports are errors. Each module initializes once per compilation. Bindings imported from the same module through multiple paths share their values. Separate compilations share no module state.
 
 A library allows only imports and declarations of `const`, functions and macros at the top level. Library initializers and the functions they call cannot execute `!seed`, `Math.random()`, `getCTM()`, `getLocalMatrix()` or `camera.project()`. Put these operations in functions or macros called during entry execution. Initializers may call `noise` and `mdct` from [`std:audio`](std-audio.md).
 
 Functions and macros capture the lexical environment of their declaration. In the example, `lamp` can access `glow` and `radius` even though the entry does not import them. Macro calls inherit the timeline, transforms, 3D space and audio track context at the call site. Place geometry macros that occlude one another directly in the same `!space3d`. Macros emit nodes or sound events only when called. Each call expands independently. IDs and local references resolve across the entire SVG. Use parameters to give repeated calls distinct IDs.
+
+### 11.3 Image bytes
+
+`std:image` exports only `read(path)`. It returns the original PNG, JPEG or WebP file as immutable `Bytes`. Resolve `./` or `../` paths from the file containing the call, within the project root. Reading requires file access. The compiler checks the format and basic structure without decoding pixels.
+
+`data.byteLength` gives the byte count. Values compare by reference and do not support indexing, iteration, text or number conversion, or direct JSON serialization. A [JavaScript function](#114-javascript-functions) can also return `Bytes`. SVG accepts `Bytes` only in `href` or `xlink:href` on `image` and `feImage`, and only for the three supported image formats.
+
+### 11.4 JavaScript functions
+
+With [explicit Node.js access](interop.md), `import {mean} from "npm:d3-array";` or `import {thumbnail} from "./photo.mjs";` binds named functions at compile time. Node resolves packages from the importing VELA file. Loading a module can execute its top-level code during linking, even under `check`.
+
+Calls wait for a returned promise. Arguments and results cross by value. Supported values are `null`, booleans, finite numbers, strings, dense arrays, plain objects and binary data (`Bytes` in VELA, `Uint8Array` or `Buffer` in Node.js). Binary values transfer only the bytes. Extra properties on a `Buffer` or `Uint8Array` are discarded. Cycles, `undefined`, callbacks and class instances cannot cross.
 
 ## Appendix Grammar summary
 
@@ -1031,7 +1045,7 @@ file       = "!vela" version ";"
              ( { import } { visual | export } | "!raw-svg" string ";" ) ;
 version    = digit { digit } "." digit { digit } ;
 digit      = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
-import     = "import" "{" ( names "}" "from" ( identifier | modulePath )
+import     = "import" "{" ( names "}" "from" ( identifier | modulePath | npmModule )
                           | [ names ] "}" "from" stdModule ) ";" ;
 names      = named { "," named } [ "," ] ;
 named      = identifier [ "as" identifier ] ;

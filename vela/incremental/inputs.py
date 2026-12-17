@@ -12,10 +12,11 @@ from ..svg.path_metrics import Path2D
 from ..syntax.lexer import Token
 from ..syntax.parser import Block, Expr
 from ..syntax.walk import walk
+from ..vm.binary import Bytes
 from ..vm.builtins import Native
 from ..vm.runtime import Closure
 from ..vm.values import UNDEFINED, UNSET
-from .store import fingerprint
+from .store import digest, fingerprint
 
 
 class Uncacheable(Exception):
@@ -132,6 +133,10 @@ class Snapshot:
         ref = self.ref(value)
         if ref:
             return ref
+        if isinstance(value, Bytes):
+            # Immutable data can key downstream work. Keep raw bytes out of
+            # the JSON index and decline binary results in detached().
+            return ["bytes", digest(value)]
         if type(value) is list:
             if not value or id(value) in self.restore:
                 self.initial[id(value)] = None
@@ -180,6 +185,12 @@ class Snapshot:
             if self.vm.active_scene or self.vm.canvas is None or scene is None:
                 raise Uncacheable
             return [value.name, astuple(scene.camera)[:5], astuple(scene.lens), scene.viewport]
+        if type(value) is Native and (value.name.startswith("js.") or value.name == "std:image.read"):
+            # Recheck files and register dependencies on every build. A JS
+            # handle can also observe or mutate arbitrary external state.
+            # Reject captures here, including aliases nested in closures, so
+            # neither lookup nor publication can skip the enclosing call.
+            raise Uncacheable
         if type(value) is Native and value.name not in QUERIES and value.name != "mdct":
             return ["native", value.name]
         # Iterators, live transforms and opaque waveforms have hidden state.
