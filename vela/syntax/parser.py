@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 
 from ..common.errors import VelaError
-from ..vm.values import decimal, normalize, number
+from ..vm.values import decimal, normalize, number, power
 from .lexer import (
     ATOM,
+    AUDIO_LITERAL,
     IDENT,
     NUMBER,
     QNAME,
@@ -699,6 +701,17 @@ class Parser(Lexer):
         self.take("]")
         return expr
 
+    def audio_literal(self, at, match, sign=1):
+        self.emit(match.end())
+        value = sign * float(match[1])
+        if not math.isfinite(value):
+            raise VelaError(at, "Audio literals must be finite")
+        if match[2].lower() == "db":
+            value = power(10.0, value / 20)
+            if not math.isfinite(value):
+                raise VelaError(at, "Decibel gain exceeds the numeric range")
+        return Expr("const", at, (value,))
+
     def prefix(self):
         word = self.peek()
         at = self.pos
@@ -710,6 +723,12 @@ class Parser(Lexer):
             return Expr("new", at, (name, self.arguments() if self.peek() == "(" else []))
         if word in ("+", "-", "!", "~", "++", "--", "typeof"):
             self.take()
+            # A prefix sign belongs to the decibel level. Binary subtraction
+            # and negation of a parenthesized gain retain their usual meaning.
+            if word in ("+", "-"):
+                literal = AUDIO_LITERAL.match(self.source, self.skip())
+                if literal and literal[2].lower() == "db":
+                    return self.audio_literal(at, literal, -1 if word == "-" else 1)
             arg = self.expr(PRECEDENCE["**"] + 1)
             if len(word) == 2:
                 self.target(arg)
@@ -743,6 +762,8 @@ class Parser(Lexer):
                 return self.pattern(assign=True)
             return self.collection(at, word)
         if NUMBER.fullmatch(word):
+            if literal := AUDIO_LITERAL.match(self.source, at):
+                return self.audio_literal(at, literal)
             return Expr("const", at, (number(self.take().replace("_", "")),))
         if word in ("null", "true", "false"):
             return Expr("const", at, ({"true": True, "false": False, "null": None}[self.take()],))

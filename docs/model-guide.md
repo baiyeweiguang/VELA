@@ -21,7 +21,7 @@ svg{hit(10,[0,.05,.2]);}
 `!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Default begin from timeline or 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz.
 `!timeline $ts` sets begin/duration from nondecreasing absolute seconds [start,...,end].
 
-`import {sine,gain,fade,noise,mdct} from "std:audio";` `!sound .2s $(fade(gain(sine(440),.15),.2));` fade uses seconds, sine Hz. Frequency and gain accept numbers or mono callbacks. noise(index,seed=0) is deterministic. mdct(data) returns a mono wave.
+`import {sine,gain,fade,noise,mdct} from "std:audio";` `!sound .2s $(fade(gain(sine(440hz),-12db),.2));` Frequency and gain accept numbers or mono callbacks. Deterministic noise(index,seed=0). mdct(data) → mono wave.
 
 JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No prototypes, regex or host globals.
 

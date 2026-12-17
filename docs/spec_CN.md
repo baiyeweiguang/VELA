@@ -179,6 +179,7 @@ svg "0 0 120 60" {
 ### 4.1 基本值
 
 - 数值采用 IEEE 754 binary64。支持十进制、科学计数法、`0x`、`0b`、`0o` 前缀和数字间的单个下划线，如 `0xff_80_00`。`NaN`、`Infinity` 和 `-Infinity` 可以参与计算。`0.1+0.2` 转成字符串为 `"0.30000000000000004"`。
+- 表达式中的十进制字面量可紧跟 `hz`、`amp` 或 `db`，不区分大小写，无需导入。结果是普通数值。`440hz` 为 440，`.5amp` 为 0.5，`db` 把带符号的分贝值换算成振幅倍率。`-6db` 等于 `10**(-6/20)`，约为 0.501。`-(6db)` 是对倍率取负，`1-6db` 是减法。字面量和换算结果都须有限。字符串和 SVG 裸属性保留原文。
 - 计算字符串可用单引号或双引号，支持常见反斜杠转义及 `\xHH`、`\uHHHH`、`\u{码点}`。反引号模板可跨行，用 `${expr}` 插值。字符串的 `length`、下标、切片和匹配位置按 UTF-16 码元计算，越界读取为 `undefined`。迭代按 Unicode 码点进行，因此 `"a😀".length` 为 3，`Array.from("a😀").length` 为 2。
 - 布尔值为 `true` 和 `false`。`null` 和 `undefined` 是不同的空值。条件判断中，空值、`false`、正负零、`NaN` 和空字符串为假，其余值为真，包括空数组和空对象。
 - 严格相等要求类型相同。对象、数组、集合和函数按引用比较。`NaN` 与自身不相等，正负零相等。`includes`、Map 的键和 Set 的值采用 SameValueZero，额外将两个 `NaN` 视为相同。
@@ -945,7 +946,7 @@ svg "0 0 240 140" {
 !vela 0.5;
 svg "0 0 40 40" {
   const ts=[.5,.54,.66], bell=1;
-  const tone=s=>.2*Math.sin(2*Math.PI*660*s)*Math.exp(-30*s);
+  const tone=s=>.2amp*Math.sin(2*Math.PI*660hz*s)*Math.exp(-30*s);
   !timeline $ts {
     circle 20 20 6 { animate r values=$((t,i)=>[6,12,6][i]); }
   }

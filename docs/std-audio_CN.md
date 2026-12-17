@@ -12,14 +12,14 @@
 !vela 0.5;
 import {sine,fade,gain,pan} from "std:audio";
 svg "0 0 160 40" {
-  for(const [at,x,f] of [[0,20,440],[.3,80,554],[.6,140,660]]){
+  for(const [at,x,f] of [[0,20,440hz],[.3,80,554hz],[.6,140,660hz]]){
     const ts=[at,at+.02,at+.2];
     !timeline $ts {
       circle $x 20 5 fill=#168197 {
         animate r values=$((t,i)=>[5,14,5][i]);
       }
     }
-    const note=fade(gain(sine(f),.15),.2);
+    const note=fade(gain(sine(f),-16db),.2);
     !sound $ts $(pan(note,x/80-1));
   }
 }
@@ -37,7 +37,7 @@ svg "0 0 160 40" {
 
 ## 信号源与单位
 
-MIDI 音符 `m` 的频率为 `440*2**((m-69)/12)` Hz。分贝值 `d` 对应的振幅倍率为 `10**(d/20)`，正倍率 `a` 对应 `20*Math.log10(a)` dB。
+频率和增益可直接写成 [`440hz`、`.5amp`、`-6db`](spec_CN.md#41-基本值)。`0db` 表示原音量，`-6db` 约为一半振幅。MIDI 音符 `m` 的频率为 `440hz*2**((m-69)/12)`。MDCT 数据中的分贝字段直接填数值，如 `-6`。
 
 | 函数 | 结果 |
 | --- | --- |

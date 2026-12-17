@@ -179,6 +179,7 @@ The compiler registers `id` and `xml:id` and recognizes `href="#id"`, `xlink:hre
 ### 4.1 Primitive values
 
 - Numbers use IEEE 754 binary64. Literals support decimal and scientific notation, `0x`, `0b`, `0o` and single underscores between digits, as in `0xff_80_00`. Computations may use `NaN`, `Infinity` and `-Infinity`. `0.1+0.2` converts to `"0.30000000000000004"`.
+- In expressions, decimal literals can take an adjacent `hz`, `amp` or `db` suffix, case-insensitive, without imports. The result is a number. `440hz` is 440 and `.5amp` is 0.5. The `db` suffix converts a signed decibel level to linear gain. `-6db` equals `10**(-6/20)`, about 0.501. `-(6db)` negates the gain and `1-6db` is subtraction. The literal and result must be finite. Strings and bare SVG fields keep their original text.
 - Expression strings use single or double quotes with common escapes, `\xHH`, `\uHHHH` and `\u{codepoint}`. Backtick templates may span lines and interpolate `${expr}`. String `length`, indices, slices and match positions count UTF-16 code units. Out-of-bounds reads return `undefined`. Iteration uses Unicode code points, so `"a😀".length` is 3 and `Array.from("a😀").length` is 2.
 - Booleans are `true` and `false`. `null` and `undefined` are distinct nullish values. Both, along with `false`, either signed zero, `NaN` and the empty string, are falsy. All other values, including empty arrays and objects, are truthy.
 - Strict equality requires equal types. Objects, arrays, collections and functions compare by reference. `NaN` is unequal to itself and the signed zeros are equal. `includes`, Map keys and Set values use SameValueZero, which also treats two `NaN` values as equal.
@@ -945,7 +946,7 @@ Two positional arguments use track 0. With three, the first is an integer track 
 !vela 0.5;
 svg "0 0 40 40" {
   const ts=[.5,.54,.66], bell=1;
-  const tone=s=>.2*Math.sin(2*Math.PI*660*s)*Math.exp(-30*s);
+  const tone=s=>.2amp*Math.sin(2*Math.PI*660hz*s)*Math.exp(-30*s);
   !timeline $ts {
     circle 20 20 6 { animate r values=$((t,i)=>[6,12,6][i]); }
   }

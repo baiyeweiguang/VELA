@@ -5,7 +5,7 @@ In 2D SVG content use `!sound [track] duration $fn [begin=time];`. Omit track fo
 ```vela
 !vela 0.5;
 import {sine,fade,gain,pan} from "std:audio";
-const tone=pan(fade(gain(sine(440),.2),.25,.005,.1),.5);
+const tone=pan(fade(gain(sine(440hz),-14db),.25,.005,.1),.5);
 svg "0 0 80 40" {
   const ts=[.5,.55,.75];
   !timeline $ts {
@@ -19,7 +19,7 @@ The callback receives local seconds and zero-based sample index, with `s=n/sampl
 
 ## Synthesizing audio
 
-Handwritten waves such as `(s,n)=>.15*Math.sin(2*Math.PI*440*s)` need no import. For DSP, import the names you use from `"std:audio"` after the header in each file, including `noise` and `mdct`. This works with Python alone. Use seconds and Hz. Pass the resulting wave to `!sound`.
+Write `s=>.2amp*Math.sin(2*Math.PI*440hz*s)` without imports. `440hz` is 440, `.5amp` is 0.5 and `-6db` gives about half amplitude. For DSP, import the names you use from `"std:audio"` after the header, including `noise` and `mdct`. Use seconds. Python alone works.
 
 - **Sources.** `sine(freq)`, `saw(freq)`, `triangle(freq)`, `square(freq,duty=.5)` accept 0 to `sampleRate/2` Hz. Keep duty strictly between 0 and 1. `white(seed=0)` and `pink(seed=0)` return waves. `noise(n,seed=0)` returns one deterministic sample independent of `Math.random()`. Use nonnegative safe integers for n and seed.
 - **Control.** `fade(w,d,a=.005,r=.02)` fades in and out over duration d. `envelope([[s,value],...])` linearly interpolates at increasing local seconds and holds the endpoints.

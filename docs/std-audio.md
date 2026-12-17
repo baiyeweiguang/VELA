@@ -12,14 +12,14 @@ The three circles below expand and sound in sequence. Horizontal position contro
 !vela 0.5;
 import {sine,fade,gain,pan} from "std:audio";
 svg "0 0 160 40" {
-  for(const [at,x,f] of [[0,20,440],[.3,80,554],[.6,140,660]]){
+  for(const [at,x,f] of [[0,20,440hz],[.3,80,554hz],[.6,140,660hz]]){
     const ts=[at,at+.02,at+.2];
     !timeline $ts {
       circle $x 20 5 fill=#168197 {
         animate r values=$((t,i)=>[5,14,5][i]);
       }
     }
-    const note=fade(gain(sine(f),.15),.2);
+    const note=fade(gain(sine(f),-16db),.2);
     !sound $ts $(pan(note,x/80-1));
   }
 }
@@ -37,7 +37,7 @@ In the tables, `w` denotes a [waveform function](spec.md#102-waveform-sampling),
 
 ## Sources and units
 
-MIDI note `m` has frequency `440*2**((m-69)/12)` Hz. Convert `d` decibels to linear gain with `10**(d/20)` and positive gain `a` to decibels with `20*Math.log10(a)`.
+Use [`440hz`, `.5amp` or `-6db`](spec.md#41-primitive-values) for frequency and gain. `0db` leaves the amplitude unchanged and `-6db` roughly halves it. MIDI note `m` has frequency `440hz*2**((m-69)/12)`. MDCT decibel fields take plain numbers such as `-6`.
 
 | Function | Result |
 | --- | --- |
