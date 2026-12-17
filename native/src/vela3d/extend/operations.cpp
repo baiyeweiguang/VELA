@@ -72,13 +72,6 @@ void read_face(const Context &ctx, const Geometry &g, size_t i, Strip &face) {
     }
 }
 
-Vec apply_matrix(const Context &ctx, const Matrix &m, const Vec &p) {
-    const Vec result = add(add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2])), m[3]);
-    for (double x : result)
-        if (!(std::abs(x) <= 1e24)) ctx.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
-    return result;
-}
-
 struct Output {
     py::list vertices, faces, edges, uv, groups;
     bool with_edges, with_uv, with_groups;
@@ -96,7 +89,7 @@ struct Output {
         if (matrix) ctx.charge(12 * nv);
         for (size_t i = 0; i < nv; ++i) {
             const auto p = ctx.point(g.vertices[i]);
-            vertices.append(xyz(matrix ? apply_matrix(ctx, *matrix, p) : p));
+            vertices.append(xyz(matrix ? ctx.transform_point(*matrix, p) : p));
             if (with_uv) {
                 const auto [u, v] = ctx.point2(g.uv[py::int_(i)]);
                 if (u < 0 || u > 1 || v < 0 || v > 1) ctx.error("uv coordinates must be in [0,1]");

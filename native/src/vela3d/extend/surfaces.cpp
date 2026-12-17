@@ -1,4 +1,5 @@
 #include "vela3d/extend/frames.hpp"
+#include "vela3d/extend/points.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,8 +11,6 @@ using core::norm;
 using core::xyz;
 
 namespace {
-
-using Profile = std::vector<std::array<double, 2>>;
 
 enum class Split { quad, ac, bd };
 
@@ -191,34 +190,6 @@ public:
         return high;
     }
 };
-
-template <size_t Dim>
-auto read_points(Context &ctx, py::handle values) {
-    if (!py::isinstance<py::list>(values) || py::len(values) < 2) {
-        ctx.error("Expected at least two " + std::to_string(Dim) + "D points");
-    }
-    const size_t n = py::len(values);
-    ctx.charge(4 * n, 128 * n);
-    std::vector<std::array<double, Dim>> points;
-    points.reserve(n);
-    for (auto p : py::reinterpret_borrow<py::list>(values)) {
-        if constexpr (Dim == 2) points.push_back(ctx.point2(p));
-        else points.push_back(ctx.point(p));
-    }
-    return points;
-}
-
-template <class Points>
-bool close_ring(Context &ctx, Points &points) {
-    if (points.front() != points.back()) return false;
-    points.pop_back();
-    if (points.size() < 3 || std::all_of(points.begin(), points.end(), [&](const auto &p) {
-            return p == points[0] || p == points[1];
-        })) {
-        ctx.error("A closed contour or path needs at least three points");
-    }
-    return true;
-}
 
 // Parallel-transport the profile axes. Distribute residual twist over the
 // length of a closed path so the final ring joins the first without a seam.

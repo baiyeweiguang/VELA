@@ -55,6 +55,20 @@ class NativeTransformTests(unittest.TestCase):
             with self.subTest(cols=cols):
                 self.compare(space(f"point 0 0 0 transform=$([{cols},1,0,0,1]);"))
 
+    def test_coordinate_overflow_in_model_static_and_animated_geometry(self):
+        model = ('!vela 0.5; import {box,transform} from "std:3d";'
+                 'const m=transform(box(4),[1e24,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);svg;')
+        for source, at, frame in (
+            (model, "(", None),
+            (space('point 2 0 0 transform="scale(1e24)";'), "point", None),
+            (animated('point 2 0 0 transform=$(t=>t?"scale(1e24)":"scale(1)");'), "point", 1),
+        ):
+            with self.subTest(source=source), self.assertRaises(VelaError) as caught:
+                Compiler(source, backend3d="cpp").compile()
+            e = caught.exception
+            self.assertEqual((e.code, e.offset, e.frame), ("E_3D", source.index(at), frame))
+            self.assertEqual(str(e), "Transformed coordinates exceed the 3D coordinate range")
+
     def test_diagnostic_precedence_and_keyframe(self):
         for text in (
             "scale(0) invalid()",

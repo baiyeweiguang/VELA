@@ -2,6 +2,7 @@
 
 #include "vela3d/core/types.hpp"
 
+#include <cmath>
 #include <optional>
 #include <span>
 #include <utility>
@@ -29,6 +30,19 @@ struct Budget;
 }
 [[nodiscard]] inline Vec lerp(const Vec& a, const Vec& b, double t) {
     return add(mul(a, 1.0 - t), mul(b, t));
+}
+
+// Both an orientation basis and an affine matrix start with three columns.
+template<std::size_t N> requires (N == 3 || N == 4)
+[[nodiscard]] inline Vec linear(const std::array<Vec, N>& m, const Vec& p) {
+    return add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2]));
+}
+
+[[nodiscard]] inline std::optional<Vec> transformed_point(const Matrix& m, const Vec& p) {
+    const auto result = add(linear(m, p), m[3]);
+    for (double x : result)
+        if (!(std::abs(x) <= 1e24)) return std::nullopt;
+    return result;
 }
 
 [[nodiscard]] double positive_mod(double x, double modulus);

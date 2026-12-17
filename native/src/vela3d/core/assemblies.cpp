@@ -376,11 +376,7 @@ py::dict assembly_links(py::object vm, py::object scene, const py::set &pinned) 
         if (vertices.empty()) throw py::value_error("empty assembly geometry");
         if (motion) {
             const auto m = track.cast<py::tuple>()[0].cast<Matrix>();
-            for (auto &p : vertices) {
-                p = add(add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2])), m[3]);
-                for (double x : p)
-                    if (!(std::abs(x) <= 1e24)) local.error("Transformed coordinates exceed the 3D coordinate range", "E_3D");
-            }
+            for (auto &p : vertices) p = local.transform_point(m, p);
         }
 
         Count count = vertices.size();

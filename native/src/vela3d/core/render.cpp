@@ -143,16 +143,9 @@ void curve_output(Frame& frame, std::size_t i, const Item& item, const Scene& sc
         frame.entries.push_back({i, Channel::stroke, {}, std::move(payload)});
 }
 
-Vec linear(const Matrix& m, const Vec& p) {
-    return add(add(mul(m[0], p[0]), mul(m[1], p[1])), mul(m[2], p[2]));
-}
-
 Vec apply_pose(const Matrix& m, const Vec& p, SourceId at) {
-    const auto result = add(linear(m, p), m[3]);
-    for (double x : result)
-        if (!(std::abs(x) <= 1e24))
-            throw Failure(ErrorCode::geometry, at, "Transformed coordinates exceed the 3D coordinate range");
-    return result;
+    if (auto result = transformed_point(m, p)) return *result;
+    throw Failure(ErrorCode::geometry, at, "Transformed coordinates exceed the 3D coordinate range");
 }
 
 // Keep topology and local vertices fixed. All objects move before building

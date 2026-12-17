@@ -92,6 +92,7 @@ class ModelTests(unittest.TestCase):
         for call, message in [
             ("box(1,2,3,4)", "box expects 0 to 3 arguments, got 4"),
             ("lathe([[0,0],[0,1]])", "Adjacent lathe profile points cannot coincide or both lie on the rotation axis"),
+            ("lathe([[1,0],[1,1],[1,0]])", "A closed contour or path needs at least three points"),
             ("torus(1,1)", "The torus tube radius must be smaller than the major radius"),
             ("surface((u,v)=>[u,v],2,2)", "Expected an array of 3 coordinate components"),
             ("loft([[],[]])", "All loft rings must have the same vertex count and at least three vertices each"),
@@ -102,6 +103,8 @@ class ModelTests(unittest.TestCase):
                 self.assertEqual((exc.code, str(exc)), ("E_TYPE", message))
 
         for call, options, metric, used in [
+            # A lathe checks the face count before reading individual points.
+            ("lathe([[0,0],[1,2],[0,null]],8)", {"array": 10}, "array", 16),
             ("sphere(1,128,64)", {"array": 1024}, "array", 8192),
             ("cone(1,1,48)", {"steps": 100}, "steps", 710),
             ("torus(2,1,4096,4096)", {"allocation": 10000, "array": 1 << 25}, "allocation", 526852),
