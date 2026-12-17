@@ -9,7 +9,7 @@ Use [named imports](spec.md#111-imports-and-exports) from `std:audio` to constru
 The three circles below expand and sound in sequence. Horizontal position controls stereo panning. Each note's time markers control both the radius change and the sound's start and end.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {sine,fade,gain,pan} from "std:audio";
 svg "0 0 160 40" {
   for(const [at,x,f] of [[0,20,440hz],[.3,80,554hz],[.6,140,660hz]]){
@@ -71,7 +71,7 @@ Use [`440hz`, `.5amp` or `-6db`](spec.md#41-primitive-values) for frequency and 
 `mdct(data)` from `std:audio` validates and captures spectral data at call time and returns a reusable mono waveform function. Later input array mutations have no effect. The first in-range read performs the inverse transform and caches the result. Visual code can also read the waveform directly. `!sound` sets the track, start and duration.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {mdct} from "std:audio";
 const frames=[-9,0,-12].map(d=>[d,[27,9,-9]]);
 const bands=[[92,104,[0,-24],[2,-48]]];

@@ -10,10 +10,10 @@ VELA generates SVG/XML and optional audio at compile time. The parser checks the
 
 Files use UTF-8 and the `.vela` extension. A single leading BOM is allowed. Identifiers and XML names are case-sensitive.
 
-Every file starts with a version declaration such as `!vela 0.5;`. The version consists of two sequences of decimal digits separated by a period. All files follow the current compiler rules. The declared version has no effect on syntax, available features or execution.
+Every file starts with a version declaration such as `!vela 0.6;`. The version consists of two sequences of decimal digits separated by a period. All files follow the current compiler rules. The declared version has no effect on syntax, available features or execution.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const r=8;
 svg "0 0 100 40" {
   circle 20 20 $r fill=#197b92;
@@ -82,7 +82,7 @@ A **raw text block** `{|…|}` replaces the entire child block of an element. It
 The first exact `|}` ends the block, even inside a quoted string or comment. To include that sequence, use `{=|…|=}` or `{==|…|==}` and so on. Both delimiters must contain the same number of equals signs with no intervening spaces. Blocks do not nest. Omit the trailing semicolon.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg {
   style {|.label { fill: navy; }|}
   script {=|const marker = "|}";|=}
@@ -129,7 +129,7 @@ Arrays must be nonempty. Static lists join with spaces and filter matrices flatt
 `!timeline` is a visual block for 2D content inside the root `svg`. It introduces block scope and emits nodes in order without a wrapper element. See [section 10](#10-sound-events) for how sounds use `begin`.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 120 60" {
   !timeline dur=3s samples=60 repeatCount=indefinite {
     circle 60 30 6 fill=#197b92 {
@@ -267,7 +267,7 @@ Each compilation has one independent pseudorandom sequence shared by initializer
 In these two rows of dots, corresponding x coordinates and radii match because each macro call starts at the same position in the sequence.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 macro row(y) {
   !seed 42;
   for (let i=0;i<8;i++) {
@@ -283,7 +283,7 @@ svg "0 0 166 60" { row(15); row(45); }
 Functions compute and return data, including other functions. They can take functions as arguments. Callbacks follow the same rules. Even `forEach` callbacks cannot directly emit nodes or sound events. Invoke a macro as a statement in a visual context to expand zero or more nodes in place or emit only sound events. Macros can take functions, compose and recurse. They must be declared before execution reaches the call and cannot be passed as values.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const ink={stroke:"#145764","stroke-width":2};
 function angle(i,n) { return i*360/n; }
 macro ticks(n) {
@@ -301,7 +301,7 @@ Function, method and macro arguments each evaluate once from left to right. `f(0
 Parameters and destructuring patterns initialize left to right. Defaults evaluate only for missing or `undefined` values and can read initialized parameters. `null`, `false` and `0` pass through unchanged. `...rest` collects remaining arguments or iterated items in an array, or remaining fields in object patterns. A rest element must be last with no default or trailing comma.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 macro dots({r=3,...attrs}={},...points) {
   for (const [x,y] of points) {
     circle $x $y $r ...attrs;
@@ -366,7 +366,7 @@ Constants include `Math.PI`, `Math.E`, `Math.SQRT2` (√2) and `Math.SQRT1_2` (�
 In replacement strings `$$` inserts a dollar sign, `$&` the match, <code>$&#96;</code> the preceding text and `$'` the following text. Callback results are inserted literally.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const xs=[4,255,128];
 const hex=x=>x.toString(16).padStart(2,"0");
 const fill="#"+xs.map(hex).join("");
@@ -403,7 +403,7 @@ Only methods marked in-place modify the source array themselves. New arrays reta
 To join two boundaries without changing point order in the source, reverse a copy of the lower boundary.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const upper=[[4,18],[32,4],[60,12]];
 const lower=[[4,28],[32,14],[60,22]];
 const boundary=upper.concat(lower.toReversed());
@@ -443,7 +443,7 @@ The first three methods reject nullish inputs. `Object.fromEntries` and `new Map
 This example filters out unset attributes and generates circles in grid order. The index from `entries()` determines the radius.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const key="stroke-width";
 const options={fill:"navy",stroke:undefined,[key]:2};
 const attrs=Object.fromEntries(
@@ -475,7 +475,7 @@ Here `c` is a Map or Set, `m` a Map, `s` a Set and `a` an array. See section 4 f
 | `iterator.next()` | Consume an item and return `{value,done:false}`, then `{value:undefined,done:true}` after exhaustion. |
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const colors=new Map(Object.entries({sea:"#197b92",sun:"#ffb247"}));
 const bands=new Set(["sea","sun","sea"]);
 svg "0 0 120 40" {
@@ -517,7 +517,7 @@ Inputs and results must be finite. Matrix operations return new values. When use
 This example rotates local geometry 90° then translates it to `(40,20)`. The center of the circle coincides with the line endpoint.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const move=matrix([1,0,0,1,40,20]);
 const turn=matrix([0,1,-1,0,0,0]);
 const pose=move*turn;
@@ -544,7 +544,7 @@ Inside the canvas, `getLocalMatrix()` returns the current element’s transform 
 The dots below are equally spaced by arc length. A rectangle moves along the same path.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const d="M10 60 C50 -10 110 110 150 40";
 const curve=new Path2D(d), length=curve.getTotalLength();
 function pose(t) {
@@ -588,7 +588,7 @@ Use `!space3d` to draw 3D primitives. Import the [3D modeling library](std-3d.md
 `!space3d { … }` emits a sequence of standard SVG nodes as children of the root `svg`. The block runs compile-time statements, loops and macros to collect world coordinates, faces and styles. Visibility is resolved for the entire block when it ends. Primitives occlude one another within a block. Separate blocks and any 2D nodes between them stack in source expansion order, with no shared visibility calculation. Spaces cannot nest. Ordinary SVG elements keep the signatures from section 2.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 400 180" {
   !space3d {
     !camera 0 0 8 0 0 0 up="0 1 0" near=0.1 far=100;
@@ -629,7 +629,7 @@ svg "0 0 400 180" {
 Header expressions evaluate in the enclosing scope as in section 2.2. The compiler then applies orbit, camera, intrinsics and lighting in that order, so sampling times are known before it calls dynamic fields. At each sample within a group, callbacks run in the order their fields first appeared. Undeclared groups follow the same inheritance and default rules. Empty directives inside the block can still reset inherited camera settings or intrinsics.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {box} from "std:3d";
 const view={eye:[4,3,9],target:[0,0,0]};
 svg "0 0 320 240" {
@@ -646,7 +646,7 @@ World coordinates are right-handed with Y pointing up. Spatial values must be fi
 The default camera sits at `(0,0,10)`, looks at the origin and has a vertical field of view of 60°. For a root `viewBox` of `x y W H`, the default principal point is `(x + W/2, y + H/2)` and the default perspective focal lengths are `fx = fy = H / (2 tan 30°)`. Without a `viewBox`, the origin is `(0,0)` and width and height come from unitless or px dimensions. Missing dimensions default independently to 300 and 150 for computing intrinsics. Inferred dimensions neither appear in the SVG nor add clipping boundaries.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 400 300" {
   !space3d {
     mesh $([[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]]) $([[0,1,3],[1,2,3],[2,0,3],[0,2,1]])
@@ -706,7 +706,7 @@ The following cases fall back to a 64-segment polygon.
 ### 9.4 Mesh visibility and lighting
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const V=[[-1,-1,0],[1,-1,0],[0,1,0],[0,0,2]];
 const F=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]];
 svg "0 0 300 240" {
@@ -770,7 +770,7 @@ A `mesh` can supply a nonempty `materials` array in place of `material`. A singl
 `castShadow` and `receiveShadow` are booleans that default to `false`. With `castShadow=true`, occluding faces cast shadows. A receiver with `receiveShadow=true` must be a filled `rect`, `polygon`, `plane` or a single-face untextured `solid` mesh. If there are receivers, each sample time needs a directional or point light. Primitives do not cast shadows on themselves. Shadows on the same receiver are combined, clipped to its visible region and painted once in black at 0.25 opacity.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {box} from "std:3d";
 const block=box(1.5,2,1);
 const finishes=["#258ba0",{fill:"#d58b34",specular:.5}];
@@ -803,7 +803,7 @@ The clip region updates in root canvas coordinates as the primitive and occluder
 Here the post moves horizontally and the white line moves vertically. They share the same sampling times. With `clipId=panel`, the white line appears only on the visible blue area clear of the post.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 240 120" {
   !timeline dur=4s keyTimes=$([0,.2,.5,.8,1]) repeatCount=indefinite {
     !space3d {
@@ -824,7 +824,7 @@ svg "0 0 240 120" {
 `!timeline` can synchronize 2D animation with a 3D scene. The sign below swings with its support. A red post occludes part of the sign according to depth. The circle on the sign moves along the 2D timeline.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 320 180" {
   !timeline dur=4s samples=60 repeatCount=indefinite {
     !space3d {
@@ -884,7 +884,7 @@ Inside `!space3d`, the query uses the configured camera and intrinsics. In a 3D 
 The following 2D marker follows camera motion. The point stays between the near and far planes.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 240 160" {
   !space3d { !camera 0 4 8; !intrinsic 240 240; }
   const track=t=>camera.project([2,0,0],360*t);
@@ -918,7 +918,7 @@ Orthographic projection and planes at constant depth use one affine transform. T
 This mesh folds toward the viewer at its center. Both faces share a pattern that continues across the fold.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const V=[[-2,1,0],[0,1,1],[2,1,0],[-2,-1,0],[0,-1,1],[2,-1,0]];
 const F=[[0,3,4,1],[1,4,5,2]];
 const UV=[[0,0],[.5,0],[1,0],[0,1],[.5,1],[1,1]];
@@ -943,7 +943,7 @@ Two positional arguments use track 0. With three, the first is an integer track 
 `wave(s,n)` receives local time in seconds and the sample index. Write it directly, as below, or build it with [`std:audio`](std-audio.md).
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 40 40" {
   const ts=[.5,.54,.66], bell=1;
   const tone=s=>.2amp*Math.sin(2*Math.PI*660hz*s)*Math.exp(-30*s);
@@ -990,7 +990,7 @@ Each file can statically import named bindings from the standard library, other 
 `lights.vela`
 
 ```vela lights.vela
-!vela 0.5;
+!vela 0.6;
 const glow="#ed943f";
 export const radius=8;
 export function slot(i){return 20+30*i;}
@@ -1004,7 +1004,7 @@ export macro lantern(x,y,r=radius){
 `main.vela`
 
 ```vela main.vela
-!vela 0.5;
+!vela 0.6;
 import { lantern as lamp, slot } from lights;
 svg "0 0 100 40" {
   !timeline dur=2s repeatCount=indefinite {

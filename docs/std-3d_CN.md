@@ -9,7 +9,7 @@
 建模函数在编译期生成几何对象。将对象展开到 `!space3d` 的 `mesh` 上即可绘制。重复使用同一对象时，可以分别指定样式和变换。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {lathe, box} from "std:3d";
 
 const post=lathe([[0,-1],[.32,-1],[.32,-.8],[.2,-.7],[.2,1],[0,1]],16);
@@ -52,7 +52,7 @@ svg "0 0 320 200" {
 | `c.getSpacedPoints(n)` | 按弧长等分为 n 段的 `n+1` 个点，含首尾，`n` 为 1 至 4096 的整数 |
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {bezier,box} from "std:3d";
 const rail=bezier([[-3,-1,0],[0,3,1],[3,-1,0]]);
 svg "0 0 320 180" {
@@ -85,7 +85,7 @@ svg "0 0 320 180" {
 `project` 不读取或修改当前三维相机，可以单独在二维 SVG 中使用。`view` 是普通对象，接受 `eye`、`target`、`up` 三分量数组和 `near`、`far`、`mode`、`fx`、`fy`、`cx`、`cy`，含义及缺省值见[第 9.2 节](spec_CN.md#92-坐标系外参与内参)。用 `viewBox` 数组或字符串指定视口，省略时使用根画布。画布外须提供 `viewBox` 或完整的 `fx fy cx cy`。仅提供完整内参且没有画布时，裁剪只检查近远面。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {project} from "std:3d";
 
 svg "0 0 240 160" {
@@ -113,7 +113,7 @@ python -m pip install ./native
 python -m vela build examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
-第二条命令从源代码构建扩展。当前源码对应 `vela-svg-native` 0.5.0，三维接口版本为 7，计算虚拟机接口版本为 2。升级时请在同一环境重新安装 `./native`。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
+第二条命令从源代码构建扩展。当前源码对应 `vela-svg-native` 0.6.0，三维接口版本为 7，计算虚拟机接口版本为 2。升级时请在同一环境重新安装 `./native`。已有 wheel 时，把 `./native` 换成与操作系统、CPU 架构及 CPython 次版本匹配的 `.whl` 文件路径即可。安装 wheel 不需要编译工具、NumPy、GPU 或显示服务器。主包和原生扩展分别打包，扩展的版本号独立于语言版本。
 
 源码构建需要 Python 开发头文件、CMake 3.18 以上版本和支持 C++20 的编译器与标准库。pip 的隔离构建会安装 scikit-build-core 和 pybind11，并按需安装 CMake 与 Ninja。
 

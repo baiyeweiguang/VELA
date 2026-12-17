@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vela-svg"
-version = "0.5.0"
+version = "0.6.0"
 description = "Deterministic VELA compiler for SVG, audio and synchronized HTML"
 readme = "README.md"
 requires-python = ">=3.10"

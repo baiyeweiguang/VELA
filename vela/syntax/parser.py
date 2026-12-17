@@ -21,7 +21,7 @@ from .lexer import (
     js_chunk,
 )
 
-VERSION = "0.5"
+VERSION = "0.6"
 VERSION_NUMBER = re.compile(r"[0-9]+\.[0-9]+")
 
 ASSIGN = {

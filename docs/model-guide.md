@@ -1,6 +1,6 @@
 Compile-time SVG/audio. Browser runs animations/CSS/scripts.
 
-`!vela 0.5;` then imports. One svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag {children}`. Quote keywords. Macros capture xmlns:prefix.
+`!vela 0.6;` then imports. One svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag {children}`. Quote keywords. Macros capture xmlns:prefix.
 
 Bare, JSON or `"""raw"""`. XML escaped. `tag {|literal text|}` preserves whitespace and $ (style/script too). For `|}` use `{=|...|=}`. `!text $s;` !cdata !comment !pi.
 
@@ -10,7 +10,7 @@ svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/
 Unquoted $name or $(expr). Last value wins at first position (...pen stroke=blue).
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 macro hit(x,ts){
   !timeline $ts{circle $x 10 5{animate r values=$(t=>9-4*t);}}
   !sound $ts $(s=>(.2-s)*Math.sin(2765*s));
@@ -33,7 +33,7 @@ JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., 
 Arrays for points, viewBox, stroke-dasharray, text positions, filter matrices, values, keyTimes, keySplines, keyPoints. Nest vectors. !timeline values/transform take (t,i) with t=i/samples or keyTimes in [0,1].
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const p=new Path2D("M0 0L90 20");
 svg{!timeline dur=2s{circle 0 0 4 transform=$(t=>{
   const {x,y}=p.getPointAtLength(t*p.getTotalLength());

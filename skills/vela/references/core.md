@@ -3,7 +3,7 @@
 Use UTF-8. All versions follow current rules. VELA compiles SVG and optional audio. Browsers run animations, CSS and scripts.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const pen={fill:"url(#sky)",stroke:"#13465c","stroke-width":2};
 function radius(i){return 4+2*i;}
 macro row(n=4){
@@ -60,7 +60,7 @@ animateMotion path
 Browser scripts cannot read VELA bindings. Emit a JSON snapshot first.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const colors=["#168197","#e86f47"];
 svg "0 0 40 40" {
   circle 20 20 16 id=dot fill=$(colors[0]);

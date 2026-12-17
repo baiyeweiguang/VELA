@@ -12,7 +12,7 @@ The basic syntax below works with pure Python. Read additional references only f
 | Attach SVG artwork to a plane or mesh, or clip an overlay to visible faces | [Surfaces and clips](surfaces.md) |
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const V=[[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]];
 const F=[[0,1,3],[1,2,3],[2,0,3],[0,2,1]];
 svg "0 0 240 180" {

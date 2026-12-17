@@ -1,4 +1,4 @@
-!vela 0.5;
+!vela 0.6;
 
 const duration = 2;
 const beats = [0, .25, .6];

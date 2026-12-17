@@ -9,7 +9,7 @@
 将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec_CN.md)。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const points=[[10,20],[30,20],[50,20]];
 svg "0 0 60 40" {
   for (const [i,[x,y]] of points.entries()) {
@@ -25,7 +25,7 @@ python -m vela build dots.vela
 
 `check` 检查程序，`build` 生成 `build/dots.svg`。在浏览器中打开它，可以看到三个从左到右逐渐变大的圆。
 
-`!vela 0.5;` 声明文件版本。编译器按当前语言规则处理所有输入，不保证兼容旧程序。复现历史作品时，请使用当时的编译器。
+`!vela 0.6;` 声明文件版本。编译器按当前语言规则处理所有输入，不保证兼容旧程序。复现历史作品时，请使用当时的编译器。
 
 ## 编译多文件项目
 
@@ -56,8 +56,8 @@ Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码�
 ```python
 from vela import compile_svg
 
-files = {"lib/dots.vela": "!vela 0.5; export macro dot(x){ circle $x 20 6; }"}
-source = '''!vela 0.5;
+files = {"lib/dots.vela": "!vela 0.6; export macro dot(x){ circle $x 20 6; }"}
+source = '''!vela 0.6;
 import {dot} from "../lib/dots.vela";
 svg "0 0 80 40" { dot(20); dot(60); }
 '''
@@ -159,7 +159,7 @@ python -m vela build examples/pelican.vela --backend cpp -o pelican.svg --manife
 下面的单文件示例使用 `std:3d` 拉伸一个带孔的轮廓，沿外框、孔边和侧棱描线。将源码保存为 `frame.vela`。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {extrude} from "std:3d";
 const frame=extrude("M-2 -2H2V2H-2Z M-1 -1H1V1H-1Z",.6);
 svg "0 0 320 240" {
@@ -352,7 +352,7 @@ python -m vela locate filter.svg --id shadow
 `Math.random()` 在编译时取样。将下面的程序保存为 `stars.vela`。每颗星的位置和闪烁周期会写入 SVG，浏览器直接播放动画。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 320 180" {
   rect 0 0 320 180 fill=#112640;
   for (let i=0;i<60;i++) {
@@ -502,7 +502,7 @@ except VelaError as error:
 ```python
 from vela import Compiler
 
-source = """!vela 0.5;
+source = """!vela 0.6;
 macro cue(x) {
   circle $x 20 6 { animate r values="6;12;6"; }
   !sound 50ms $(s=>.2*Math.sin(2*Math.PI*440*s));

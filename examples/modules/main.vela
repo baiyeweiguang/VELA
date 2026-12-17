@@ -1,4 +1,4 @@
-!vela 0.5;
+!vela 0.6;
 import { chime } from chimes;
 import { play as melody } from music;
 

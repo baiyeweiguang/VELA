@@ -9,7 +9,7 @@
 下面的三个圆按顺序放大并发声。横坐标决定左右声像，音符的时间标记同时控制半径变化和声音起止。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {sine,fade,gain,pan} from "std:audio";
 svg "0 0 160 40" {
   for(const [at,x,f] of [[0,20,440hz],[.3,80,554hz],[.6,140,660hz]]){
@@ -71,7 +71,7 @@ svg "0 0 160 40" {
 从 `std:audio` 导入的 `mdct(data)` 在调用时校验并固定频谱数据，返回可复用的单声道波形函数。此后修改输入数组不影响返回值。首次读取有效范围内的波形时执行逆变换并缓存结果，画面中的直接调用也可读取波形。声轨、开始时间和持续时间由 `!sound` 指定。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {mdct} from "std:audio";
 const frames=[-9,0,-12].map(d=>[d,[27,9,-9]]);
 const bands=[[92,104,[0,-24],[2,-48]]];

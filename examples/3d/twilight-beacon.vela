@@ -1,4 +1,4 @@
-!vela 0.5;
+!vela 0.6;
 import {box, cylinder, cone, sphere, lathe, loft, extrude, surface, sweep, project, icosahedron} from "std:3d";
 // Twilight beacon · Twelve seconds off the headland
 !seed 371;

@@ -1,4 +1,4 @@
-!vela 0.5;
+!vela 0.6;
 
 svg "0 0 360 220" width=360 height=220 {
   title {|SMIL timing and click events|}

@@ -9,7 +9,7 @@ The main package requires Python 3.10 or later. Programs that import `std:3d` al
 Save this program as `dots.vela`. See the [language specification](spec.md) for syntax and SVG mapping.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const points=[[10,20],[30,20],[50,20]];
 svg "0 0 60 40" {
   for (const [i,[x,y]] of points.entries()) {
@@ -25,7 +25,7 @@ python -m vela build dots.vela
 
 `check` validates the program. Open `build/dots.svg` in a browser after `build` to see three circles that grow larger from left to right.
 
-`!vela 0.5;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
+`!vela 0.6;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
 
 ## Multi-file projects
 
@@ -56,8 +56,8 @@ The Python API disables file imports by default. Pass a `modules` mapping of pro
 ```python
 from vela import compile_svg
 
-files = {"lib/dots.vela": "!vela 0.5; export macro dot(x){ circle $x 20 6; }"}
-source = '''!vela 0.5;
+files = {"lib/dots.vela": "!vela 0.6; export macro dot(x){ circle $x 20 6; }"}
+source = '''!vela 0.6;
 import {dot} from "../lib/dots.vela";
 svg "0 0 80 40" { dot(20); dot(60); }
 '''
@@ -159,7 +159,7 @@ Pure Python supports all basic [3D primitives](spec.md#9-3d-space), including `m
 This single-file example uses `std:3d` to extrude a profile with a hole. It outlines the outer rim, hole and side edges. Save it as `frame.vela`.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {extrude} from "std:3d";
 const frame=extrude("M-2 -2H2V2H-2Z M-1 -1H1V1H-1Z",.6);
 svg "0 0 320 240" {
@@ -352,7 +352,7 @@ Each macro or loop frame inspects its first 16 bindings and records only `null`,
 `Math.random()` runs at compile time. Save this program as `stars.vela`. The SVG stores each star’s position and twinkle period for playback in a browser.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 svg "0 0 320 180" {
   rect 0 0 320 180 fill=#112640;
   for (let i=0;i<60;i++) {
@@ -502,7 +502,7 @@ Use `observe` to check what one macro call produced. Here the animation and soun
 ```python
 from vela import Compiler
 
-source = """!vela 0.5;
+source = """!vela 0.6;
 macro cue(x) {
   circle $x 20 6 { animate r values="6;12;6"; }
   !sound 50ms $(s=>.2*Math.sin(2*Math.PI*440*s));

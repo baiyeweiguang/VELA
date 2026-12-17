@@ -9,7 +9,7 @@ Use [named imports](spec.md#111-imports-and-exports) from `std:3d` to build mesh
 Modeling functions build geometry objects at compile time. Spread an object onto a `mesh` in `!space3d` to draw it. Each use of the same object can have a separate style and transform.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {lathe, box} from "std:3d";
 
 const post=lathe([[0,-1],[.32,-1],[.32,-.8],[.2,-.7],[.2,1],[0,1]],16);
@@ -52,7 +52,7 @@ Curves are immutable, copy their control points at construction and must have po
 | `c.getSpacedPoints(n)` | `n+1` points dividing the curve into n equal arc lengths, including both endpoints. `n` is an integer from 1 to 4096. |
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {bezier,box} from "std:3d";
 const rail=bezier([[-3,-1,0],[0,3,1],[3,-1,0]]);
 svg "0 0 320 180" {
@@ -85,7 +85,7 @@ svg "0 0 320 180" {
 `project` works independently in 2D SVG without reading or changing the current 3D camera. `view` is a plain object accepting three-component arrays for `eye`, `target` and `up` along with `near`, `far`, `mode`, `fx`, `fy`, `cx` and `cy`. See [section 9.2](spec.md#92-coordinates-extrinsics-and-intrinsics) for meanings and defaults. Specify the viewport with a `viewBox` array or string, or omit it to use the root canvas. Outside a canvas, provide `viewBox` or all four `fx fy cx cy` fields. With only complete intrinsics and no canvas, clipping checks just the near and far planes.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {project} from "std:3d";
 
 svg "0 0 240 160" {
@@ -113,7 +113,7 @@ python -m pip install ./native
 python -m vela build examples/orbit.vela --backend cpp --3d-backend cpp -o orbit.svg --manifest orbit.json
 ```
 
-The second command builds the extensions from source. This revision uses `vela-svg-native` 0.5.0, 3D API version 7 and VM API version 2. Reinstall `./native` in the same environment after upgrading. To use a prebuilt wheel, replace `./native` with the path to a `.whl` matching the OS, CPU architecture and CPython minor version. Installing a wheel requires no compiler, NumPy, GPU or display server. The compiler and native extensions ship separately. The extension version is independent of the language version.
+The second command builds the extensions from source. This revision uses `vela-svg-native` 0.6.0, 3D API version 7 and VM API version 2. Reinstall `./native` in the same environment after upgrading. To use a prebuilt wheel, replace `./native` with the path to a `.whl` matching the OS, CPU architecture and CPython minor version. Installing a wheel requires no compiler, NumPy, GPU or display server. The compiler and native extensions ship separately. The extension version is independent of the language version.
 
 Building from source requires Python development headers, CMake 3.18 or later and a compiler and standard library with C++20 support. An isolated pip build installs scikit-build-core and pybind11, plus CMake and Ninja as needed.
 

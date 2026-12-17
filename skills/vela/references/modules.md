@@ -5,7 +5,7 @@ Imports follow each file’s version declaration. Versions may differ. `from lig
 `lights.vela`
 
 ```vela lights.vela
-!vela 0.5;
+!vela 0.6;
 const glow="#ed943f";
 export const radius=8;
 export function slot(i){return 20+30*i;}
@@ -20,7 +20,7 @@ export macro lantern(x,y,r=radius){
 `main.vela`
 
 ```vela main.vela
-!vela 0.5;
+!vela 0.6;
 import { lantern as lamp, slot } from lights;
 svg "0 0 100 40" {
   !timeline dur=2s repeatCount=indefinite {

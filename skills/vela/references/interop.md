@@ -5,7 +5,7 @@
 Set `embed=true` to embed PNG, JPEG or WebP without Node. A string keeps the link.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {read} from "std:image";
 const embed=false;
 svg "0 0 160 90" {

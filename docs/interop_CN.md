@@ -9,7 +9,7 @@
 把 `card.vela` 和 `img.png` 放在同一目录，运行 `python -m vela build card.vela -o card.svg`。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {read} from "std:image";
 const data=read("./img.png");
 svg "0 0 176 106" {
@@ -33,7 +33,7 @@ svg "0 0 176 106" {
 在项目中运行 `npm install --save-exact d3-array@3.2.4`，将下例保存为 `dots.vela`。竖线标出横坐标的平均值 50。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {mean} from "npm:d3-array";
 const xs=[12,42,61,85], x=mean(xs);
 svg "0 0 100 32" {
@@ -68,7 +68,7 @@ export function thumbnail(data) {
 在同一目录保存 `thumb.vela`。VELA 自动等待返回的 Promise，将处理后的 PNG 直接嵌入 SVG。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {read} from "std:image";
 import {thumbnail} from "./photo.mjs";
 const data=thumbnail(read("./img.png"));
@@ -105,7 +105,7 @@ export function chord(rate) {
 在同一目录保存 `scene.vela`。每三个索引构成一个三角形。[`sample`](std-audio_CN.md#信号源与单位) 的第三个参数 `2` 表示左右声道交错排列，左声道在前。
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {cube,chord} from "./scene.mjs";
 import {sample} from "std:audio";
 const geometry=cube(), tone=sample(chord(sampleRate),sampleRate,2);

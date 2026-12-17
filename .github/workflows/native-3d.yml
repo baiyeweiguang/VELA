@@ -29,7 +29,7 @@ jobs:
           assert find_spec("_vela_native3d") is None
           assert find_spec("_vela_nativevm") is None
           assert find_spec("_vela_nativeaudio") is None
-          source = '!vela 0.5;svg "0 0 100 100" { !space3d { line 0 0 0 1 1 1; } }'
+          source = '!vela 0.6;svg "0 0 100 100" { !space3d { line 0 0 0 1 1 1; } }'
           vm = Compiler(source, backend="auto", backend3d="auto")
           svg = vm.compile()
           assert vm.manifest(svg)["vm"]["used"] == "python"

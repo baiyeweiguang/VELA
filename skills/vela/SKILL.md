@@ -19,7 +19,7 @@ Load references as needed.
 | Grouped spectral data | [MDCT](references/mdct.md) |
 | Trace pixels or elements, check macro timing, compare SVG or WAV | [Verification](references/verification.md) |
 
-Prefer one file. Start with `!vela 0.5;` or keep the existing version. Draw back to front in one `svg` root with a `viewBox`.
+Prefer one file. Start with `!vela 0.6;` or keep the existing version. Draw back to front in one `svg` root with a `viewBox`.
 
 ## Local checks
 

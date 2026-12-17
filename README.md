@@ -34,7 +34,7 @@ VELA builds on programming knowledge that general-purpose models already have. I
 The `branch` macro creates two branches at each fork. `spread` computes the angle from the remaining depth and `...ink` shares a line style. At depth zero, `bud` draws a flower bud at the tip.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {

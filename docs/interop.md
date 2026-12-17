@@ -9,7 +9,7 @@ Embed pictures with `std:image`. Enable Node.js to call JavaScript or npm functi
 Save `card.vela` beside `img.png`. Run `python -m vela build card.vela -o card.svg`.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {read} from "std:image";
 const data=read("./img.png");
 svg "0 0 176 106" {
@@ -33,7 +33,7 @@ Use Node.js 24 or a version with `registerHooks` in `node:module` (22.15+ on Nod
 For a dot plot, install `d3-array` in the project with `npm install --save-exact d3-array@3.2.4` and save `dots.vela`. The vertical line marks the mean at x=50.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {mean} from "npm:d3-array";
 const xs=[12,42,61,85], x=mean(xs);
 svg "0 0 100 32" {
@@ -68,7 +68,7 @@ export function thumbnail(data) {
 Save `thumb.vela` in that directory. VELA waits for the returned promise. The resulting PNG goes straight into the SVG.
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {read} from "std:image";
 import {thumbnail} from "./photo.mjs";
 const data=thumbnail(read("./img.png"));
@@ -105,7 +105,7 @@ export function chord(rate) {
 Save `scene.vela` alongside it. Each triangle uses three indices. For [`sample`](std-audio.md#sources-and-units), `2` means interleaved stereo (left, right).
 
 ```vela
-!vela 0.5;
+!vela 0.6;
 import {cube,chord} from "./scene.mjs";
 import {sample} from "std:audio";
 const geometry=cube(), tone=sample(chord(sampleRate),sampleRate,2);
