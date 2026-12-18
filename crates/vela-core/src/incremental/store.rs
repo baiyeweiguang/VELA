@@ -20,7 +20,7 @@ const HISTORY: usize = 8;
 
 fn abi() -> Json {
     json!([
-        "vela-incremental-rust-1",
+        "vela-incremental-rust-2",
         crate::VERSION,
         std::env::consts::ARCH,
         std::env::consts::OS,

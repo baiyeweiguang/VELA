@@ -10,6 +10,7 @@ pub(super) enum Role {
     Chunk,
     Tag,
     Field,
+    Member,
     Value,
     Eq,
     Open,
@@ -188,7 +189,7 @@ fn ident_char(c: char) -> bool {
 fn ident_start(c: char) -> bool {
     c == '_' || c == '$' || c.is_alphabetic()
 }
-pub(super) fn ident(s: &str) -> bool {
+pub(crate) fn ident(s: &str) -> bool {
     s.starts_with(ident_start) && s.chars().all(ident_char)
 }
 pub fn is_identifier(s: &str) -> bool {
@@ -291,7 +292,7 @@ fn operator(s: &str) -> &str {
     &s[..s.chars().next().map_or(0, char::len_utf8)]
 }
 
-fn word(s: &str) -> &str {
+pub(super) fn word(s: &str) -> &str {
     if s.starts_with(ident_start) {
         return &s[..s.find(|c| !ident_char(c)).unwrap_or(s.len())];
     }

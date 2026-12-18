@@ -81,6 +81,9 @@ fn launch(mut command: Command) -> io::Result<(Process, Channel)> {
             Err(e) => return Err(e),
         }
     };
+    // Winsock inherits the listener's nonblocking mode. Wait for the
+    // handshake bytes even when accept wins the race with the first write.
+    socket.set_nonblocking(false)?;
     socket.set_nodelay(true)?;
     socket.set_read_timeout(Some(TIMEOUT))?;
     let mut got = [0; 64];

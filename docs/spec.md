@@ -61,9 +61,10 @@ Optional positional arguments follow the tag, then named attributes and spreads 
 
 - Bare values contain ASCII letters, digits and `-+_./:#%@` only. `#197b92`, `2.5s` and `http://example.org` pass through verbatim. Quote values beginning with a comment opener or `...`.
 - Double-quoted strings use JSON decoding. Triple-double-quoted strings preserve their contents up to the next triple double quote. Both treat `$` literally.
-- `$name` and `$(expr)` each occupy a whole value. The identifier or opening parenthesis immediately follows `$`. Ordinary fields take strings or finite numbers. Sections 2.4, 2.5 and 9 describe fields accepting arrays, matrices and functions. Numbers use JavaScript decimal formatting. `r=1+2` emits `1+2` and `r=$(1+2)` emits `3`. Use literals to preserve spellings such as `.10`, `-0.00`, units or path data.
+- An insertion occupies a whole value. Write `$name` followed by any number of adjacent `.key` and `[expr]` accesses. `$points[i+1].x` means `$(points[i+1].x)`. Use `$(expr)` for calls, optional chains or arithmetic on the result. The identifier or opening parenthesis immediately follows `$`. A space ends the read, so `$p.x .5` supplies two fields.
+- Ordinary fields take strings or finite numbers. Sections 2.4, 2.5 and 9 describe fields accepting arrays, matrices and functions. Numbers use JavaScript decimal formatting. `r=1+2` emits `1+2` and `r=$(1+2)` emits `3`. Use literals to preserve spellings such as `.10`, `-0.00`, units or path data.
 - On `image` and `feImage`, `href=$data` accepts [image bytes](#113-image-bytes) and emits a Base64 data URI. A string `href` passes through unchanged.
-- `...name` or `...(expr)` spreads a plain object’s own fields into attributes. Keys must be valid QNames. Values follow the insertion rules. To omit a field, remove its key before spreading. `undefined` does not omit it.
+- `...` takes the same forms as `$` (`...pen`, `...theme.panel`, `...(expr)`) and spreads a plain object’s own fields into attributes. Keys must be valid QNames. Values follow the insertion rules. To omit a field, remove its key before spreading. `undefined` does not omit it.
 
 In an element or directive header, the compiler evaluates each expression once from left to right, including expressions whose results are later overridden. It captures each static value as it reads the field. Later mutations to an array or object cannot change that value.
 
@@ -180,6 +181,7 @@ The compiler registers `id` and `xml:id` and recognizes `href="#id"`, `xlink:hre
 ### 4.1 Primitive values
 
 - Numbers use IEEE 754 binary64. Literals support decimal and scientific notation, `0x`, `0b`, `0o` and single underscores between digits, as in `0xff_80_00`. Computations may use `NaN`, `Infinity` and `-Infinity`. `0.1+0.2` converts to `"0.30000000000000004"`.
+- Time literals in expressions evaluate to seconds. Append lowercase `s` or `ms` directly to a decimal number. The result must be finite. For example, `pulse(4.8s)` passes the number `4.8` and `1s + 250ms` gives `1.25`. Bare SVG fields such as `dur=250ms` and strings such as `"250ms"` keep their spelling.
 - In expressions, decimal literals can take an adjacent `hz`, `amp` or `db` suffix, case-insensitive, without imports. The result is a number. `440hz` is 440 and `.5amp` is 0.5. The `db` suffix converts a signed decibel level to linear gain. `-6db` equals `10**(-6/20)`, about 0.501. `-(6db)` negates the gain and `1-6db` is subtraction. The literal and result must be finite. Strings and bare SVG fields keep their original text.
 - Expression strings use single or double quotes with common escapes, `\xHH`, `\uHHHH` and `\u{codepoint}`. Backtick templates may span lines and interpolate `${expr}`. String `length`, indices, slices and match positions count UTF-16 code units. Out-of-bounds reads return `undefined`. Iteration uses Unicode code points, so `"a😀".length` is 3 and `Array.from("a😀").length` is 2.
 - Booleans are `true` and `false`. `null` and `undefined` are distinct nullish values. Both, along with `false`, either signed zero, `NaN` and the empty string, are falsy. All other values, including empty arrays and objects, are truthy.
@@ -251,7 +253,9 @@ Nested patterns work in declarations, parameters, `for...of` and plain assignmen
 
 ### 5.3 Branches, loops and jumps
 
-Conditional and loop bodies use braces. `if` may have `else if` and `else` clauses. `while` tests first. `do { … } while (test);` runs once before testing. Ordinary `for` runs initialization, test, body and update. An omitted test is true. Comma-separated updates run left to right, as in `for(let i=0,j=n-1;i<j;i++,j--){…}`. `for...of` requires one declaration pattern without an initializer and binds each item to it. Each iteration gets distinct `for` loop `let` variables and `for...of` bindings, so closures capture iteration-specific values.
+A branch or loop body can be a single statement or a block. Examples include `if (x) continue;` inside a loop and `for (const p of points) circle $p.x $p.y 4;` in a drawing. Use braces for multiple statements and for declarations (`let`, `const`, functions and macros). An `else` binds to the nearest unmatched `if`.
+
+`while` tests first. `do { … } while (test);` runs once before testing. Ordinary `for` runs initialization, test, body and update. An omitted test is true. Comma-separated updates run left to right, as in `for(let i=0,j=n-1;i<j;i++,j--){…}`. `for...of` requires one declaration pattern without an initializer and binds each item to it. Each iteration gets distinct `for` loop `let` variables and `for...of` bindings, so closures capture iteration-specific values.
 
 `switch` tests cases in order by strict equality. Execution falls through from a match until a jump or block end. If no case matches, it starts at the optional single `default`. All clauses share one block scope.
 
@@ -261,7 +265,7 @@ Conditional and loop bodies use braces. `if` may have `else if` and `else` claus
 
 Each compilation has one independent pseudorandom sequence shared by initializers, functions, macros and callbacks in execution order. Only actual calls to `Math.random()` draw values. SVG stores the results and playback never resamples them.
 
-- `!seed 42;` restarts the sequence at seed 42. `!seed $name;` and `!seed $(expr);` evaluate the seed in the current state before restarting. The seed must be an integer from 0 to 9007199254740991.
+- `!seed 42;` restarts the sequence at seed 42. An inserted seed such as `!seed $config.seed;` or `!seed $(expr);` is evaluated in the current state before restarting. The seed must be an integer from 0 to 9007199254740991.
 - `!seed;` returns to the initial seed. A caller-provided seed takes priority for this initial value. Otherwise the first explicit `!seed` before the first draw sets it. If neither exists, the first draw selects a seed automatically.
 - `!seed` is a compile-time statement allowed at top level and inside elements, functions and macros. It emits no XML. The reset persists outside the block. Equal algorithms and seeds produce equal sequences. Resetting never refunds budget.
 
@@ -570,7 +574,7 @@ The preceding sections define the syntax and built-ins available at compile time
 | JavaScript feature | Compile-time behavior and alternatives in VELA |
 | --- | --- |
 | `var`, automatic semicolon insertion | Use `let`, `const` and explicit semicolons, as in `const x=10,y=20;`. |
-| Branches or loops without braces, `for...in` | Use blocks. Iterate over objects with `for (const [k,v] of Object.entries(o)) { … }`. |
+| `for...in` | Iterate over objects with `for (const [k,v] of Object.entries(o)) { … }`. |
 | `==`, `!=`, `instanceof` | Use `===`, `!==`, `Array.isArray`, `Number.isFinite` and related operations. Read optional settings with expressions such as `theme?.stroke?.width??2`. |
 | BigInt, sparse arrays, `delete` operator | Section 4 defines numbers and arrays. Collections support `delete(k)`. |
 | Classes, `this`, accessors, prototypes, custom constructors | Use plain objects and closures. Only direct construction of the built-in Map, Set and Path2D types supports `new`. |
@@ -642,7 +646,7 @@ svg "0 0 320 240" {
 
 ### 9.2 Coordinates, extrinsics and intrinsics
 
-World coordinates are right-handed with Y pointing up. Spatial values must be finite numbers with absolute value at most `1e24`. Lengths are unitless. Numeric and vector arguments accept `$name` or `$(expr)`. Vectors accept arrays or strings with whitespace or commas between components.
+World coordinates are right-handed with Y pointing up. Spatial values must be finite numbers with absolute value at most `1e24`. Lengths are unitless. Numeric and vector arguments accept insertions (section 2.2). Vectors accept arrays or strings with whitespace or commas between components.
 
 The default camera sits at `(0,0,10)`, looks at the origin and has a vertical field of view of 60°. For a root `viewBox` of `x y W H`, the default principal point is `(x + W/2, y + H/2)` and the default perspective focal lengths are `fx = fy = H / (2 tan 30°)`. Without a `viewBox`, the origin is `(0,0)` and width and height come from unitless or px dimensions. Missing dimensions default independently to 300 and 150 for computing intrinsics. Inferred dimensions neither appear in the SVG nor add clipping boundaries.
 
@@ -849,7 +853,7 @@ svg "0 0 320 180" {
 **Timing and sampling**
 
 - 3D functions require an enclosing `!timeline` or a previously declared `!orbit`. Wrapping a static scene alone produces no motion. Within a timeline, 3D animation inherits the timing attributes and sampling settings in section 2.5. A 3D track requires a finite duration and defaults to 8 seconds. The view rotates automatically only with `!orbit`.
-- For a standalone `!orbit`, `angle` defaults to 360 and may be negative. `dur` defaults to 8 seconds and accepts positive values in s or ms. `repeatCount` defaults to `indefinite` and also accepts integers from 1 to 1000000. Finite repetition holds the last frame. For uniform sampling, `samples` defaults to 48 and accepts integers from 2 to 2048. Alternatively, supply `keyTimes` as in section 2.5. For example, `!orbit 60 dur=4s keyTimes=$([0,.2,.8,1]);` samples angles of 0°, 12°, 48° and 60°.
+- For a standalone `!orbit`, `angle` defaults to 360 and may be negative. `dur` defaults to 8 seconds and accepts positive numeric seconds or positive durations in `s` or `ms`. `repeatCount` defaults to `indefinite` and also accepts integers from 1 to 1000000. Finite repetition holds the last frame. For uniform sampling, `samples` defaults to 48 and accepts integers from 2 to 2048. Alternatively, supply `keyTimes` as in section 2.5. For example, `!orbit 60 dur=4s keyTimes=$([0,.2,.8,1]);` samples angles of 0°, 12°, 48° and 60°.
 - When combined, `!orbit` can override timeline defaults for `dur` and `repeatCount` independently. Specifying `samples` or `keyTimes` replaces inherited sampling settings within this space only. Here `samples` may be 1. To change sampling times, declare `!orbit` before sampling the first 3D function. Each frame first determines the current camera, then orbits the current target by `angle*t`.
 - Declarations are collected in source order. At each sample of a dynamic declaration, the compiler calls the final callbacks with `(t,i)` in the order their fields first appeared and copies each returned vector immediately. Random draws and assignments in callbacks take effect on every call. Macros, mesh topology, static expressions and plane content execute only once through normal program evaluation. Subsequent spaces inherit the first frame's camera and intrinsics.
 
@@ -1070,8 +1074,9 @@ setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
 element    = name { value } { attribute | spread } ( ";" | block | rawText ) ;
 rawText    = "{" { "=" } "|" rawCharacters "|" { "=" } "}" ;
 attribute  = name "=" value ;
-spread     = "..." ( identifier | "(" expr ")" ) ;
-value      = atom | string | "$" identifier | "$(" expr ")" ;
+spread     = "..." insertion ;
+value      = atom | string | "$" insertion ;
+insertion  = identifier { "." identifierName | "[" expr "]" } | "(" expr ")" ;
 name       = QName | quotedQName ;
 special    = ( "!text" | "!cdata" | "!comment" ) value ";"
            | "!pi" target value ";" ;
@@ -1091,16 +1096,19 @@ arguments  = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ "..." ] expr ;
 statement  = binding ";" | expr ";" | seed | function | block | condition | loop | selection
            | "return" [ expr ] ";" | "break" ";" | "continue" ";" ;
-seed       = "!seed" [ number | "$" identifier | "$(" expr ")" ] ";" ;
+seed       = "!seed" [ number | "$" insertion ] ";" ;
 binding    = "const" initialized { "," initialized } | "let" mutable { "," mutable } ;
 initialized = pattern "=" expr ;
 mutable    = initialized | identifier ;
 function   = "function" identifier parameters computationBlock [ ";" ] ;
-condition  = "if" "(" expr ")" block [ "else" ( block | condition ) ] ;
-loop       = "while" "(" expr ")" block
-           | "do" block "while" "(" expr ")" ";"
-           | "for" "(" [ binding | expr ] ";" [ expr ] ";" [ expr { "," expr } ] ")" block
-           | "for" "(" ( "let" | "const" ) pattern "of" expr ")" block ;
+body       = block | expr ";" | seed | condition | loop | selection
+           | "return" [ expr ] ";" | "break" ";" | "continue" ";"
+           | element | special | space | setting | timeline | sound ;
+condition  = "if" "(" expr ")" body [ "else" body ] ;
+loop       = "while" "(" expr ")" body
+           | "do" body "while" "(" expr ")" ";"
+           | "for" "(" [ binding | expr ] ";" [ expr ] ";" [ expr { "," expr } ] ")" body
+           | "for" "(" ( "let" | "const" ) pattern "of" expr ")" body ;
 selection  = "switch" "(" expr ")" "{" { label { visual } } "}" ;
 label      = "case" expr ":" | "default" ":" ;
 ```

@@ -61,9 +61,10 @@ svg "0 0 100 40" {
 
 - 裸值仅含 ASCII 字母、数字或 `-+_./:#%@`。`#197b92`、`2.5s`、`http://example.org` 均按原文写入。以注释起始符或 `...` 开头的值须加引号。
 - 双引号字符串按 JSON 解码。三双引号字符串保留内部原文，遇到下一组三双引号结束。两者内部的 `$` 均为普通字符。
-- `$name` 或 `$(expr)` 占据一个完整值，标记后紧接标识符或左括号。普通字段的结果限字符串或有限数。数组、矩阵和函数的适用字段见第 2.4、2.5 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
+- 计算插入占据一个完整值。`$name` 后可紧接任意多个 `.key` 或 `[expr]`，如 `$points[i+1].x` 等价于 `$(points[i+1].x)`。调用函数、使用可选链或对结果做运算时写 `$(expr)`。`$` 后须紧接标识符或左括号。空格结束读取，例如 `$p.x .5` 是两个字段。
+- 普通字段的结果限字符串或有限数。数组、矩阵和函数的适用字段见第 2.4、2.5 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
 - `image` 和 `feImage` 的 `href=$data` 可接收[图片字节](#113-图片字节)，输出 Base64 数据 URI。字符串 `href` 原样保留。
-- `...name` 或 `...(expr)` 将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
+- `...` 后的写法与 `$` 相同，如 `...pen`、`...theme.panel`、`...(expr)`，将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
 
 元素或指令头中的表达式从左到右各求值一次，包括结果随后被覆盖的表达式。编译器在读取字段时立即固定静态值，之后修改数组或对象不会改变已读取的值。
 
@@ -180,6 +181,7 @@ svg "0 0 120 60" {
 ### 4.1 基本值
 
 - 数值采用 IEEE 754 binary64。支持十进制、科学计数法、`0x`、`0b`、`0o` 前缀和数字间的单个下划线，如 `0xff_80_00`。`NaN`、`Infinity` 和 `-Infinity` 可以参与计算。`0.1+0.2` 转成字符串为 `"0.30000000000000004"`。
+- 时间字面量在表达式中按秒求值。十进制数后紧接小写 `s` 或 `ms`，结果须有限。例如 `pulse(4.8s)` 传入数值 `4.8`，`1s + 250ms` 得到 `1.25`。SVG 裸属性 `dur=250ms` 和字符串 `"250ms"` 保留原文。
 - 表达式中的十进制字面量可紧跟 `hz`、`amp` 或 `db`，不区分大小写，无需导入。结果是普通数值。`440hz` 为 440，`.5amp` 为 0.5，`db` 把带符号的分贝值换算成振幅倍率。`-6db` 等于 `10**(-6/20)`，约为 0.501。`-(6db)` 是对倍率取负，`1-6db` 是减法。字面量和换算结果都须有限。字符串和 SVG 裸属性保留原文。
 - 计算字符串可用单引号或双引号，支持常见反斜杠转义及 `\xHH`、`\uHHHH`、`\u{码点}`。反引号模板可跨行，用 `${expr}` 插值。字符串的 `length`、下标、切片和匹配位置按 UTF-16 码元计算，越界读取为 `undefined`。迭代按 Unicode 码点进行，因此 `"a😀".length` 为 3，`Array.from("a😀").length` 为 2。
 - 布尔值为 `true` 和 `false`。`null` 和 `undefined` 是不同的空值。条件判断中，空值、`false`、正负零、`NaN` 和空字符串为假，其余值为真，包括空数组和空对象。
@@ -251,7 +253,9 @@ svg "0 0 120 60" {
 
 ### 5.3 分支、循环与跳转
 
-条件和循环体使用花括号。`if` 可接 `else if` 和 `else`。`while` 先判断条件，`do { … } while (test);` 先执行一次。普通 `for` 依次执行初始化、条件判断、循环体和更新，省略条件表示恒真。更新部分可用逗号分隔多个表达式，按从左到右执行，如 `for(let i=0,j=n-1;i<j;i++,j--){…}`。`for...of` 只允许一个无初始值的声明模式，每次将下一项绑定到该模式。普通 `for` 的 `let` 循环变量和 `for...of` 绑定按迭代分离，闭包能捕获各次迭代的值。
+条件和循环体可以是单条语句或花括号包围的块。例如循环内可写 `if (x) continue;`，绘图时可写 `for (const p of points) circle $p.x $p.y 4;`。多条语句或声明（`let`、`const`、函数或宏）需要块。`else` 与最近尚未匹配的 `if` 配对。
+
+`while` 先判断条件，`do { … } while (test);` 先执行一次。普通 `for` 依次执行初始化、条件判断、循环体和更新，省略条件表示恒真。更新部分可用逗号分隔多个表达式，按从左到右执行，如 `for(let i=0,j=n-1;i<j;i++,j--){…}`。`for...of` 只允许一个无初始值的声明模式，每次将下一项绑定到该模式。普通 `for` 的 `let` 循环变量和 `for...of` 绑定按迭代分离，闭包能捕获各次迭代的值。
 
 `switch` 依次用严格相等匹配 `case`。命中后从该处连续执行，直到跳转或块结束。未命中时从可选且唯一的 `default` 开始。所有分支共享一个块作用域。
 
@@ -261,7 +265,7 @@ svg "0 0 120 60" {
 
 每次编译有一条独立的伪随机序列。变量初始化、函数、宏和回调按执行顺序共享这条序列。只有实际调用 `Math.random()` 才取样。生成的 SVG 保留求值结果，浏览器播放动画时不会重新取样。
 
-- `!seed 42;` 将序列重置到种子 42 的起点。也可以写 `!seed $name;` 或 `!seed $(expr);`，先在当前状态下计算种子，再重置序列。种子必须是 0 至 9007199254740991 之间的整数。
+- `!seed 42;` 将序列重置到种子 42 的起点。插入种子时，如 `!seed $config.seed;` 或 `!seed $(expr);`，先在当前状态下计算种子，再重置序列。种子必须是 0 至 9007199254740991 之间的整数。
 - `!seed;` 回到本次编译的初始种子。若调用方指定了种子，就用该值作为初始种子。否则，在首次取样前执行的第一条带参 `!seed` 确定初始种子。两者均未指定时，首次取样自动选择种子。
 - `!seed` 是编译期语句，可在顶层、元素、函数或宏中执行。它不生成 XML 节点。重置后的状态在离开代码块时保留。相同算法和种子产生相同序列，重置不返还执行预算。
 
@@ -570,7 +574,7 @@ svg $([0,0,160,100]) {
 | JavaScript 写法 | VELA 编译期限制与可用写法 |
 | --- | --- |
 | `var`、自动插入分号 | 使用 `let`、`const` 和显式分号，如 `const x=10,y=20;` |
-| 无花括号的分支或循环、`for...in` | 使用块。遍历对象用 `for (const [k,v] of Object.entries(o)) { … }` |
+| `for...in` | 遍历对象用 `for (const [k,v] of Object.entries(o)) { … }` |
 | `==`、`!=`、`instanceof` | 使用 `===`、`!==`、`Array.isArray`、`Number.isFinite` 等。读取可选配置可用 `theme?.stroke?.width??2` |
 | BigInt、稀疏数组、`delete` 运算符 | 数值和数组遵循第 4 节。集合可调用 `delete(k)` |
 | 类、`this`、存取器、原型、自定义构造器 | 使用普通对象和闭包。`new` 只允许直接构造内置 Map、Set 和 Path2D |
@@ -642,7 +646,7 @@ svg "0 0 320 240" {
 
 ### 9.2 坐标系、外参与内参
 
-世界坐标系为右手系，Y 向上。空间数值为绝对值不超过 `1e24` 的有限数，长度不带单位。指令的数值和向量可由 `$name`、`$(expr)` 提供。向量接受数组或以空白、逗号分隔的字符串。
+世界坐标系为右手系，Y 向上。空间数值为绝对值不超过 `1e24` 的有限数，长度不带单位。指令的数值和向量可用计算插入（第 2.2 节）。向量接受数组或以空白、逗号分隔的字符串。
 
 默认相机在 `(0,0,10)`，看向原点，竖直视场角为 60°。设根 `viewBox` 为 `x y W H`，默认主点为 `(x + W/2, y + H/2)`，默认透视焦距为 `fx = fy = H / (2 tan 30°)`。没有 `viewBox` 时以 `(0,0)` 为原点，分别读取无单位或带 px 的宽高。无法确定的宽、高分别按 300、150 计算内参。推定的宽高不写入 SVG，也不作为额外裁剪边界。
 
@@ -849,7 +853,7 @@ svg "0 0 320 180" {
 **时钟与取样**
 
 - 三维函数需要外层 `!timeline` 或已经声明的 `!orbit`。仅包围静态场景不会产生运动。时间轴内的三维动画沿用第 2.5 节的计时属性和采样设置，三维轨道缺省时长为 8 秒，要求有限时长。未设置 `!orbit` 时视角不会自动旋转。
-- 单独使用 `!orbit` 时，`angle` 默认 360，可为负。`dur` 默认 8 秒，显式值是带 s 或 ms 的正数。`repeatCount` 默认为 `indefinite`，也可取 1 到 1000000 的整数。有限重复后保留末帧。均匀采样的 `samples` 默认为 48，取 2 到 2048 的整数。也可直接指定第 2.5 节的 `keyTimes`，例如 `!orbit 60 dur=4s keyTimes=$([0,.2,.8,1]);`，对应角度为 0°、12°、48°、60°。
+- 单独使用 `!orbit` 时，`angle` 默认 360，可为负。`dur` 默认 8 秒，接受正数秒值或带 `s`、`ms` 的正时长。`repeatCount` 默认为 `indefinite`，也可取 1 到 1000000 的整数。有限重复后保留末帧。均匀采样的 `samples` 默认为 48，取 2 到 2048 的整数。也可直接指定第 2.5 节的 `keyTimes`，例如 `!orbit 60 dur=4s keyTimes=$([0,.2,.8,1]);`，对应角度为 0°、12°、48°、60°。
 - 两者组合时，`!orbit` 的 `dur`、`repeatCount` 可分别覆盖时间轴默认值。指定 `samples` 或 `keyTimes` 会替换所在空间块继承的采样设置，不影响块外动画。此时 `samples` 允许 1。要改变采样时刻，须在首个三维函数采样之前声明 `!orbit`。每帧先确定当前相机，再按 `angle*t` 环绕当前目标。
 - 按源码顺序收集声明。每个动态声明在每个采样时刻按字段首次出现的顺序，用 `(t,i)` 调用最终生效的回调，立即复制每次返回的向量。回调中的随机数和赋值每次调用都生效。宏、网格拓扑、静态表达式、平面内容仅按普通程序执行一次。后续空间块继承首帧相机和内参。
 
@@ -1070,8 +1074,9 @@ setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
 element    = name { value } { attribute | spread } ( ";" | block | rawText ) ;
 rawText    = "{" { "=" } "|" rawCharacters "|" { "=" } "}" ;
 attribute  = name "=" value ;
-spread     = "..." ( identifier | "(" expr ")" ) ;
-value      = atom | string | "$" identifier | "$(" expr ")" ;
+spread     = "..." insertion ;
+value      = atom | string | "$" insertion ;
+insertion  = identifier { "." identifierName | "[" expr "]" } | "(" expr ")" ;
 name       = QName | quotedQName ;
 special    = ( "!text" | "!cdata" | "!comment" ) value ";"
            | "!pi" target value ";" ;
@@ -1091,16 +1096,19 @@ arguments  = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ "..." ] expr ;
 statement  = binding ";" | expr ";" | seed | function | block | condition | loop | selection
            | "return" [ expr ] ";" | "break" ";" | "continue" ";" ;
-seed       = "!seed" [ number | "$" identifier | "$(" expr ")" ] ";" ;
+seed       = "!seed" [ number | "$" insertion ] ";" ;
 binding    = "const" initialized { "," initialized } | "let" mutable { "," mutable } ;
 initialized = pattern "=" expr ;
 mutable    = initialized | identifier ;
 function   = "function" identifier parameters computationBlock [ ";" ] ;
-condition  = "if" "(" expr ")" block [ "else" ( block | condition ) ] ;
-loop       = "while" "(" expr ")" block
-           | "do" block "while" "(" expr ")" ";"
-           | "for" "(" [ binding | expr ] ";" [ expr ] ";" [ expr { "," expr } ] ")" block
-           | "for" "(" ( "let" | "const" ) pattern "of" expr ")" block ;
+body       = block | expr ";" | seed | condition | loop | selection
+           | "return" [ expr ] ";" | "break" ";" | "continue" ";"
+           | element | special | space | setting | timeline | sound ;
+condition  = "if" "(" expr ")" body [ "else" body ] ;
+loop       = "while" "(" expr ")" body
+           | "do" body "while" "(" expr ")" ";"
+           | "for" "(" [ binding | expr ] ";" [ expr ] ";" [ expr { "," expr } ] ")" body
+           | "for" "(" ( "let" | "const" ) pattern "of" expr ")" body ;
 selection  = "switch" "(" expr ")" "{" { label { visual } } "}" ;
 label      = "case" expr ":" | "default" ":" ;
 ```

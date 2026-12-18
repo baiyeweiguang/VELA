@@ -52,8 +52,47 @@ pub struct FieldOrigin {
     pub at: usize,
     pub value: usize,
     pub binding: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     pub overrides: usize,
 }
+
+fn ungroup(mut expr: &syntax::Expr) -> &syntax::ExprKind {
+    while let syntax::ExprKind::Group(inner) = &expr.kind {
+        expr = inner;
+    }
+    &expr.kind
+}
+
+// Read only syntax. Evaluating an index here could repeat side effects or
+// add dependencies to an incremental query. Omit partial and oversized paths.
+fn static_path(mut expr: &syntax::ExprKind) -> Option<String> {
+    use syntax::ExprKind as E;
+    let mut parts = Vec::new();
+    let mut remaining = 96usize;
+    while let E::Get(base, key, false) = expr {
+        let part = match ungroup(key) {
+            E::Str(s) if s.len() <= 4 * remaining && syntax::identifier_name(s) => format!(".{s}"),
+            E::Num(n) if n.fract() == 0. && (0.0..9007199254740992.0).contains(n) => {
+                format!("[{}]", *n as u64)
+            }
+            _ => return None,
+        };
+        remaining = remaining.checked_sub(part.chars().count())?;
+        parts.push(part);
+        expr = ungroup(base);
+    }
+    let E::Id(name) = expr else { return None };
+    if parts.is_empty() || name.chars().count() > remaining {
+        return None;
+    }
+    let mut path = name.clone();
+    for part in parts.iter().rev() {
+        path.push_str(part);
+    }
+    Some(path)
+}
+
 fn record(
     dst: &mut IndexMap<String, FieldOrigin>,
     k: &str,
@@ -61,9 +100,9 @@ fn record(
     at: usize,
     expr: &syntax::Expr,
 ) {
-    let binding = match &expr.kind {
-        syntax::ExprKind::Id(name) => Some(name.clone()),
-        _ => None,
+    let (binding, path) = match ungroup(expr) {
+        syntax::ExprKind::Id(name) => (Some(name.clone()), None),
+        kind => (None, static_path(kind)),
     };
     let overrides = dst.get(k).map_or(0, |prev| prev.overrides + 1);
     dst.insert(
@@ -73,6 +112,7 @@ fn record(
             at,
             value: expr.at,
             binding,
+            path,
             overrides,
         },
     );
@@ -433,6 +473,9 @@ impl Vm {
                 }
                 sig.get(i)
                     .ok_or_else(|| {
+                        if local == "path" && matches!(&v, Value::Str(s) if s.starts_with('+')) {
+                            return Error::new(pos, "E_PARSE", syntax::CONCAT_HINT);
+                        }
                         Error::new(
                             pos,
                             "E_PARSE",

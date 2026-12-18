@@ -360,14 +360,20 @@ impl Parser<'_> {
         }
     }
 
-    fn subscript(&mut self) -> Result<Expr> {
+    pub(super) fn subscript(&mut self) -> Result<Expr> {
         self.take("[")?;
+        if self.peek()? == "]" {
+            return Err(parse_error(
+                self.at,
+                "Expected an index or property name inside [...]",
+            ));
+        }
         let key = self.expr()?;
         self.take("]")?;
         Ok(key)
     }
 
-    fn audio_literal(&mut self, at: usize, word: &str, sign: Option<f64>) -> Result<Option<f64>> {
+    fn unit_literal(&mut self, at: usize, word: &str, sign: Option<f64>) -> Result<Option<f64>> {
         if !is_number(word) || number_base(word) != 10 {
             return Ok(None);
         }
@@ -375,9 +381,10 @@ impl Parser<'_> {
         let n = suffix.bytes().take_while(u8::is_ascii_alphabetic).count();
         let unit = &suffix[..n];
         let db = unit.eq_ignore_ascii_case("db");
+        let time = matches!(unit, "s" | "ms");
         if !(db
             || sign.is_none()
-                && (unit.eq_ignore_ascii_case("hz") || unit.eq_ignore_ascii_case("amp")))
+                && (time || unit.eq_ignore_ascii_case("hz") || unit.eq_ignore_ascii_case("amp")))
             || suffix[n..].starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$'))
         {
             return Ok(None);
@@ -385,9 +392,18 @@ impl Parser<'_> {
         self.emit(word.len() + n, Role::Js);
         let mut value = number(word) * sign.unwrap_or(1.0);
         if !value.is_finite() {
-            return Err(parse_error(at, "Audio literals must be finite"));
+            return Err(parse_error(
+                at,
+                if time {
+                    "Time literals must be finite"
+                } else {
+                    "Audio literals must be finite"
+                },
+            ));
         }
-        if db {
+        if unit == "ms" {
+            value /= 1000.;
+        } else if db {
             value = 10.0f64.powf(value / 20.0);
             if !value.is_finite() {
                 return Err(parse_error(at, "Decibel gain exceeds the numeric range"));
@@ -423,7 +439,7 @@ impl Parser<'_> {
                 if matches!(word, "+" | "-") {
                     let next = self.peek()?;
                     if let Some(n) =
-                        self.audio_literal(at, next, Some(if word == "-" { -1.0 } else { 1.0 }))?
+                        self.unit_literal(at, next, Some(if word == "-" { -1.0 } else { 1.0 }))?
                     {
                         return Ok(Expr {
                             at,
@@ -487,10 +503,11 @@ impl Parser<'_> {
                 self.collection(word)?
             }
             _ if is_number(word) => {
-                let n = if let Some(value) = self.audio_literal(at, word, None)? {
+                let n = if let Some(value) = self.unit_literal(at, word, None)? {
                     value
                 } else {
-                    number(self.take("")?)
+                    self.take("")?;
+                    number(word)
                 };
                 E::Num(n)
             }

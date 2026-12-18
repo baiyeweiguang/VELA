@@ -102,7 +102,7 @@ class ConversionTests(unittest.TestCase):
                 self.assertFalse(advanced & links, page)
             pending.extend(links - visited)
         self.assertEqual(visited, references | {"SKILL.md"})
-        for name in sorted(references):
+        for name in sorted(visited):
             text = (skill / name).read_text(encoding="utf-8")
             samples = documented_programs(text)
             self.assertTrue(samples, name)

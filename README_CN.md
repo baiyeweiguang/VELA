@@ -27,7 +27,7 @@ SVG 用 XML 描述图形。直接生成 SVG 时，模型需要反复输出标签
 
 VELA 将 SVG 作为编译目标。模型沿用 SVG 的元素名、属性名和文档树，用紧凑语法描述图形，用函数表达几何关系，用宏复用结构。编译器负责计算、展开和序列化，生成的 SVG 可以直接在浏览器中渲染和播放。
 
-VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。包含两个完整示例的[英文模型生成指南](docs/model-guide.md)共 1,000 个 Token，计数时去除文件末尾换行。
+VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。[英文模型生成指南](docs/model-guide.md)不超过 1,000 个 Token，计数时去除文件末尾换行。
 
 ### 代码示例 · 递归生成分形树
 
@@ -137,8 +137,7 @@ svg "-120 -165 240 180" {
 
 ```bash
 cargo install --path crates/vela-cli --locked
-vela check examples/pelican.vela --strict-refs --strict-svg
-vela build examples/pelican.vela
+vela build examples/pelican.vela --strict-refs --strict-svg
 ```
 
 在浏览器中打开 `build/examples/pelican.svg` 检查动画。要找到鹈鹕翅膀的轮廓定义，可以[用 SVG 元素的 ID 反查源码](docs/usage_CN.md#svg-元素反查)。

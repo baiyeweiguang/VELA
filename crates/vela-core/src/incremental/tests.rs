@@ -95,6 +95,45 @@ fn macro_instances_and_relocated_origins() {
 }
 
 #[test]
+fn single_statement_and_time_literals_reuse_visual_fragment() {
+    let dir = Directory::new();
+    let original = r#"!vela 0.7;
+        macro pulse(d) {
+            if (d > 0) { animate r from=2 to=4 dur=$d; }
+        }
+        svg { circle 0 0 2 { pulse(.32); } }"#;
+    let edited = original
+        .replace(
+            "{ animate r from=2 to=4 dur=$d; }",
+            "animate r from=2 to=4 dur=$d;",
+        )
+        .replace(".32", "320ms");
+    // The enclosing circle caches the entire expansion, including pulse.
+    assert_eq!(dir.check(original)["visual_stores"], 1);
+    assert_eq!(dir.check(&edited)["visual_hits"], 1);
+}
+
+#[test]
+fn shorthand_reuses_macro_with_current_field_paths() {
+    let dir = Directory::new();
+    let long = r#"!vela 0.7;
+        const theme2 = {dot: {fill: "red", stroke: "black"}};
+        macro draw(p2) { circle $(p2.xy[0]) .5 $(p2.r) ...(theme2.dot); }
+        svg { draw({xy:[4,5],r:3}); }"#;
+    let short = long
+        .replace("$(p2.xy[0])", "$p2.xy[0]")
+        .replace("$(p2.r)", "$p2.r")
+        .replace("...(theme2.dot)", "...theme2.dot");
+    dir.check(long);
+    for compact in [true, false] {
+        let formatted = crate::syntax::format_source(&short, compact).unwrap();
+        assert!(formatted.contains("$p2.xy[0] .5 $p2.r ...theme2.dot"));
+        // Directory::check compares the entire inspection with a fresh build.
+        assert_eq!(dir.check(&formatted)["macro_hits"], 1);
+    }
+}
+
+#[test]
 fn imported_initializer_and_macro() {
     let dir = Directory::new();
     let code = "!vela 0.5; import {draw} from art; svg{draw();}";

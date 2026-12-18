@@ -10,8 +10,10 @@ mod statement;
 use crate::{Error, Result};
 pub use ast::*;
 pub use formatting::format_source;
+pub(crate) use lexer::ident as identifier_name;
 pub use lexer::{check_xml, is_identifier, is_qname, is_xml_name};
 use lexer::{Closers, Piece, Role, Word};
+pub(crate) use statement::CONCAT_HINT;
 
 pub const VERSION: &str = "0.7";
 pub fn parse(source: &str) -> Result<Program> {

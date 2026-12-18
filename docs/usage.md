@@ -18,20 +18,25 @@ Save this program as `dots.vela`. See the [language specification](spec.md) for 
 
 ```vela
 !vela 0.7;
-const points=[[10,20],[30,20],[50,20]];
+const points=[
+  {id:"left",   x:10, r:4},
+  {id:"middle", x:30, r:5},
+  {id:"right",  x:50, r:6}
+];
 svg "0 0 60 40" {
-  for (const [i,[x,y]] of points.entries()) {
-    circle $x $y $(4+i) fill=#197b92;
+  for (const p of points) {
+    circle $p.x 20 $p.r id=$p.id fill=#197b92;
   }
 }
 ```
 
 ```bash
-vela check dots.vela --strict-refs
-vela build dots.vela
+vela build dots.vela --strict-refs --strict-svg
 ```
 
-`check` validates the program. Open `build/dots.svg` in a browser after `build` to see three circles that grow larger from left to right.
+This checks local references and SVG values while writing `build/dots.svg`. Use `check` with the same flags for validation alone.
+
+To move only the middle circle, change its `x` to `32` and rebuild. Run `vela locate build/dots.svg --id middle` to see which expression sets its center. The result gives `fields.cx.path` as `p.x` and the loop index as `1`.
 
 `!vela 0.7;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
 
@@ -327,7 +332,9 @@ When the manifest links an element to an authored primitive, `locate` includes t
 | `instances`, `callsite_instances` | Distinct expansions at this source location and the subset sharing the innermost macro call site. Counts precede 2D template sharing and include each expansion only once across projection fragments. |
 | `calls[].args` | Parameter bindings at macro entry. |
 | `loops[]` | Loop location, zero-based iteration `index`, initial `bindings` for that iteration and number of enclosing macro calls (`depth`). |
-| `fields` | Source of each final header field in the primitive’s file. `kind` is `positional`, `named` or `spread`. Optional `value_offset` locates a separate value expression, `binding` names a direct variable reference and `overrides` counts earlier occurrences. |
+| `fields` | Source of each final header field in the primitive’s file. `kind` is `positional`, `named` or `spread`. Optional `value_offset` locates a separate value expression, `binding` names a direct variable reference, `path` describes a static property access and `overrides` counts earlier occurrences. |
+
+For `$items[0].color`, `path` is `items[0].color`. For `...theme.panel`, each field from the spread points to `theme.panel`. Paths describe the read at this site and stop at the local variable. Only identifier keys and nonnegative safe integer literals qualify. Dynamic indices, calls, optional chains and paths over 96 characters omit `path`.
 
 In [The Summit Line](../examples/summit.vela), one `rect` in `glazing` paints eight panes across two cars. Look up a pane to see `instances=8` and `callsite_instances=2`. Use the `number` argument of `gondola` to identify the car.
 
@@ -483,7 +490,7 @@ Create a fresh `Compiler` per compilation. `on_step(event, document)` runs synch
 
 ### Observing macro calls and loop iterations
 
-Use `observe` to check what one macro call produced. Here the animation and sound in `cue` both inherit the timeline’s start time of one second.
+With the source alone, use `observe` to check what one macro call produced. Here the animation and sound in `cue` both inherit the timeline’s start time of one second.
 
 ```python
 from vela import Compiler
