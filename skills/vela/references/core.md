@@ -74,7 +74,7 @@ svg "0 0 40 40" {
 
 ## Compute and emit
 
-Use `const` or `let`, semicolons, `===`, `!==` and braces around branch and loop bodies. Iterate dense arrays or `Object.entries(obj)` with `for...of`. Destructuring, spread, arrows, templates, closures, recursion, `?.` and `??` work. No host globals, classes, `this`, prototypes, regex or async.
+Use `const` or `let`, semicolons, `===` and `!==`. A branch or loop can take one statement, e.g. `if (hidden) continue;` inside a loop. Use braces for declarations or multiple statements. An `else` belongs to the nearest unmatched `if`. Iterate dense arrays or `Object.entries(obj)` with `for...of`. Destructuring, spread, arrows, templates, closures, recursion, `?.` and `??` work. No host globals, classes, `this`, prototypes, regex or async.
 
 Functions and callbacks compute values. Start the return value on the `return` line. Emit nodes in visual blocks, loops or macros. Call macros as statements with plain JavaScript arguments, e.g. `row(2);`. Neither `map` nor `forEach` can emit nodes.
 

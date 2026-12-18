@@ -19,7 +19,7 @@ macro dot(d){
   }
 }
 svg "0 0 96 48" {
-  for(const d of dots){ dot(d); }
+  for(const d of dots) dot(d);
 }
 ```
 

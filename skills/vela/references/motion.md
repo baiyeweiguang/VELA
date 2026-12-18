@@ -1,6 +1,6 @@
 # VELA · Motion
 
-Nest SVG animations inside the target. A single animation can use `from`, `to` and `dur=2s`. In macro arguments pass seconds as `2` or an SVG duration as `"2s"`.
+Nest SVG animations inside the target. A single animation can use `from`, `to` and `dur=2s`. In expressions `2s` and `2000ms` both mean the number `2` in seconds. Write `pulse(4.8s)` or `pulse(320ms)`. Quote `"320ms"` to preserve its spelling.
 
 ```vela
 !vela 0.7;
@@ -9,9 +9,9 @@ macro pulse(seconds){
     animate opacity values="1;0.2;1" dur=$seconds repeatCount=indefinite;
   }
 }
-const ts=[0,8.4,12];
+const ts=[0s,8.4s,12s];
 svg "0 0 120 60" {
-  pulse(2);
+  pulse(2s);
   !timeline $ts fill=freeze {
     circle 18 30 6 fill=#168197 {
       animate r values=$([6,10,6]);

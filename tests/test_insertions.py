@@ -2,7 +2,7 @@
 
 import unittest
 
-from vela import VelaError, compile_svg, format_source
+from vela import VelaError, compile_media, compile_svg, format_source
 
 from .test_motion import BACKENDS
 
@@ -71,9 +71,6 @@ class InsertionTests(unittest.TestCase):
             ('path "M"+x;', "+", "$("),
             ('path d="M"+x;', "+", "$("),
             ('path "M"+(x+1);', "+", "$("),
-            ("if(x) continue;", "continue", "braces"),
-            ("pulse(4.8s);", "s)", '"4.8s"'),
-            ("pulse(320ms);", "ms)", '"320ms"'),
             ("g data=$x>1;", ">", "$(...)"),
             ("circle cx=2 +3;", "+", "precede named attributes"),
         ):
@@ -88,8 +85,59 @@ class InsertionTests(unittest.TestCase):
     def test_svg_durations_and_macro_arguments_keep_their_spelling(self):
         src = """!vela 0.7;
             macro pulse(d){animate r from=3 to=6 dur=$d;}
-            svg{circle 0 0 5{animate r from=1 to=2 dur=250ms; pulse(4.8); pulse("4.8s");}}
+            svg{circle 0 0 5{animate r from=1 to=2 dur=250ms; pulse(4.8s); pulse(320ms); pulse("4.8s");}}
         """
         svg = compile_svg(src, strict_svg=True)
-        for duration in (b'250ms', b'4.8', b'4.8s'):
+        for duration in (b'250ms', b'4.8', b'0.32', b'4.8s'):
             self.assertIn(b'dur="' + duration + b'"', svg)
+
+    def test_time_literals_are_seconds_in_expressions(self):
+        src = """!vela 0.7;
+            const beat = 2ms, marks = [0s, beat, 2*beat];
+            svg data-delay=$(1s+250ms) data-start=$(-.5s) data-rate=$(1e3ms) {
+              !timeline $marks { circle 0 0 2 { animate r values=$([2,3,2]); } }
+              !sound $marks $(t=>.1);
+            }
+        """
+        ref = compile_media(src.replace("2ms", ".002").replace("0s", "0")
+                            .replace("1s+250ms", "1.25").replace("-.5s", "-.5")
+                            .replace("1e3ms", "1"), strict_svg=True)
+        self.assertEqual(ref.audio.frames, 192)
+        for text in (src, format_source(src), format_source(src, True)):
+            actual = compile_media(text, strict_svg=True)
+            self.assertEqual(actual.svg, ref.svg)
+            self.assertEqual(actual.audio, ref.audio)
+        for bad in ("1 ms", "2msx", "4s2", "1e309ms", "0x10s"):
+            with self.subTest(bad=bad), self.assertRaises(VelaError):
+                compile_svg(f"!vela 0.7; const t={bad}; svg;")
+
+    def test_single_statements_and_nearest_else(self):
+        src = """!vela 0.7;
+            function sign(x){if(x<0) return -1; else if(x>0) return 1; else return 0;}
+            let i=0;
+            do i++; while(i<2);
+            while(i<3) i++;
+            svg data-i=$i {
+              for(let j=0;j<5;j++){
+                if(j===1) continue;
+                if(j===3) break;
+                circle $j 0 1;
+              }
+              for(const x of [-1,0,1])
+                if(x>=0) if(x===0) rect 0 0 1 1; else circle $(sign(x)) 0 2;
+            }
+        """
+        expected = compile_svg('!vela 0.7;svg data-i=3{circle 0 0 1;circle 2 0 1;rect 0 0 1 1;circle 1 0 2;}')
+        for text in (src, format_source(src), format_source(src, True)):
+            self.assertEqual(compile_svg(text), expected)
+
+    def test_single_statement_restrictions(self):
+        for body in ("if(true) let a=1;", "while(false) const a=1;",
+                     "for(;;) function f(){}", "do macro m(){} while(false);"):
+            with self.subTest(body=body), self.assertRaises(VelaError) as err:
+                compile_svg("!vela 0.7;svg{" + body + "}")
+            self.assertEqual(err.exception.code, "E_PARSE")
+        for jump in ("continue", "break", "return"):
+            with self.subTest(jump=jump), self.assertRaises(VelaError) as err:
+                compile_svg(f"!vela 0.7;svg{{if(false) {jump};}}")
+            self.assertEqual(err.exception.code, "E_CONTROL_FLOW")

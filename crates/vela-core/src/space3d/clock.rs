@@ -103,10 +103,10 @@ impl Orbit {
 
 fn duration(text: &str) -> Option<f64> {
     static DURATION: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ms|s)$").unwrap());
+        LazyLock::new(|| regex::Regex::new(r"^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:ms|s)?$").unwrap());
     let m = DURATION.captures(text)?;
     let x = m[1].parse::<f64>().ok()?;
-    (x > 0. && x <= 1e24).then(|| if &m[2] == "ms" { x / 1000. } else { x })
+    (x > 0. && x <= 1e24).then(|| if text.ends_with("ms") { x / 1000. } else { x })
 }
 
 fn key_times(vm: &mut Vm, value: &Value, at: usize) -> Result<Vec<f64>> {
@@ -151,16 +151,19 @@ pub(super) fn configure(
         .map(|c| c.defaults.clone())
         .unwrap_or_default();
     if let Some(v) = f.pop("dur") {
-        let text = v
-            .as_str()
-            .filter(|s| duration(s).is_some())
-            .ok_or_else(|| {
-                invalid(
-                    f.pos("dur", at),
-                    "!orbit dur must be a positive number with an s or ms suffix",
-                )
-            })?;
-        shared.insert("dur".into(), text.into());
+        let text = match v {
+            Value::Num(seconds) => Some(seconds.to_string()),
+            Value::Str(text) => Some(text),
+            _ => None,
+        }
+        .filter(|text| duration(text).is_some())
+        .ok_or_else(|| {
+            invalid(
+                f.pos("dur", at),
+                "!orbit dur requires positive seconds or a duration in s or ms",
+            )
+        })?;
+        shared.insert("dur".into(), text);
     }
     let duration = shared
         .entry("dur".into())

@@ -95,6 +95,25 @@ fn macro_instances_and_relocated_origins() {
 }
 
 #[test]
+fn single_statement_and_time_literals_reuse_visual_fragment() {
+    let dir = Directory::new();
+    let original = r#"!vela 0.7;
+        macro pulse(d) {
+            if (d > 0) { animate r from=2 to=4 dur=$d; }
+        }
+        svg { circle 0 0 2 { pulse(.32); } }"#;
+    let edited = original
+        .replace(
+            "{ animate r from=2 to=4 dur=$d; }",
+            "animate r from=2 to=4 dur=$d;",
+        )
+        .replace(".32", "320ms");
+    // The enclosing circle caches the entire expansion, including pulse.
+    assert_eq!(dir.check(original)["visual_stores"], 1);
+    assert_eq!(dir.check(&edited)["visual_hits"], 1);
+}
+
+#[test]
 fn shorthand_reuses_macro_with_current_field_paths() {
     let dir = Directory::new();
     let long = r#"!vela 0.7;

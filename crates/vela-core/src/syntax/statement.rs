@@ -129,10 +129,7 @@ impl Parser<'_> {
 
     pub(super) fn block(&mut self, top: bool, params: &[Expr]) -> Result<Block> {
         if !top && !self.accept_role("{", Role::Open)? {
-            return Err(parse_error(
-                self.at,
-                "Expected { to start the body. Use braces even for one statement",
-            ));
+            return Err(parse_error(self.at, "Expected { to start the body"));
         }
         let mut names: HashSet<String> = params
             .iter()
@@ -271,15 +268,9 @@ impl Parser<'_> {
             "if" => {
                 self.take(w)?;
                 let cond = self.parenthesized()?;
-                let yes = self.block(false, &[])?;
+                let yes = self.control_body()?;
                 let no = if self.accept("else")? {
-                    Some(if self.peek()? == "if" {
-                        Block {
-                            code: vec![self.statement()?],
-                        }
-                    } else {
-                        self.block(false, &[])?
-                    })
+                    Some(self.control_body()?)
                 } else {
                     None
                 };
@@ -450,6 +441,22 @@ impl Parser<'_> {
         Ok(S::Switch(value, cases, body))
     }
 
+    // A single statement has the same scope as a braced body. Parsing the
+    // entire statement first binds an else to the nearest unmatched if.
+    fn control_body(&mut self) -> Result<Block> {
+        if self.peek()? == "{" {
+            return self.block(false, &[]);
+        }
+        let stmt = self.statement()?;
+        if matches!(stmt.kind, S::Declare { .. } | S::Function { .. }) {
+            return Err(parse_error(
+                stmt.at,
+                "Wrap a declaration in a block with braces",
+            ));
+        }
+        Ok(Block { code: vec![stmt] })
+    }
+
     fn loop_statement(&mut self) -> Result<StmtKind> {
         let at = self.at;
         let mut kind = self.take("")?;
@@ -459,7 +466,7 @@ impl Parser<'_> {
         let body;
         if kind == "do" {
             self.loops += 1;
-            body = self.block(false, &[])?;
+            body = self.control_body()?;
             self.loops -= 1;
             self.take_role("while", Role::DoWhile)?;
             cond = Some(self.parenthesized()?);
@@ -500,7 +507,7 @@ impl Parser<'_> {
             }
             self.take(")")?;
             self.loops += 1;
-            body = self.block(false, &[])?;
+            body = self.control_body()?;
             self.loops -= 1;
         }
         Ok(S::Loop {

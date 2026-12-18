@@ -27,7 +27,7 @@ svg "0 0 160 40" {
 
 ## Waveform parameters and state
 
-In the tables, `w` denotes a [waveform function](spec.md#102-waveform-sampling), either a handwritten callback or a library waveform. Apart from `noise`, all functions below return waveform functions. Construction captures parameters and input data. Handwritten callbacks evaluate during sampling. All time parameters use seconds and frequencies use Hz. Numbers must be finite. Equals signs indicate default values.
+In the tables, `w` denotes a [waveform function](spec.md#102-waveform-sampling), either a handwritten callback or a library waveform. Apart from `noise`, all functions below return waveform functions. Construction captures parameters and input data. Handwritten callbacks evaluate during sampling. All time parameters use seconds and frequencies use Hz. In expressions, `250ms` equals `0.25` and `2s` equals `2`. Numbers must be finite. Equals signs indicate default values.
 
 **Dynamic parameters** Oscillator frequency `freq`, duty cycle `duty`, gain `value`, pan `p`, filter frequency `f` and quality factor `q` accept either numbers or mono functions `(s,n)=>number`. Constants are checked at construction and callback results at each frame. For example, `sine(s=>440+8*Math.sin(32*s))` produces vibrato. `lowpass(saw(110),envelope([[0,3000],[.2,500]]))` progressively filters out high frequencies over 0.2 seconds.
 

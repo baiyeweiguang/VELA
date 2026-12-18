@@ -16,7 +16,7 @@ macro hit(x,ts){
   !timeline $ts{circle $x 10 5{animate r values=$(t=>9-4*t);}}
   !sound $ts $(fade(gain(sine(440hz),-12db),.2));
 }
-svg{hit(10,[0,.05,.2]);}
+svg{hit(10,[0,50ms,200ms]);}
 ```
 
 `!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Default begin from timeline or 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz.

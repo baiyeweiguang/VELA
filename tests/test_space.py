@@ -553,6 +553,12 @@ class SurfaceTests(unittest.TestCase):
 
 
 class OrbitTests(unittest.TestCase):
+    def test_orbit_accepts_computed_seconds(self):
+        scene = document("!space3d { !orbit 180 samples=4 dur=0.5; line 0 0 0 1 1 0; }")
+        expected = compile_svg(scene)
+        self.assertIn(b'dur="0.5"', expected)
+        self.assertEqual(compile_svg(scene.replace("dur=0.5;", "dur=$(250ms*2);")), expected)
+
     def test_sample_once_repeat_and_inherit_initial_camera(self):
         src = document("""
         !space3d {
