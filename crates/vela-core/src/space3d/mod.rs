@@ -353,7 +353,22 @@ impl Collection {
                 .get(index)
                 .ok_or_else(|| invalid(node.at, "Missing drawing information"))?;
             let style = &self.styles[index];
-            drawing.apply(node, self.scene.shapes[index].at, style);
+            // A shared translation wrapper has one expansion per path, even
+            // when every mesh came from the same statement in a loop.
+            if node.trace.len() > 1 {
+                let mut paths = node.children.split_off(1);
+                for (path, &source) in paths.iter_mut().zip(&node.trace) {
+                    self.drawings[source].apply(
+                        path,
+                        self.scene.shapes[source].at,
+                        &self.styles[source],
+                    );
+                }
+                drawing.apply(node, self.scene.shapes[index].at, style);
+                node.children.extend(paths);
+            } else {
+                drawing.apply(node, self.scene.shapes[index].at, style);
+            }
             if needs_ns {
                 node.attrs.insert("xmlns".into(), crate::svg::SVG.into());
             }

@@ -236,6 +236,8 @@ vela build examples/west-lake.vela --projection-digits 2 -O2 --visual-error 0.15
 
 For discrete 3D mesh tracks, `-O2` also collapses consecutive identical contours. When all projected vertices share a displacement within the error bound, the compiler can translate a reused path with `animateTransform`. Changes in visibility update the contour at the original switch times. Tracks with repeated timestamps skip this optimization.
 
+Adjacent mesh paths with the same projected translation and timing can share a group transform under a fixed orthographic camera. The compiler keeps paint order, checks the visible vertices at each sample and uses the group only if it saves space. Perspective views, rotations and paths with individual IDs or paint servers stay separate.
+
 By default only `!space3d` output is processed. `--visual-error` applies to `-O2` only. It must be positive and finite, default 0.15. Error is measured in path user units at original sample times after projection rounding. It gives no bound for intermediate frames, transformed screen pixels or antialiasing. Choose `-O1` to preserve discrete switching times.
 
 `--optimize-2d` extends compact encoding to hand-written 2D polylines with absolute `M`, `L`, `Z` and implicit `L` coordinate pairs, up to six decimal places. A path may be static or have one evenly spaced linear `animate d` track with consistent structure. Curves, custom `keyTimes` and superimposed animations bypass this step.

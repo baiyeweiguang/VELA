@@ -3,6 +3,8 @@
 use super::{interpolation::compatible, schedule::Track, *};
 use crate::{Attrs, Node, Result, Vm};
 
+mod groups;
+
 fn path_motion(
     vm: &mut Vm,
     at: usize,
@@ -189,7 +191,7 @@ fn plain_mesh(style: &ShapeStyle, node: &Node) -> bool {
         && node.attrs.iter().all(|(k, v)| {
             matches!(
                 k.as_str(),
-                "fill"
+                "d" | "fill"
                     | "stroke"
                     | "stroke-width"
                     | "stroke-linecap"
@@ -210,21 +212,33 @@ fn mesh_motion(vm: &mut Vm, node: &mut Node, clock: &Clock, values: &[String]) -
         ("animateTransform", "transform", motion),
     ] {
         let Some(series) = series else { continue };
-        let mut child = Node::new(tag, node.at);
-        child.attrs.insert("attributeName".into(), attr.into());
-        if attr == "transform" {
-            child.attrs.insert("type".into(), "translate".into());
-        }
-        child.attrs.extend(clock.attributes(true));
-        node.children.push(finish_animation(
+        node.children.push(series_node(
             vm,
-            child,
-            &series.values,
-            series.times,
-            true,
+            node.at,
+            tag,
+            attr,
+            series,
+            &clock.attributes(true),
         )?);
     }
     Ok(())
+}
+
+fn series_node(
+    vm: &mut Vm,
+    at: usize,
+    tag: &str,
+    attr: &str,
+    series: encoding::Encoded,
+    timing: &Attrs,
+) -> Result<Node> {
+    let mut child = Node::new(tag, at);
+    child.attrs.insert("attributeName".into(), attr.into());
+    if attr == "transform" {
+        child.attrs.insert("type".into(), "translate".into());
+    }
+    child.attrs.extend(timing.clone());
+    finish_animation(vm, child, &series.values, series.times, series.discrete)
 }
 
 fn channel(
@@ -414,6 +428,8 @@ fn assemble(
     let mut tracks = schedule::project(vm, scene, styles, paints, clock)?
         .into_iter()
         .peekable();
+    let group_meshes = vm.options.optimization == 2 && clock.is_some();
+    let mut candidates = groups::Candidates::default();
     let mut shadows = shadows::tracks(vm, scene, styles, &schedule.lights)?;
     if let Some(start) = start {
         vm.render_timings.kernel += start.elapsed();
@@ -437,6 +453,8 @@ fn assemble(
             };
             if style.panel.is_some() && layer == 0 {
                 panels.push((track.key.paint, node.clone(), track.visible));
+            } else if group_meshes {
+                candidates.consider(vm, scene, style, &node, &track)?;
             }
             channels[layer].push(node);
         }
@@ -483,12 +501,24 @@ fn assemble(
                 // Collection replaces this temporary source index with the live
                 // expansion trace, including on projection cache hits.
                 node.trace = vec![index];
-                account(vm, &mut node, style.file, &style.calls)?;
+                if !group_meshes {
+                    account(vm, &mut node, style.file, &style.calls)?;
+                }
                 layer.push(node);
             }
         }
     }
-    definitions.extend(layers.into_iter().flatten());
+    for layer in layers {
+        if !group_meshes {
+            definitions.extend(layer);
+            continue;
+        }
+        for mut node in candidates.factor(vm, layer)? {
+            let style = &styles[node.trace[0]];
+            account(vm, &mut node, style.file, &style.calls)?;
+            definitions.push(node);
+        }
+    }
     Ok(definitions)
 }
 
