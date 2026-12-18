@@ -84,7 +84,18 @@ fn animation(
         };
         (values, times, !linear)
     };
-    node.attrs.insert("values".into(), join(vm, at, &values)?);
+    finish_animation(vm, node, &values, times, discrete)
+}
+
+fn finish_animation(
+    vm: &mut Vm,
+    mut node: Node,
+    values: &[String],
+    times: Option<Vec<String>>,
+    discrete: bool,
+) -> Result<Node> {
+    let at = node.at;
+    node.attrs.insert("values".into(), join(vm, at, values)?);
     if discrete {
         node.attrs.insert("calcMode".into(), "discrete".into());
     }
@@ -169,6 +180,53 @@ fn anchor(vm: &mut Vm, node: &mut Node, point: bool, label: &str, track: &Track)
     Ok(())
 }
 
+// A transform would also move user-space paints, masks, filters and clips.
+// Only factor geometry for plain channels whose appearance moves with it.
+fn plain_mesh(style: &ShapeStyle, node: &Node) -> bool {
+    style.panel.is_none()
+        && !style.receiver
+        && style.clip_id.is_none()
+        && node.attrs.iter().all(|(k, v)| {
+            matches!(
+                k.as_str(),
+                "fill"
+                    | "stroke"
+                    | "stroke-width"
+                    | "stroke-linecap"
+                    | "stroke-linejoin"
+                    | "opacity"
+                    | "fill-opacity"
+                    | "stroke-opacity"
+                    | "fill-rule"
+            ) && !v.contains('(')
+        })
+}
+
+fn mesh_motion(vm: &mut Vm, node: &mut Node, clock: &Clock, values: &[String]) -> Result<()> {
+    node.attrs.insert("d".into(), values[0].clone());
+    let (path, motion) = encoding::discrete_mesh(vm, node.at, clock, values)?;
+    for (tag, attr, series) in [
+        ("animate", "d", path),
+        ("animateTransform", "transform", motion),
+    ] {
+        let Some(series) = series else { continue };
+        let mut child = Node::new(tag, node.at);
+        child.attrs.insert("attributeName".into(), attr.into());
+        if attr == "transform" {
+            child.attrs.insert("type".into(), "translate".into());
+        }
+        child.attrs.extend(clock.attributes(true));
+        node.children.push(finish_animation(
+            vm,
+            child,
+            &series.values,
+            series.times,
+            true,
+        )?);
+    }
+    Ok(())
+}
+
 fn channel(
     vm: &mut Vm,
     shape: &Shape,
@@ -230,7 +288,7 @@ fn channel(
             };
             node.attrs.extend(attrs.iter().cloned());
         } else {
-            let values = track
+            let values: Vec<String> = track
                 .values
                 .iter()
                 .map(|v| match v {
@@ -238,7 +296,18 @@ fn channel(
                     _ => "M0 0".into(),
                 })
                 .collect();
-            put_track(vm, &mut node, track, clock, "d", values)?;
+            if let Some(timing) = track.clock.as_ref().filter(|t| {
+                vm.options.optimization == 2
+                    && !track.linear
+                    && shape.kind == Kind::Mesh
+                    && t.times.windows(2).all(|p| p[0] < p[1])
+                    && plain_mesh(style, &node)
+                    && values.windows(2).any(|w| w[0] != w[1])
+            }) {
+                mesh_motion(vm, &mut node, timing, &values)?;
+            } else {
+                put_track(vm, &mut node, track, clock, "d", values)?;
+            }
         }
     }
     if vm.options.optimization != 0 && node.name == "path" {
