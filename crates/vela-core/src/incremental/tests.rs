@@ -120,6 +120,30 @@ fn projection_and_current_camera() {
 }
 
 #[test]
+fn loop_waveforms_survive_edits_beyond_history() {
+    let dir = Directory::new();
+    let code = r#"!vela 0.7;
+        const notes = [1,2,3,4,5,6,7,8,9,10,11,12];
+        svg {
+            for (const [i, note] of notes.entries()) {
+                !sound 1ms $(s => note / 100) begin=$(i * .002);
+            }
+        }"#;
+    assert_eq!(dir.check(code)["pcm_stores"], 12);
+    assert_eq!(dir.check(code)["pcm_hits"], 12);
+
+    let edited = code.replace("5,6,7", "5,60,7");
+    let stats = dir.check(&edited);
+    assert_eq!(stats["pcm_hits"], 11);
+    assert_eq!(stats["pcm_stores"], 1);
+    assert_eq!(dir.check(code)["pcm_hits"], 12);
+
+    // Inserting a repeated note shifts every start time and event index.
+    let shifted = code.replace("[1,2", "[12,1,2");
+    assert_eq!(dir.check(&shifted)["pcm_hits"], 13);
+}
+
+#[test]
 fn event_local_pcm_and_effects() {
     let dir = Directory::new();
     let code="!vela 0.5; const level=.08, helper=x=>level*x; const wave=(s,n)=>[helper(s),helper(n%4)]; svg{ !sound 1 4ms $wave; !sound 2 4ms $wave begin=.1;}";

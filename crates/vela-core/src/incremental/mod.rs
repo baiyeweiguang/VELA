@@ -86,7 +86,13 @@ impl Query {
         extra: &str,
     ) -> Option<Self> {
         let before = Snapshot::capture(vm, kind, env, &code, args, None, None)?;
-        let key = key(vm, kind, &code.hash, extra);
+        // Equal-length sounds in a loop share the same context. Give each
+        // waveform and its captures their own history, independent of timing.
+        let key = if kind == "pcm" {
+            key(vm, kind, &code.hash, &before.digest())
+        } else {
+            key(vm, kind, &code.hash, extra)
+        };
         Some(Self {
             kind,
             key,
