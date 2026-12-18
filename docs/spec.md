@@ -61,9 +61,10 @@ Optional positional arguments follow the tag, then named attributes and spreads 
 
 - Bare values contain ASCII letters, digits and `-+_./:#%@` only. `#197b92`, `2.5s` and `http://example.org` pass through verbatim. Quote values beginning with a comment opener or `...`.
 - Double-quoted strings use JSON decoding. Triple-double-quoted strings preserve their contents up to the next triple double quote. Both treat `$` literally.
-- `$name` and `$(expr)` each occupy a whole value. The identifier or opening parenthesis immediately follows `$`. Ordinary fields take strings or finite numbers. Sections 2.4, 2.5 and 9 describe fields accepting arrays, matrices and functions. Numbers use JavaScript decimal formatting. `r=1+2` emits `1+2` and `r=$(1+2)` emits `3`. Use literals to preserve spellings such as `.10`, `-0.00`, units or path data.
+- An insertion occupies a whole value. Write `$name` followed by any number of adjacent `.key` and `[expr]` accesses. `$points[i+1].x` means `$(points[i+1].x)`. Use `$(expr)` for calls, optional chains or arithmetic on the result. The identifier or opening parenthesis immediately follows `$`. A space ends the read, so `$p.x .5` supplies two fields.
+- Ordinary fields take strings or finite numbers. Sections 2.4, 2.5 and 9 describe fields accepting arrays, matrices and functions. Numbers use JavaScript decimal formatting. `r=1+2` emits `1+2` and `r=$(1+2)` emits `3`. Use literals to preserve spellings such as `.10`, `-0.00`, units or path data.
 - On `image` and `feImage`, `href=$data` accepts [image bytes](#113-image-bytes) and emits a Base64 data URI. A string `href` passes through unchanged.
-- `...name` or `...(expr)` spreads a plain object’s own fields into attributes. Keys must be valid QNames. Values follow the insertion rules. To omit a field, remove its key before spreading. `undefined` does not omit it.
+- `...` takes the same forms as `$` (`...pen`, `...theme.panel`, `...(expr)`) and spreads a plain object’s own fields into attributes. Keys must be valid QNames. Values follow the insertion rules. To omit a field, remove its key before spreading. `undefined` does not omit it.
 
 In an element or directive header, the compiler evaluates each expression once from left to right, including expressions whose results are later overridden. It captures each static value as it reads the field. Later mutations to an array or object cannot change that value.
 
@@ -261,7 +262,7 @@ Conditional and loop bodies use braces. `if` may have `else if` and `else` claus
 
 Each compilation has one independent pseudorandom sequence shared by initializers, functions, macros and callbacks in execution order. Only actual calls to `Math.random()` draw values. SVG stores the results and playback never resamples them.
 
-- `!seed 42;` restarts the sequence at seed 42. `!seed $name;` and `!seed $(expr);` evaluate the seed in the current state before restarting. The seed must be an integer from 0 to 9007199254740991.
+- `!seed 42;` restarts the sequence at seed 42. An inserted seed such as `!seed $config.seed;` or `!seed $(expr);` is evaluated in the current state before restarting. The seed must be an integer from 0 to 9007199254740991.
 - `!seed;` returns to the initial seed. A caller-provided seed takes priority for this initial value. Otherwise the first explicit `!seed` before the first draw sets it. If neither exists, the first draw selects a seed automatically.
 - `!seed` is a compile-time statement allowed at top level and inside elements, functions and macros. It emits no XML. The reset persists outside the block. Equal algorithms and seeds produce equal sequences. Resetting never refunds budget.
 
@@ -642,7 +643,7 @@ svg "0 0 320 240" {
 
 ### 9.2 Coordinates, extrinsics and intrinsics
 
-World coordinates are right-handed with Y pointing up. Spatial values must be finite numbers with absolute value at most `1e24`. Lengths are unitless. Numeric and vector arguments accept `$name` or `$(expr)`. Vectors accept arrays or strings with whitespace or commas between components.
+World coordinates are right-handed with Y pointing up. Spatial values must be finite numbers with absolute value at most `1e24`. Lengths are unitless. Numeric and vector arguments accept insertions (section 2.2). Vectors accept arrays or strings with whitespace or commas between components.
 
 The default camera sits at `(0,0,10)`, looks at the origin and has a vertical field of view of 60°. For a root `viewBox` of `x y W H`, the default principal point is `(x + W/2, y + H/2)` and the default perspective focal lengths are `fx = fy = H / (2 tan 30°)`. Without a `viewBox`, the origin is `(0,0)` and width and height come from unitless or px dimensions. Missing dimensions default independently to 300 and 150 for computing intrinsics. Inferred dimensions neither appear in the SVG nor add clipping boundaries.
 
@@ -1070,8 +1071,9 @@ setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
 element    = name { value } { attribute | spread } ( ";" | block | rawText ) ;
 rawText    = "{" { "=" } "|" rawCharacters "|" { "=" } "}" ;
 attribute  = name "=" value ;
-spread     = "..." ( identifier | "(" expr ")" ) ;
-value      = atom | string | "$" identifier | "$(" expr ")" ;
+spread     = "..." insertion ;
+value      = atom | string | "$" insertion ;
+insertion  = identifier { "." identifierName | "[" expr "]" } | "(" expr ")" ;
 name       = QName | quotedQName ;
 special    = ( "!text" | "!cdata" | "!comment" ) value ";"
            | "!pi" target value ";" ;
@@ -1091,7 +1093,7 @@ arguments  = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ "..." ] expr ;
 statement  = binding ";" | expr ";" | seed | function | block | condition | loop | selection
            | "return" [ expr ] ";" | "break" ";" | "continue" ";" ;
-seed       = "!seed" [ number | "$" identifier | "$(" expr ")" ] ";" ;
+seed       = "!seed" [ number | "$" insertion ] ";" ;
 binding    = "const" initialized { "," initialized } | "let" mutable { "," mutable } ;
 initialized = pattern "=" expr ;
 mutable    = initialized | identifier ;

@@ -27,7 +27,7 @@ SVG describes graphics in XML. A model writing SVG repeatedly emits tags and att
 
 VELA uses SVG as its compilation target. Authors keep element names, attributes and the document tree, express geometry with functions and reuse structures with macros. The compiler evaluates the program, expands macros and serializes SVG that browsers can render and animate directly.
 
-VELA builds on programming knowledge that general-purpose models already have. It needs no specialized training or custom tokenizer. With `o200k_base`, each of `function`, `macro` and `return` encodes as one token in isolation. The [Model Guide](docs/model-guide.md) includes two complete examples and fits in 1,000 tokens, excluding its final newline.
+VELA builds on programming knowledge that general-purpose models already have. It needs no specialized training or custom tokenizer. With `o200k_base`, each of `function`, `macro` and `return` encodes as one token in isolation. The [Model Guide](docs/model-guide.md) fits in 1,000 tokens, excluding its final newline.
 
 ### A recursive tree
 
@@ -137,8 +137,7 @@ Install the standalone VELA 0.7 CLI from the repository root with [stable Rust](
 
 ```bash
 cargo install --path crates/vela-cli --locked
-vela check examples/pelican.vela --strict-refs --strict-svg
-vela build examples/pelican.vela
+vela build examples/pelican.vela --strict-refs --strict-svg
 ```
 
 Open `build/examples/pelican.svg` in a browser to check the animation. To find where the wing shape is defined, [trace its SVG ID](docs/usage.md#svg-element-lookup) back to the source.

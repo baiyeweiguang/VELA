@@ -95,6 +95,26 @@ fn macro_instances_and_relocated_origins() {
 }
 
 #[test]
+fn shorthand_reuses_macro_with_current_field_paths() {
+    let dir = Directory::new();
+    let long = r#"!vela 0.7;
+        const theme2 = {dot: {fill: "red", stroke: "black"}};
+        macro draw(p2) { circle $(p2.xy[0]) .5 $(p2.r) ...(theme2.dot); }
+        svg { draw({xy:[4,5],r:3}); }"#;
+    let short = long
+        .replace("$(p2.xy[0])", "$p2.xy[0]")
+        .replace("$(p2.r)", "$p2.r")
+        .replace("...(theme2.dot)", "...theme2.dot");
+    dir.check(long);
+    for compact in [true, false] {
+        let formatted = crate::syntax::format_source(&short, compact).unwrap();
+        assert!(formatted.contains("$p2.xy[0] .5 $p2.r ...theme2.dot"));
+        // Directory::check compares the entire inspection with a fresh build.
+        assert_eq!(dir.check(&formatted)["macro_hits"], 1);
+    }
+}
+
+#[test]
 fn imported_initializer_and_macro() {
     let dir = Directory::new();
     let code = "!vela 0.5; import {draw} from art; svg{draw();}";

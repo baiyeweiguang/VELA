@@ -61,9 +61,10 @@ svg "0 0 100 40" {
 
 - 裸值仅含 ASCII 字母、数字或 `-+_./:#%@`。`#197b92`、`2.5s`、`http://example.org` 均按原文写入。以注释起始符或 `...` 开头的值须加引号。
 - 双引号字符串按 JSON 解码。三双引号字符串保留内部原文，遇到下一组三双引号结束。两者内部的 `$` 均为普通字符。
-- `$name` 或 `$(expr)` 占据一个完整值，标记后紧接标识符或左括号。普通字段的结果限字符串或有限数。数组、矩阵和函数的适用字段见第 2.4、2.5 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
+- 计算插入占据一个完整值。`$name` 后可紧接任意多个 `.key` 或 `[expr]`，如 `$points[i+1].x` 等价于 `$(points[i+1].x)`。调用函数、使用可选链或对结果做运算时写 `$(expr)`。`$` 后须紧接标识符或左括号。空格结束读取，例如 `$p.x .5` 是两个字段。
+- 普通字段的结果限字符串或有限数。数组、矩阵和函数的适用字段见第 2.4、2.5 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
 - `image` 和 `feImage` 的 `href=$data` 可接收[图片字节](#113-图片字节)，输出 Base64 数据 URI。字符串 `href` 原样保留。
-- `...name` 或 `...(expr)` 将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
+- `...` 后的写法与 `$` 相同，如 `...pen`、`...theme.panel`、`...(expr)`，将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
 
 元素或指令头中的表达式从左到右各求值一次，包括结果随后被覆盖的表达式。编译器在读取字段时立即固定静态值，之后修改数组或对象不会改变已读取的值。
 
@@ -261,7 +262,7 @@ svg "0 0 120 60" {
 
 每次编译有一条独立的伪随机序列。变量初始化、函数、宏和回调按执行顺序共享这条序列。只有实际调用 `Math.random()` 才取样。生成的 SVG 保留求值结果，浏览器播放动画时不会重新取样。
 
-- `!seed 42;` 将序列重置到种子 42 的起点。也可以写 `!seed $name;` 或 `!seed $(expr);`，先在当前状态下计算种子，再重置序列。种子必须是 0 至 9007199254740991 之间的整数。
+- `!seed 42;` 将序列重置到种子 42 的起点。插入种子时，如 `!seed $config.seed;` 或 `!seed $(expr);`，先在当前状态下计算种子，再重置序列。种子必须是 0 至 9007199254740991 之间的整数。
 - `!seed;` 回到本次编译的初始种子。若调用方指定了种子，就用该值作为初始种子。否则，在首次取样前执行的第一条带参 `!seed` 确定初始种子。两者均未指定时，首次取样自动选择种子。
 - `!seed` 是编译期语句，可在顶层、元素、函数或宏中执行。它不生成 XML 节点。重置后的状态在离开代码块时保留。相同算法和种子产生相同序列，重置不返还执行预算。
 
@@ -642,7 +643,7 @@ svg "0 0 320 240" {
 
 ### 9.2 坐标系、外参与内参
 
-世界坐标系为右手系，Y 向上。空间数值为绝对值不超过 `1e24` 的有限数，长度不带单位。指令的数值和向量可由 `$name`、`$(expr)` 提供。向量接受数组或以空白、逗号分隔的字符串。
+世界坐标系为右手系，Y 向上。空间数值为绝对值不超过 `1e24` 的有限数，长度不带单位。指令的数值和向量可用计算插入（第 2.2 节）。向量接受数组或以空白、逗号分隔的字符串。
 
 默认相机在 `(0,0,10)`，看向原点，竖直视场角为 60°。设根 `viewBox` 为 `x y W H`，默认主点为 `(x + W/2, y + H/2)`，默认透视焦距为 `fx = fy = H / (2 tan 30°)`。没有 `viewBox` 时以 `(0,0)` 为原点，分别读取无单位或带 px 的宽高。无法确定的宽、高分别按 300、150 计算内参。推定的宽高不写入 SVG，也不作为额外裁剪边界。
 
@@ -1070,8 +1071,9 @@ setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
 element    = name { value } { attribute | spread } ( ";" | block | rawText ) ;
 rawText    = "{" { "=" } "|" rawCharacters "|" { "=" } "}" ;
 attribute  = name "=" value ;
-spread     = "..." ( identifier | "(" expr ")" ) ;
-value      = atom | string | "$" identifier | "$(" expr ")" ;
+spread     = "..." insertion ;
+value      = atom | string | "$" insertion ;
+insertion  = identifier { "." identifierName | "[" expr "]" } | "(" expr ")" ;
 name       = QName | quotedQName ;
 special    = ( "!text" | "!cdata" | "!comment" ) value ";"
            | "!pi" target value ";" ;
@@ -1091,7 +1093,7 @@ arguments  = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ "..." ] expr ;
 statement  = binding ";" | expr ";" | seed | function | block | condition | loop | selection
            | "return" [ expr ] ";" | "break" ";" | "continue" ";" ;
-seed       = "!seed" [ number | "$" identifier | "$(" expr ")" ] ";" ;
+seed       = "!seed" [ number | "$" insertion ] ";" ;
 binding    = "const" initialized { "," initialized } | "let" mutable { "," mutable } ;
 initialized = pattern "=" expr ;
 mutable    = initialized | identifier ;

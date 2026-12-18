@@ -360,8 +360,14 @@ impl Parser<'_> {
         }
     }
 
-    fn subscript(&mut self) -> Result<Expr> {
+    pub(super) fn subscript(&mut self) -> Result<Expr> {
         self.take("[")?;
+        if self.peek()? == "]" {
+            return Err(parse_error(
+                self.at,
+                "Expected an index or property name inside [...]",
+            ));
+        }
         let key = self.expr()?;
         self.take("]")?;
         Ok(key)
@@ -490,7 +496,24 @@ impl Parser<'_> {
                 let n = if let Some(value) = self.audio_literal(at, word, None)? {
                     value
                 } else {
-                    number(self.take("")?)
+                    self.take("")?;
+                    let suffix = lexer::word(self.rest());
+                    if matches!(suffix, "ms" | "s") {
+                        let example = if word.len() <= 24
+                            && word.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                        {
+                            format!("{word}{suffix}")
+                        } else {
+                            "2s".into()
+                        };
+                        return Err(parse_error(
+                            self.at,
+                            format!(
+                                r#"Pass numeric seconds or quote the SVG duration, e.g. "{example}""#
+                            ),
+                        ));
+                    }
+                    number(word)
                 };
                 E::Num(n)
             }

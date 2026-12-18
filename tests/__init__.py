@@ -10,6 +10,8 @@ QUICK = (
     "cli.CommandLineTests.test_public_commands",
     "compiler.StructureTests.test_signatures",
     "compiler.StructureTests.test_mixed_gradient_and_spread",
+    "insertions.InsertionTests",
+    "local_edits.LocalEditTests",
     "compiler.StructureTests.test_namespace_scope",
     "compiler.StructureTests.test_rejections",
     "compiler.StepTests",

@@ -18,20 +18,25 @@ cargo install --path crates/vela-cli --locked
 
 ```vela
 !vela 0.7;
-const points=[[10,20],[30,20],[50,20]];
+const points=[
+  {id:"left",   x:10, r:4},
+  {id:"middle", x:30, r:5},
+  {id:"right",  x:50, r:6}
+];
 svg "0 0 60 40" {
-  for (const [i,[x,y]] of points.entries()) {
-    circle $x $y $(4+i) fill=#197b92;
+  for (const p of points) {
+    circle $p.x 20 $p.r id=$p.id fill=#197b92;
   }
 }
 ```
 
 ```bash
-vela check dots.vela --strict-refs
-vela build dots.vela
+vela build dots.vela --strict-refs --strict-svg
 ```
 
-`check` 检查程序，`build` 生成 `build/dots.svg`。在浏览器中打开它，可以看到三个从左到右逐渐变大的圆。
+这条命令检查本地引用和 SVG 属性值，生成 `build/dots.svg`。只需验证时，可用 `check` 加相同的检查选项。
+
+要单独移动中间的圆，将它的 `x` 改成 `32` 后重新构建。运行 `vela locate build/dots.svg --id middle` 可反查圆心的来源。结果中 `fields.cx.path` 为 `p.x`，循环序号为 `1`。
 
 `!vela 0.7;` 声明文件版本。编译器按当前语言规则处理所有输入，不保证兼容旧程序。复现历史作品时，请使用当时的编译器。
 
@@ -327,7 +332,9 @@ vela locate filter.svg --id shadow
 | `instances`、`callsite_instances` | 同一源码位置的展开实例数，以及其中最内层宏调用点相同的实例数。在 2D 模板合并前统计，同一次展开产生的多个投影片段只计一次。 |
 | `calls[].args` | 进入宏时的参数绑定。 |
 | `loops[]` | 循环位置、从 0 开始的迭代序号 `index`、本轮开始时的 `bindings` 及包围该循环的宏调用层数 `depth`。 |
-| `fields` | 各最终生效字段在图元所在源码文件内的位置。`kind` 区分位置参数 `positional`、具名字段 `named` 和展开项 `spread`。值表达式与字段位置不同时，`value_offset` 给出其偏移。`binding` 给出直接引用的变量名，`overrides` 统计被覆盖的同名字段数。 |
+| `fields` | 各最终生效字段在图元所在源码文件内的位置。`kind` 区分位置参数 `positional`、具名字段 `named` 和展开项 `spread`。值表达式与字段位置不同时，`value_offset` 给出其偏移。`binding` 给出直接引用的变量名，`path` 给出静态属性访问路径，`overrides` 统计被覆盖的同名字段数。 |
+
+`$items[0].color` 的 `path` 为 `items[0].color`。`...theme.panel` 展开的各字段指向 `theme.panel`。路径描述此处如何取值，只追溯到当前变量。属性名须符合标识符规则，数字下标须为非负安全整数字面量。动态下标、函数调用、可选链和超过 96 个字符的路径省略 `path`。
 
 [双峰索道](../examples/summit.vela) 中，`glazing` 的同一条 `rect` 语句绘制了两辆车上的八块玻璃。反查其中一块会得到 `instances=8` 和 `callsite_instances=2`。查看 `gondola` 的 `number` 参数即可区分两辆车。
 
@@ -483,7 +490,7 @@ except VelaError as error:
 
 ### 观察宏调用和循环迭代
 
-用 `observe` 可以检查一次宏调用的产出。下面验证 `cue` 中的动画和声音是否都沿用时间轴的起点 `1s`。
+只有源码时，用 `observe` 即可检查一次宏调用的产出。下面验证 `cue` 中的动画和声音是否都沿用时间轴的起点 `1s`。
 
 ```python
 from vela import Compiler

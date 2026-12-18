@@ -7,7 +7,7 @@ Bare, JSON or `"""raw"""`. XML escaped. `tag {|literal text|}` preserves whitesp
 Optional positions first.
 svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/linearGradient(x1 y1 x2 y2), ellipse(cx cy rx ry), radialGradient(cx cy r), path(d), polygon/polyline(points), text/tspan(x y), use/mpath/textPath(href), stop(offset stop-color), animate/set(attributeName), animateTransform(attributeName type), animateMotion(path).
 
-Unquoted $name or $(expr). Last value wins at first position (...pen stroke=blue).
+Unquoted $x, $a[i].x, $(expr). First position, last value (...theme.pen stroke=blue).
 
 ```vela
 !vela 0.7;
@@ -20,7 +20,7 @@ svg{hit(10,[0,.05,.2]);}
 ```
 
 `!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Default begin from timeline or 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz.
-`!timeline $ts` sets begin/duration from nondecreasing absolute seconds [start,...,end].
+`!timeline $ts` takes nondecreasing absolute seconds [start,...,end].
 
 Frequency/gain accept numbers or mono callbacks. Other std:audio exports include deterministic noise(index,seed=0), mdct(data) for mono, sample(pcm,rate,2) for interleaved stereo.
 

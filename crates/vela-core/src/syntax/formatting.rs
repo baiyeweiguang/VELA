@@ -50,7 +50,7 @@ pub fn format_source(source: &str, compact: bool) -> Result<String> {
             depth -= 1
         }
         let mut gap = kind == Field || separated(prev, word);
-        if matches!(kind, Value | Chunk)
+        if matches!(kind, Value | Chunk | Member)
             || (matches!(prev, "$" | "...") && matches!(role, Field | Value))
         {
             gap = false

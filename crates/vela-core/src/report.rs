@@ -325,6 +325,9 @@ impl Vm {
                     if let Some(name) = &f.binding {
                         p["binding"] = json!(name)
                     }
+                    if let Some(path) = &f.path {
+                        p["path"] = json!(path)
+                    }
                     if f.overrides > 0 {
                         p["overrides"] = f.overrides.into()
                     }

@@ -14,6 +14,97 @@ from .test_motion import BACKENDS
 
 
 class ProvenanceTests(unittest.TestCase):
+    def test_static_paths_survive_cache_replay_and_offline_lookup(self):
+        source = """!vela 0.7;
+          const items=[{x:3,y:4,color:"red",𐐀:6}], theme={panel:{fill:"blue",stroke:"black"}};
+          macro draw(f){circle $(f.x) $(f["y"]) $f["𐐀"] ...(theme.panel) fill=$(items[0].color);}
+          svg{draw(items[0]);}
+        """
+        # Both spellings share an AST. Reuse it after the expression positions change.
+        edited = source.replace("$(f.x)", "$f.x").replace("...(theme.panel)", "...theme.panel")
+        edited = edited.replace("$(items[0].color)", "$items[0].color")
+        edited = edited.replace('["𐐀"]', r'["\uD801\uDC00"]')
+        for backend in BACKENDS:
+            with self.subTest(backend=backend), TemporaryDirectory() as directory:
+                file = Path(directory) / "fish.vela"
+                for text in (source, edited):
+                    vm = IncrementalCompiler(text, file.parent, backend=backend)
+                    svg = vm.compile()
+                    vm.store.commit()
+                self.assertEqual(vm.store.stats["macro_hits"], 1)
+                fresh = Compiler(edited, backend=backend)
+                self.assertEqual(fresh.compile(), svg)
+                fields = SourceMap(vm).summary(1)["fields"]
+                self.assertEqual(fields, SourceMap(fresh).summary(1)["fields"])
+                self.assertEqual(fields["cx"]["path"], "f.x")
+                self.assertEqual(fields["cy"]["path"], "f.y")
+                self.assertEqual(fields["r"]["path"], "f.𐐀")
+                self.assertEqual(fields["fill"]["path"], "items[0].color")
+                self.assertEqual(fields["fill"]["overrides"], 1)
+                self.assertEqual(fields["stroke"]["path"], "theme.panel")
+                self.assertNotIn("binding", fields["stroke"])
+                file.write_bytes(edited.encode())
+                doc = file.with_suffix(".svg")
+                doc.write_bytes(svg)
+                meta = dict(vm.manifest(svg), source=str(file))
+                file.with_suffix(".json").write_text(json.dumps(meta), encoding="utf-8")
+                self.assertEqual(locate(doc, index=1)["fields"], fields)
+
+    def test_paths_use_constant_keys_after_literal_decoding(self):
+        # 0 dB parses as numeric gain 1. Use the actual property, not the source digits.
+        source = """!vela 0.7;
+          const rows=[{x:3},{x:4}];
+          svg{circle $((rows[(0db)])["x"]) $(rows[0]?.x) 5 data-label="$rows[0].x";}
+        """
+        for backend in BACKENDS:
+            vm = Compiler(source, backend=backend)
+            self.assertIn(b'cx="4"', vm.compile())
+            fields = SourceMap(vm).summary(1)["fields"]
+            self.assertEqual(fields["cx"]["path"], "rows[1].x")
+            self.assertNotIn("path", fields["cy"])
+            self.assertNotIn("path", fields["data-label"])
+
+    def test_paths_skip_computed_reads_and_never_repeat_side_effects(self):
+        source = """!vela 0.7;
+          const f={x:3,"a.b":4}, rows=[f];
+          let i=0;
+          function read(){return f;}
+          svg{
+            circle $(rows[i++].x) $(read().x) $(f?.x)
+              data-key=$(f["a.b"]) data-value=$(f.x+1) data-i=$i;
+          }
+        """
+        for backend in BACKENDS:
+            vm = Compiler(source, backend=backend)
+            self.assertIn(b'data-i="1"', vm.compile())
+            fields = SourceMap(vm).summary(1)["fields"]
+            self.assertFalse(any("path" in info for info in fields.values()))
+            self.assertEqual(fields["data-i"]["binding"], "i")
+
+    def test_paths_are_bounded_and_never_truncated(self):
+        name = "a" * 94
+        source = f"""!vela 0.7;
+          const f={{{name}:3,{name}b:4}};
+          svg{{circle $(f.{name}) $(f.{name}b) 5;}}
+        """
+        vm = Compiler(source, backend="rust")
+        vm.compile()
+        fields = SourceMap(vm).summary(1)["fields"]
+        self.assertEqual(fields["cx"]["path"], f"f.{name}")
+        self.assertNotIn("path", fields["cy"])
+
+    def test_paths_keep_safe_indices_and_keyword_properties(self):
+        source = """!vela 0.7;
+          const box={"9007199254740991":2, "9007199254740992":4, if:6};
+          svg{circle $box[9007199254740991] $box[9007199254740992] $box.if;}
+        """
+        vm = Compiler(source)
+        vm.compile()
+        fields = SourceMap(vm).summary(1)["fields"]
+        self.assertEqual(fields["cx"]["path"], "box[9007199254740991]")
+        self.assertNotIn("path", fields["cy"])
+        self.assertEqual(fields["r"]["path"], "box.if")
+
     def test_expansion_count_survives_2d_group_sharing(self):
         from .test_svg_reuse import PORTABLE, TILES
 

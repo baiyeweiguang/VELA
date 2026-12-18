@@ -7,6 +7,36 @@ use std::collections::HashSet;
 use ExprKind as E;
 use StmtKind as S;
 
+const XML_CLOSE_HINT: &str = "Use { to start child elements or ; to end the element instead of >";
+pub(crate) const CONCAT_HINT: &str =
+    r#"Wrap the entire concatenation in $(...), e.g. $("M" + x + " 0")"#;
+
+fn invalid_field(token: &lexer::Token, fallback: &str) -> Error {
+    let value = &token.value;
+    if value.ends_with('>') {
+        return parse_error(token.at + value.chars().count() - 1, XML_CLOSE_HINT);
+    }
+    if value.starts_with("url(") {
+        if value.len() <= 96
+            && value
+                .strip_prefix("url(#")
+                .and_then(|s| s.strip_suffix(')'))
+                .is_some_and(is_xml_name)
+        {
+            return parse_error(token.at, format!(r#"Quote the SVG reference as "{value}""#));
+        }
+        return parse_error(token.at, r#"Quote the SVG reference, e.g. "url(#water)""#);
+    }
+    parse_error(
+        token.at,
+        if value.starts_with('+') {
+            CONCAT_HINT
+        } else {
+            fallback
+        },
+    )
+}
+
 fn append(block: &mut Block, names: &mut HashSet<String>, stmt: Stmt) -> Result<()> {
     for name in stmt.binding_names() {
         if !names.insert(name.to_owned()) {
@@ -98,8 +128,11 @@ impl Parser<'_> {
     }
 
     pub(super) fn block(&mut self, top: bool, params: &[Expr]) -> Result<Block> {
-        if !top {
-            self.take_role("{", Role::Open)?;
+        if !top && !self.accept_role("{", Role::Open)? {
+            return Err(parse_error(
+                self.at,
+                "Expected { to start the body. Use braces even for one statement",
+            ));
         }
         let mut names: HashSet<String> = params
             .iter()
@@ -504,10 +537,43 @@ impl Parser<'_> {
         let result = if self.rest().starts_with('(') {
             self.parenthesized()?
         } else {
-            Expr {
+            if sigil == "$" && self.rest().starts_with(['"', '\'', '`']) {
+                return Err(Error::new(
+                    self.at,
+                    "E_UNSUPPORTED",
+                    "Use a template inside $(...), e.g. $(`M${x} 0`)",
+                ));
+            }
+            let mut base = Expr {
                 at: self.at,
                 kind: E::Id(self.identifier()?),
+            };
+            // Unlike JS expressions, adjacent reads stop before trivia:
+            // in "$point.x .5" the decimal starts a new SVG field.
+            while self.rest().starts_with(['.', '[']) {
+                let at = self.at;
+                let key = if let Some(rest) = self.rest().strip_prefix('.') {
+                    let name = lexer::word(rest);
+                    if !lexer::ident(name) {
+                        return Err(parse_error(
+                            at + 1,
+                            "Expected a field name immediately after .",
+                        ));
+                    }
+                    self.emit(1 + name.len(), Role::Member);
+                    Expr {
+                        at: at + 1,
+                        kind: E::Str(name.into()),
+                    }
+                } else {
+                    self.subscript()?
+                };
+                base = Expr {
+                    at,
+                    kind: E::Get(Box::new(base), Box::new(key), false),
+                };
             }
+            base
         };
         let rest = self.rest();
         if !(rest.is_empty()
@@ -515,10 +581,13 @@ impl Parser<'_> {
             || rest.starts_with("//")
             || rest.starts_with("/*"))
         {
-            return Err(parse_error(
-                self.at,
-                "An inserted expression must occupy the entire value",
-            ));
+            if rest
+                .strip_prefix('>')
+                .is_some_and(|s| s.is_empty() || s.starts_with([' ', '\t', '\r', '\n', ';', '}']))
+            {
+                return Err(parse_error(self.at, XML_CLOSE_HINT));
+            }
+            return Err(parse_error(self.at, format!("An inserted expression must occupy the entire value. Use {sigil}(...) for calculations")));
         }
         Ok(result)
     }
@@ -530,8 +599,8 @@ impl Parser<'_> {
         }
         let token = self.xml(role, Word::Bare)?;
         if !token.atom() {
-            return Err(parse_error(
-                token.at,
+            return Err(invalid_field(
+                &token,
                 "Enclose values containing special characters in double quotes",
             ));
         }
@@ -601,10 +670,18 @@ impl Parser<'_> {
                     continue;
                 }
                 if !t.atom() {
-                    return Err(parse_error(
-                        t.at,
+                    return Err(invalid_field(
+                        &t,
                         "Positional arguments must be bare values or strings",
                     ));
+                }
+                if named
+                    && !t.quoted
+                    && t.value
+                        .strip_prefix('+')
+                        .is_some_and(|s| !lexer::is_number(s))
+                {
+                    return Err(parse_error(t.at, CONCAT_HINT));
                 }
                 t.into_expr()
             };
