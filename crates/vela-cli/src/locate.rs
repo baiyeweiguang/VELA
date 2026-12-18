@@ -41,7 +41,10 @@ fn project_map(svg: &Path) -> Result<Option<Json>> {
     } else {
         cwd.canonicalize()?
     };
-    let Ok(rel) = svg.strip_prefix(&cwd) else {
+    let Ok(rel) = svg
+        .strip_prefix(&cwd)
+        .or_else(|_| svg.strip_prefix(dunce::simplified(&cwd)))
+    else {
         return Ok(None);
     };
     let (profile, entry) = if let Ok(p) = rel.strip_prefix("build") {
@@ -206,7 +209,7 @@ fn sources(meta: &Json) -> Result<HashMap<String, Source>> {
             return Err("Invalid module path in the manifest".into());
         }
         let text = String::from_utf8(checked(&path, &record["sha256"])?)?;
-        let name = path.to_string_lossy().into_owned();
+        let name = dunce::simplified(&path).to_string_lossy().into_owned();
         files.insert(name.clone(), Source::new(name, text));
     }
     Ok(files)

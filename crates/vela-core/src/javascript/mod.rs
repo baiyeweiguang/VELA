@@ -72,17 +72,11 @@ impl Vm {
                 )
             }
         })?;
-        let path = root.join(&self.sources[file].name);
-        let relative = path.strip_prefix(root).map_err(|_| {
-            Error::new(
-                at,
-                "E_IMPORT_PATH",
-                "Module path is outside the project directory",
-            )
-        })?;
+        let relative = self.project_path(file)?;
+        let path = root.join(&relative);
         Ok((
-            relative.to_string_lossy().replace('\\', "/"),
-            path.to_string_lossy().into_owned(),
+            relative,
+            dunce::simplified(&path).to_string_lossy().into_owned(),
         ))
     }
 
@@ -169,10 +163,8 @@ impl Vm {
         let spec = if imp.path.starts_with("npm:") {
             imp.path.clone()
         } else {
-            self.resolve_file(file, &imp.path, at)?
-                .1
-                .to_string_lossy()
-                .into_owned()
+            let (_, path) = self.resolve_file(file, &imp.path, at)?;
+            dunce::simplified(&path).to_string_lossy().into_owned()
         };
         let names = imp
             .names

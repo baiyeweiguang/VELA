@@ -188,7 +188,11 @@ impl Graph {
                     .options
                     .module_root
                     .as_ref()
-                    .map(|root| root.join(&key).to_string_lossy().into_owned())
+                    .map(|root| {
+                        dunce::simplified(&root.join(&key))
+                            .to_string_lossy()
+                            .into_owned()
+                    })
                     .unwrap_or_else(|| key.clone());
                 vm.sources.push(Source::new(name, text));
                 vm.via.push(Some((file, at)));
@@ -254,13 +258,18 @@ impl Vm {
             p
         };
         let rel = if p.is_absolute() {
-            p.strip_prefix(root).map_err(|_| {
-                Error::new(
-                    0,
-                    "E_IMPORT_PATH",
-                    "Module path is outside the project directory",
-                )
-            })?
+            // Windows canonicalization adds a verbatim prefix. Python and
+            // CLI source names can use the ordinary drive path, even for an
+            // in-memory entry that does not exist on disk.
+            p.strip_prefix(root)
+                .or_else(|_| p.strip_prefix(dunce::simplified(root)))
+                .map_err(|_| {
+                    Error::new(
+                        0,
+                        "E_IMPORT_PATH",
+                        "Module path is outside the project directory",
+                    )
+                })?
         } else {
             p
         };

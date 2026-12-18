@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from vela import (
     Compiler,
+    FileModules,
     Limits,
     VelaError,
     compile_media,
@@ -556,6 +557,15 @@ class ModuleCLITests(unittest.TestCase):
         self.assertIn(
             "../lib.vela", (self.root / "new.vela").read_text(encoding="utf-8")
         )
+
+    def test_absolute_in_memory_entry_under_project_root(self):
+        entry = self.src / "unsaved.vela"
+        modules = FileModules(entry, root=self.root)
+        self.assertIn(b"circle", compile_svg(MAIN, modules=modules))
+        self.assertFalse(entry.exists())
+        with self.assertRaises(VelaError) as error:
+            compile_svg(MAIN, modules=FileModules(self.root / "outside.vela", root=self.src))
+        self.assertEqual(error.exception.code, "E_IMPORT_PATH")
 
     def test_symlink_cannot_escape(self):
         target = self.root / "lib.vela"
