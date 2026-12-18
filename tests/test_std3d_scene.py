@@ -7,8 +7,7 @@ from xml.etree import ElementTree as ET
 from vela import Compiler, VelaError
 from vela.incremental import IncrementalCompiler
 
-from .test_motion import BACKENDS
-from .test_native3d import NATIVE
+from .test_dynamic3d import JOBS
 
 SCENE = """!vela 0.5;
 import {box, catmullRom} from "std:3d";
@@ -35,15 +34,13 @@ class FeatureBackendTests(unittest.TestCase):
             ("", "mesh $([[0,0,0],[0,1,0],[1,0,0]]) $([[0,1,2]]) contours=border;"),
         ]:
             source = f"!vela 0.5; svg {{ !space3d {header} {{ {item} }} }}"
-            with (
-                self.subTest(header=header, item=item),
-                self.assertRaises(VelaError) as caught,
-            ):
-                Compiler(source, backend3d="python").compile()
-            self.assertEqual(caught.exception.code, "E_BACKEND")
+            with self.subTest(header=header, item=item):
+                vm = Compiler(source)
+                svg = vm.compile()
+                self.assertEqual(vm.manifest(svg)["backend3d"]["used"], "rust")
+                self.assertEqual(Compiler(source, jobs=1).compile(), svg)
 
 
-@unittest.skipUnless(NATIVE, "requires native 3D")
 class SceneTests(unittest.TestCase):
     def test_instance_reuse_checks_mutable_nested_arrays(self):
         source = """!vela 0.5;
@@ -61,27 +58,26 @@ class SceneTests(unittest.TestCase):
             mesh $v $f edges=$e mode=wireframe;
           }
         }"""
-        cached = Compiler(source, backend3d="cpp")
+        cached = Compiler(source)
         result = cached.compile()
         counters = cached.manifest(result)["backend3d"]["counters"]
         self.assertEqual((counters["topology_hits"], counters["vertex_hits"]), (3, 1))
-        for renderer, callback in (("python", None), ("cpp", lambda: False)):
-            reference = Compiler(source, backend3d=renderer, cancel=callback)
+        for callback in (None, lambda: False):
+            reference = Compiler(source, cancel=callback)
             self.assertEqual(result, reference.compile())
             self.assertEqual(
                 (cached.steps, cached.allocated), (reference.steps, reference.allocated)
             )
         for edit in ("e[0]=[0,3];", "f[0][0]=false;", "v[1][0]=Infinity;"):
             with self.subTest(edit=edit), self.assertRaises(VelaError) as caught:
-                Compiler(source.replace("v[1][0]=2;", edit), backend3d="cpp").compile()
+                Compiler(source.replace("v[1][0]=2;", edit)).compile()
             self.assertEqual(caught.exception.code, "E_3D")
 
     def test_animated_scene_projection_reuse_and_invalidation(self):
         results = []
-        for backend in BACKENDS:
+        for jobs in JOBS:
             options = {
-                "backend3d": "cpp",
-                "backend": backend,
+                "jobs": jobs,
                 "strict_refs": True,
                 "strict_svg": True,
             }
@@ -137,7 +133,7 @@ class SceneTests(unittest.TestCase):
         }"""
         with TemporaryDirectory() as cache:
             for _ in range(2):
-                vm = IncrementalCompiler(svg, cache, backend3d="cpp", strict_refs=True)
+                vm = IncrementalCompiler(svg, cache, strict_refs=True)
                 root = ET.fromstring(vm.compile())
                 vm.store.commit()
                 ids = [c.get("id") for c in root.findall(".//{*}clipPath")]

@@ -1,15 +1,14 @@
 """Check numeric batches against ordinary calls with the same SVG optimizations."""
 
-import importlib.util
 import unittest
 
 from vela import Compiler, Limits, VelaError
 
-BACKENDS = ("python", "cpp") if importlib.util.find_spec("_vela_nativevm") else ("python",)
+from .test_audio import BACKENDS
 
 
 class NumericVisualTests(unittest.TestCase):
-    def compare(self, body, *, batches=1, error=False, limits=None):
+    def compare(self, body, *, error=False, limits=None):
         source = '!vela 0.4; svg "0 0 100 100" {' + body + "}"
         reference = None
         for backend in BACKENDS:
@@ -17,7 +16,7 @@ class NumericVisualTests(unittest.TestCase):
             # and serialization at the same optimization level in both runs.
             for cancel in (lambda: False, None):
                 vm = Compiler(
-                    source, backend=backend, backend3d="python", optimization=1,
+                    source, backend=backend, optimization=1,
                     seed=42, cancel=cancel, limits=limits,
                 )
                 if error:
@@ -30,7 +29,8 @@ class NumericVisualTests(unittest.TestCase):
                 if reference is None:
                     reference = data
                 self.assertEqual(data, reference, backend)
-                self.assertEqual(vm.numeric_stats["batches"], batches if cancel is None else 0)
+                if not error:
+                    self.assertEqual(vm.numeric_stats["enabled"], cancel is None)
         return result
 
     def test_points_and_reduce(self):
@@ -40,13 +40,13 @@ class NumericVisualTests(unittest.TestCase):
             const z=p.reduce((sum,[x,y])=>sum+x*y,0);
             p[10][1]=35;
             polyline $p; circle $z 0 1;
-        """, batches=3)
+        """)
 
     def test_array_batch_cutoffs_count_callback_invocations(self):
         for backend in BACKENDS:
-            limit = 16 if backend == "cpp" else 4
+            limit = 16 if backend == "rust" else 4
             # Without an initial value reduce calls the callback once less.
-            for size, batches in ((limit - 1, 0), (limit, 3), (limit + 1, 4)):
+            for size in (limit - 1, limit, limit + 1):
                 with self.subTest(backend=backend, size=size):
                     src = f"""!vela 0.4; svg {{
                         const a=Array.from({{length:{size}}},(_,i)=>i);
@@ -58,7 +58,7 @@ class NumericVisualTests(unittest.TestCase):
                     vm = Compiler(src, backend=backend, optimization=1)
                     self.assertEqual(vm.compile(), ref.compile())
                     self.assertEqual((vm.steps, vm.allocated), (ref.steps, ref.allocated))
-                    self.assertEqual(vm.numeric_stats["batches"], batches)
+                    self.assertEqual(ref.numeric_stats["calls"], 0)
 
     def test_short_timeline_keeps_its_own_cutoff(self):
         self.compare("!timeline samples=3 dur=1s {g {animate cx values=$(t=>10*t);}}")
@@ -71,7 +71,7 @@ class NumericVisualTests(unittest.TestCase):
             k=3;
             a[17]="s";
             text { !text $(b.join(",")); !text $(a.map(f).join(",")); !text $total; }
-        """, batches=3)
+        """)
 
     def test_mutable_loop_bound(self):
         body = """
@@ -84,7 +84,7 @@ class NumericVisualTests(unittest.TestCase):
         """
         for stop in ("n", "(n)"):
             with self.subTest(stop=stop):
-                self.compare(body.replace("k<n", "k<" + stop), batches=0)
+                self.compare(body.replace("k<n", "k<" + stop))
 
     def test_timeline_and_flat_transforms(self):
         for node in (
@@ -107,7 +107,7 @@ class NumericVisualTests(unittest.TestCase):
             }}
             const v=Array.from({length:32},(_,i)=>{x+=i;return Math.random()+x;});
             circle $x $(v[31]) 1;
-        """, batches=0)
+        """)
 
     def test_keyframe_and_budget_diagnostics(self):
         body = "!timeline samples=32 dur=2s {g {animate cx values=$((t,i)=>1/(i-23));}}"

@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 
 // Subdivide each ridge, adding progressively smaller variations.
 function ridge(a,b,height,depth) {

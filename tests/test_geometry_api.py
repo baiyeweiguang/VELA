@@ -5,25 +5,19 @@ import unittest
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
-from vela.svg.matrix import Matrix, parse_svg_transform
 
-from .test_motion import BACKENDS, document
+
+def document(body):
+    return '!vela 0.3;svg "0 0 200 100" {' + body + "}"
 
 
 class GeometryAPI(unittest.TestCase):
     def render(self, source):
-        outputs = []
-        for backend in BACKENDS:
-            vm = Compiler(source, backend=backend, strict_svg=True, strict_refs=True)
-            out = vm.compile()
-            self.assertEqual(vm.byte_count, len(out))
-            self.assertIsNone(vm.sample)
-            self.assertIsNone(vm.spatial_context)
-            self.assertIsNone(vm.transform_context)
-            outputs.append((out, vm.node_count, vm.steps, vm.allocated))
-        self.assertEqual(outputs[0], outputs[-1])
-        self.assertEqual(compile_svg(format_source(source, compact=True)), outputs[0][0])
-        return ET.fromstring(outputs[0][0])
+        vm = Compiler(source, strict_svg=True, strict_refs=True)
+        out = vm.compile()
+        self.assertEqual(vm.byte_count, len(out))
+        self.assertEqual(compile_svg(format_source(source, compact=True)), out)
+        return ET.fromstring(out)
 
     def test_2d_product_and_svg_attributes(self):
         root = self.render(
@@ -50,9 +44,8 @@ class GeometryAPI(unittest.TestCase):
         self.assertEqual(group.get("data-v"), "-10,6,0")
         self.assertEqual(group.get("data-q"), "3,5")
         self.assertEqual(group.get("data-t"), "1,2,27")
-        a = parse_svg_transform(root[0][0].get("patternTransform"))
-        b = parse_svg_transform(root[0][1].get("gradientTransform"))
-        self.assertEqual(a * b, Matrix())
+        self.assertEqual(root[0][0].get("patternTransform"), "matrix(0 -0.5 0.5 0 -4 5)")
+        self.assertEqual(root[0][1].get("gradientTransform"), group.get("transform"))
 
     def test_3d_normal_and_homogeneous_vector(self):
         root = self.render(
@@ -117,13 +110,12 @@ class GeometryAPI(unittest.TestCase):
             const m=matrix([1e16,0,1,1,-1e16,0]);
             g p=$((m*[1,1]).join());
         """)
-        for backend in BACKENDS:
-            vm = Compiler(source, backend=backend)
-            self.assertIn(b'p="0,1"', vm.compile())
-            for key, used in (("steps", vm.steps), ("allocation", vm.allocated)):
-                with self.subTest(backend=backend, key=key), self.assertRaises(VelaError) as error:
-                    compile_svg(source, backend=backend, limits=Limits(**{key: used - 1}))
-                self.assertEqual(error.exception.details["budget"]["metric"], key)
+        vm = Compiler(source)
+        self.assertIn(b'p="0,1"', vm.compile())
+        for key, used in (("steps", vm.steps), ("allocation", vm.allocated)):
+            with self.subTest(key=key), self.assertRaises(VelaError) as error:
+                compile_svg(source, limits=Limits(**{key: used - 1}))
+            self.assertEqual(error.exception.details["budget"]["metric"], key)
 
     def test_nested_sampling_and_duplicate_keys(self):
         root = self.render(
@@ -173,16 +165,15 @@ class GeometryAPI(unittest.TestCase):
     def test_queries_are_lazy_and_bounded(self):
         src = document('g transform="var(--transform)" { circle 1 2 3; }')
         self.assertIn(b"var(--transform)", compile_svg(src))
-        for backend in BACKENDS:
-            kinds = document("g t=$([typeof matrix,typeof Path2D,typeof getCTM].join());")
-            self.assertIn(b' t="function,function,function"', compile_svg(kinds, backend=backend))
-            deep = document(
-                'g transform="translate(1)" {' * 600 + "g a=$((getCTM()*[0,0])[0]);" + "}" * 600
-            )
-            self.assertIn(b'a="600"', compile_svg(deep, backend=backend))
-            with self.assertRaises(VelaError) as error:
-                compile_svg(deep, backend=backend, limits=Limits(steps=10000))
-            self.assertEqual(error.exception.code, "E_BUDGET")
+        kinds = document("g t=$([typeof matrix,typeof Path2D,typeof getCTM].join());")
+        self.assertIn(b' t="function,function,function"', compile_svg(kinds))
+        deep = document(
+            'g transform="translate(1)" {' * 600 + "g a=$((getCTM()*[0,0])[0]);" + "}" * 600
+        )
+        self.assertIn(b'a="600"', compile_svg(deep))
+        with self.assertRaises(VelaError) as error:
+            compile_svg(deep, limits=Limits(steps=10000))
+        self.assertEqual(error.exception.code, "E_BUDGET")
 
     def test_bad_geometry_cannot_escape_or_leak_context(self):
         for source, code in [
@@ -218,12 +209,10 @@ class GeometryAPI(unittest.TestCase):
                 "E_TYPE",
             ),
         ]:
-            for backend in BACKENDS:
-                with self.subTest(source=source, backend=backend):
-                    vm = Compiler(source, backend=backend)
-                    with self.assertRaises(VelaError) as caught:
-                        vm.compile()
-                    self.assertEqual(caught.exception.code, code)
-                    self.assertIsNone(vm.sample)
-                    self.assertIsNone(vm.transform_context)
-                    self.assertIsNone(vm.spatial_context)
+            with self.subTest(source=source):
+                vm = Compiler(source)
+                with self.assertRaises(VelaError) as caught:
+                    vm.compile()
+                self.assertEqual(caught.exception.code, code)
+                # A failed sampled transform must not affect a subsequent compilation.
+                self.assertIn(b'p="1,2"', compile_svg(document('g p=$((getCTM()*[1,2]).join());')))

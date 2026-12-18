@@ -34,7 +34,7 @@ VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识�
 下面的 `branch` 宏在每个分叉点生成两条子枝。函数 `spread` 根据递归深度计算分叉角度，`...ink` 复用线条样式。递归深度降至零时，`bud` 在枝梢绘制花苞。
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {
@@ -125,7 +125,7 @@ svg "-120 -165 240 180" {
 | 星轨花盘 | 3,821 | [899](examples/astrolabe.vela) | -2,922 | **-76.47%** | 799 |
 | Orbit | 6,124 | [422](examples/orbit.vela) | -5,702 | **-93.11%** | 390 |
 
-用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释、空白和导入语句。Orbit 用内置的 `icosahedron(2)` 生成正二十面体，计数不含标准库实现。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `python -m vela fmt --compact` 生成，仅供参考。
+用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释、空白和导入语句。Orbit 用内置的 `icosahedron(2)` 生成正二十面体，计数不含标准库实现。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `vela fmt --compact` 生成，仅供参考。
 
 两种实现的画面和运动细节有差异。例如，Orbit 的直写 SVG 用二维关键帧近似多面体的旋转和轨道遮挡，VELA 则直接描述三维模型和相机运动。这组数字只比较三对源码的长度，不能据此推算同等画质下的普遍节省比例。
 
@@ -133,30 +133,29 @@ svg "-120 -165 240 180" {
 
 把完整的 [VELA Skill 目录](skills/vela/) 交给 Agent，就可以直接说「用 VELA 画一艘随波起伏的小船，给我 `.vela` 源码和 SVG 动画。」
 
-在项目根目录运行以下命令，只需 Python 3.10 或更高版本。
+在仓库根目录用 [Rust 稳定版](https://rustup.rs/) 安装独立的 VELA 0.7 命令行工具。它内置三维、音频和图像标准库，无需 Python。
 
 ```bash
-python -m vela check examples/pelican.vela --strict-refs --strict-svg
-python -m vela build examples/pelican.vela
+cargo install --path crates/vela-cli --locked
+vela check examples/pelican.vela --strict-refs --strict-svg
+vela build examples/pelican.vela
 ```
 
 在浏览器中打开 `build/examples/pelican.svg` 检查动画。要找到鹈鹕翅膀的轮廓定义，可以[用 SVG 元素的 ID 反查源码](docs/usage_CN.md#svg-元素反查)。
 
 ```bash
-python -m vela locate build/examples/pelican.svg --id wing
+vela locate build/examples/pelican.svg --id wing
 ```
 
-如果已知播放时刻和像素坐标，Python 的可选接口 [`inspect_frames`](docs/usage_CN.md#检查编译产物) 可以帮你找出影响该像素的图元。
+如需 [Python 接口](docs/usage_CN.md#python-接口)，运行 `python -m pip install .`。它调用同一个 Rust 编译器。可选工具 [`inspect_frames`](docs/usage_CN.md#检查编译产物) 可根据播放时刻和像素坐标找出影响该像素的图元。
 
-只需要一份 SVG 时，可用 `python -m vela build examples/pelican.vela -o pelican.svg`。
+只需要一份 SVG 时，可用 `vela build examples/pelican.vela -o pelican.svg`。
 
-[夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。运行 `python -m vela build examples/modules/main.vela -O1 --stats` 即可[增量构建](docs/usage_CN.md#增量构建) SVG 和 WAV。运行 `python -m vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage_CN.md#编译多文件项目)。
+[夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。运行 `vela build examples/modules/main.vela -O1 --stats` 即可[增量构建](docs/usage_CN.md#增量构建) SVG 和 WAV。运行 `vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage_CN.md#编译多文件项目)。
 
 编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage_CN.md#压缩-svg-动画)。
 
 绘制静态二维图案时，使用 `-O1 --optimize-2d` 可让编译器自动[复用重复的图形、路径和样式](docs/usage_CN.md#复用静态二维图形)。
-
-基础三维图元、`!space3d` 和 `camera.project` 都可以用纯 Python 运行。编译 [Orbit](examples/orbit.vela) 和[甜甜圈](examples/visibility.vela) 等导入 `std:3d` 的程序前，请运行 `python -m pip install ./native` 安装 [C++20 扩展](docs/std-3d_CN.md#安装与检查)。多光源、材质、阴影和轮廓线也需要该扩展。安装后，三维渲染默认使用 C++。添加 `--backend cpp` 可启用 C++ 虚拟机。
 
 ## 示例与文档
 
@@ -190,7 +189,7 @@ python -m vela locate build/examples/pelican.svg --id wing
 | [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
 | [VELA 语言规范](docs/spec_CN.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec_CN.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec_CN.md#8-javascript-兼容边界) |
 | [编译器使用说明](docs/usage_CN.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与[测试](docs/usage_CN.md#测试与复现) |
-| [`std:3d`](docs/std-3d_CN.md) | 网格、曲线、曲面、投影与[原生扩展](docs/std-3d_CN.md#安装与检查) |
+| [`std:3d`](docs/std-3d_CN.md) | 网格、曲线、曲面、投影与[三维渲染](docs/std-3d_CN.md#三维渲染) |
 | [`std:audio`](docs/std-audio_CN.md) | 振荡器、包络、混音、效果器、PCM 和 MDCT |
 | [`std:image`](docs/std-image_CN.md) | 将 PNG、JPEG 或 WebP 嵌入 SVG，无需 Node.js |
 | [JavaScript 互操作](docs/interop_CN.md) | 用 `--node` 在编译期调用可信的本地 JavaScript 和 npm 函数 |

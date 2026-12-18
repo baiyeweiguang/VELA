@@ -28,10 +28,10 @@ class NumericEngineTests(unittest.TestCase):
                     if reference is None:
                         reference = data
                     self.assertEqual(data, reference)
-                    # Older native extensions lack the ordinary call hook.
-                    if not error and (backend == "python" or events
-                                      or vm.vm["capabilities"]["numeric_call"]):
-                        self.assertEqual(vm.numeric_stats["calls"] > 0, numeric and accelerated)
+                    if not error:
+                        self.assertEqual(vm.numeric_stats["enabled"], numeric)
+                        if accelerated:
+                            self.assertEqual(vm.numeric_stats["calls"] > 0, numeric)
         return reference[0]
 
     def test_counted_loop_with_indexed_coefficients(self):
@@ -130,30 +130,7 @@ class NumericEngineTests(unittest.TestCase):
             text { !text $(f("v")+sum); }
         """)
 
-    @unittest.skipUnless("cpp" in BACKENDS, "optional computation VM")
-    def test_native_capabilities_match_ordinary_call_dispatch(self):
-        import _vela_nativevm
-
-        src = """!vela 0.4; svg {
-            const f=x=>x*2;
-            for(let i=0;i<12;i++){f(i);}
-        }"""
-        vm = Compiler(src, backend="cpp", optimization=1)
-        report = vm.manifest(vm.compile())
-        info = report["vm"]
-        self.assertEqual(info["version"], _vela_nativevm.__version__)
-        self.assertEqual(info["capabilities"], {
-            "numeric_call": report["numeric"]["calls"] > 0,
-            "sincos": callable(getattr(_vela_nativevm, "sincos", None)),
-            "loop_context": getattr(_vela_nativevm, "LOOP_CONTEXT", False),
-        })
-
-    @unittest.skipUnless("cpp" in BACKENDS, "optional computation VM")
-    def test_native_skips_retired_closures_individually(self):
-        import _vela_nativevm
-
-        if not getattr(_vela_nativevm, "NUMERIC_CALL", False):
-            self.skipTest("older computation VM")
+    def test_closures_from_the_same_source_have_independent_guards(self):
         # Same body and call site, different captures. Only the numeric
         # multiplier can specialize. Both must still run on every iteration.
         src = """!vela 0.4; svg {
@@ -165,15 +142,8 @@ class NumericEngineTests(unittest.TestCase):
             }
             circle $total 0 1;
         }"""
-        vm = Compiler(src, backend="cpp", optimization=1)
-        original = vm.numeric_call
-
-        def track(vm, fn, args, at):
-            self.assertIsNotNone(getattr(fn, "_numeric", 0), "re-entered retired closure")
-            return original(vm, fn, args, at)
-
-        vm.numeric_call = track
-        ref = Compiler(src, backend="python")
+        vm = Compiler(src, backend="rust", optimization=1)
+        ref = Compiler(src, numeric=False)
         self.assertEqual(vm.compile(), ref.compile())
         self.assertEqual((vm.steps, vm.allocated), (ref.steps, ref.allocated))
         self.assertGreater(vm.numeric_stats["calls"], 0)

@@ -7,23 +7,15 @@ from collections import Counter
 from xml.etree import ElementTree as ET
 
 from vela import Limits, VelaError, compile_svg
-from vela.space3d.core.geometry import dot, normal
 
-from .test_dynamic3d import BACKENDS
-from .test_native3d import NATIVE
+from .test_std3d_primitives import cross, dot, sub
 
 HEADER = '!vela 0.5; import {lathe,loft,sweep,surface} from "std:3d";'
 
 
-@unittest.skipUnless(NATIVE, "std:3d requires the native extension")
 class SurfaceTests(unittest.TestCase):
     def render(self, body):
-        outputs = [
-            compile_svg(HEADER + body, backend=vm, backend3d=renderer, strict_svg=True)
-            for vm, renderer in BACKENDS
-        ]
-        self.assertTrue(all(out == outputs[0] for out in outputs))
-        return ET.fromstring(outputs[0])
+        return ET.fromstring(compile_svg(HEADER + body, strict_svg=True))
 
     def shape(self, expr, init=""):
         root = self.render(init + f"const m={expr}; svg data-m=$(JSON.stringify(m));")
@@ -38,7 +30,8 @@ class SurfaceTests(unittest.TestCase):
     def outward(self, mesh):
         for f in mesh["faces"]:
             points = [mesh["vertices"][i] for i in f]
-            self.assertGreater(dot(normal(points, 0), points[0]), 0)
+            a, b, c = points[:3]
+            self.assertGreater(dot(cross(sub(b, a), sub(c, a)), a), 0)
 
     def test_lathe_welds_poles_and_both_seams(self):
         mesh = self.shape("lathe([[0,-1],[1,0],[0,1]],8)")

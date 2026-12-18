@@ -1,7 +1,6 @@
 """Motion source language, SVG checks, runtime diagnostics and backend parity."""
 
 import contextlib
-import importlib.util
 import io
 import json
 import math
@@ -14,8 +13,7 @@ from vela import Compiler, Limits, VelaError, compile_svg, format_source
 from vela.__main__ import main
 from vela.preview import SourceMap
 
-NATIVE = bool(importlib.util.find_spec("_vela_nativevm"))
-BACKENDS = ["python", "cpp"] if NATIVE else ["python"]
+BACKENDS = ("rust",)
 
 
 def document(body):
@@ -140,7 +138,7 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(root[0][1].get("values"), "0;1")
         self.assertEqual(root[1].get("width"), "3")
         src = document(body)
-        self.assertEqual(compile_svg(src, backend="python"), compile_svg(src, backend=BACKENDS[-1]))
+        self.assertEqual(compile_svg(src, numeric=False), compile_svg(src, numeric=True))
 
     def test_sampling_clocks(self):
         root = xml("""!timeline dur=1s samples=2 {

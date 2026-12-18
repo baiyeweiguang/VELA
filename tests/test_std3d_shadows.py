@@ -4,7 +4,6 @@ import unittest
 
 from vela import VelaError
 
-from .test_native3d import NATIVE
 from .test_space import xml
 
 GROUND = 'rect -4 -4 0 8 8 fill=#fff receiveShadow=true;'
@@ -14,14 +13,13 @@ SUN = 'light="1 0 1"'
 
 def render(head=SUN, body=GROUND + CASTER):
     source = '!vela 0.5;svg "0 0 100 100" { !space3d mode=ortho fx=10 fy=10 '
-    return xml(source + head + " {" + body + "}}", backend3d="cpp", strict_svg=True)
+    return xml(source + head + " {" + body + "}}", strict_svg=True)
 
 
 def shadows(image):
     return image.findall(".//{*}path[@fill-opacity='0.25']")
 
 
-@unittest.skipUnless(NATIVE, "planar shadows require the native renderer")
 class PlanarShadows(unittest.TestCase):
     def test_directional_clipped_and_occluded(self):
         ground = GROUND.replace("-4 -4 0 8", "-2 -4 0 6").replace(";", " clipId=visible;")

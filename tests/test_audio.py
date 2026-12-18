@@ -1,15 +1,22 @@
 """Sound declaration, sampling clocks, VM diagnostics and mixed PCM."""
 
 import hashlib
-import importlib.util
 import math
 import struct
 import unittest
 
 from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compile_svg
-from vela.audio.extend.dsp import noise
 
-BACKENDS = ["python", "cpp"] if importlib.util.find_spec("_vela_nativevm") else ["python"]
+BACKENDS = ("rust",)
+
+
+def noise(n, seed=0):
+    """Independent SplitMix64 oracle for deterministic indexed noise."""
+    mask = (1 << 64) - 1
+    x = (seed + (n + 1) * 0x9e3779b97f4a7c15) & mask
+    x = (x ^ x >> 30) * 0xbf58476d1ce4e5b9 & mask
+    x = (x ^ x >> 27) * 0x94d049bb133111eb & mask
+    return ((x ^ x >> 31) >> 11) / 2**52 - 1
 
 
 def document(body, *, imports=""):
@@ -312,7 +319,8 @@ class AudioTests(unittest.TestCase):
     def test_cancelled_sampling_never_commits_partial_event(self):
         for backend in BACKENDS:
             vm = Compiler(document("!sound 1ms $(s=>s);"), backend=backend)
-            vm.cancel = lambda vm=vm: vm.audio_event_count > 0 and vm.steps > 50
+            checks = iter(range(100))
+            vm.cancel = lambda: next(checks) == 50
             with self.assertRaises(VelaError) as error:
                 vm.compile()
             self.assertEqual(error.exception.code, "E_BUDGET")
@@ -342,7 +350,7 @@ class AudioTests(unittest.TestCase):
             self.assertEqual(samples(media.audio), [(x, x) for x in (.125, .25, .375) for _ in range(6)])
             events = media.manifest["audio"]["events"]
             self.assertEqual([e["start_frame"] for e in events], [0, 6, 12])
-            self.assertEqual([name for name, _ in events[-1]["calls"]], ["sequence", "hit"])
+            self.assertEqual([call["name"] for call in events[-1]["calls"]], ["sequence", "hit"])
 
     def test_failed_macro_or_iteration_discards_only_pending_events(self):
         for backend in BACKENDS:

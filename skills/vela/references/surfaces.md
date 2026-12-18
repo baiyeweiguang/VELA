@@ -3,7 +3,7 @@
 Use `plane` or a UV mesh to attach SVG artwork to geometry. Use `clipId` to restrict a separate canvas-space overlay to a visible surface.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 svg "0 0 200 150" {
   !space3d {
     plane -3 -2 0 6 4 viewBox="0 0 120 80" fill=#168197 clipId=panel {

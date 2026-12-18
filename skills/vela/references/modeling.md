@@ -1,9 +1,9 @@
 # VELA · Modeling with `std:3d`
 
-Import only the functions you use, immediately after the version header. `std:3d` requires the VELA C++ extension at link time, even for unused imports and `import {} from "std:3d";`. It works with `--no-imports` and `--3d-backend python`. Without it, use [manual meshes](space3d.md) and `camera.project`. Construct geometry during compilation, then spread it into `mesh` inside `!space3d`. Put style and transform on each instance.
+Import only the functions you use from `std:3d` after the version header. Spread the result into a [`mesh`](space3d.md) inside `!space3d`. Set style and transform per instance.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 import {box,lathe} from "std:3d";
 const post=lathe([[0,-1],[.4,-1],[.2,-.7],[.2,1],[0,1]],16);
 svg "0 0 320 200" {

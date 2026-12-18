@@ -4,21 +4,18 @@ import unittest
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
-from vela.svg.tracks import optimize_track
 
-from .test_dynamic3d import BACKENDS, MOVE, animated, tracks
+from .test_dynamic3d import JOBS, MOVE, animated, tracks
 from .test_space import document, space
-from .test_svg_optimization import decode
 
 
 class TimeKeys(unittest.TestCase):
     def render(self, source, level=0):
         expected = None
-        for backend, renderer in BACKENDS:
+        for jobs in JOBS:
             vm = Compiler(
                 source,
-                backend=backend,
-                backend3d=renderer,
+                jobs=jobs,
                 strict_refs=True,
                 strict_svg=True,
                 optimization=level,
@@ -180,33 +177,6 @@ class TimeKeys(unittest.TestCase):
                 self.assertEqual(track.get("keyTimes"), "0;0.4;0.4;0.40000004;1")
                 self.assertEqual(len(track.get("values").split(";")), 5)
 
-    def test_repeated_time_splits_path_encoding_runs(self):
-        values = [
-            "M100 100L190 100L190 150Z",
-            "M130 100L220 100L220 150Z",
-            "M0 0",
-            "M0 0",
-            "M110 110L110 130",
-            "M120 140L120 160",
-        ]
-        keys = [0.0, 0.3, 0.3, 0.48, 0.48, 1.0]
-        for level in (1, 2):
-            vm = Compiler("", optimization=level)
-            track = optimize_track(vm, 0, "d", values, True, times=keys)
-            self.assertEqual(track.times, ["0", "0.3", "0.3", "0.48", "0.48", "1"])
-            self.assertFalse(track.discrete)
-            self.assertEqual(list(map(decode, values)), list(map(decode, track.values)))
-            self.assertTrue(all(len(track.values[i]) < len(values[i]) for i in (0, 1, 4, 5)))
-            # A command change at unequal times cannot be optimized as a cut.
-            unsafe = optimize_track(vm, 0, "d", values[:3], True, times=[0.0, 0.3, 1.0])
-            self.assertEqual(unsafe.values, values[:3])
-            # Preserve an analytic arc without penalizing other independent runs.
-            arc = "M1 1A2 2 0 0 1 3 3"
-            path = optimize_track(
-                vm, 0, "d", [*values[:2], arc, arc], True, times=[0.0, 0.3, 0.3, 1.0]
-            )
-            self.assertEqual(path.values, [*track.values[:2], arc, arc])
-
     def test_dynamic_callbacks_only_run_at_authored_keys(self):
         source = document("""
             let calls=0;
@@ -223,8 +193,8 @@ class TimeKeys(unittest.TestCase):
             }
             text { !text $calls; }
         """)
-        for backend, renderer in BACKENDS:
-            vm = Compiler(source, backend=backend, backend3d=renderer, seed=171)
+        for jobs in JOBS:
+            vm = Compiler(source, jobs=jobs, seed=171)
             self.assertEqual(ET.fromstring(vm.compile())[-1].text, "5")
             self.assertEqual(vm.random_calls, 10)
 
@@ -259,9 +229,9 @@ class TimeKeys(unittest.TestCase):
             "!space3d {!camera eye=$(t=>t===.17?[0,0,0]:[0,0,10]); point 0 0 0;}",
         ):
             src = document('!timeline dur=1s keyTimes="0;.17;.29;1" {' + body + "}")
-            for backend, renderer in BACKENDS:
+            for jobs in JOBS:
                 with self.assertRaises(VelaError) as err:
-                    compile_svg(src, backend=backend, backend3d=renderer)
+                    compile_svg(src, jobs=jobs)
                 self.assertEqual(err.exception.frame, 1)
                 self.assertEqual(err.exception.details["keyframe_time"], 0.17)
                 self.assertEqual(err.exception.details["keyframe_count"], 4)

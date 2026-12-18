@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 import {torus} from "std:3d";
 
 svg "0 0 460 356" width=460 height=356 {

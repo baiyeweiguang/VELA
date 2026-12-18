@@ -9,7 +9,6 @@ from pathlib import Path
 
 from vela import Limits, VelaError, compile_svg, format_source
 
-from .examples import compiling_sample
 from .test_space import (
     CAMERA,
     ORTHO,
@@ -34,7 +33,7 @@ class PathTests(unittest.TestCase):
         # An unused class disables reordering, providing independent edges.
         for mode, expected in (("hidden", 551), ("wireframe", 1152)):
             program = source.replace("mode=hidden", f"mode={mode}")
-            with self.subTest(mode=mode), compiling_sample(self, program):
+            with self.subTest(mode=mode):
                 raw = xml(
                     program.replace("stroke-linecap=round", "stroke-linecap=round class=check")
                 )

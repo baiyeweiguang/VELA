@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 !seed 27;
 
 const ink="#1c203e", gold="#ffc363", cream="#fff3c6";

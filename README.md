@@ -34,7 +34,7 @@ VELA builds on programming knowledge that general-purpose models already have. I
 The `branch` macro creates two branches at each fork. `spread` computes the angle from the remaining depth and `...ink` shares a line style. At depth zero, `bud` draws a flower bud at the tip.
 
 ```vela
-!vela 0.6;
+!vela 0.7;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {
@@ -125,7 +125,7 @@ We sampled 19 PNG frames from Tailwind, 16 from Astrolabe and 16 from Orbit. Thr
 | Astrolabe | 3,821 | [899](examples/astrolabe.vela) | -2,922 | **-76.47%** | 799 |
 | Orbit | 6,124 | [422](examples/orbit.vela) | -5,702 | **-93.11%** | 390 |
 
-Counts use `o200k_base` in `tiktoken 0.14.0` over complete sources, including comments, whitespace and imports. Orbit calls `icosahedron(2)` and the count excludes the library implementation. The difference is readable VELA minus direct SVG, relative to direct SVG. The compact column shows the output of `python -m vela fmt --compact` for reference.
+Counts use `o200k_base` in `tiktoken 0.14.0` over complete sources, including comments, whitespace and imports. Orbit calls `icosahedron(2)` and the count excludes the library implementation. The difference is readable VELA minus direct SVG, relative to direct SVG. The compact column shows the output of `vela fmt --compact` for reference.
 
 Details of the artwork and motion differ. For example, the SVG recreation of Orbit approximates rotation and occlusion with 2D keyframes. The VELA source specifies the 3D model and camera motion. These three comparisons measure source length and cannot predict savings at equal visual quality.
 
@@ -133,30 +133,29 @@ Details of the artwork and motion differ. For example, the SVG recreation of Orb
 
 Give your agent the complete [VELA skill directory](skills/vela/) and ask it to “Draw a boat bobbing on the waves in VELA. Give me the `.vela` source and the animated SVG.”
 
-Run these commands from the repository root with Python 3.10 or later.
+Install the standalone VELA 0.7 CLI from the repository root with [stable Rust](https://rustup.rs/). It includes the standard libraries for 3D, audio and images and runs without Python.
 
 ```bash
-python -m vela check examples/pelican.vela --strict-refs --strict-svg
-python -m vela build examples/pelican.vela
+cargo install --path crates/vela-cli --locked
+vela check examples/pelican.vela --strict-refs --strict-svg
+vela build examples/pelican.vela
 ```
 
 Open `build/examples/pelican.svg` in a browser to check the animation. To find where the wing shape is defined, [trace its SVG ID](docs/usage.md#svg-element-lookup) back to the source.
 
 ```bash
-python -m vela locate build/examples/pelican.svg --id wing
+vela locate build/examples/pelican.svg --id wing
 ```
 
-If you know the time and pixel coordinates, Python's optional [`inspect_frames`](docs/usage.md#checking-compiled-output) can help identify which shapes affect that pixel.
+For the [Python API](docs/usage.md#python-api), run `python -m pip install .`. It uses the same Rust compiler. The optional [`inspect_frames`](docs/usage.md#checking-compiled-output) tool traces a pixel at a given time back to the shapes that affect it.
 
-For just the SVG, use `python -m vela build examples/pelican.vela -o pelican.svg`.
+For just the SVG, use `vela build examples/pelican.vela -o pelican.svg`.
 
-[Night Chimes](examples/modules/main.vela) imports its score from the adjacent [music.vela](examples/modules/music.vela) with `import { notes } from music;`. The same notes drive both the motion and the sound. Run `python -m vela build examples/modules/main.vela -O1 --stats` for an [incremental build](docs/usage.md#incremental-builds) of the SVG and WAV. Use `python -m vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
+[Night Chimes](examples/modules/main.vela) imports its score from the adjacent [music.vela](examples/modules/music.vela) with `import { notes } from music;`. The same notes drive both the motion and the sound. Run `vela build examples/modules/main.vela -O1 --stats` for an [incremental build](docs/usage.md#incremental-builds) of the SVG and WAV. Use `vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
 
 For 3D animation, `-O1` compresses SVG while keeping frame transition times. `-O2` can also interpolate to reduce the number of keyframes. See [Compressing SVG animation](docs/usage.md#compressing-svg-animation).
 
 For static 2D patterns, `-O1 --optimize-2d` lets the compiler [reuse shapes, paths and styles](docs/usage.md#reusing-static-2d-graphics).
-
-Basic 3D primitives, `!space3d` and `camera.project` work in pure Python. Install the [C++20 extension](docs/std-3d.md#installation-and-verification) with `python -m pip install ./native` for programs that import `std:3d`, such as [Orbit](examples/orbit.vela) and [Donut](examples/visibility.vela). Multiple lights, materials, shadows and outlines also require it. Once installed, C++ handles 3D rendering by default. Use `--backend cpp` to select the C++ virtual machine.
 
 ## Examples and documentation
 
@@ -190,7 +189,7 @@ To reproduce Sunset over West Lake, pass `--projection-digits 2`. For Summit and
 | [Model Guide](docs/model-guide.md) | Compact instructions and complete examples for a model prompt |
 | [Language specification](docs/spec.md) | SVG mapping, compile-time semantics, [built-in APIs](docs/spec.md#7-built-in-apis) and [JavaScript compatibility](docs/spec.md#8-javascript-compatibility) |
 | [Compiler manual](docs/usage.md) | Installation, CLI, Python API, diagnostics, debugging, import, optimization and [tests](docs/usage.md#testing-and-reproduction) |
-| [`std:3d`](docs/std-3d.md) | Meshes, curves, surfaces, projection and [native extensions](docs/std-3d.md#installation-and-verification) |
+| [`std:3d`](docs/std-3d.md) | Meshes, curves, surfaces, projection and [3D rendering](docs/std-3d.md#rendering) |
 | [`std:audio`](docs/std-audio.md) | Oscillators, envelopes, mixing, effects, PCM and MDCT |
 | [`std:image`](docs/std-image.md) | Embed PNG, JPEG or WebP in SVG without Node.js |
 | [JavaScript interop](docs/interop.md) | Call trusted local JavaScript and npm functions at compile time with `--node` |

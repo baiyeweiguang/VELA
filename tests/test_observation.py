@@ -8,9 +8,19 @@ from tempfile import TemporaryDirectory
 from vela import Compiler, Expansion, VelaError, compile_svg
 from vela.incremental import IncrementalCompiler
 
-from .test_motion import BACKENDS
-from .test_svg_reuse import PORTABLE, TILES
 
+PORTABLE = {"optimization": 1, "optimize_2d": True}
+TILES = """!vela 0.3;
+macro paint(x,y) {
+    g transform=$("translate("+x+" "+y+")") {
+        circle 0 0 4 fill=#183e45;
+        g { rect -3 -3 5 5 fill=#d39138; circle 0 0 1 fill=#b93924; }
+    }
+}
+svg "0 0 100 100" {
+    defs { circle 0 0 1 id=ra; }
+    for(let i=0;i<80;i++){paint(5+i%10*10,5+Math.floor(i/10)*10);}
+}"""
 
 CUES = """!vela 0.5;
 macro parent(){
@@ -28,35 +38,33 @@ svg{parent();}"""
 
 class ObservationTests(unittest.TestCase):
     def test_nested_scopes(self):
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                rows = []
-                vm = Compiler(CUES, backend=backend, observe=rows.append)
-                vm.compile()
-                self.assertEqual([r.name for r in rows], ["cue", None, "cue", None, "parent"])
-                self.assertEqual(len(set(r.id for r in rows)), len(rows))
-                parent = rows[-1]
-                self.assertIsNone(parent.timeline)
-                self.assertIsNone(parent.parent)
-                for i, (cue, loop) in enumerate(zip(rows[::2], rows[1::2])):
-                    self.assertIsInstance(cue, Expansion)
-                    self.assertEqual(cue.args, {"k": i})
-                    self.assertEqual(cue.parent.id, loop.id)
-                    self.assertEqual(cue.parent.args, {"i": i})
-                    self.assertEqual(loop.index, i)
-                    self.assertEqual(loop.parent.id, parent.id)
-                    self.assertEqual(cue.timeline.times, (0, .25, 1))
-                    self.assertEqual(cue.timeline.defaults["begin"], "0.1")
-                    circle, = cue.nodes
-                    self.assertIs(circle, parent.nodes[i].children[0])
-                    self.assertEqual(circle.attributes["cx"], str(i + 1))
-                    self.assertEqual(circle.children[0].attributes["begin"], "0.1")
-                    tone, = cue.sounds
-                    self.assertIs(tone, parent.sounds[i])
-                    self.assertEqual(tone.index, i)
-                    self.assertEqual((tone.start_frame, tone.frames, tone.sample_rate), (4800, 48, 48000))
-                    self.assertEqual(tone.source["offset"], CUES.index("!sound"))
-                    self.assertTrue(tone.sampled)
+        rows = []
+        vm = Compiler(CUES, observe=rows.append)
+        vm.compile()
+        self.assertEqual([r.name for r in rows], ["cue", None, "cue", None, "parent"])
+        self.assertEqual(len(set(r.id for r in rows)), len(rows))
+        parent = rows[-1]
+        self.assertIsNone(parent.timeline)
+        self.assertIsNone(parent.parent)
+        for i, (cue, loop) in enumerate(zip(rows[::2], rows[1::2])):
+            self.assertIsInstance(cue, Expansion)
+            self.assertEqual(cue.args, {"k": i})
+            self.assertEqual(cue.parent.id, loop.id)
+            self.assertEqual(cue.parent.args, {"i": i})
+            self.assertEqual(loop.index, i)
+            self.assertEqual(loop.parent.id, parent.id)
+            self.assertEqual(cue.timeline.times, (0, .25, 1))
+            self.assertEqual(cue.timeline.defaults["begin"], "0.1")
+            circle, = cue.nodes
+            self.assertIs(circle, parent.nodes[i].children[0])
+            self.assertEqual(circle.attributes["cx"], str(i + 1))
+            self.assertEqual(circle.children[0].attributes["begin"], "0.1")
+            tone, = cue.sounds
+            self.assertIs(tone, parent.sounds[i])
+            self.assertEqual(tone.index, i)
+            self.assertEqual((tone.start_frame, tone.frames, tone.sample_rate), (4800, 48, 48000))
+            self.assertEqual(tone.source["offset"], CUES.index("!sound"))
+            self.assertTrue(tone.sampled)
 
     def test_read_only_even_after_the_document_changes(self):
         rows = []
@@ -86,16 +94,14 @@ class ObservationTests(unittest.TestCase):
           }
         }
         svg{draw();}"""
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                rows = []
-                compile_svg(source, backend=backend, observe={None: rows.append})
-                self.assertEqual([r.index for r in rows], [0, 1, 2])
-                self.assertEqual([len(r.nodes) for r in rows], [0, 1, 0])
-                self.assertEqual(rows[1].parent.name, "draw")
-                instruction, literal = rows[1].nodes[0].children
-                self.assertEqual((instruction.name, instruction.target, instruction.value), ("!pi", "label", "title"))
-                self.assertEqual((literal.name, literal.value), ("!text", "word"))
+        rows = []
+        compile_svg(source, observe={None: rows.append})
+        self.assertEqual([r.index for r in rows], [0, 1, 2])
+        self.assertEqual([len(r.nodes) for r in rows], [0, 1, 0])
+        self.assertEqual(rows[1].parent.name, "draw")
+        instruction, literal = rows[1].nodes[0].children
+        self.assertEqual((instruction.name, instruction.target, instruction.value), ("!pi", "label", "title"))
+        self.assertEqual((literal.name, literal.value), ("!text", "word"))
 
     def test_imported_definition_and_call_site(self):
         source = """!vela 0.5;
@@ -103,18 +109,16 @@ class ObservationTests(unittest.TestCase):
         import {draw as right} from "./b.vela";
         svg{left();right();}"""
         lib = "!vela 0.5;\nexport macro draw(){circle 0 0 1;}"
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                rows, others = [], []
-                compile_svg(source, modules={"a.vela": lib, "b.vela": lib}, backend=backend,
-                            observe={("b.vela", "draw"): rows.append, "draw": others.append})
-                row, = rows
-                other, = others
-                self.assertEqual((row.source["file"], row.source["line"]), ("main.vela", 4))
-                self.assertEqual(other.definition["file"], "a.vela")
-                self.assertEqual(row.definition["offset"], lib.index("macro"))
-                node, = row.nodes
-                self.assertEqual((node.source["file"], node.source["offset"]), ("b.vela", lib.index("circle")))
+        rows, others = [], []
+        compile_svg(source, modules={"a.vela": lib, "b.vela": lib},
+                    observe={("b.vela", "draw"): rows.append, "draw": others.append})
+        row, = rows
+        other, = others
+        self.assertEqual((row.source["file"], row.source["line"]), ("main.vela", 4))
+        self.assertEqual(other.definition["file"], "a.vela")
+        self.assertEqual(row.definition["offset"], lib.index("macro"))
+        node, = row.nodes
+        self.assertEqual((node.source["file"], node.source["offset"]), ("b.vela", lib.index("circle")))
 
     def test_no_extra_execution_or_manifest_changes(self):
         source = """!vela 0.5;
@@ -124,33 +128,30 @@ class ObservationTests(unittest.TestCase):
           circle $x $(Math.random()) 2;
         }
         svg{cue([1]);}"""
-        for backend in BACKENDS:
-            for svg_only in (False, True):
-                with self.subTest(backend=backend, svg_only=svg_only):
-                    rows = []
-                    vm = Compiler(source, backend=backend, seed=42, observe=rows.append)
-                    control = Compiler(source, backend=backend, seed=42)
-                    actual = vm.compile(svg_only=svg_only)
-                    expected = control.compile(svg_only=svg_only)
-                    self.assertEqual(actual, expected)
-                    self.assertEqual(vm.audio, control.audio)
-                    self.assertEqual(vm.manifest(actual), control.manifest(expected))
-                    row, = rows
-                    self.assertEqual(row.args, {})
-                    self.assertAlmostEqual(float(row.nodes[0].attributes["cx"]), .048)
+        for svg_only in (False, True):
+            with self.subTest(svg_only=svg_only):
+                rows = []
+                vm = Compiler(source, seed=42, observe=rows.append)
+                control = Compiler(source, seed=42)
+                actual = vm.compile(svg_only=svg_only)
+                expected = control.compile(svg_only=svg_only)
+                self.assertEqual(actual, expected)
+                self.assertEqual(vm.audio, control.audio)
+                self.assertEqual(vm.manifest(actual), control.manifest(expected))
+                row, = rows
+                self.assertEqual(row.args, {})
+                self.assertAlmostEqual(float(row.nodes[0].attributes["cx"]), .048)
 
     def test_skipped_audio_and_late_failure(self):
         source = "!vela 0.5;macro cue(){!sound 1ms $(s=>1.2);}svg{cue();}"
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                rows = []
-                compile_svg(source, observe=rows.append, backend=backend)
-                self.assertFalse(rows[0].sounds[0].sampled)
-                self.assertEqual(rows[0].nodes, ())
-                with self.assertRaises(VelaError) as cm:
-                    Compiler(source, observe=rows.append, backend=backend).compile()
-                self.assertEqual(cm.exception.code, "E_AUDIO_CLIP")
-                self.assertTrue(rows[1].sounds[0].sampled)
+        rows = []
+        compile_svg(source, observe=rows.append)
+        self.assertFalse(rows[0].sounds[0].sampled)
+        self.assertEqual(rows[0].nodes, ())
+        with self.assertRaises(VelaError) as cm:
+            Compiler(source, observe=rows.append).compile()
+        self.assertEqual(cm.exception.code, "E_AUDIO_CLIP")
+        self.assertTrue(rows[1].sounds[0].sampled)
 
     def test_before_svg_sharing(self):
         rows = []
@@ -180,20 +181,19 @@ class ObservationTests(unittest.TestCase):
     def test_warm_cache_still_observes_every_expansion(self):
         source = """!vela 0.5;macro dot(x){g {circle $x 1 2;}}
         svg{for(let i=0;i<3;i++){dot(i);}}"""
-        for backend in BACKENDS:
-            with self.subTest(backend=backend), TemporaryDirectory() as tmp:
-                warm = IncrementalCompiler(source, Path(tmp), backend=backend)
-                warm.compile()
-                warm.store.commit()
-                old = IncrementalCompiler(source, Path(tmp), backend=backend)
-                expected = old.compile()
-                self.assertEqual(old.store.stats["macro_hits"], 3)
-                rows, direct = [], []
-                observed = IncrementalCompiler(source, Path(tmp), backend=backend, observe=rows.append)
-                self.assertEqual(observed.compile(), expected)
-                Compiler(source, backend=backend, observe=direct.append).compile()
-                self.assertEqual(rows, direct)
-                self.assertEqual(len(rows), 6)
+        with TemporaryDirectory() as tmp:
+            warm = IncrementalCompiler(source, Path(tmp))
+            warm.compile()
+            warm.store.commit()
+            old = IncrementalCompiler(source, Path(tmp))
+            expected = old.compile()
+            self.assertEqual(old.store.stats["macro_hits"], 3)
+            rows, direct = [], []
+            observed = IncrementalCompiler(source, Path(tmp), observe=rows.append)
+            self.assertEqual(observed.compile(), expected)
+            Compiler(source, observe=direct.append).compile()
+            self.assertEqual(rows, direct)
+            self.assertEqual(len(rows), 6)
 
     def test_invalid_observer_and_callback_failure(self):
         for observe in (1, {3: print}, {"cue": 2}, {("cue", 2): print}):
@@ -203,6 +203,5 @@ class ObservationTests(unittest.TestCase):
         def stop(row):
             raise RuntimeError("stop observing")
 
-        for backend in BACKENDS:
-            with self.assertRaisesRegex(RuntimeError, "stop observing"):
-                compile_svg(CUES, observe=stop, backend=backend)
+        with self.assertRaisesRegex(RuntimeError, "stop observing"):
+            compile_svg(CUES, observe=stop)

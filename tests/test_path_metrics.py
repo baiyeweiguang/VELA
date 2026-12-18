@@ -3,10 +3,17 @@
 import json
 import math
 import unittest
+from xml.etree import ElementTree as ET
 
 from vela import Limits, VelaError, compile_svg, format_source
 
-from .test_space import document, xml
+
+def document(body):
+    return '!vela 0.3;svg "0 0 100 100" {' + body + "}"
+
+
+def xml(source, **options):
+    return ET.fromstring(compile_svg(source, strict_refs=True, **options))
 
 
 def measure(d, distances="0,L/2,L"):

@@ -1,4 +1,4 @@
-name: Native VM, audio and 3D
+name: VELA compiler and Python wheels
 
 on:
   push:
@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  python:
-    name: Python backend without extension
+  compiler:
+    name: Standalone Rust CLI and Python API
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,34 +23,41 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - run: python -m pip install .
-      - name: Check the installed pure Python package and auto fallback
+      - run: rustup component add rustfmt
+      - run: cargo fmt --all --check
+      - run: cargo test --locked -p vela-core -p vela-cli
+      - run: cargo build --release --locked -p vela-cli
+      - name: Check the standalone CLI before installing Python bindings
         run: |
-          python -I - <<'PY'
-          from importlib.util import find_spec
-          from vela import Compiler
-
-          assert find_spec("_vela_native3d") is None
-          assert find_spec("_vela_nativevm") is None
-          assert find_spec("_vela_nativeaudio") is None
-          source = '!vela 0.6;svg "0 0 100 100" { !space3d { line 0 0 0 1 1 1; } }'
-          vm = Compiler(source, backend="auto", backend3d="auto")
-          svg = vm.compile()
-          assert vm.manifest(svg)["vm"]["used"] == "python"
-          assert vm.manifest(svg)["backend3d"]["used"] == "python"
-          assert b'<line stroke="currentColor" x1="50" y1="50"' in svg
-          PY
+          set -eo pipefail
+          cli=target/release/vela
+          "$cli" --version
+          "$cli" build examples/orbit.vela -o orbit.svg
+          cmp examples/orbit.svg orbit.svg
+          "$cli" export examples/audio/chimes.vela -o chimes.wav
+          test -s chimes.wav
+          if ldd "$cli" | grep -qi libpython; then
+            echo "The standalone CLI must run without libpython"
+            exit 1
+          fi
+      - run: python -m pip install .
+      - name: Check the Python entry points against the standalone CLI
+        run: |
+          python -I -m vela build examples/orbit.vela -o python.svg
+          cmp orbit.svg python.svg
+          vela export examples/audio/chimes.vela -o python.wav
+          cmp chimes.wav python.wav
       - name: Run the full suite with Node.js interop
         run: |
-          python -c "from tests.test_node_bridge import NODE; assert NODE, 'Node.js with module.registerHooks is required'"
+          node -e "if (!require('node:module').registerHooks) process.exit(1)"
           python -m unittest discover -v
         env:
           VELA_TEST_SUITE: full
-          VELA_BACKEND: python
-          VELA_3D_BACKEND: python
 
   wheels:
     name: ${{ matrix.python }} on ${{ matrix.os }}
+    env:
+      CIBW_ENVIRONMENT: "PYTHONUTF8=1 VELA_TEST_SUITE=full"
     strategy:
       fail-fast: false
       matrix:
@@ -64,34 +71,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build, install and test each native wheel
+      - name: Build, install and test the Python wheel
         uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
-        with:
-          package: native
         env:
           CIBW_BUILD: "${{ matrix.python }}-*"
           CIBW_SKIP: "*-musllinux*"
           CIBW_ARCHS: native
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          # Linux builds run inside a container without the host Rust toolchain.
+          CIBW_BEFORE_ALL_LINUX: >-
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
+          CIBW_ENVIRONMENT_LINUX: '${{ env.CIBW_ENVIRONMENT }} PATH="$HOME/.cargo/bin:$PATH"'
           MACOSX_DEPLOYMENT_TARGET: "14.0"
-          CIBW_ENVIRONMENT: "PYTHONUTF8=1 VELA_TEST_SUITE=full VELA_BACKEND=cpp VELA_3D_BACKEND=cpp"
-          # cibuildwheel installs the repaired extension into a fresh venv.
-          # Only test data is copied to the temporary test directory.
-          CIBW_BEFORE_TEST: 'python -m pip install "{project}"'
+          # Run from a fresh venv, copying only test sources and fixtures.
           CIBW_TEST_SOURCES: "tests examples docs skills README.md README_CN.md"
           CIBW_TEST_COMMAND: >-
-            python -I -c "import _vela_native3d as native, _vela_nativeaudio;
-            from pathlib import Path; from vela import Compiler;
-            info = native.build_info(); print(native.__file__, info);
-            assert info['build_type'] == 'Release';
-            vm = Compiler(Path('examples/orbit.vela').read_text(encoding='utf-8'), backend3d='cpp');
-            svg = vm.compile();
-            assert vm.manifest(svg)['vm']['used'] == 'cpp';
-            assert vm.manifest(svg)['vm']['expressions'] > 0;
-            assert vm.manifest(svg)['backend3d']['used'] == 'cpp'"
+            python -I -c "from importlib.metadata import version;
+            from vela import _core;
+            assert version('vela-svg').startswith(_core.VERSION+'.');
+            print(_core.__file__)"
+            && vela --version
             && python -m unittest discover -v
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-wheels-${{ matrix.os }}-${{ matrix.python }}
+          name: vela-wheels-${{ matrix.os }}-${{ matrix.python }}
           path: wheelhouse/*.whl
           if-no-files-found: error

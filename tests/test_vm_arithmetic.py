@@ -1,20 +1,18 @@
-"""Cross-check scalar arithmetic and conversion costs against the reference VM."""
+"""Cross-check scalar arithmetic and conversion costs with numeric execution toggled."""
 
-import importlib.util
 import unittest
 
 from vela import Compiler
 
 
-@unittest.skipUnless(importlib.util.find_spec("_vela_nativevm"), "optional computation VM")
 class ArithmeticParityTests(unittest.TestCase):
     def compare(self, body):
-        def run(backend):
-            vm = Compiler("!vela 0.3;" + body, backend=backend)
+        def run(numeric):
+            vm = Compiler("!vela 0.3;" + body, numeric=numeric)
             out = vm.compile()
             return out, vm.steps, vm.allocated
 
-        self.assertEqual(run("python"), run("cpp"))
+        self.assertEqual(run(False), run(True))
 
     def test_binary64_and_shift_boundaries(self):
         # Reciprocal results expose signed zeros that SVG would serialize as 0.

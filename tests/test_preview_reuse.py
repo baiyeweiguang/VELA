@@ -11,8 +11,6 @@ from tempfile import TemporaryDirectory
 from vela import compile_svg
 from vela.__main__ import main
 
-from .test_audio import BACKENDS
-
 
 class StandaloneReuseTests(unittest.TestCase):
     def setUp(self):
@@ -37,20 +35,17 @@ class StandaloneReuseTests(unittest.TestCase):
         return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in Path("build").rglob("*") if p.is_file()}
 
     def test_standalone_reuses_only_existing_builds(self):
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                opts = ("--backend", backend)
-                self.assertNotIn("incremental", self.standalone(*opts)[1])
-                self.assertFalse(Path("build").exists())
-                self.build(*opts)
-                # A successful build's output may have since been moved.
-                svg = Path("build/scene.svg").replace("saved.svg").read_bytes()
-                before = self.files()
-                actual, meta = self.standalone(*opts)
-                self.assertEqual(actual, svg)
-                self.assertEqual(meta["incremental"]["visual_hits"], 1)
-                self.assertEqual(self.files(), before)
-                self.assertEqual(main(["clean"]), 0)
+        self.assertNotIn("incremental", self.standalone()[1])
+        self.assertFalse(Path("build").exists())
+        self.build()
+        # A successful build's output may have since been moved.
+        svg = Path("build/scene.svg").replace("saved.svg").read_bytes()
+        before = self.files()
+        actual, meta = self.standalone()
+        self.assertEqual(actual, svg)
+        self.assertEqual(meta["incremental"]["visual_hits"], 1)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(main(["clean"]), 0)
 
     def test_module_edits_and_failed_builds_leave_cache_intact(self):
         self.src.write_text('!vela 0.5; import {dot} from shapes; svg {dot();g {rect;}}', encoding="utf-8")

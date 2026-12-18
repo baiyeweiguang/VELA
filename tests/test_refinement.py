@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 from vela import Compiler, Limits, VelaError
 from vela.preview import inspect_frames
 
-from .test_dynamic3d import BACKENDS, animated, tracks
+from .test_dynamic3d import JOBS, animated, tracks
 from .test_preview import AVAILABLE
 from .test_space import space
 
@@ -27,11 +27,10 @@ CLOCK = "dur=1s samples=1 fill=freeze"
 class Refinement(unittest.TestCase):
     def compare(self, src, level=0):
         reference = None
-        for backend, engine in BACKENDS:
+        for jobs in JOBS:
             vm = Compiler(
                 src,
-                backend=backend,
-                backend3d=engine,
+                jobs=jobs,
                 strict_refs=True,
                 strict_svg=True,
                 seed=71,
@@ -289,12 +288,11 @@ class Refinement(unittest.TestCase):
     def test_probe_cost_counted_and_enforced(self):
         src = animated(CROSSING, CLOCK)
         vm, _ = self.compare(src)
-        for backend, engine in BACKENDS:
+        for jobs in JOBS:
             with self.assertRaises(VelaError) as error:
                 Compiler(
                     src,
-                    backend=backend,
-                    backend3d=engine,
+                    jobs=jobs,
                     seed=71,
                     limits=Limits(steps=vm.steps // 2),
                 ).compile()
@@ -303,11 +301,10 @@ class Refinement(unittest.TestCase):
     def test_budget_diagnostic_references_source_interval(self):
         # Interrupt inside a projection batch, after more than two internal
         # poses. Its internal frame index would not exist in this source.
-        for backend, engine in BACKENDS:
+        for jobs in JOBS:
             vm = Compiler(
                 animated(CROSSING, CLOCK),
-                backend=backend,
-                backend3d=engine,
+                jobs=jobs,
                 seed=71,
                 limits=Limits(steps=2800),
             )

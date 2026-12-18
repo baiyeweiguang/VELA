@@ -9,7 +9,6 @@ from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from vela import (
     Compiler,
@@ -303,21 +302,21 @@ class RandomTests(unittest.TestCase):
         )
 
     def test_auto_seed_and_replay(self):
-        with patch("vela.vm.runtime.secrets.randbits", side_effect=[42, 7]) as entropy:
-            untouched = Compiler(HEADER + "false&&Math.random();svg;")
-            self.assertIsNone(untouched.manifest(untouched.compile())["seed"])
-            first, second = Compiler(self.scene), Compiler(self.scene)
-            a, b = first.compile(), second.compile()
-            self.assertNotEqual(a, b)
-            for vm, out in ((first, a), (second, b)):
-                manifest = vm.manifest(out)
-                self.assertEqual(manifest["random_calls"], 18)
-                self.assertEqual(manifest["random_algorithm"], "splitmix64-v1")
-                seed = manifest["seed"]
-                self.assertEqual(serialize(parse(self.scene, seed=seed)), out)
-                self.assertEqual(compile_svg(format_source(self.scene, True), seed=seed), out)
-                self.assertNotIn(b"script", out)
-            self.assertEqual(entropy.call_count, 2)
+        untouched = Compiler(HEADER + "false&&Math.random();svg;")
+        self.assertIsNone(untouched.manifest(untouched.compile())["seed"])
+        first, second = Compiler(self.scene), Compiler(self.scene)
+        a, b = first.compile(), second.compile()
+        self.assertNotEqual(a, b)
+        for vm, out in ((first, a), (second, b)):
+            manifest = vm.manifest(out)
+            self.assertEqual(manifest["random_calls"], 18)
+            self.assertEqual(manifest["random_algorithm"], "splitmix64-v1")
+            seed = manifest["seed"]
+            self.assertIs(type(seed), int)
+            self.assertTrue(0 <= seed < 2**53)
+            self.assertEqual(serialize(parse(self.scene, seed=seed)), out)
+            self.assertEqual(compile_svg(format_source(self.scene, True), seed=seed), out)
+            self.assertNotIn(b"script", out)
         for bad in (True, -1, 1.2, 2**53, "7"):
             with self.assertRaises(ValueError):
                 compile_svg(self.scene, seed=bad)
@@ -336,20 +335,18 @@ class RandomTests(unittest.TestCase):
         svg a=$(a.join()) b=$(b.join()) c=$(c.join());
         """
         )
-        with patch("vela.vm.runtime.secrets.randbits") as entropy:
-            vm = Compiler(src)
-            out = vm.compile()
-            self.assertEqual(vm.random_calls, 24)
-            self.assertEqual(vm.random_position, 8)
-            self.assertEqual(vm.seed, 0)
-            self.assertEqual(compile_svg(format_source(src, True), seed=91), out)
-            self.assertEqual(
-                len(
-                    {a.value for a in vm.document.nodes[0].attributes if a.name in ("a", "b", "c")}
-                ),
-                1,
-            )
-            entropy.assert_not_called()
+        vm = Compiler(src)
+        out = vm.compile()
+        self.assertEqual(vm.random_calls, 24)
+        self.assertEqual(vm.random_position, 8)
+        self.assertEqual(vm.seed, 0)
+        self.assertEqual(compile_svg(format_source(src, True), seed=91), out)
+        self.assertEqual(
+            len(
+                {a.value for a in vm.document.nodes[0].attributes if a.name in ("a", "b", "c")}
+            ),
+            1,
+        )
 
         example = (EXAMPLES / "reflection.vela").read_text()
         vm = Compiler(example, seed=19, strict_refs=True)
@@ -386,10 +383,8 @@ class RandomTests(unittest.TestCase):
         """
         )
         events = []
-        with patch("vela.vm.runtime.secrets.randbits", return_value=0) as entropy:
-            vm = Compiler(src, on_step=lambda e, d: events.append(e))
-            out = vm.compile()
-            entropy.assert_called_once()
+        vm = Compiler(src, seed=0, on_step=lambda e, d: events.append(e))
+        out = vm.compile()
         self.assertEqual(out, compile_svg(format_source(src, True), seed=0))
         self.assertIn(b'a="0.8833108082136426" b="0.7415648787718233" c="0.8833108082136426"', out)
         self.assertEqual(vm.manifest(out)["random_calls"], 3)
@@ -424,14 +419,16 @@ class RandomTests(unittest.TestCase):
 
     def test_failed_compile_seed(self):
         source = HEADER + "const r=Math.random();svg x=$(r<.5?null:1);"
-        with patch("vela.vm.runtime.secrets.randbits", return_value=3):
+        for program, seed in ((source, 3), (source.replace("r<.5", "r<1"), None)):
             with self.assertRaises(VelaError) as error:
-                compile_svg(source)
-        info = error.exception.diagnostic(source)
-        self.assertEqual(info["seed"], 3)
-        with self.assertRaises(VelaError) as replay:
-            compile_svg(source, seed=info["seed"])
-        self.assertEqual(replay.exception.diagnostic(source), info)
+                compile_svg(program, seed=seed)
+            info = error.exception.diagnostic(program)
+            if seed is not None:
+                self.assertEqual(info["seed"], seed)
+            self.assertTrue(0 <= info["seed"] < 2**53)
+            with self.assertRaises(VelaError) as replay:
+                compile_svg(program, seed=info["seed"])
+            self.assertEqual(replay.exception.diagnostic(program), info)
         self.assertIn(b'x="1"', compile_svg(source, seed=42))
 
     def test_cli(self):
@@ -454,9 +451,7 @@ class RandomTests(unittest.TestCase):
 
     @unittest.skipUnless(READY, "requires the optional tokenizer")
     def test_optimizer_and_benchmark(self):
-        with patch("vela.vm.runtime.secrets.randbits", return_value=13) as entropy:
-            compact = optimize(self.scene)
-            entropy.assert_called_once()
+        compact = optimize(self.scene)
         self.assertEqual(compile_svg(self.scene, seed=13), compile_svg(compact, seed=13))
         svg = compile_svg(self.scene, seed=BENCH_SEED)
         report = verify(

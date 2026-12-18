@@ -1,7 +1,6 @@
-"""Differential tests against the unoptimized audio VM on both backends."""
+"""Differential tests against the unoptimized audio VM with and without numeric plans."""
 
 import unittest
-from unittest.mock import patch
 
 from vela import Compiler, Limits, VelaError
 
@@ -49,7 +48,7 @@ class AudioKernelTests(unittest.TestCase):
             gain=.1;
             !sound 1ms $wave begin=.1;
         """, 4, 1)
-        self.assertIs(events[0].pcm, events[3].pcm)
+        self.assertEqual(events[0].pcm, events[3].pcm)
         self.assertNotEqual(events[0].pcm, events[1].pcm)
 
     def test_signed_zero_in_both_caches(self):
@@ -73,12 +72,12 @@ class AudioKernelTests(unittest.TestCase):
             circle $hits 0 1;
         }"""
 
-        def render(src, backend, level):
-            vm = Compiler(src, backend=backend, optimization=level, seed=42)
+        def render(src, backend, level, numeric):
+            vm = Compiler(src, backend=backend, optimization=level, seed=42, numeric=numeric)
             svg = vm.compile()
             report = vm.manifest(svg)
             self.assertEqual(report["audio"]["optimized_events"], 0)
-            return report["numeric"], report["budget_used"], svg, vm.audio.pcm
+            return report["budget_used"], svg, vm.audio.pcm
 
         for backend in BACKENDS:
             for level in (1, 2):
@@ -86,9 +85,8 @@ class AudioKernelTests(unittest.TestCase):
                 for warm in (4, 5, 6):
                     with self.subTest(backend=backend, level=level, warm=warm):
                         src = source.replace("WARM", str(warm))
-                        with patch("vela.audio.core.kernel.try_sample", return_value=None):
-                            direct = render(src, backend, level)
-                        self.assertEqual(render(src, backend, level), direct)
+                        direct = render(src, backend, level, False)
+                        self.assertEqual(render(src, backend, level, True), direct)
 
     def test_dynamic_dispatch_and_side_effects_use_reference_path(self):
         self.compare("""

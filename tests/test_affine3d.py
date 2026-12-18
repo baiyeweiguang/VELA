@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 
 from vela import Compiler, VelaError
 
-from .test_dynamic3d import BACKENDS, animated, series
+from .test_dynamic3d import JOBS, animated, series
 from .test_space import document, space
 
 AFFINE = "1,0,0,0, .5,2,0,0, 1,0,-1,0, 1,-1,2,1"
@@ -14,8 +14,8 @@ AFFINE = "1,0,0,0, .5,2,0,0, 1,0,-1,0, 1,-1,2,1"
 class Affine3D(unittest.TestCase):
     def render(self, source):
         reference = None
-        for vm, engine in BACKENDS:
-            compiler = Compiler(source, backend=vm, backend3d=engine, strict_svg=True)
+        for jobs in JOBS:
+            compiler = Compiler(source, jobs=jobs, strict_svg=True)
             svg = compiler.compile()
             result = svg, compiler.steps, compiler.allocated, compiler.backend3d.counters
             if reference is not None:
@@ -154,8 +154,8 @@ class Affine3D(unittest.TestCase):
                 self.render(space(f"point 0 0 0 transform={value};"))
             self.assertEqual(error.exception.code, "E_3D")
         source = animated("point 0 0 0 transform=$(t=>[1,0,0,0,0,1,0,0,0,0,1,t,0,0,0,1]);")
-        for vm, engine in BACKENDS:
+        for jobs in JOBS:
             with self.assertRaises(VelaError) as error:
-                Compiler(source, backend=vm, backend3d=engine).compile()
+                Compiler(source, jobs=jobs).compile()
             e = error.exception
             self.assertEqual((e.code, e.frame, e.details["keyframe_time"]), ("E_3D", 1, 0.5))

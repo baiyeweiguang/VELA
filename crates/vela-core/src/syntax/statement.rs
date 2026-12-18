@@ -1,0 +1,621 @@
+//! File headers, scoped statements and XML fields.
+use super::{
+    lexer::{reserved, Role, Word},
+    *,
+};
+use std::collections::HashSet;
+use ExprKind as E;
+use StmtKind as S;
+
+fn append(block: &mut Block, names: &mut HashSet<String>, stmt: Stmt) -> Result<()> {
+    for name in stmt.binding_names() {
+        if !names.insert(name.to_owned()) {
+            return Err(Error::new(
+                stmt.at,
+                "E_NAME",
+                format!("Duplicate declaration of {name}"),
+            ));
+        }
+    }
+    block.code.push(stmt);
+    Ok(())
+}
+
+impl Parser<'_> {
+    fn import(&mut self, locals: &mut HashSet<String>) -> Result<()> {
+        self.take("import")?;
+        if !self.accept("{")? {
+            return Err(Error::new(
+                self.at,
+                "E_IMPORT",
+                "Expected import { name } from file;",
+            ));
+        }
+        let mut names = Vec::new();
+        while self.peek()? != "}" {
+            let at = self.at;
+            let remote = self.identifier()?;
+            let local = if self.accept("as")? {
+                self.identifier()?
+            } else {
+                remote.clone()
+            };
+            if !locals.insert(local.clone()) {
+                return Err(Error::new(
+                    at,
+                    "E_NAME",
+                    format!("Duplicate import binding {local}"),
+                ));
+            }
+            names.push((remote, local, at));
+            if !self.accept(",")? {
+                break;
+            }
+        }
+        self.take("}")?;
+        self.take("from")?;
+        let spec = self.peek()?;
+        let at = self.at;
+        let path = if matches!(spec, "'" | "\"") {
+            let pos = self.pos;
+            let (path, _) = self.string(spec.chars().next().unwrap(), Role::Field)?;
+            if self.source[pos..self.pos].contains('\\') {
+                return Err(Error::new(
+                    at,
+                    "E_IMPORT",
+                    "Separate module path components with /. Escape sequences are unsupported",
+                ));
+            }
+            let E::Str(path) = path else { unreachable!() };
+            path
+        } else if is_identifier(spec) {
+            let path = format!("./{}.vela", self.take_role("", Role::Field)?);
+            if self.peek()? != ";" {
+                return Err(Error::new(
+                    self.at,
+                    "E_IMPORT",
+                    r#"Expected a semicolon after the module name. Quote paths as "./audio/music.vela""#,
+                ));
+            }
+            path
+        } else {
+            return Err(Error::new(
+                at,
+                "E_IMPORT",
+                r#"Expected a module name or relative path such as music or "./music.vela""#,
+            ));
+        };
+        self.take_role(";", Role::End)?;
+        if names.is_empty() && !path.starts_with("std:") {
+            return Err(Error::new(
+                at,
+                "E_IMPORT",
+                "File imports must specify at least one name",
+            ));
+        }
+        self.imports.push(Import { names, path, at });
+        Ok(())
+    }
+
+    pub(super) fn block(&mut self, top: bool, params: &[Expr]) -> Result<Block> {
+        if !top {
+            self.take_role("{", Role::Open)?;
+        }
+        let mut names: HashSet<String> = params
+            .iter()
+            .flat_map(Expr::binding_names)
+            .map(str::to_string)
+            .collect();
+        let mut block = Block::default();
+        loop {
+            let word = self.peek()?;
+            if word.is_empty() || (!top && word == "}") {
+                break;
+            }
+            let mut exporting = false;
+            if matches!(word, "import" | "export") && self.xml_name() == word {
+                if !top {
+                    return Err(Error::new(
+                        self.at,
+                        "E_IMPORT",
+                        format!("{word} is only allowed at file scope"),
+                    ));
+                }
+                if word == "import" {
+                    if !block.code.is_empty() {
+                        return Err(Error::new(
+                            self.at,
+                            "E_IMPORT",
+                            "Place imports before declarations and executable statements",
+                        ));
+                    }
+                    self.import(&mut names)?;
+                    continue;
+                }
+                self.take("export")?;
+                if !matches!(self.peek()?, "const" | "function" | "macro") {
+                    return Err(Error::new(
+                        self.at,
+                        "E_EXPORT",
+                        "Only const, function and macro declarations can be exported",
+                    ));
+                }
+                exporting = true;
+            }
+            let stmt = self.statement()?;
+            if exporting {
+                if !matches!(
+                    stmt.kind,
+                    S::Declare { mutable: false, .. } | S::Function { .. }
+                ) {
+                    return Err(Error::new(
+                        stmt.at,
+                        "E_EXPORT",
+                        "Invalid export declaration",
+                    ));
+                }
+                self.exports
+                    .extend(stmt.binding_names().into_iter().map(str::to_owned));
+            }
+            append(&mut block, &mut names, stmt)?;
+        }
+        if !top {
+            self.take_role("}", Role::Close)?;
+        }
+        Ok(block)
+    }
+
+    fn statement(&mut self) -> Result<Stmt> {
+        self.nested(|parser| {
+            let at = parser.skip()?;
+            Ok(Stmt {
+                at,
+                kind: parser.statement_kind()?,
+            })
+        })
+    }
+
+    fn statement_kind(&mut self) -> Result<StmtKind> {
+        let w = self.peek()?;
+        let at = self.at;
+        let visual = self.context != Context::Function;
+        if visual && reserved(w) && !self.xml_name().is_empty() && w != self.xml_name() {
+            return self.element();
+        }
+        let stmt = match w {
+            "function" | "macro" => {
+                let is_macro = w == "macro";
+                if is_macro && !visual {
+                    return Err(Error::new(
+                        at,
+                        "E_MACRO_CONTEXT",
+                        "Cannot declare a macro inside a computation function",
+                    ));
+                }
+                self.take(w)?;
+                let name = self.identifier()?;
+                let params = self.parameters()?;
+                let body = self.callable_body(&params, is_macro)?;
+                self.accept_role(";", Role::End)?;
+                return Ok(S::Function {
+                    name,
+                    params,
+                    body,
+                    is_macro,
+                });
+            }
+            "let" | "const" => self.variable(false)?.kind,
+            "!" if self.rest().strip_prefix("!seed").is_some_and(|s| {
+                s.is_empty()
+                    || s.starts_with(char::is_whitespace)
+                    || s.starts_with(';')
+                    || s.starts_with("//")
+                    || s.starts_with("/*")
+            }) =>
+            {
+                self.emit(5, Role::Tag);
+                let token = self.peek()?;
+                let value = if token == ";" {
+                    None
+                } else if token.starts_with('$') {
+                    Some(self.insert(Role::Field, "$")?)
+                } else if lexer::is_number(token) {
+                    let at = self.at;
+                    let n = expression::number(self.take_role("", Role::Field)?);
+                    Some(Expr {
+                        at,
+                        kind: E::Num(n),
+                    })
+                } else {
+                    return Err(parse_error(
+                        self.at,
+                        "Expected a nonnegative integer, $name, $(expr) or a semicolon after !seed",
+                    ));
+                };
+                S::Seed(value)
+            }
+            "{" => return Ok(S::Block(self.block(false, &[])?)),
+            "if" => {
+                self.take(w)?;
+                let cond = self.parenthesized()?;
+                let yes = self.block(false, &[])?;
+                let no = if self.accept("else")? {
+                    Some(if self.peek()? == "if" {
+                        Block {
+                            code: vec![self.statement()?],
+                        }
+                    } else {
+                        self.block(false, &[])?
+                    })
+                } else {
+                    None
+                };
+                return Ok(S::If(cond, yes, no));
+            }
+            "for" | "while" | "do" => return self.loop_statement(),
+            "switch" => return self.switch(),
+            "return" | "continue" | "break" => {
+                if w == "return" && self.context == Context::Top
+                    || w == "continue" && self.loops == 0
+                    || w == "break" && self.loops + self.switches == 0
+                {
+                    return Err(Error::new(
+                        at,
+                        "E_CONTROL_FLOW",
+                        format!("{w} is outside a valid control flow context"),
+                    ));
+                }
+                self.take(w)?;
+                let end = self.pos;
+                match w {
+                    "break" => S::Break,
+                    "continue" => S::Continue,
+                    _ if self.peek()? == ";" => S::Return(None),
+                    _ => {
+                        if self.context == Context::Macro {
+                            return Err(Error::new(
+                                at,
+                                "E_MACRO_CONTEXT",
+                                "Macros cannot return values",
+                            ));
+                        }
+                        if self.source[end..self.pos].contains(['\r', '\n']) {
+                            return Err(parse_error(
+                                at,
+                                "A return expression must start on the same line as return",
+                            ));
+                        }
+                        S::Return(Some(self.expr()?))
+                    }
+                }
+            }
+            "!" if visual
+                && self.rest()[1..]
+                    .starts_with(|c: char| c == '_' || c == '-' || c.is_alphanumeric()) =>
+            {
+                let directive = self.xml(Role::Tag, Word::Directive)?.value;
+                let kind = &directive[1..];
+                match kind {
+                    "space3d" | "timeline" | "camera" | "intrinsic" | "light" | "orbit"
+                    | "sound" => {
+                        let fields = self.fields()?;
+                        if matches!(kind, "space3d" | "timeline") {
+                            return Ok(S::Setting(
+                                directive,
+                                fields,
+                                Some(self.block(false, &[])?),
+                            ));
+                        }
+                        S::Setting(directive, fields, None)
+                    }
+                    "text" | "comment" | "cdata" | "pi" => {
+                        let target = if kind == "pi" {
+                            let t = self.xml(Role::Field, Word::Bare)?;
+                            if !is_xml_name(&t.value) || t.value.eq_ignore_ascii_case("xml") {
+                                return Err(Error::new(
+                                    t.at,
+                                    "E_XML",
+                                    "Invalid processing instruction target",
+                                ));
+                            }
+                            t.value
+                        } else {
+                            String::new()
+                        };
+                        S::Literal(kind.into(), target, self.value(Role::Field)?)
+                    }
+                    _ => {
+                        return Err(parse_error(
+                            at,
+                            format!("Unknown or misplaced directive {directive}"),
+                        ))
+                    }
+                }
+            }
+            _ if visual && !self.computation(w) => return self.element(),
+            _ => S::Expr(self.expr()?),
+        };
+        self.take_role(";", Role::End)?;
+        Ok(stmt)
+    }
+
+    fn variable(&mut self, allow_of: bool) -> Result<Stmt> {
+        let at = self.skip()?;
+        let mutable = self.take("")? == "let";
+        let mut bindings = Vec::new();
+        loop {
+            let target = self.pattern(false, false)?;
+            let init = if self.accept("=")? {
+                Some(self.expr()?)
+            } else {
+                if !(mutable && matches!(target.kind, E::Id(_)) || allow_of && self.peek()? == "of")
+                {
+                    return Err(parse_error(
+                        target.at,
+                        "const and destructuring declarations require initializers",
+                    ));
+                }
+                None
+            };
+            bindings.push((target, init));
+            if !self.accept(",")? {
+                break;
+            }
+            if matches!(self.peek()?, ";" | ")" | "") {
+                return Err(parse_error(self.at, "Expected a binding after the comma"));
+            }
+        }
+        let stmt = Stmt {
+            at,
+            kind: S::Declare { mutable, bindings },
+        };
+        if allow_of {
+            let mut names = HashSet::new();
+            if stmt
+                .binding_names()
+                .into_iter()
+                .any(|name| !names.insert(name))
+            {
+                return Err(Error::new(at, "E_NAME", "Duplicate declaration in loop"));
+            }
+        }
+        Ok(stmt)
+    }
+
+    fn switch(&mut self) -> Result<StmtKind> {
+        self.take("switch")?;
+        let value = self.parenthesized()?;
+        self.take_role("{", Role::Open)?;
+        let mut body = Block::default();
+        let mut names = HashSet::new();
+        let mut cases = Vec::new();
+        let mut default = false;
+        self.switches += 1;
+        while self.peek()? != "}" {
+            let test = if self.accept_role("case", Role::Label)? {
+                Some(self.expr()?)
+            } else if self.accept_role("default", Role::Label)? {
+                if default {
+                    return Err(parse_error(
+                        self.at,
+                        "A switch can have only one default clause",
+                    ));
+                }
+                default = true;
+                None
+            } else {
+                return Err(parse_error(self.at, "Expected case or default in switch"));
+            };
+            self.take_role(":", Role::LabelEnd)?;
+            cases.push((test, body.code.len()));
+            while !matches!(self.peek()?, "case" | "default" | "}" | "") {
+                append(&mut body, &mut names, self.statement()?)?;
+            }
+        }
+        self.take_role("}", Role::Close)?;
+        self.switches -= 1;
+        Ok(S::Switch(value, cases, body))
+    }
+
+    fn loop_statement(&mut self) -> Result<StmtKind> {
+        let at = self.at;
+        let mut kind = self.take("")?;
+        let mut init = None;
+        let mut update = Vec::new();
+        let mut cond = None;
+        let body;
+        if kind == "do" {
+            self.loops += 1;
+            body = self.block(false, &[])?;
+            self.loops -= 1;
+            self.take_role("while", Role::DoWhile)?;
+            cond = Some(self.parenthesized()?);
+            self.take_role(";", Role::End)?;
+        } else {
+            self.take("(")?;
+            if kind == "while" {
+                cond = Some(self.expr()?)
+            } else {
+                init = match self.peek()? {
+                    "let" | "const" => Some(Box::new(self.variable(true)?)),
+                    ";" => None,
+                    _ => Some(Box::new(Stmt {
+                        at: self.at,
+                        kind: S::Expr(self.expr()?),
+                    })),
+                };
+                if self.accept("of")? {
+                    if !matches!(init.as_deref().map(|s| &s.kind),Some(S::Declare{bindings,..}) if bindings.len()==1 && bindings[0].1.is_none())
+                    {
+                        return Err(parse_error(at,"A for...of loop requires a single let or const binding without an initializer"));
+                    }
+                    kind = "of";
+                    cond = Some(self.expr()?);
+                } else {
+                    self.take(";")?;
+                    if self.peek()? != ";" {
+                        cond = Some(self.expr()?)
+                    }
+                    self.take(";")?;
+                    if self.peek()? != ")" {
+                        update.push(self.expr()?);
+                        while self.accept(",")? {
+                            update.push(self.expr()?)
+                        }
+                    }
+                }
+            }
+            self.take(")")?;
+            self.loops += 1;
+            body = self.block(false, &[])?;
+            self.loops -= 1;
+        }
+        Ok(S::Loop {
+            kind: kind.into(),
+            init,
+            cond,
+            update,
+            body,
+        })
+    }
+
+    pub(super) fn callable_body(&mut self, params: &[Expr], is_macro: bool) -> Result<Block> {
+        let saved = (self.context, self.loops, self.switches);
+        self.context = if is_macro {
+            Context::Macro
+        } else {
+            Context::Function
+        };
+        self.loops = 0;
+        self.switches = 0;
+        let block = self.block(false, params)?;
+        (self.context, self.loops, self.switches) = saved;
+        Ok(block)
+    }
+
+    fn insert(&mut self, role: Role, sigil: &str) -> Result<Expr> {
+        self.emit(sigil.len(), role);
+        if self.rest().starts_with(char::is_whitespace) {
+            return Err(parse_error(
+                self.at,
+                "A name or opening parenthesis must immediately follow the insertion marker",
+            ));
+        }
+        let result = if self.rest().starts_with('(') {
+            self.parenthesized()?
+        } else {
+            Expr {
+                at: self.at,
+                kind: E::Id(self.identifier()?),
+            }
+        };
+        let rest = self.rest();
+        if !(rest.is_empty()
+            || rest.starts_with([' ', '\t', '\r', '\n', ';', '{', '}'])
+            || rest.starts_with("//")
+            || rest.starts_with("/*"))
+        {
+            return Err(parse_error(
+                self.at,
+                "An inserted expression must occupy the entire value",
+            ));
+        }
+        Ok(result)
+    }
+
+    fn value(&mut self, role: Role) -> Result<Expr> {
+        self.skip()?;
+        if self.rest().starts_with('$') {
+            return self.insert(role, "$");
+        }
+        let token = self.xml(role, Word::Bare)?;
+        if !token.atom() {
+            return Err(parse_error(
+                token.at,
+                "Enclose values containing special characters in double quotes",
+            ));
+        }
+        Ok(token.into_expr())
+    }
+
+    fn element(&mut self) -> Result<StmtKind> {
+        let tag = self.xml(Role::Tag, Word::Tag)?;
+        tag.check_name()?;
+        if !tag.quoted && reserved(&tag.value) {
+            return Err(Error::new(
+                tag.at,
+                "E_UNSUPPORTED",
+                format!(
+                    "Unsupported statement {}. Quote the name to use it as an XML element",
+                    tag.value
+                ),
+            ));
+        }
+        let fields = self.fields()?;
+        let body = if self.accept_role(";", Role::End)? {
+            None
+        } else if let Some(raw) = self.raw_text()? {
+            let value = Expr {
+                at: raw.at,
+                kind: E::Str(raw.value),
+            };
+            Some(Block {
+                code: vec![Stmt {
+                    at: raw.at,
+                    kind: S::Literal("text".into(), String::new(), value),
+                }],
+            })
+        } else {
+            Some(self.block(false, &[])?)
+        };
+        Ok(S::Element(tag.value, fields, body))
+    }
+
+    fn fields(&mut self) -> Result<Vec<Field>> {
+        let mut fields = vec![];
+        let mut named = false;
+        loop {
+            match self.peek()? {
+                ";" | "{" => break,
+                "" | "}" => {
+                    return Err(parse_error(
+                        self.at,
+                        "Expected ; or { after the element header",
+                    ))
+                }
+                "..." => {
+                    fields.push(Field::Spread(self.insert(Role::Field, "...")?));
+                    named = true;
+                    continue;
+                }
+                _ => {}
+            }
+            let value = if self.rest().starts_with('$') {
+                self.value(Role::Field)?
+            } else {
+                let t = self.xml(Role::Field, Word::Bare)?;
+                if self.accept_role("=", Role::Eq)? {
+                    t.check_name()?;
+                    fields.push(Field::Named(t.value, t.at, self.value(Role::Value)?));
+                    named = true;
+                    continue;
+                }
+                if !t.atom() {
+                    return Err(parse_error(
+                        t.at,
+                        "Positional arguments must be bare values or strings",
+                    ));
+                }
+                t.into_expr()
+            };
+            if named {
+                return Err(parse_error(
+                    value.at,
+                    "Positional arguments must precede named attributes and spreads",
+                ));
+            }
+            fields.push(Field::Arg(value))
+        }
+        Ok(fields)
+    }
+}

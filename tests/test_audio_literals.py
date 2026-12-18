@@ -35,7 +35,7 @@ class AudioLiteralTests(unittest.TestCase):
         reference = document("!sound 1ms $(s=>.5*10**(-6/20)*Math.sin(2*Math.PI*440*s));")
         callback = document("const f=440hz; !sound 1ms $(s=>.5amp*-6db*Math.sin(2*Math.PI*f*s));")
         graph = document("!sound 1ms $(gain(sine(440HZ),.5AMP*-6dB));", imports="gain,sine")
-        expected = compile_media(reference, backend="python", numeric=False).audio.pcm
+        expected = compile_media(reference, numeric=False).audio.pcm
         for backend, numeric, source in product(BACKENDS, (False, True), (callback, graph)):
             with self.subTest(backend=backend, numeric=numeric, source=source):
                 actual = compile_media(source, backend=backend, numeric=numeric)

@@ -5,7 +5,6 @@ import unittest
 from vela import VelaError
 
 from .test_dynamic3d import series
-from .test_native3d import NATIVE
 from .test_space import xml
 
 WHITE = 'rect -1 -1 0 2 2 fill=#fff;'
@@ -17,10 +16,9 @@ SUN = '{type:"directional",direction:[0,0,1]}'
 
 def render(head, body=WHITE, *, setup=""):
     text = '!vela 0.5;svg "0 0 100 100" {' + setup + ' !space3d mode=ortho fx=10 fy=10 '
-    return xml(text + head + " {" + body + "}}", backend3d="cpp", strict_svg=True)
+    return xml(text + head + " {" + body + "}}", strict_svg=True)
 
 
-@unittest.skipUnless(NATIVE, "3D materials require the native extension")
 class SurfaceLightingTests(unittest.TestCase):
     def test_color_mix_and_point_decay(self):
         image = render("""lights=$([

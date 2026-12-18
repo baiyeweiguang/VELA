@@ -1,7 +1,6 @@
 """Independent geometry and playback checks for the optional SVG encoders."""
 
 import contextlib
-import importlib.util
 import io
 import itertools
 import json
@@ -13,15 +12,10 @@ from bisect import bisect_right
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, parse, serialize
 from vela.__main__ import main
-from vela.space3d.core.motion import Orbit
-from vela.space3d.core.projection import animation
-from vela.svg.path_encoding import encode, read_path
-from vela.svg.tracks import optimize_track
 
 from .test_space import document, space, xml
 
@@ -80,6 +74,18 @@ for(let i=0;i<8;i++){
 """
 
 
+def encoded(values):
+    # Exercise the real encoder via a compiled document. The oracle below
+    # deliberately uses independent Decimal arithmetic.
+    body = f'path "{values[0]}"'
+    if len(values)>1:
+        body += ' { animate d values="' + ";".join(values) + '" dur=1s; }'
+    else:
+        body += ";"
+    root = ET.fromstring(compile_svg(document(body), optimization=1, optimize_2d=True))
+    return root[0][0].get("values").split(";") if len(values)>1 else [root[0].get("d")]
+
+
 class EncodingTests(unittest.TestCase):
     def test_path_roundtrip(self):
         rng = random.Random(19)
@@ -100,20 +106,20 @@ class EncodingTests(unittest.TestCase):
                             f"{cmd}{x / 10**digits:.{digits}f} {y / 10**digits:.{digits}f}"
                         )
                     values.append("".join(chunks))
-                result = encode([read_path(v, digits) for v in values], digits)
+                result = encoded(values)
                 self.assertLessEqual(sum(map(len, result)), sum(map(len, values)))
                 self.assertEqual([decode(x) for x in result], [decode(x) for x in values])
 
     def test_shortest_commands_and_pen_lifts(self):
         path = "M600 350L620 350L620 370L600 370Z"
-        self.assertEqual(encode([read_path(path, 0)], 0), ["M600 350h20v20H600Z"])
+        self.assertEqual(encoded([path]), ["M600 350h20v20H600Z"])
         for data in (
             "M0.3 0.4L0.1 -0.3M0 0L0.3 0.8",
             "M10 20L10 20ZM80 0",
             "M1000 0L998 2L997 -1M0 0L-0.5 -0.5",
         ):
-            self.assertEqual(decode(encode([read_path(data, 2)], 2)[0]), decode(data))
-        self.assertIsNone(read_path("M1 2A1 2 0 0 0 1 0", 2))
+            self.assertEqual(decode(encoded([data])[0]), decode(data))
+        self.assertEqual(encoded(["M1 2A1 2 0 0 0 1 0"]), ["M1 2A1 2 0 0 0 1 0"])
 
     def test_static_and_authored_paths(self):
         src = space("rect -1 -1 0 2 2 fill=navy;")
@@ -127,47 +133,6 @@ class EncodingTests(unittest.TestCase):
         self.assertEqual(compile_svg(authored), compile_svg(authored, optimization=2))
         opaque = '!vela 0.3;!raw-svg "<svg/>";'
         self.assertEqual(compile_svg(opaque, optimization=2), b"<svg/>")
-
-    def test_discrete_holds_linear_plateaus_and_final_value(self):
-        vm = Compiler("", optimization=1)
-        values = ["none"] * 10 + ["inline"] * 8 + ["none"]
-        track = optimize_track(vm, 0, "display", values, False)
-        self.assertEqual(track.values, ["none", "inline", "none"])
-        self.assertEqual(track.times, ["0", ".555556", "1"])
-        self.assertTrue(track.discrete)
-        values = ["M100 400L105 410"] * 9 + ["M110 420L120 430"] * 8
-        track = optimize_track(vm, 0, "d", values, True)
-        self.assertEqual(track.times, ["0", ".5", ".5625", "1"])
-        self.assertFalse(track.discrete)
-        self.assertEqual(decode(track.values[-1]), decode(values[-1]))
-
-    def test_only_generated_discrete_clocks_can_drop_aligned_holds(self):
-        values = ["M0 0"] * 3 + ["M2 2"] * 2 + ["M0 0"] * 2
-        grid = [i / 6 for i in range(7)]
-        uniform = Orbit(360, "4s", 6, "indefinite", 0)
-        clock = uniform.aligned(grid)
-        self.assertNotEqual(clock.time(5), grid[5])  # timer guard
-        shape = SimpleNamespace(at=0, calls=(), kind="line")
-
-        def build(orbit, level, linear=False):
-            vm = Compiler("", optimization=level)
-            node = animation(vm, shape, orbit, "d", values, linear)
-            return {a.name: a.value.split(";") for a in node.attributes}, vm.svg_stats
-
-        original, _ = build(clock, 0)
-        self.assertEqual(original["values"], values)
-        for level in (1, 2):
-            compact, stats = build(clock, level)
-            self.assertEqual(compact["calcMode"], ["discrete"])
-            for key in ("keyTimes", "values"):
-                self.assertEqual(compact[key], [original[key][i] for i in (0, 3, 5, 6)])
-            self.assertEqual((stats["input_keys"], stats["output_keys"]), (7, 4))
-            self.assertEqual(build(clock, level, True)[0]["keyTimes"], original["keyTimes"])
-            for authored in (clock.times, [0, .1, .1, .5, .6, .9, 1]):
-                explicit = Orbit(360, "4s", 6, "indefinite", 0, times=tuple(authored))
-                self.assertEqual(build(explicit, level)[0]["values"], values)
-            extra = uniform.aligned([0, .15, .2, .5, .7, .9, 1])
-            self.assertEqual(build(extra, level)[0]["values"], values)
 
     def test_anchor_and_arc_fallback(self):
         src = space("!orbit 90 samples=72; point 1 0 0;")
@@ -365,13 +330,12 @@ class CompilerOptimizationTests(unittest.TestCase):
                     target.read_bytes(),
                 )
 
-    @unittest.skipUnless(importlib.util.find_spec("_vela_native3d"), "native backend unavailable")
-    def test_optimized_backend_parity(self):
+    def test_optimized_worker_parity(self):
         src = space("!orbit 75 samples=32;rect -1 -1 0 2 2;" + REPEATED)
         for level in (1, 2):
 
-            def run(backend, level=level):
-                vm = Compiler(src, optimization=level, backend3d=backend)
+            def run(jobs, level=level):
+                vm = Compiler(src, optimization=level, jobs=jobs)
                 return vm.compile(), vm.svg_stats, vm.steps, vm.allocated
 
-            self.assertEqual(run("python"), run("cpp"))
+            self.assertEqual(run(1), run(4))

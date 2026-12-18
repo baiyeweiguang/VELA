@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 import {noise} from "std:audio";
 !seed 27;
 const period=14, turns=16, turn=period/turns;

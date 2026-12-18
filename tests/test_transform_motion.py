@@ -1,26 +1,44 @@
 """Ordinary SVG elements can sample complete 2D transforms on a timeline."""
 
 import json
+import math
 import unittest
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg
-from vela.svg.matrix import Matrix, compose_transforms, parse_svg_transform
 from vela.svg.model import SVG
 
-from .test_motion import BACKENDS, document
+from .test_geometry_api import document
+
+
+def compose_tracks(tracks):
+    """Independent affine product of the emitted animation components."""
+    a, b, c, d, e, f = 1, 0, 0, 1, 0, 0
+    for kind, params in tracks:
+        if kind == "translate":
+            x, y = params
+            e, f = a*x + c*y + e, b*x + d*y + f
+        elif kind == "rotate":
+            angle = math.radians(params[0])
+            x, y = math.cos(angle), math.sin(angle)
+            a, b, c, d = a*x + c*y, b*x + d*y, c*x - a*y, d*x - b*y
+        elif kind == "scale":
+            x, y = params
+            a, b, c, d = a*x, b*x, c*y, d*y
+        elif kind == "skewX":
+            x = math.tan(math.radians(params[0]))
+            c, d = c + a*x, d + b*x
+        else:
+            raise AssertionError(kind)
+    return a, b, c, d, e, f
 
 
 class TransformMotion(unittest.TestCase):
     def render(self, body):
-        results = []
-        for backend in BACKENDS:
-            vm = Compiler(document(body), backend=backend, strict_svg=True)
-            out = vm.compile()
-            self.assertEqual(vm.byte_count, len(out))
-            results.append((out, vm.steps, vm.allocated, vm.random_calls))
-        self.assertEqual(results[0], results[-1])
-        return ET.fromstring(results[0][0])
+        vm = Compiler(document(body), strict_svg=True)
+        out = vm.compile()
+        self.assertEqual(vm.byte_count, len(out))
+        return ET.fromstring(out)
 
     def test_mutable_vector_and_prefixed_shape(self):
         root = self.render("""
@@ -34,7 +52,7 @@ class TransformMotion(unittest.TestCase):
         """)
         self.assertEqual(root[1].get("data-count"), "4")
         self.assertEqual(
-            parse_svg_transform(root[0].get("transform")), Matrix.from_array([1, 0, 0, 1, 10, 0])
+            root[0].get("transform"), "matrix(1 0 0 1 10 0)"
         )
         self.assertEqual(len(root[0]), 1)
         track = root[0][0]
@@ -72,7 +90,7 @@ class TransformMotion(unittest.TestCase):
         self.assertEqual(root[2][1].get("values"), "0 1 2;360 1 2")
         self.assertEqual(len(root[3]), 0)
         self.assertEqual(
-            parse_svg_transform(root[3].get("transform")), Matrix.from_array([1, 0, 0, 1, 3, 4])
+            root[3].get("transform"), "matrix(1 0 0 1 3 4)"
         )
 
     def test_authored_angle_precision_is_preserved(self):
@@ -122,11 +140,15 @@ class TransformMotion(unittest.TestCase):
             "!timeline dur=1s samples=5 {g transform=$((t,i)=>v[i]);}"
         )[0]
         for i, v in enumerate(values):
-            expected = parse_svg_transform(v) if isinstance(v, str) else Matrix.from_array(v)
-            actual = compose_transforms(
+            expected = v
+            if i == 0:
+                expected = [.5, math.sqrt(3)/2, -math.sqrt(3)/2, .5, 5, 0]
+            elif i == len(values)-1:
+                expected = [1, 0, 0, 1, 10, 10]
+            actual = compose_tracks(
                 (n.get("type"), tuple(map(float, n.get("values").split(";")[i].split()))) for n in g
             )
-            for x, y in zip(expected.values, actual.values):
+            for x, y in zip(expected, actual, strict=True):
                 self.assertAlmostEqual(x, y, places=11)
 
     def test_nested_matrix_query_interpolates_ancestor_components(self):

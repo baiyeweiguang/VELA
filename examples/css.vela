@@ -1,4 +1,4 @@
-!vela 0.6;
+!vela 0.7;
 
 svg "0 0 360 220" width=360 height=220 {
   title {|Satellite · pause or resume with the button|}

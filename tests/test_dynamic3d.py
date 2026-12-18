@@ -1,6 +1,5 @@
-"""Absolute motion, visibility, projected SVG surfaces and backend parity."""
+"""Absolute motion, visibility, projected SVG surfaces and worker parity."""
 
-import importlib.util
 import unittest
 from itertools import pairwise
 from xml.etree import ElementTree as ET
@@ -22,11 +21,7 @@ def series(root, name):
     return [n.get("values").split(";") for n in tracks(root, name)]
 
 
-BACKENDS = [("python", "python")]
-if importlib.util.find_spec("_vela_native3d"):
-    BACKENDS.append(("python", "cpp"))
-    if importlib.util.find_spec("_vela_nativevm"):
-        BACKENDS.append(("cpp", "cpp"))
+JOBS = (1, 4)
 
 MOVE = 'point 0 0 0 transform=$(t=>"translate("+2*t+" 0 0)");'
 
@@ -34,11 +29,10 @@ MOVE = 'point 0 0 0 transform=$(t=>"translate("+2*t+" 0 0)");'
 class Dynamic(unittest.TestCase):
     def check_scene(self, src, **options):
         reference = None
-        for vm_kind, renderer in BACKENDS:
+        for jobs in JOBS:
             vm = Compiler(
                 src,
-                backend=vm_kind,
-                backend3d=renderer,
+                jobs=jobs,
                 strict_svg=True,
                 strict_refs=True,
                 **options,
@@ -195,8 +189,8 @@ class Dynamic(unittest.TestCase):
           pair();
         """)
         self.check_scene(src)
-        for b, backend3d in BACKENDS:
-            vm = Compiler(src, backend=b, backend3d=backend3d)
+        for jobs in JOBS:
+            vm = Compiler(src, jobs=jobs)
             vm.compile()
             self.assertEqual(vm.random_calls, 4)
 
@@ -223,12 +217,11 @@ class Dynamic(unittest.TestCase):
             ("!intrinsic", "!intrinsic fx=$(t=>1-2*t);"),
             ("!light", "!light $(t=>[0,0,1-2*t]);"),
         ]:
-            for vm_kind, renderer in BACKENDS:
+            for jobs in JOBS:
                 events = []
                 vm = Compiler(
                     animated(body, lens=""),
-                    backend=vm_kind,
-                    backend3d=renderer,
+                    jobs=jobs,
                     on_step=lambda ev, doc, events=events: events.append(ev),
                 )
                 with self.subTest(field=field), self.assertRaises(VelaError) as err:

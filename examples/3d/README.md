@@ -11,10 +11,9 @@
 
 **Twilight Beacon · 12 seconds** `lathe` revolves the tower profile, with alternating colors for groups of faces. `loft` joins the hull sections and `surface` shapes the billowing sail. The point light in the lantern room rotates with the beam, changing how the railing catches the light.
 
-The SVGs play in a browser. To rebuild them, install the [C++ extension](../../docs/std-3d.md#installation-and-verification) and run these commands from the repository root.
+To rebuild both animations, run the [VELA CLI](../../docs/usage.md#installation-and-first-build) from the repository root.
 
 ```bash
-python -m pip install ./native
-python -m vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
-python -m vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
+vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
+vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
 ```

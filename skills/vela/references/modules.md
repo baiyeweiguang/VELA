@@ -5,7 +5,7 @@ Imports follow each file’s version declaration. Versions may differ. `from lig
 `lights.vela`
 
 ```vela lights.vela
-!vela 0.6;
+!vela 0.7;
 const glow="#ed943f";
 export const radius=8;
 export function slot(i){return 20+30*i;}
@@ -20,7 +20,7 @@ export macro lantern(x,y,r=radius){
 `main.vela`
 
 ```vela main.vela
-!vela 0.6;
+!vela 0.7;
 import { lantern as lamp, slot } from lights;
 svg "0 0 100 40" {
   !timeline dur=2s repeatCount=indefinite {
@@ -32,4 +32,4 @@ svg "0 0 100 40" {
 - Libraries allow only imports, `const`, `function` and `macro` at top level. Mark public declarations `export`. Imports are static, named and read-only. No cycles.
 - Libraries initialize once. Put `Math.random()`, camera queries, drawing and `!sound` inside calls. Import waveform builders from [`"std:audio"`](audio.md) and share waveforms via constants. Schedule notes with macros.
 - Macros capture module variables and use the caller's timeline and drawing context. Keep SVG IDs unique.
-- For incremental builds, rerun `python -m vela build main.vela --stats` on the entry after editing any dependency.
+- For incremental builds, rerun `vela build main.vela --stats` on the entry after editing any dependency.

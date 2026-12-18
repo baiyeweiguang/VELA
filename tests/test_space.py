@@ -144,8 +144,13 @@ class SpaceTests(unittest.TestCase):
                 self.assertEqual((x1, y1), (cx, cy))
                 self.assertAlmostEqual(x2 - cx, focal / 5, places=6)
                 self.assertAlmostEqual(cy - y2, focal / 5, places=6)
-                self.assertEqual((vm.camera.near, vm.camera.far), (0.01, 1e9))
-                self.assertFalse(vm.lens.ortho)
+                # Probe both sides of the default depth planes at 0.01 and 1e9.
+                probe = source.replace(
+                    "line 0 0 0 1 1 5;",
+                    "point 0 0 9.989 fill=red; point 0 0 9.991 fill=blue; "
+                    "point 0 0 -999999989 fill=gold; point 0 0 -999999991 fill=teal;",
+                )
+                self.assertEqual([p.get("fill") for p in xml(probe)], ["red", "gold"])
 
     def test_independent_defaults_and_reset(self):
         self.assertEqual(compile_svg(space(SEG, ORTHO)), compile_svg(space(SEG, VIEW)))
@@ -380,7 +385,7 @@ class SpaceTests(unittest.TestCase):
         vm = Compiler(source, strict_refs=True, on_step=lambda e, d: events.append(e))
         out = vm.compile()
         self.assertEqual(len(ET.fromstring(out).findall(f"{{{SVG}}}line")), 2)
-        self.assertEqual(vm.manifest(out)["origins"][1]["calls"][0][0], "mark")
+        self.assertEqual(vm.manifest(out)["origins"][1]["calls"][0]["name"], "mark")
         blocks = [e for e in events if e["name"] == "!space3d"]
         self.assertEqual(len(blocks), 1)
         self.assertEqual(blocks[0]["pending"], ["ink"])

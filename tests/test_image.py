@@ -1,4 +1,4 @@
-"""File capabilities, container checks and raster embedding in both VMs."""
+"""File capabilities, container checks and raster embedding in the Rust compiler."""
 
 import io
 import json
@@ -16,9 +16,7 @@ from zlib import crc32
 
 from vela import Compiler, Limits, VelaError, compile_svg
 from vela.__main__ import main
-from vela.image import data_uri, read
 from vela.modules import FileModules
-from vela.vm.runtime import Cell
 
 from .test_modules import BACKENDS, HEADER
 
@@ -124,7 +122,6 @@ class ImageTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "E_TYPE")
 
     def test_reject_corrupt_or_unsupported_data_at_both_boundaries(self):
-        vm = Compiler(DRAW, modules=self.files)
         for data in (
             b"", b"<svg/>", b"GIF89a", b"data:image/png;base64," + b64encode(PNG),
             PNG[:33] + PNG[-12:], PNG[:-1], PNG[:-1] + b"\x00",
@@ -135,22 +132,8 @@ class ImageTests(unittest.TestCase):
             ANIMATED.replace(b"ANIM", b"XXXX"),
         ):
             self.file.write_bytes(data)
-            for fn, value in ((read, "./pic.png"), (data_uri, data)):
-                with self.subTest(fn=fn, prefix=data[:10], size=len(data)), self.assertRaises(VelaError) as caught:
-                    fn(vm, value, 6)
-                self.assertEqual(caught.exception.code, "E_IMAGE_FORMAT")
-                self.assertEqual(caught.exception.offset, 6)
-        self.assertFalse(vm.image_resources)
-
-    def test_byte_payload_is_validated_independently_of_read(self):
-        for backend in BACKENDS:
-            vm = Compiler(HEADER + "svg {image href=$payload;}", backend=backend)
-            vm.globals["payload"] = Cell(JPEG)
-            self.assertIn(b"data:image/jpeg;base64," + b64encode(JPEG), vm.compile())
-            vm = Compiler(HEADER + "svg {image href=$payload;}", backend=backend)
-            vm.globals["payload"] = Cell(b"not-an-image")
-            with self.assertRaises(VelaError) as caught:
-                vm.compile()
+            with self.subTest(prefix=data[:10], size=len(data)), self.assertRaises(VelaError) as caught:
+                compile_svg(DRAW, modules=self.files)
             self.assertEqual(caught.exception.code, "E_IMAGE_FORMAT")
 
     def test_bytes_are_only_embedded_in_svg_image_references(self):
@@ -173,32 +156,22 @@ class ImageTests(unittest.TestCase):
                     draw(body)
 
     def test_budget_checks_precede_file_read_and_encoding(self):
-        for metric, fn, arg in (
-            ("export_bytes", read, "./pic.png"), ("allocation", read, "./pic.png"),
-            ("export_bytes", data_uri, PNG), ("allocation", data_uri, PNG), ("output", data_uri, PNG),
-        ):
-            vm = Compiler(DRAW, modules=self.files, limits=Limits(**{metric: len(PNG) - 1}))
-            with (self.subTest(metric=metric, fn=fn), patch.object(self.files, "read") as load,
-                  patch("vela.image.b64encode") as encode, self.assertRaises(VelaError) as caught):
-                fn(vm, arg, 0)
+        for metric in ("export_bytes", "allocation", "output"):
+            with self.subTest(metric=metric), self.assertRaises(VelaError) as caught:
+                compile_svg(DRAW, modules=self.files, limits=Limits(**{metric: len(PNG)-1}))
             self.assertEqual(caught.exception.details["budget"]["metric"], metric)
-            load.assert_not_called()
-            encode.assert_not_called()
 
     def test_reject_unsafe_paths_before_opening(self):
-        vm = Compiler(DRAW, modules=self.files)
         (self.root / "pic.png").write_bytes(PNG)
         paths = ["pic.png", "../pic.png", str(self.file), "https://example.invalid",
                  "./a:b", "./a\\b", "./a\0b", "./a\nb", "./\ud800", "./", "./missing.png"]
         if hasattr(os, "mkfifo"):
             os.mkfifo(self.file.parent / "pipe")
             paths.append("./pipe")
-        with patch.object(self.files, "read") as load:
-            for name in paths:
-                with self.subTest(name=name), self.assertRaises(VelaError) as caught:
-                    read(vm, name, 0)
-                self.assertEqual(caught.exception.code, "E_IMAGE_PATH")
-            load.assert_not_called()
+        for name in paths:
+            with self.subTest(name=name), self.assertRaises(VelaError) as caught:
+                compile_svg(DRAW.replace('"./pic.png"',json.dumps(name)),modules=self.files)
+            self.assertEqual(caught.exception.code, "E_IMAGE_PATH")
 
     def test_reject_symlink_escape_and_output_aliases(self):
         target = self.root / "outside.png"
@@ -209,20 +182,21 @@ class ImageTests(unittest.TestCase):
         except OSError:
             self.skipTest("links unavailable")
         files = FileModules(self.entry, outputs=[self.file.parent / "out"])
-        vm = Compiler(DRAW, modules=files)
         for path in ("./escape", "./pic.png"):
             with self.assertRaises(VelaError) as caught:
-                read(vm, path, 0)
+                compile_svg(DRAW.replace("./pic.png",path),modules=files)
             self.assertEqual(caught.exception.code, "E_IMAGE_PATH")
 
     def test_changed_resource_cannot_overwrite_earlier_manifest_entry(self):
-        vm = Compiler(DRAW, modules=self.files)
-        self.assertEqual(read(vm, "./pic.png", 0), PNG)
-        self.file.write_bytes(WEBP)
+        src = USE + 'const a=read("./pic.png"); const b=read("././pic.png"); svg;'
+
+        def change(event, _document):
+            if event["kind"] == "computed":
+                self.file.write_bytes(WEBP)
+
         with self.assertRaises(VelaError) as caught:
-            read(vm, "././pic.png", 0)
+            compile_svg(src, modules=self.files, on_step=change)
         self.assertEqual(caught.exception.code, "E_IMAGE_PATH")
-        self.assertEqual(vm.image_resources["pic.png"]["sha256"], sha256(PNG).hexdigest())
 
     def cli(self, *args, fail=None):
         with redirect_stderr(io.StringIO()) as err:

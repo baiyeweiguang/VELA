@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
 from vela.preview import inspect_frames
 
-from .test_dynamic3d import BACKENDS, animated, tracks
+from .test_dynamic3d import JOBS, animated, tracks
 from .test_preview import AVAILABLE
 from .test_space import PINHOLE, document, space
 
@@ -27,11 +27,10 @@ ART = "{ rect 0 0 1 1 fill=black opacity=.5; }"
 class TexturedMesh(unittest.TestCase):
     def compare(self, src, **opts):
         results = []
-        for backend, renderer in BACKENDS:
+        for jobs in JOBS:
             vm = Compiler(
                 src,
-                backend=backend,
-                backend3d=renderer,
+                jobs=jobs,
                 strict_svg=True,
                 strict_refs=True,
                 **opts,
