@@ -353,10 +353,12 @@ impl Collection {
                 .get(index)
                 .ok_or_else(|| invalid(node.at, "Missing drawing information"))?;
             let style = &self.styles[index];
-            // A shared translation wrapper has one expansion per path, even
+            // A shared motion wrapper has one expansion per path, even
             // when every mesh came from the same statement in a loop.
             if node.trace.len() > 1 {
-                let mut paths = node.children.split_off(1);
+                let mut paths = node
+                    .children
+                    .split_off(node.children.len() - node.trace.len());
                 for (path, &source) in paths.iter_mut().zip(&node.trace) {
                     self.drawings[source].apply(
                         path,

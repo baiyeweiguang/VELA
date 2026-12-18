@@ -4,9 +4,18 @@ use super::*;
 use crate::render::encoding::{LocalContour, Offset};
 use std::collections::HashMap;
 
+mod similarity;
+use similarity::Similarity;
+
+#[derive(PartialEq)]
+enum Movement {
+    Translation(Vec<Offset>),
+    Similarity(Similarity),
+}
+
 #[derive(PartialEq)]
 struct Motion {
-    offsets: Vec<Offset>,
+    movement: Movement,
     stamps: Vec<String>,
     timing: Attrs,
     linear: bool,
@@ -26,25 +35,31 @@ impl Motion {
             return None;
         }
         let [right, up, _] = camera_axes(&camera).ok()?;
-        let scale = 10f64.powi(scene.digits);
-        let mut offsets = Vec::with_capacity(matrices.len());
-        for (i, matrix) in matrices.iter().enumerate() {
-            if matrix[..3] != matrices[0][..3] || scene.pose(i) != (camera, lens) {
+        let project = |v| [lens.fx * dot(right, v), -lens.fy * dot(up, v)];
+        let movement = if matrices.iter().any(|m| m[..3] != matrices[0][..3]) {
+            Movement::Similarity(Similarity::project(scene, matrices, project)?)
+        } else {
+            let scale = 10f64.powi(scene.digits);
+            let mut offsets = Vec::with_capacity(matrices.len());
+            for (i, matrix) in matrices.iter().enumerate() {
+                if scene.pose(i) != (camera, lens) {
+                    return None;
+                }
+                let delta = sub(matrix[3], matrices[0][3]);
+                let xy = project(delta);
+                if xy
+                    .iter()
+                    .any(|x| !(x * scale).is_finite() || (x * scale).abs() > (1u64 << 53) as f64)
+                {
+                    return None;
+                }
+                offsets.push(xy.map(|x| (x * scale).round_ties_even() as i128));
+            }
+            if offsets.iter().all(|p| *p == [0, 0]) {
                 return None;
             }
-            let delta = sub(matrix[3], matrices[0][3]);
-            let xy = [lens.fx * dot(right, delta), -lens.fy * dot(up, delta)];
-            if xy
-                .iter()
-                .any(|x| !(x * scale).is_finite() || (x * scale).abs() > (1u64 << 53) as f64)
-            {
-                return None;
-            }
-            offsets.push(xy.map(|x| (x * scale).round_ties_even() as i128));
-        }
-        if offsets.iter().all(|p| *p == [0, 0]) {
-            return None;
-        }
+            Movement::Translation(offsets)
+        };
         let stamps = (0..matrices.len())
             .map(|i| {
                 if track.linear && clock.times.is_empty() {
@@ -55,7 +70,7 @@ impl Motion {
             })
             .collect();
         Some(Self {
-            offsets,
+            movement,
             stamps,
             timing: clock.attributes(true),
             linear: track.linear,
@@ -86,30 +101,48 @@ impl Run {
         }
         let nodes = &out[self.start..];
         let at = nodes[0].at;
-        let offsets = encoding::offset_track(
-            &self.motion.offsets,
-            &self.motion.stamps,
-            vm.options.projection_digits,
-            self.motion.linear,
-        );
-        if offsets.cost() > vm.limits.string {
+        let motion = &self.motion;
+        let series = match &motion.movement {
+            Movement::Translation(offsets) => vec![(
+                "translate",
+                encoding::offset_track(
+                    offsets,
+                    &motion.stamps,
+                    vm.options.projection_digits,
+                    motion.linear,
+                ),
+            )],
+            Movement::Similarity(sim) => sim.tracks(&motion.stamps, motion.linear),
+        };
+        if series.is_empty() {
             return Ok(());
         }
-        let shift = series_node(
-            vm,
-            at,
-            "animateTransform",
-            "transform",
-            offsets,
-            &self.motion.timing,
-        )?;
+        let mut transforms = Vec::new();
+        for (kind, track) in series {
+            if track.cost() > vm.limits.string {
+                return Ok(());
+            }
+            let mut child = series_node(
+                vm,
+                at,
+                "animateTransform",
+                "transform",
+                track,
+                &motion.timing,
+            )?;
+            child.attrs.insert("type".into(), kind.into());
+            if !transforms.is_empty() {
+                child.attrs.insert("additive".into(), "sum".into());
+            }
+            transforms.push(child);
+        }
         // Only animation children change. Removing the last child also
         // converts the parent path to a self-closing element.
         let old = nodes
             .iter()
             .flat_map(|n| &n.children)
             .filter(|n| geometry(n));
-        let new = self.replacements.iter().flatten().chain([&shift]);
+        let new = self.replacements.iter().flatten().chain(&transforms);
         let size = |n: &Node| {
             3 + n.name.len()
                 + n.attrs
@@ -124,7 +157,7 @@ impl Run {
         *keys = keys.saturating_sub(old.map(key_count).sum::<usize>())
             + new.map(key_count).sum::<usize>();
         let mut group = Node::new("g", at);
-        group.children.push(shift);
+        group.children = transforms;
         for (mut node, anim) in out.drain(self.start..).zip(self.replacements) {
             group.trace.push(node.trace[0]);
             node.children.retain(|c| !geometry(c));
@@ -164,14 +197,26 @@ impl Candidates {
         let Some(motion) = Motion::projected(scene, track) else {
             return Ok(());
         };
-        let anim = match encoding::local_contours(
-            vm,
-            node.at,
-            &track.values,
-            &motion.offsets,
-            &motion.stamps,
-            motion.linear,
-        )? {
+        let contour = match &motion.movement {
+            Movement::Translation(offsets) => encoding::local_contours(
+                vm,
+                node.at,
+                &track.values,
+                offsets,
+                &motion.stamps,
+                motion.linear,
+            )?,
+            Movement::Similarity(sim) => {
+                // Scaling a projected outline would also scale its stroke width.
+                if (sim.scales() && node.attrs.get("stroke").is_none_or(|s| s != "none"))
+                    || !sim.matches(vm, node.at, track)?
+                {
+                    return Ok(());
+                }
+                LocalContour::Fixed
+            }
+        };
+        let anim = match contour {
             LocalContour::Unsupported => return Ok(()),
             LocalContour::Fixed => None,
             LocalContour::Changing(series) => {

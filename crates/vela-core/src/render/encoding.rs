@@ -44,6 +44,32 @@ fn parse(s: &str, digits: usize) -> Option<Path> {
     Some(Path { commands, points })
 }
 
+pub(super) fn projected_points(
+    vm: &mut Vm,
+    at: usize,
+    data: &str,
+) -> Result<Option<Vec<(u8, f64, f64)>>> {
+    vm.charge(at, 1 + data.len() / 4, data.len() * 20)?;
+    let digits = vm.options.projection_digits;
+    let Some(path) = parse(data, digits) else {
+        return Ok(None);
+    };
+    let unit = 10f64.powi(digits as i32);
+    let mut points = path.points.into_iter();
+    Ok(Some(
+        path.commands
+            .into_iter()
+            .map(|cmd| {
+                if cmd == b'Z' {
+                    return (cmd, 0., 0.);
+                }
+                let [x, y] = points.next().unwrap();
+                (cmd, x as f64 / unit, y as f64 / unit)
+            })
+            .collect(),
+    ))
+}
+
 fn number(n: i128, digits: usize) -> String {
     if n == 0 || digits == 0 {
         return n.to_string();
@@ -261,7 +287,7 @@ impl Encoded {
     }
 }
 
-fn holds(values: &[String], times: &[String], discrete: bool) -> Encoded {
+pub(super) fn holds(values: &[String], times: &[String], discrete: bool) -> Encoded {
     let keep: Vec<_> = (0..values.len())
         .filter(|&i| {
             i == 0
