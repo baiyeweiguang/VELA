@@ -96,9 +96,9 @@ svg "-120 -165 240 180" {
       三层花瓣共用一个宏，各自旋转。
     </td>
     <td width="57%" align="center" valign="top">
-      <a href="examples/orbit.svg"><img src="examples/orbit.svg" width="100%" alt="相机环绕青色正二十面体，两条金色轨道随视角变化而显隐"></a><br>
-      <strong>Orbit</strong>　<a href="examples/orbit.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/orbit.svg">SVG</a><br>
-      相机环绕正二十面体，轨道随视角显隐。
+      <a href="examples/3d/planetary-reducer.svg"><img src="examples/3d/planetary-reducer.svg" width="100%" alt="行星减速器沿轴向展开，露出太阳轮、三颗行星轮和行星架"></a><br>
+      <strong>单级行星减速器</strong>　<a href="examples/3d/planetary-reducer.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/3d/planetary-reducer.svg">SVG</a><br>
+      八组零件依次分离再复位，端视图展示齿轮的啮合关系。
     </td>
   </tr>
   <tr>
@@ -158,7 +158,7 @@ vela locate build/examples/pelican.svg --id wing
 
 ## 示例与文档
 
-[examples/](examples/) 顶层收录 18 组 `.vela` 源码和同名的 `.svg` 编译结果。[三维示例](examples/3d/README_CN.md)展示了如何用 `std:3d` 描绘水母的触须和暮色中的海岛灯塔。
+[examples/](examples/) 顶层收录 18 组 `.vela` 源码和同名的 `.svg` 编译结果。[三维示例](examples/3d/README_CN.md)展示了水母、海岛灯塔和行星减速器的建模与动画。
 
 | 示例 | VELA 源码 | 编译结果 |
 | --- | --- | --- |

@@ -96,9 +96,9 @@ Change the depth in `branch(5,48,spread)` from 5 to 7. The tree grows from 31 br
       One macro generates three layers of petals that rotate independently.
     </td>
     <td width="57%" align="center" valign="top">
-      <a href="examples/orbit.svg"><img src="examples/orbit.svg" width="100%" alt="A camera circles a teal icosahedron and two gold orbits"></a><br>
-      <strong>Orbit</strong> · <a href="examples/orbit.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/orbit.svg">SVG</a><br>
-      As the camera circles the icosahedron, the orbits pass in and out of view.
+      <a href="examples/3d/planetary-reducer.svg"><img src="examples/3d/planetary-reducer.svg" width="100%" alt="An exploded planetary reducer reveals the sun gear, three planets and their carrier"></a><br>
+      <strong>Planetary Reducer</strong> · <a href="examples/3d/planetary-reducer.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/3d/planetary-reducer.svg">SVG</a><br>
+      Eight groups of parts slide apart and reassemble. The end view shows how the gears mesh.
     </td>
   </tr>
   <tr>
@@ -158,7 +158,7 @@ For static 2D patterns, `-O1 --optimize-2d` lets the compiler [reuse shapes, pat
 
 ## Examples and documentation
 
-The top level of [examples/](examples/) contains 18 pairs of `.vela` programs and compiled `.svg` files. The [3D examples](examples/3d/) use `std:3d` to model a jellyfish and an island lighthouse at dusk.
+The top level of [examples/](examples/) contains 18 pairs of `.vela` programs and compiled `.svg` files. The [3D examples](examples/3d/) show how to model and animate a jellyfish, a lighthouse and a planetary reducer.
 
 | Example | VELA source | Output |
 | --- | --- | --- |

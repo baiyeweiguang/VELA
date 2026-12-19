@@ -1,0 +1,268 @@
+!vela 0.7;
+// From the repository root, with VELA 0.7 and no external modules:
+// vela build examples/3d/planetary-reducer.vela -O2 --projection-digits 2 --max-steps 24000M --max-allocation 120000M -o examples/3d/planetary-reducer.svg
+// Epicyclic reducer. Millimetres, +Z toward the output shaft.
+// Cross sections follow the radial/axial plane, counter-clockwise.
+// All surfaces consist of planar faces, including the flank chamfers.
+const parts=()=>{
+  const out = [], tau = 2*Math.PI;
+  const ink='#344656', navy='#617688', steel='#a9bac7', silver='#dce9ee',
+        gold='#d4a155', bronze='#985f28', teal='#476372', dark='#101f31';
+  let id=0, explode=0;
+  const mesh=(color)=>{
+    const m={id,color,explode,v:[],f:[]}; out.push(m);
+    return m;
+  };
+  const xy=(r,a)=>[r*Math.cos(a),r*Math.sin(a)];
+  // A radius can be a function of the angular sample for gear teeth.
+  const turn=(color,section,n=36,x=0,y=0,angles=null)=>{
+    const {v,f}=mesh(color), loops=[];
+    for(const [rad,z] of section){
+      if(rad===0){ const idx=v.length; v.push([x,y,z]); loops.push(Array.from({length:n},()=>idx)); continue; }
+      const row=[];
+      for(let i=0;i<n;i++){
+        const [u,w]=xy(typeof rad==='function'?rad(i):rad,angles?angles[i]:tau*i/n);
+        row.push(v.push([x+u,y+w,z])-1);
+      }
+      loops.push(row);
+    }
+    for(let j=0;j<loops.length;j++){
+      const a=loops[j],b=loops[(j+1)%loops.length];
+      for(let i=0;i<n;i++){
+        const k=(i+1)%n;
+        if(a[i]===a[k] && b[i]===b[k]) continue;
+        f.push(a[i]===a[k]?[a[i],b[k],b[i]]:b[i]===b[k]?[a[i],a[k],b[k]]:[a[i],a[k],b[k],b[i]]);
+      }
+    }
+  };
+  const ring=(color,r,R,a,b,n=36,x=0,y=0,c=0)=>{
+    turn(color,c?[[r,a],[R-c,a],[R,a+c],[R,b-c],[R-c,b],[r,b]]:
+                 [[r,a],[R,a],[R,b],[r,b]],n,x,y);
+  };
+  const radial=(n,r,fn,phase=0)=>{
+    for(let i=0;i<n;i++){
+      const a=phase+i*tau/n;
+      fn(r*Math.cos(a),r*Math.sin(a),a);
+    }
+  };
+  const spoke=(color,a,r,R,w,z,h,c=2)=>{
+    const {v,f}=mesh(color);
+    for(const depth of [z,z+h]){
+      for(const [u,t] of [[r,-w+c],[r+c,-w],[R-c,-w],[R,-w+c],[R,w-c],[R-c,w],[r+c,w],[r,w-c]])
+        v.push([u*Math.cos(a)-t*Math.sin(a),u*Math.sin(a)+t*Math.cos(a),depth]);
+    }
+    f.push([7,6,5,4,3,2,1,0],[8,9,10,11,12,13,14,15]);
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8; f.push([i,j,j+8,i+8]);
+    }
+  };
+  const teeth=(color,internal,x,y,z,t)=>{
+    const count=internal?54:18, angles=[], radii=[];
+    const r0=internal?52:15.5, r1=internal?56.5:20;
+    for(let i=0;i<count;i++){
+      for(const [u,r] of [[-.37,r0],[-.135,r1],[.135,r1],[.37,r0]]){
+        angles.push(Math.PI/2+(i+u)*tau/count); radii.push(r);
+      }
+    }
+    const R=i=>radii[i], bevel=i=>R(i)*.973;
+    const section=internal ? [[R,z],[64,z],[64,z+t],[R,z+t]]:
+      [[7,z],[R,z],[R,z+t-.55],[bevel,z+t],[7,z+t]];
+    turn(color,section,angles.length,x,y,angles);
+  };
+  const bolts=fn=>radial(6,60.3,fn);
+  const socket=(x,y,z)=>{
+    ring(steel,3.45,4.55,z,z+.7,10,x,y);
+    ring(dark,0,3.46,z+.04,z+.1,10,x,y);
+  };
+  // Input sleeve, stepped rear flange and annular locating face.
+  ring(steel,0,9,-212,-181,32,0,0,.8);
+  spoke(silver,Math.PI/2,8.2,10.5,2,-208,20,.45);
+  ring(navy,9,26,-192,-176,36,0,0,1);
+  ring(ink,9,63,-181,-173,36,0,0,1.5);
+  ring(navy,9,67,-173,-163,36,0,0,1);
+  ring(steel,49,64,-163,-161,36,0,0,.65);
+  ring(teal,52,54,-161,-160.6);
+  ring(steel,10,22,-163,-160,36,0,0,.8);
+  ring(ink,0,10,-163,-160.2,32);
+  ring(silver,6,9,-160,-158,24);
+  bolts((x,y)=>socket(x,y,-161));
+  // Fixed internal gear, divided exterior bands and tapped bolt seats.
+  id=1;
+  teeth(steel,true,0,0,-114,29);
+  ring(navy,64,67,-114,-105,36,0,0,1);
+  ring(ink,64,65,-105,-95,40);
+  ring(teal,65,65.5,-103,-100,40);
+  ring(navy,64,67,-95,-85,36,0,0,1);
+  bolts((x,y)=>socket(x,y,-85));
+  // Input sun, phased half a pitch from the planets.
+  id=2;
+  ring(steel,0,6,-62,-27,24,0,0,.6);
+  ring(bronze,6,9,-57,-48,32);
+  teeth(gold,false,0,0,-48,18);
+  const sun=out[out.length-1];
+  for(const p of sun.v){
+    const [x,y]=p,[c,s]=xy(1,Math.PI/18);
+    p[0]=x*c-y*s; p[1]=x*s+y*c;
+  }
+  ring(silver,6,8.8,-48,-29,24,0,0,.6);
+  ring(ink,0,2.8,-27,-26.9,6);
+  // Planets and bearing bushings.
+  id=3;
+  const planets=fn=>radial(3,36,fn,Math.PI/2);
+  planets((x,y)=>{
+    // Stagger the far planet axially in the exploded view only.
+    explode=x>15?7:0;
+    teeth(gold,false,x,y,-9,18);
+    ring(bronze,7.1,13,9,9.45,20,x,y);
+    ring(silver,5.1,7.1,-9,10,16,x,y,.4);
+    ring(ink,5.1,5.9,10,10.1,16,x,y);
+  });
+  // Output spider, three cantilever pins and splined shaft.
+  id=4; explode=0;
+  planets((x,y,a)=>{
+    spoke(navy,a,6,38,10,60,10,3);
+    ring(steel,0,5,38,72,16,x,y,.5);
+    ring(steel,5,10.7,58,71,16,x,y,.8);
+    ring(ink,5,8.5,71,71.6,16,x,y);
+    ring(bronze,4.6,6.8,71.6,72.3,12,x,y);
+    ring(dark,0,2.8,72,72.3,6,x,y);
+  });
+  ring(ink,0,16,58,74,36,0,0,1);
+  ring(steel,9,14,74,76,32);
+  turn(silver,[[0,74],[9,74],[9,108],[8,109],[3,109],[3,105],[0,105]],32);
+  radial(10,1,(_,__,a)=>spoke(steel,a,8.7,9.9,1.1,99,9,.35));
+  // Rolling bearing with visible balls and paired ground races.
+  id=5;
+  ring(steel,9,13,110,124,36,0,0,.7);
+  ring(silver,22,26,110,124,36,0,0,.75);
+  ring(navy,13,22,112,114,40);
+  radial(12,17.5,(x,y)=>{
+    const sec=[];
+    for(let j=0;j<=6;j++){
+      const [r,z]=xy(4.32,-Math.PI/2+j*Math.PI/6);
+      sec.push([j===0||j===6?0:r,118.5+z]);
+    }
+    turn(silver,sec,8,x,y);
+  });
+  // Output housing, concentric machined shoulders and six fasteners.
+  id=6;
+  // Recess behind the cover for the carrier.
+  ring(navy,50,66,140.5,153,40,0,0,.7);
+  turn(navy,[[26,153],[65,153],[67,155],[67,162],[65,164],[54,164],[44,169],[31,169],[31,166],[26,166]],40);
+  ring(ink,26,32,166,173,36,0,0,1);
+  ring(silver,26,30,173,174,40);
+  ring(teal,27,28.4,174,174.3);
+  ring(steel,53,65,164,164.5,40);
+  radial(6,1,(_,__,a)=>spoke(steel,a,32,51,3.2,164,6,1.2),Math.PI/6);
+  bolts((x,y)=>socket(x,y,164.5));
+  id=7;
+  bolts((x,y)=>{
+    id=8;
+    ring(steel,0,3,194,214,12,x,y,.5);
+    id=7;
+    ring(ink,3,5.7,212,214,10,x,y);
+    ring(silver,0,5,214,221,6,x,y,.5);
+    ring(dark,0,2.55,221,221.15,6,x,y);
+  });
+  return out;
+};
+// Orthographic projection of the assembly axes using the same camera as the meshes.
+const project=(cam,p)=>{
+  const [a,b,c]=cam.eye, [x,y,z]=p;
+  const h=Math.sqrt(a*a+c*c), r=Math.sqrt(h*h+b*b);
+  return [cam.cx+cam.fx*(c*x-a*z)/h,cam.cy+cam.fy*(b*(a*x+c*z)/h-h*y)/r];
+};
+const model=parts(), shift=[-85,-39,-14,3,29,47,76,126,126];
+const lights=[
+  {type:"ambient",intensity:.38,color:"#eef4fa"},
+  {type:"directional",direction:[-2,6,4],intensity:.82},
+  {type:"directional",direction:[2,-2,4],intensity:.24,color:"#e1edf6"},
+  {type:"directional",direction:[-2,1,-3],intensity:.5,color:"#d1e1ec"}
+];
+const view={eye:[-850,330,530],mode:"ortho",fx:3.14,fy:3.14,cx:858,cy:572};
+const ink="#1d3040", slate="#516270", mint="#354d60", amber="#915416";
+const font="PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif";
+const mono="Menlo,Consolas,monospace";
+const twist=26;
+macro axis(radius,angle,z0,z1){
+  const a=(angle+twist)*Math.PI/180;
+  const p=z=>project(view,[radius*Math.cos(a),radius*Math.sin(a),z]);
+  const u=p(z0),v=p(z1);
+  line $(u[0]) $(u[1]) $(v[0]) $(v[1]) stroke=#728592 stroke-width=1.3 stroke-dasharray="18 5 3 5";
+}
+macro label(n,name,detail,x,y,u,v,tint){
+  const elbow=y+(v>y?49:-49);
+  polyline $([[x,y],[x,elbow],[u,v]]) stroke=$ink stroke-width=1.45 fill=none;
+  circle $u $v 4.6 fill=$ink stroke=white stroke-width=1.4;
+  circle $x $y 20 fill=white stroke=$ink stroke-width=1.6;
+  text $x $(y+7) font-family=$mono font-size=20 text-anchor=middle { !text $n; }
+  text $(x+34) $(y+8) font-size=25 font-weight=600 fill=$tint { !text $name; }
+  text $(x+34) $(y+38) font-size=19 fill=$slate { !text $detail; }
+}
+svg "0 0 1920 1200" font-family=$font fill=$ink {
+  title {|单级行星减速器装配分解图|}
+  rect 0 0 1920 1200 fill=white;
+  text 60 103 font-size=52 font-weight=650 letter-spacing=2 {|单级行星减速器|}
+  text 63 150 font-size=24 fill=$slate letter-spacing=3 {|装配分解图|}
+  text 1854 91 text-anchor=end font-size=24 font-weight=500 {|直齿圆柱齿轮　　模数 2 mm　　行星轮间隔 120°|}
+  text 1854 137 text-anchor=end font-size=21 fill=$slate {|轴向分解距离不按比例，齿廓与孔位已简化|}
+
+  // Axial offsets in the seated pose and release times in seconds.
+  const seated=[178.5,131.5,71,32,-15,-49,-94,-141,-141];
+  const delay=[1.2,1.65,2.2,2.45,2.05,1.75,1.23,.72,.72];
+  const ease=x=>{
+    const u=Math.min(1,Math.max(0,x));
+    return u*u*(3-2*u);
+  };
+  const clock=t=>14*Math.min(t,1-t);
+  const samples=Array.from({length:281},(_,i)=>clock(i/280));
+  const position=(i,e,t)=>{
+    const u=ease((clock(t)-delay[i])/2.45);
+    return seated[i]+(shift[i]+e-seated[i])*u;
+  };
+  g {
+    animate opacity values=$(samples.map(t=>ease((t-1.3)/1.8))) dur=14s repeatCount=indefinite;
+    axis(0,0,-287,285);
+    for(const i of [0,120,240]){axis(36,i+90,13,82);}
+    for(const i of [0,60,120,180,240,300]){axis(60.3,i,240.5,330);}
+  }
+  // Sample motion at 20 Hz and skip the stationary reading interval.
+  const steps=Array.from({length:86},(_,i)=>(14+i)/20);
+  const times=[0,...steps,...steps.map((_,i)=>14-steps[steps.length-1-i]),14];
+  !timeline $times repeatCount=indefinite {
+    !space3d ...view lights=$lights {
+      for(const m of model){
+        mesh $m.v $m.f transform=$(t=>`translate(0 0 ${position(m.id,m.explode,t)}) rotateZ(${twist})`)
+          material=$({fill:m.id===2 && m.color==="#d4a155"?"#c88231":m.color,specular:.25,shininess:26})
+          contours="silhouette crease" stroke=#213747 stroke-width=.64;
+      }
+    }
+  }
+  g {
+    animate opacity values=$(samples.map(t=>ease((t-4.85)/.42))) dur=14s repeatCount=indefinite;
+    label("01","输入端法兰","定位输入轴",87,768,174,565,ink);
+    label("02","固定内齿圈","54 齿",602,223,513,305,ink);
+    label("03","太阳轮","18 齿 · 输入",659,771,719,577,amber);
+    label("04","行星轮 × 3","每轮 18 齿",891,301,830,456,amber);
+    label("05","行星架","三根销轴 · 同轴输出",1028,832,1092,678,ink);
+    label("06","滚珠轴承","支承输出轴",1319,389,1284,592,ink);
+    label("07","输出端盖","固定轴承外圈",1421,974,1462,859,ink);
+    label("08","紧固螺栓 × 6","沿圆周均布",1680,396,1776,566,ink);
+  }
+  !space3d eye="0 0 500" light="0 1 3" ambient=.5 {
+    !intrinsic ortho 1.55 1.55 166 1055;
+    for (const m of model) {
+      if(m.id>=1 && m.id<=3){
+        const dz=m.id===1?99.5:m.id===2?39:0;
+        mesh $m.v $m.f transform=$(`translate(0 0 ${dz})`)
+          fill=$(m.id===2 && m.color==="#d4a155"?"#c88231":m.color) contours="silhouette crease" stroke=#213747 stroke-width=.62;
+      }
+    }
+  }
+  text 315 999 font-size=26 font-weight=600 {|齿轮啮合正视图|}
+  text 315 1050 font-size=22 fill=$slate {|内齿圈固定，太阳轮驱动三颗行星轮。|}
+  text 315 1090 font-size=22 fill=$slate {|行星轮绕太阳轮公转，带动行星架同向旋转。|}
+  text 928 999 font-size=26 font-weight=600 {|理论减速比|}
+  text 928 1050 font-size=25 font-family=$mono {|i = 1 + 54 / 18 = 4|}
+  text 928 1090 font-size=22 fill=$slate {|太阳轮每转 4 圈，行星架转 1 圈。|}
+}

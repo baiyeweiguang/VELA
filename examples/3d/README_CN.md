@@ -1,4 +1,4 @@
-# 用 `std:3d` 绘制 SVG 动画
+# 三维 SVG 动画
 
 [English](README.md) · **简体中文**
 
@@ -11,9 +11,21 @@
 
 **暮色灯塔 · 12 秒**　用 `lathe` 旋转剖面生成塔身，按面组交替着色。用 `loft` 连接船身各层轮廓，用 `surface` 塑造鼓起的船帆。灯室里的三维点光源与画面中的光束共用一个旋转角度，让塔顶的明暗随扫光变化。
 
-在仓库根目录运行 [VELA 命令行工具](../../docs/usage_CN.md#安装与首次构建)，即可重新生成两部动画。
+**单级行星减速器 · 14 秒**　旋转截面生成轴承和齿轮。八组零件沿轴线依次分离，标注在展开后淡入，随后零件原路复位。端视图复用主图的网格。齿廓和孔位经过简化，仅供示意。
+
+[![行星减速器沿轴向展开，露出太阳轮、三颗行星轮和行星架](planetary-reducer.svg)](planetary-reducer.svg)
+
+[VELA](planetary-reducer.vela) · [SVG](planetary-reducer.svg)
+
+**单级行星传动 · 8 秒**　内齿圈固定，太阳轮的转速是行星架的四倍，行星轮以行星架两倍的转速反向自转。齿形经过简化，用于演示转速关系。三个行星轮共用一条公转轨迹，各自绕轮心自转。
+
+[VELA](planetary-drive.vela) · [SVG](planetary-drive.svg)
+
+在仓库根目录运行 [VELA 命令行工具](../../docs/usage_CN.md#安装与首次构建)，即可重新生成四部动画。
 
 ```bash
 vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
 vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
+vela build examples/3d/planetary-reducer.vela -O2 --projection-digits 2 --max-steps 24000M --max-allocation 120000M -o examples/3d/planetary-reducer.svg
+vela build examples/3d/planetary-drive.vela -O2 --projection-digits 3 -o examples/3d/planetary-drive.svg
 ```

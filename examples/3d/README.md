@@ -1,4 +1,4 @@
-# SVG animation with `std:3d`
+# 3D animation in SVG
 
 **English** · [简体中文](README_CN.md)
 
@@ -11,9 +11,21 @@
 
 **Twilight Beacon · 12 seconds** `lathe` revolves the tower profile, with alternating colors for groups of faces. `loft` joins the hull sections and `surface` shapes the billowing sail. The point light in the lantern room rotates with the beam, changing how the railing catches the light.
 
-To rebuild both animations, run the [VELA CLI](../../docs/usage.md#installation-and-first-build) from the repository root.
+**Planetary Reducer · 14 seconds** Revolved profiles form the bearings and gears. Eight groups separate along the shaft, pause for labels, then reassemble. The end view reuses the same meshes. Teeth and bores are simplified for illustration.
+
+[![An exploded planetary reducer reveals the sun gear, three planets and their carrier](planetary-reducer.svg)](planetary-reducer.svg)
+
+[VELA](planetary-reducer.vela) · [SVG](planetary-reducer.svg)
+
+**Planetary Drive · 8 seconds** With the ring fixed, the sun gear turns four times as fast as the carrier. Each planet turns twice as fast as the carrier in the opposite direction. The simplified teeth illustrate the speed ratios. The three planets share one animated orbit and each has its own spin.
+
+[VELA](planetary-drive.vela) · [SVG](planetary-drive.svg)
+
+To rebuild all four animations, run the [VELA CLI](../../docs/usage.md#installation-and-first-build) from the repository root.
 
 ```bash
 vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
 vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
+vela build examples/3d/planetary-reducer.vela -O2 --projection-digits 2 --max-steps 24000M --max-allocation 120000M -o examples/3d/planetary-reducer.svg
+vela build examples/3d/planetary-drive.vela -O2 --projection-digits 3 -o examples/3d/planetary-drive.svg
 ```

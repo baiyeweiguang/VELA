@@ -44,6 +44,32 @@ fn parse(s: &str, digits: usize) -> Option<Path> {
     Some(Path { commands, points })
 }
 
+pub(super) fn projected_points(
+    vm: &mut Vm,
+    at: usize,
+    data: &str,
+) -> Result<Option<Vec<(u8, f64, f64)>>> {
+    vm.charge(at, 1 + data.len() / 4, data.len() * 20)?;
+    let digits = vm.options.projection_digits;
+    let Some(path) = parse(data, digits) else {
+        return Ok(None);
+    };
+    let unit = 10f64.powi(digits as i32);
+    let mut points = path.points.into_iter();
+    Ok(Some(
+        path.commands
+            .into_iter()
+            .map(|cmd| {
+                if cmd == b'Z' {
+                    return (cmd, 0., 0.);
+                }
+                let [x, y] = points.next().unwrap();
+                (cmd, x as f64 / unit, y as f64 / unit)
+            })
+            .collect(),
+    ))
+}
+
 fn number(n: i128, digits: usize) -> String {
     if n == 0 || digits == 0 {
         return n.to_string();
@@ -261,7 +287,7 @@ impl Encoded {
     }
 }
 
-fn holds(values: &[String], times: &[String], discrete: bool) -> Encoded {
+pub(super) fn holds(values: &[String], times: &[String], discrete: bool) -> Encoded {
     let keep: Vec<_> = (0..values.len())
         .filter(|&i| {
             i == 0
@@ -275,6 +301,196 @@ fn holds(values: &[String], times: &[String], discrete: bool) -> Encoded {
         times: Some(keep.iter().map(|&i| times[i].clone()).collect()),
         discrete,
     }
+}
+
+// Projected mesh channels can switch contours independently as other parts
+// uncover them. Keep a reference contour per run, never accumulate offsets.
+fn translation(base: &Path, pose: &Path, tolerance: f64) -> Option<[i128; 2]> {
+    if base.commands != pose.commands || base.points.len() < 2 {
+        return None;
+    }
+    let mut delta = [0; 2];
+    for (axis, offset) in delta.iter_mut().enumerate() {
+        let mut lo = i128::MAX;
+        let mut hi = i128::MIN;
+        for (a, b) in base.points.iter().zip(&pose.points) {
+            let d = b[axis] - a[axis];
+            lo = lo.min(d);
+            hi = hi.max(d);
+        }
+        // At most one rounding unit of variation on either side of the
+        // midpoint. Larger changes may be real clipping or deformation.
+        if hi.checked_sub(lo)? > 2 {
+            return None;
+        }
+        *offset = lo + (hi - lo) / 2;
+    }
+    for (a, b) in base.points.iter().zip(&pose.points) {
+        let err = |k: usize| (b[k] - a[k] - delta[k]) as f64;
+        if err(0).hypot(err(1)) > tolerance {
+            return None;
+        }
+    }
+    Some(delta)
+}
+
+pub(super) fn discrete_mesh(
+    vm: &mut Vm,
+    at: usize,
+    clock: &Clock,
+    values: &[String],
+) -> Result<(Option<Encoded>, Option<Encoded>)> {
+    let digits = vm.options.projection_digits;
+    vm.charge(
+        at,
+        values.len(),
+        values.len() * 384 + values.iter().map(String::len).sum::<usize>() * 3,
+    )?;
+    let times: Vec<_> = (0..values.len()).map(|i| clock.stamp(i)).collect();
+    let held = holds(values, &times, true);
+    let times = held.times.as_ref().unwrap();
+    let Some(paths) = read(vm, at, &held.values, digits)? else {
+        return Ok((Some(held), None));
+    };
+    let tolerance = vm.options.visual_error.unwrap_or(0.15) * 10f64.powi(digits as i32);
+    let mut plain = Vec::new();
+    let mut contours = Vec::new();
+    let mut offsets = Vec::new();
+    let mut base = 0;
+    for (i, path) in paths.iter().enumerate() {
+        plain.push(encode(&[path], digits).remove(0));
+        // Preserve exact loop closure, even at coarse projection precision.
+        if i + 1 == paths.len() && held.values[i] == held.values[0] {
+            base = 0;
+        }
+        let [x, y] = translation(&paths[base], path, tolerance).unwrap_or_else(|| {
+            base = i;
+            [0, 0]
+        });
+        contours.push(plain[base].clone());
+        offsets.push(format!("{} {}", number(x, digits), number(y, digits)));
+    }
+    let original = Encoded {
+        values: plain,
+        times: Some(times.clone()),
+        discrete: true,
+    };
+    let shapes = holds(&contours, times, true);
+    let moves = holds(&offsets, times, true);
+    let fixed = shapes.values.iter().all(|s| s == &shapes.values[0]);
+    // Allow for the longer element name and type, plus a second SMIL
+    // element with its own clock when the contour is not constant.
+    let overhead = 128
+        + clock
+            .attributes(true)
+            .iter()
+            .map(|(k, v)| k.len() + v.len() + 4)
+            .sum::<usize>();
+    let cost = moves.cost() + if fixed { 32 } else { shapes.cost() + overhead };
+    let (geometry, motion) = if cost < original.cost() && moves.values.iter().any(|v| v != "0 0") {
+        ((!fixed).then_some(shapes), Some(moves))
+    } else {
+        (Some(original), None)
+    };
+    *vm.svg_stats.entry("tracks".into()).or_default() += 1;
+    *vm.svg_stats.entry("input_keys".into()).or_default() += values.len();
+    *vm.svg_stats.entry("output_keys".into()).or_default() += geometry
+        .iter()
+        .chain(&motion)
+        .map(|s| s.values.len())
+        .sum::<usize>();
+    Ok((geometry, motion))
+}
+
+pub(super) type Offset = [i128; 2];
+
+pub(super) fn offset_track(
+    offsets: &[Offset],
+    stamps: &[String],
+    digits: usize,
+    linear: bool,
+) -> Encoded {
+    let values = offsets
+        .iter()
+        .map(|&[x, y]| format!("{} {}", number(x, digits), number(y, digits)))
+        .collect::<Vec<_>>();
+    holds(&values, stamps, !linear)
+}
+
+pub(super) enum LocalContour {
+    Unsupported,
+    Fixed,
+    Changing(Encoded),
+}
+
+// Rebase the actual visible contour, not the uncut source mesh. The local
+// path can change on discrete visibility switches, but a linear track must
+// remain rigid so its existing interpolation is preserved.
+pub(super) fn local_contours(
+    vm: &mut Vm,
+    at: usize,
+    poses: &[Option<super::Payload>],
+    offsets: &[Offset],
+    stamps: &[String],
+    linear: bool,
+) -> Result<LocalContour> {
+    let digits = vm.options.projection_digits;
+    let tolerance = (vm.options.visual_error.unwrap_or(0.15) * 10f64.powi(digits as i32))
+        .min(std::f64::consts::SQRT_2);
+    let mut base: Option<Path> = None;
+    let mut values = Vec::new();
+    let mut times = Vec::new();
+    for (i, pose) in poses.iter().enumerate() {
+        let data = match pose {
+            Some(super::Payload::Path(d)) => d.as_str(),
+            None if !linear => "M0 0",
+            _ => return Ok(LocalContour::Unsupported),
+        };
+        vm.charge(at, 1 + data.len() / 4, data.len() * 4)?;
+        let Some(mut path) = parse(data, digits) else {
+            return Ok(LocalContour::Unsupported);
+        };
+        if pose.is_some() {
+            for p in &mut path.points {
+                for k in 0..2 {
+                    p[k] -= offsets[i][k];
+                    if p[k].unsigned_abs() >= 1 << 126 {
+                        return Ok(LocalContour::Unsupported);
+                    }
+                }
+            }
+        }
+        let closing = i + 1 == poses.len() && pose == &poses[0] && offsets[i] == [0, 0];
+        let same = base.as_ref().is_some_and(|b| {
+            b.commands == path.commands
+                && b.points.iter().zip(&path.points).all(|(a, p)| {
+                    let dx = (a[0] - p[0]) as f64;
+                    let dy = (a[1] - p[1]) as f64;
+                    dx.hypot(dy) <= if closing { 0. } else { tolerance }
+                })
+        });
+        if !same {
+            if linear && i > 0 {
+                return Ok(LocalContour::Unsupported);
+            }
+            vm.charge(at, path.points.len() * 4, path.points.len() * 384)?;
+            values.push(encode(&[&path], digits).remove(0));
+            times.push(stamps[i].clone());
+            base = Some(path);
+        }
+    }
+    if values.len() == 1 {
+        return Ok(LocalContour::Fixed);
+    }
+    if times.last() != stamps.last() {
+        times.push(stamps.last().unwrap().clone());
+        values.push(values.last().unwrap().clone());
+    }
+    Ok(LocalContour::Changing(Encoded {
+        values,
+        times: Some(times),
+        discrete: true,
+    }))
 }
 
 // Time-based Ramer-Douglas-Peucker fitting. Bound the error of every vertex,
@@ -538,6 +754,130 @@ pub(crate) fn authored_track(vm: &mut Vm, at: usize, data: &str) -> Result<Optio
 mod playback {
     use super::*;
     use crate::Options;
+    #[test]
+    fn shared_motion_rebases_clipped_paths_and_preserves_switch_times() {
+        use crate::render::Payload;
+        let mut vm = Vm::new(Options {
+            optimization: 2,
+            projection_digits: 2,
+            ..Default::default()
+        });
+        let poses = [
+            Some("M0 0L3 0L3 2Z"),
+            Some("M1 1L4 1L4 3Z"),
+            Some("M2 2L4 2L4 4Z"),
+            None,
+            None,
+            Some("M0 0L3 0L3 2Z"),
+        ]
+        .map(|d| d.map(|s| Payload::Path(s.into())));
+        let motion = [0, 100, 200, 300, 400, 0].map(|n| [n, n]);
+        let times = ["0", ".1", ".3", ".5", ".8", "1"].map(String::from);
+        let LocalContour::Changing(path) =
+            local_contours(&mut vm, 0, &poses, &motion, &times, false).unwrap()
+        else {
+            panic!("expected discrete visibility switches");
+        };
+        assert_eq!(path.times.unwrap(), ["0", ".3", ".5", "1"]);
+        assert_eq!(
+            path.values[1],
+            static_path(&mut vm, 0, "M0 0L2 0L2 2Z").unwrap()
+        );
+        assert_eq!(path.values[2], "M0 0");
+        assert_eq!(path.values[3], path.values[0]);
+        assert!(matches!(
+            local_contours(&mut vm, 0, &poses, &motion, &times, true).unwrap(),
+            LocalContour::Unsupported
+        ));
+    }
+
+    #[test]
+    fn shared_motion_obeys_visual_error_and_checks_against_the_reference_pose() {
+        use crate::render::Payload;
+        let mut vm = Vm::new(Options {
+            optimization: 2,
+            projection_digits: 2,
+            ..Default::default()
+        });
+        let poses =
+            ["M0 0L1 1", "M1 1L2.01 2.01", "M2 2L3.02 3.02"].map(|d| Some(Payload::Path(d.into())));
+        let offsets = [[0, 0], [100, 100], [200, 200]];
+        let stamps = ["0", ".5", "1"].map(String::from);
+        let mut local = |n, error| {
+            vm.options.visual_error = Some(error);
+            local_contours(&mut vm, 0, &poses[..n], &offsets[..n], &stamps[..n], true).unwrap()
+        };
+        assert!(matches!(local(2, 0.015), LocalContour::Fixed));
+        assert!(matches!(local(2, 0.01), LocalContour::Unsupported));
+        assert!(matches!(local(3, 0.015), LocalContour::Unsupported));
+    }
+
+    #[test]
+    fn projected_translation_checks_each_vertex_and_command() {
+        let base = parse("M0 0L1 0L1 1Z", 2).unwrap();
+        let rounded = parse("M3 2L4.01 2L4 3.01Z", 2).unwrap();
+        assert_eq!(translation(&base, &rounded, 1.0), Some([300, 200]));
+        assert_eq!(translation(&base, &rounded, 0.9), None);
+        let diagonal = parse("M3 2L4.01 2.01L4 3Z", 2).unwrap();
+        assert_eq!(translation(&base, &diagonal, 1.0), None);
+        for changed in ["M3 2L4.03 2L4 3Z", "M3 2M4 2L4 3Z", "M0 0"] {
+            assert_eq!(translation(&base, &parse(changed, 2).unwrap(), 100.), None);
+        }
+    }
+
+    #[test]
+    fn discrete_mesh_reuses_contours_between_visibility_changes() {
+        let mut vm = Vm::new(Options {
+            optimization: 2,
+            projection_digits: 2,
+            ..Default::default()
+        });
+        let mut values = Vec::new();
+        for i in 0..=32 {
+            let x = 100 + i;
+            values.push(format!(
+                "M{x} 100L{} 120L{} 140L{} 115L{} 72Z",
+                x + 30,
+                x + 26,
+                x - 17,
+                x - 25
+            ));
+        }
+        let mut clock = Clock {
+            samples: 32,
+            times: (0..=32).map(|i| (i * i) as f64 / 1024.).collect(),
+            ..Default::default()
+        };
+        values[32] = values[0].clone();
+        let (path, moves) = discrete_mesh(&mut vm, 0, &clock, &values).unwrap();
+        assert!(path.is_none());
+        let moves = moves.unwrap();
+        assert_eq!(moves.values[31], "31 0");
+        assert_eq!(moves.values[32], "0 0");
+        assert_eq!(moves.times.unwrap()[17], clock.stamp(17));
+        values[15..18].fill("M0 0".into());
+        let (path, moves) = discrete_mesh(&mut vm, 0, &clock, &values).unwrap();
+        let path = path.unwrap();
+        assert_eq!(path.values[1], "M0 0");
+        assert_eq!(path.times.unwrap(), [0, 15, 18, 32].map(|i| clock.stamp(i)));
+        let moves = moves.unwrap();
+        let times = moves.times.unwrap();
+        assert_eq!(
+            moves.values[times.iter().position(|t| t == &clock.stamp(15)).unwrap()],
+            "0 0"
+        );
+        assert!(!times.contains(&clock.stamp(16)));
+        // Keep a short track as a plain path when SMIL overhead dominates.
+        clock.samples = 1;
+        clock.times.clear();
+        assert!(
+            discrete_mesh(&mut vm, 0, &clock, &["M0 0L1 1".into(), "M1 0L2 1".into()])
+                .unwrap()
+                .1
+                .is_none()
+        );
+    }
+
     #[test]
     fn linear_plateaus_and_discrete_holds_preserve_final_sample() {
         let mut vm = Vm::new(Options {

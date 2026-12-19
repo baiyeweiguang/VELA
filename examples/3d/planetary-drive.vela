@@ -1,0 +1,78 @@
+!vela 0.7;
+// Fixed ring, sun input, carrier output. The angular velocities are
+// +4 (sun), +1 (carrier) and -2 (planets in the fixed frame).
+const tau=2*Math.PI;
+const ring=(n,outer,r)=>{
+  const v=[],f=[];
+  for(let j=0;j<n;j++){
+    for(const [a,h] of [[-.36,-.97],[-.14,.9],[.14,.9],[.36,-.97]]){
+      const t=tau*(j+a)/n+Math.PI/2;
+      for(const d of [r+h,outer]){
+        v.push([d*Math.cos(t),d*Math.sin(t),0]);
+      }
+      const k=v.length-2;
+      f.push([k,k+1,(k+3)%(8*n),(k+2)%(8*n)]);
+    }
+  }
+  return {v,f};
+};
+const rim=ring(54,32,27);
+const face=[[0,1,2,3]];
+const wedge=(a,r)=>[r*Math.cos(a*tau/18),r*Math.sin(a*tau/18),0];
+const root=8.18*Math.cos(tau/36)/Math.cos(.36*tau/18);
+const tooth=[wedge(-.36,root),wedge(-.14,9.9),wedge(.14,9.9),wedge(.36,root)];
+const body=[wedge(-.5,3.7),wedge(-.5,8.18),wedge(.5,8.18),wedge(.5,3.7)];
+macro wheel(paint){
+  for(let k=0;k<18;k++){
+    mesh $body $face fill=$paint transform=$("rotateZ("+(20*k+90)+")");
+    mesh $tooth $face fill=$paint transform=$("rotateZ("+(20*k+90)+")");
+  }
+}
+svg "0 0 1100 720" font-family="Helvetica Neue,PingFang SC,sans-serif" fill=#183149 {
+  rect 0 0 1100 720 fill=#f4f7f9;
+  title {|单级行星传动 · 转速关系|}
+  !space3d eye="0 0 100" mode=ortho fx=9 fy=9 cx=350 cy=360 {
+    mesh $rim.v $rim.f fill=#344c61;
+  }
+  !timeline dur=8s samples=180 repeatCount=indefinite {
+    !space3d eye="0 0 100" mode=ortho fx=9 fy=9 cx=350 cy=360 {
+      g transform=$(t=>`rotateZ(${120*t})`) {
+        for(let j=0;j<3;j++){
+          g transform=$("rotateZ("+(j*120)+") translate(0 18 0)") {
+            g transform=$(t=>`rotateZ(${-360*t})`) {
+              wheel("#6186a1");
+            }
+          }
+        }
+      }
+    }
+    !space3d eye="0 0 100" mode=ortho fx=9 fy=9 cx=350 cy=360 {
+      g transform=$(t=>`rotateZ(${10+480*t})`) {
+        wheel("#d79232");
+      }
+    }
+  }
+  g transform="translate(350 360)" {
+    g {
+      animateTransform transform rotate from=0 to=-120 dur=8s repeatCount=indefinite;
+      for(let i=0;i<3;i++){
+        g transform=$("rotate("+120*i+")") {
+          line 0 0 0 -162 stroke=#264258 stroke-width=22;
+          circle 0 -162 25 fill=#264258;
+          circle 0 -162 13 fill=#e2ebef;
+        }
+      }
+    }
+    circle 0 0 28 fill=#203b50;
+    circle 0 0 14 fill=#f5cf86;
+  }
+  text 709 169 font-size=44 font-weight=600 {|单级行星传动|}
+  text 710 211 font-size=23 fill=#516b7f {|内齿圈固定　54 齿|}
+  for(const [y,name,rpm,color] of [[315,"太阳轮","+4","#bd7919"],[387,"行星架","+1","#264258"],[459,"行星轮","−2","#6186a1"]]){
+    circle 722 $y 9 fill=$color;
+    text 749 $(y+9) font-size=28 { !text $name; }
+    text 1018 $(y+10) text-anchor=end font-size=33 font-weight=600 { !text $rpm; }
+  }
+  text 710 556 font-size=21 fill=#516b7f {|相对机架的角速度比|}
+  text 710 593 font-size=21 fill=#516b7f {|逆时针为正，顺时针为负。|}
+}

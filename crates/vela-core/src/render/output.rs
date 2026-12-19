@@ -3,6 +3,8 @@
 use super::{interpolation::compatible, schedule::Track, *};
 use crate::{Attrs, Node, Result, Vm};
 
+mod groups;
+
 fn path_motion(
     vm: &mut Vm,
     at: usize,
@@ -84,7 +86,18 @@ fn animation(
         };
         (values, times, !linear)
     };
-    node.attrs.insert("values".into(), join(vm, at, &values)?);
+    finish_animation(vm, node, &values, times, discrete)
+}
+
+fn finish_animation(
+    vm: &mut Vm,
+    mut node: Node,
+    values: &[String],
+    times: Option<Vec<String>>,
+    discrete: bool,
+) -> Result<Node> {
+    let at = node.at;
+    node.attrs.insert("values".into(), join(vm, at, values)?);
     if discrete {
         node.attrs.insert("calcMode".into(), "discrete".into());
     }
@@ -169,6 +182,65 @@ fn anchor(vm: &mut Vm, node: &mut Node, point: bool, label: &str, track: &Track)
     Ok(())
 }
 
+// A transform would also move user-space paints, masks, filters and clips.
+// Only factor geometry for plain channels whose appearance moves with it.
+fn plain_mesh(style: &ShapeStyle, node: &Node) -> bool {
+    style.panel.is_none()
+        && !style.receiver
+        && style.clip_id.is_none()
+        && node.attrs.iter().all(|(k, v)| {
+            matches!(
+                k.as_str(),
+                "d" | "fill"
+                    | "stroke"
+                    | "stroke-width"
+                    | "stroke-linecap"
+                    | "stroke-linejoin"
+                    | "opacity"
+                    | "fill-opacity"
+                    | "stroke-opacity"
+                    | "fill-rule"
+            ) && !v.contains('(')
+        })
+}
+
+fn mesh_motion(vm: &mut Vm, node: &mut Node, clock: &Clock, values: &[String]) -> Result<()> {
+    node.attrs.insert("d".into(), values[0].clone());
+    let (path, motion) = encoding::discrete_mesh(vm, node.at, clock, values)?;
+    for (tag, attr, series) in [
+        ("animate", "d", path),
+        ("animateTransform", "transform", motion),
+    ] {
+        let Some(series) = series else { continue };
+        node.children.push(series_node(
+            vm,
+            node.at,
+            tag,
+            attr,
+            series,
+            &clock.attributes(true),
+        )?);
+    }
+    Ok(())
+}
+
+fn series_node(
+    vm: &mut Vm,
+    at: usize,
+    tag: &str,
+    attr: &str,
+    series: encoding::Encoded,
+    timing: &Attrs,
+) -> Result<Node> {
+    let mut child = Node::new(tag, at);
+    child.attrs.insert("attributeName".into(), attr.into());
+    if attr == "transform" {
+        child.attrs.insert("type".into(), "translate".into());
+    }
+    child.attrs.extend(timing.clone());
+    finish_animation(vm, child, &series.values, series.times, series.discrete)
+}
+
 fn channel(
     vm: &mut Vm,
     shape: &Shape,
@@ -230,7 +302,7 @@ fn channel(
             };
             node.attrs.extend(attrs.iter().cloned());
         } else {
-            let values = track
+            let values: Vec<String> = track
                 .values
                 .iter()
                 .map(|v| match v {
@@ -238,7 +310,18 @@ fn channel(
                     _ => "M0 0".into(),
                 })
                 .collect();
-            put_track(vm, &mut node, track, clock, "d", values)?;
+            if let Some(timing) = track.clock.as_ref().filter(|t| {
+                vm.options.optimization == 2
+                    && !track.linear
+                    && shape.kind == Kind::Mesh
+                    && t.times.windows(2).all(|p| p[0] < p[1])
+                    && plain_mesh(style, &node)
+                    && values.windows(2).any(|w| w[0] != w[1])
+            }) {
+                mesh_motion(vm, &mut node, timing, &values)?;
+            } else {
+                put_track(vm, &mut node, track, clock, "d", values)?;
+            }
         }
     }
     if vm.options.optimization != 0 && node.name == "path" {
@@ -333,6 +416,15 @@ fn account(vm: &mut Vm, node: &mut Node, file: usize, calls: &[(String, usize)])
     Ok(())
 }
 
+fn paint_layer(track: &Track) -> usize {
+    match track.key.channel {
+        "surface" => 0,
+        "hidden" => 1,
+        "stroke" => 2,
+        _ => 3,
+    }
+}
+
 fn assemble(
     vm: &mut Vm,
     scene: &Scene,
@@ -342,13 +434,19 @@ fn assemble(
     schedule: &Schedule,
 ) -> Result<Vec<Node>> {
     let start = vm.options.profile3d.then(std::time::Instant::now);
-    let mut tracks = schedule::project(vm, scene, styles, paints, clock)?
-        .into_iter()
-        .peekable();
+    let tracks = schedule::project(vm, scene, styles, paints, clock)?;
+    let group_meshes = vm.options.optimization == 2 && clock.is_some();
+    let mut candidates = groups::Candidates::default();
     let mut shadows = shadows::tracks(vm, scene, styles, &schedule.lights)?;
     if let Some(start) = start {
         vm.render_timings.kernel += start.elapsed();
     }
+    let possible = if group_meshes {
+        groups::neighbors(vm, scene, &tracks)?
+    } else {
+        Vec::new()
+    };
+    let mut tracks = tracks.into_iter().peekable();
     let mut definitions = Vec::new();
     let mut layers: [Vec<Node>; 4] = Default::default();
     // CSS class names follow channel creation order, before the layer sort.
@@ -360,14 +458,11 @@ fn assemble(
             let mut node = channel(vm, shape, style, paints, clock, &track)?;
             node.projection_order = projection_order;
             projection_order += 1;
-            let layer = match track.key.channel {
-                "surface" => 0,
-                "hidden" => 1,
-                "stroke" => 2,
-                _ => 3,
-            };
+            let layer = paint_layer(&track);
             if style.panel.is_some() && layer == 0 {
                 panels.push((track.key.paint, node.clone(), track.visible));
+            } else if group_meshes && possible[index] {
+                candidates.consider(vm, scene, style, &node, &track)?;
             }
             channels[layer].push(node);
         }
@@ -414,12 +509,24 @@ fn assemble(
                 // Collection replaces this temporary source index with the live
                 // expansion trace, including on projection cache hits.
                 node.trace = vec![index];
-                account(vm, &mut node, style.file, &style.calls)?;
+                if !group_meshes {
+                    account(vm, &mut node, style.file, &style.calls)?;
+                }
                 layer.push(node);
             }
         }
     }
-    definitions.extend(layers.into_iter().flatten());
+    for layer in layers {
+        if !group_meshes {
+            definitions.extend(layer);
+            continue;
+        }
+        for mut node in candidates.factor(vm, scene, styles, layer)? {
+            let style = &styles[node.trace[0]];
+            account(vm, &mut node, style.file, &style.calls)?;
+            definitions.push(node);
+        }
+    }
     Ok(definitions)
 }
 
