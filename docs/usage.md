@@ -238,6 +238,8 @@ For discrete 3D mesh tracks, `-O2` also collapses consecutive identical contours
 
 Under a fixed orthographic camera, adjacent mesh paths can share translations, rotations, uniform scaling and their combinations. VELA checks the projected motion and timing of the meshes at each sample. Different expressions can produce the same motion. For rotation and scale, the visible contour must follow the shared transform, and the difference between arcs and linearly interpolated paths must fit the error bound. The compiler keeps paint order and groups only when it saves space. Perspective, shear, individual IDs, paint servers and scaling of stroked outlines prevent grouping.
 
+At `-O2`, adjacent mesh groups can also share the first transform of a compound animation. For example, three wheels can orbit together while spinning about their own centers. VELA checks the parent rotation or infers a circular orbit from the projected origin of each group. It keeps the original tracks if the timing, error bound or byte savings do not permit sharing.
+
 By default only `!space3d` output is processed. `--visual-error` applies to `-O2` only. It must be positive and finite, default 0.15. Error is measured in path user units at original sample times after projection rounding. It gives no bound for intermediate frames, transformed screen pixels or antialiasing. Choose `-O1` to preserve discrete switching times.
 
 `--optimize-2d` extends compact encoding to hand-written 2D polylines with absolute `M`, `L`, `Z` and implicit `L` coordinate pairs, up to six decimal places. A path may be static or have one evenly spaced linear `animate d` track with consistent structure. Curves, custom `keyTimes` and superimposed animations bypass this step.

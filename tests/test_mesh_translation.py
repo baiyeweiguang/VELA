@@ -165,3 +165,90 @@ class SharedSimilarity(unittest.TestCase):
         self.assertEqual([n.get("type") for n in group.findall("{*}animateTransform")],
                          ["rotate"])
         self.assertEqual(len(group.findall("{*}path")), 10)
+
+
+def satellites(explicit=True, angle="60*t", samples=48):
+    parent = 'g transform=$(t=>`rotateZ(${' + angle + '})`) {' if explicit else ''
+    orbit = '' if explicit else 'rotateZ(${' + angle + '})'
+    return f"""!vela 0.7;
+    svg "0 0 500 320" {{
+      !timeline dur=4s samples={samples} repeatCount=indefinite {{
+        !space3d eye="0 0 50" mode=ortho fx=10 fy=10 {{
+          {parent}
+          for(let j=0;j<3;j++) {{
+            for(let k=0;k<4;k++) {{
+              mesh $([[1,-.4,0],[3,-.4,0],[3,.4,0],[1,.4,0]]) $([[0,1,2,3]])
+                transform=$(t=>`{orbit} rotateZ(${{120*j}}) translate(0 10 0) rotateZ(${{90*k-180*t}})`)
+                fill=#448899;
+            }}
+          }}
+          {'}' if explicit else ''}
+        }}
+      }}
+    }}"""
+
+
+class NestedMotion(unittest.TestCase):
+    def test_authored_and_inferred_orbits(self):
+        for explicit in (True, False):
+            source = satellites(explicit)
+            svg = compile_svg(source, optimization=2, strict_svg=True, jobs=1)
+            self.assertEqual(svg, compile_svg(source, optimization=2, jobs=4))
+            parent, = groups(svg)
+            self.assertEqual(parent[0].get("type"), "rotate")
+            self.assertEqual(parent[0].get("values").split(";")[-1], "-60 250 160")
+            self.assertEqual(len(parent.findall("{*}g")), 3)
+            for child in parent.findall("{*}g"):
+                self.assertEqual(len(child.findall("{*}path")), 4)
+                self.assertIsNone(child[0].get("additive"))
+                self.assertEqual(child[0].get("type"), "rotate")
+                self.assertEqual(float(child[0].get("values").split(";")[-1].split()[0]), 180)
+            self.assertEqual(parent[1][0].get("values").split(";")[0], "0 250 60")
+
+    def test_unrelated_orbits_and_excess_interpolation_error(self):
+        for src in [satellites(False, "(60+5*j)*t"), satellites(samples=28)]:
+            runs = groups(compile_svg(src, optimization=2, projection_digits=3))
+            self.assertEqual(len(runs), 3)
+            self.assertTrue(all(g[0].get("type") == "translate" for g in runs))
+
+    def test_common_translation_different_rotations(self):
+        source = rotor("translate(${t*t} 0 0) rotateZ(${(i<5?90:95)*t})")
+        parent, = groups(compile_svg(source, optimization=2, strict_svg=True))
+        self.assertEqual(parent[0].get("type"), "translate")
+        self.assertEqual(len(parent.findall("{*}g")), 2)
+        for g in parent.findall("{*}g"):
+            self.assertEqual(g[0].get("type"), "rotate")
+            self.assertIsNone(g[0].get("additive"))
+
+    def test_nested_projection_cache(self):
+        with TemporaryDirectory() as directory:
+            for prefix in ["", "// moved\n"]:
+                source = prefix + satellites()
+                cached = IncrementalCompiler(source, directory, optimization=2)
+                fresh = Compiler(source, optimization=2)
+                svg = cached.compile()
+                self.assertEqual(svg, fresh.compile())
+                cached.store.commit()
+                if prefix:
+                    self.assertEqual(cached.store.stats["projection_hits"], 1)
+                m, ref = cached.manifest(svg), fresh.manifest(svg)
+                for key in ("origins", "inspection", "svg_optimization", "budget_used"):
+                    self.assertEqual(m[key], ref[key])
+                paths = [frame for node, frame in zip(m["origins"], m["inspection"]["elements"])
+                         if node["name"] == "path"]
+                self.assertEqual(len(set(paths)), 12)
+
+    def test_matching_first_step_is_only_a_hint(self):
+        # The first half of the animation is identical across all meshes.
+        # A later divergence must still prevent sharing the entire rotation.
+        source = rotor("rotateZ(${t<.5 ? 0 : (t-.5)*(90+i)})")
+        self.assertFalse(groups(compile_svg(source, optimization=2)))
+        held = rotor("rotateZ(${t<.5 ? 0 : (t-.5)*90})")
+        group, = groups(compile_svg(held, optimization=2))
+        self.assertEqual(len(group.findall("{*}path")), 10)
+
+    def test_distinct_angular_velocities_do_not_merge_after_a_hold(self):
+        source = satellites(False, "60*t + (t<.5 ? 0 : j*(t-.5))")
+        runs = groups(compile_svg(source, optimization=2, projection_digits=3))
+        self.assertEqual(len(runs), 3)
+        self.assertTrue(all(g[0].get("type") == "translate" for g in runs))

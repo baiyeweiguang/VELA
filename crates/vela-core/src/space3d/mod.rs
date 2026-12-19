@@ -228,6 +228,7 @@ pub(crate) struct ShapeStyle {
     pub receiver: bool,
     pub panel: Option<Panel>,
     pub motion_group: Option<usize>,
+    pub parent_track: Option<usize>,
     pub scopes: Vec<usize>,
     pub calls: Vec<(String, usize)>,
 }
@@ -242,6 +243,7 @@ struct Scope {
     text: Option<String>,
     scopes: Vec<usize>,
     motion_group: Option<usize>,
+    parent_track: Option<usize>,
 }
 
 impl Default for Scope {
@@ -256,6 +258,7 @@ impl Default for Scope {
             text: None,
             scopes: vec![],
             motion_group: None,
+            parent_track: None,
         }
     }
 }
@@ -290,6 +293,22 @@ struct Collection {
 }
 
 impl Collection {
+    // A motion wrapper carries a source per child, including nested runs.
+    // Reattach live expansion data even on a projection cache hit.
+    fn attach(&self, node: &mut Node, index: usize) {
+        let mut children = if node.trace.len() > 1 {
+            node.children
+                .split_off(node.children.len() - node.trace.len())
+        } else {
+            Vec::new()
+        };
+        for (child, &source) in children.iter_mut().zip(&node.trace) {
+            self.attach(child, source);
+        }
+        self.drawings[index].apply(node, self.scene.shapes[index].at, &self.styles[index]);
+        node.children.append(&mut children);
+    }
+
     fn new(vm: &Vm, at: usize) -> Result<Self> {
         let (bounds, clip) = viewport(vm, None, at)?;
         let (camera, default_lens) = camera::defaults(bounds, at)?;
@@ -353,24 +372,7 @@ impl Collection {
                 .get(index)
                 .ok_or_else(|| invalid(node.at, "Missing drawing information"))?;
             let style = &self.styles[index];
-            // A shared motion wrapper has one expansion per path, even
-            // when every mesh came from the same statement in a loop.
-            if node.trace.len() > 1 {
-                let mut paths = node
-                    .children
-                    .split_off(node.children.len() - node.trace.len());
-                for (path, &source) in paths.iter_mut().zip(&node.trace) {
-                    self.drawings[source].apply(
-                        path,
-                        self.scene.shapes[source].at,
-                        &self.styles[source],
-                    );
-                }
-                drawing.apply(node, self.scene.shapes[index].at, style);
-                node.children.extend(paths);
-            } else {
-                drawing.apply(node, self.scene.shapes[index].at, style);
-            }
+            self.attach(node, index);
             if needs_ns {
                 node.attrs.insert("xmlns".into(), crate::svg::SVG.into());
             }

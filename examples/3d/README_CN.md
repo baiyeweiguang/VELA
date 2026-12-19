@@ -17,10 +17,15 @@
 
 [VELA](planetary-reducer.vela) · [SVG](planetary-reducer.svg)
 
-在仓库根目录运行 [VELA 命令行工具](../../docs/usage_CN.md#安装与首次构建)，即可重新生成三部动画。
+**单级行星传动 · 8 秒**　内齿圈固定，太阳轮的转速是行星架的四倍，行星轮以行星架两倍的转速反向自转。齿形经过简化，用于演示转速关系。三个行星轮共用一条公转轨迹，各自绕轮心自转。
+
+[VELA](planetary-drive.vela) · [SVG](planetary-drive.svg)
+
+在仓库根目录运行 [VELA 命令行工具](../../docs/usage_CN.md#安装与首次构建)，即可重新生成四部动画。
 
 ```bash
 vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
 vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
 vela build examples/3d/planetary-reducer.vela -O2 --projection-digits 2 --max-steps 24000M --max-allocation 120000M -o examples/3d/planetary-reducer.svg
+vela build examples/3d/planetary-drive.vela -O2 --projection-digits 3 -o examples/3d/planetary-drive.svg
 ```

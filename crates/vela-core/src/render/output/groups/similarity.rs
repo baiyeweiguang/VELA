@@ -5,14 +5,14 @@ use crate::builtins::decimal;
 
 #[derive(PartialEq)]
 pub(super) struct Similarity {
-    pivot: [f64; 2],
-    poses: Vec<Pose>,
+    pub(super) pivot: [f64; 2],
+    pub(super) poses: Vec<Pose>,
 }
 
 #[derive(PartialEq)]
-struct Pose {
-    delta: [f64; 2],
-    degrees: f64,
+pub(super) struct Pose {
+    pub(super) delta: [f64; 2],
+    pub(super) degrees: f64,
     scale: f64,
 }
 
@@ -86,7 +86,13 @@ impl Similarity {
         self.poses.iter().any(|p| p.scale != 1.)
     }
 
-    pub(super) fn matches(&self, vm: &mut Vm, at: usize, track: &Track) -> Result<bool> {
+    pub(super) fn matches(
+        &self,
+        vm: &mut Vm,
+        at: usize,
+        track: &Track,
+        slack: &mut f64,
+    ) -> Result<bool> {
         let tolerance = vm.options.visual_error.unwrap_or(0.15);
         let [cx, cy] = self.pivot;
         let mut base = Vec::new();
@@ -150,7 +156,8 @@ impl Similarity {
                 );
             }
         }
-        Ok(error + bend <= tolerance)
+        *slack = tolerance - (error + bend);
+        Ok(*slack >= 0.)
     }
 
     pub(super) fn tracks(

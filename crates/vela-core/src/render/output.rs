@@ -416,6 +416,15 @@ fn account(vm: &mut Vm, node: &mut Node, file: usize, calls: &[(String, usize)])
     Ok(())
 }
 
+fn paint_layer(track: &Track) -> usize {
+    match track.key.channel {
+        "surface" => 0,
+        "hidden" => 1,
+        "stroke" => 2,
+        _ => 3,
+    }
+}
+
 fn assemble(
     vm: &mut Vm,
     scene: &Scene,
@@ -425,15 +434,19 @@ fn assemble(
     schedule: &Schedule,
 ) -> Result<Vec<Node>> {
     let start = vm.options.profile3d.then(std::time::Instant::now);
-    let mut tracks = schedule::project(vm, scene, styles, paints, clock)?
-        .into_iter()
-        .peekable();
+    let tracks = schedule::project(vm, scene, styles, paints, clock)?;
     let group_meshes = vm.options.optimization == 2 && clock.is_some();
     let mut candidates = groups::Candidates::default();
     let mut shadows = shadows::tracks(vm, scene, styles, &schedule.lights)?;
     if let Some(start) = start {
         vm.render_timings.kernel += start.elapsed();
     }
+    let possible = if group_meshes {
+        groups::neighbors(vm, scene, &tracks)?
+    } else {
+        Vec::new()
+    };
+    let mut tracks = tracks.into_iter().peekable();
     let mut definitions = Vec::new();
     let mut layers: [Vec<Node>; 4] = Default::default();
     // CSS class names follow channel creation order, before the layer sort.
@@ -445,15 +458,10 @@ fn assemble(
             let mut node = channel(vm, shape, style, paints, clock, &track)?;
             node.projection_order = projection_order;
             projection_order += 1;
-            let layer = match track.key.channel {
-                "surface" => 0,
-                "hidden" => 1,
-                "stroke" => 2,
-                _ => 3,
-            };
+            let layer = paint_layer(&track);
             if style.panel.is_some() && layer == 0 {
                 panels.push((track.key.paint, node.clone(), track.visible));
-            } else if group_meshes {
+            } else if group_meshes && possible[index] {
                 candidates.consider(vm, scene, style, &node, &track)?;
             }
             channels[layer].push(node);
@@ -513,7 +521,7 @@ fn assemble(
             definitions.extend(layer);
             continue;
         }
-        for mut node in candidates.factor(vm, layer)? {
+        for mut node in candidates.factor(vm, scene, styles, layer)? {
             let style = &styles[node.trace[0]];
             account(vm, &mut node, style.file, &style.calls)?;
             definitions.push(node);

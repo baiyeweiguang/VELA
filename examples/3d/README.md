@@ -17,10 +17,15 @@
 
 [VELA](planetary-reducer.vela) · [SVG](planetary-reducer.svg)
 
-To rebuild all three animations, run the [VELA CLI](../../docs/usage.md#installation-and-first-build) from the repository root.
+**Planetary Drive · 8 seconds** With the ring fixed, the sun gear turns four times as fast as the carrier. Each planet turns twice as fast as the carrier in the opposite direction. The simplified teeth illustrate the speed ratios. The three planets share one animated orbit and each has its own spin.
+
+[VELA](planetary-drive.vela) · [SVG](planetary-drive.svg)
+
+To rebuild all four animations, run the [VELA CLI](../../docs/usage.md#installation-and-first-build) from the repository root.
 
 ```bash
 vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
 vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
 vela build examples/3d/planetary-reducer.vela -O2 --projection-digits 2 --max-steps 24000M --max-allocation 120000M -o examples/3d/planetary-reducer.svg
+vela build examples/3d/planetary-drive.vela -O2 --projection-digits 3 -o examples/3d/planetary-drive.svg
 ```

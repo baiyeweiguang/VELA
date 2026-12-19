@@ -346,6 +346,7 @@ impl Vm {
                 scope.group = true;
                 if scope.track.is_some() && scope.motion_group.is_none() {
                     scope.motion_group = Some(c.next_scope);
+                    scope.parent_track = scope.track;
                 }
                 std::mem::replace(&mut c.scope, scope)
             };
@@ -391,6 +392,7 @@ impl Vm {
             kind: name.into(),
             style: scope.style.clone(),
             motion_group: scope.motion_group,
+            parent_track: scope.parent_track,
             scopes: scope.scopes.clone(),
             calls: self.stack.clone(),
             ..Default::default()
