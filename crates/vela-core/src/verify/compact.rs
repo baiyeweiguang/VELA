@@ -28,21 +28,79 @@ fn plausible(scene: &Scene, stride: usize, limit: f64) -> bool {
     }
     true
 }
-fn proposal(nodes: &[Node], stride: usize, digits: usize) -> Option<Vec<Node>> {
+// Split at the worst interpolated point across all moving centers. Work
+// only with emitted keys, so callback execution is completely unchanged.
+enum Grid {
+    Uniform(usize),
+    Adaptive(Vec<usize>),
+}
+impl Grid {
+    fn adaptive(scene: &Scene, n: usize, limit: f64) -> Option<Self> {
+        let curves = scene
+            .circles
+            .values()
+            .filter(|c| c.duration.is_some())
+            .map(|c| {
+                if c.pts.len() != n + 1 {
+                    return None;
+                }
+                c.pts
+                    .iter()
+                    .map(|[x, y]| Some([x.to_f64()?, y.to_f64()?]))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let mut work = 500_000usize;
+        let mut keep = vec![0, n];
+        let mut spans = vec![(0, n)];
+        while let Some((l, r)) = spans.pop() {
+            let mut worst = limit * limit;
+            let mut split = None;
+            for i in l + 1..r {
+                work = work.checked_sub(curves.len())?;
+                let u = (i - l) as f64 / (r - l) as f64;
+                for c in &curves {
+                    let error = |k: usize| c[i][k] - (c[l][k] + u * (c[r][k] - c[l][k]));
+                    let d = error(0).powi(2) + error(1).powi(2);
+                    if !d.is_finite() {
+                        return None;
+                    }
+                    if d > worst {
+                        worst = d;
+                        split = Some(i)
+                    }
+                }
+            }
+            if let Some(i) = split {
+                keep.push(i);
+                spans.extend([(l, i), (i, r)]);
+            }
+        }
+        keep.sort_unstable();
+        keep.windows(3)
+            .any(|p| p[1] - p[0] != p[2] - p[1])
+            .then_some(Self::Adaptive(keep))
+    }
+    fn contains(&self, i: usize) -> bool {
+        match self {
+            Self::Uniform(stride) => i.is_multiple_of(*stride),
+            Self::Adaptive(keep) => keep.binary_search(&i).is_ok(),
+        }
+    }
+}
+fn proposal(nodes: &[Node], grid: &Grid, digits: usize) -> Option<Vec<Node>> {
     let mut candidate = nodes.to_vec();
     let [root] = candidate.as_mut_slice() else {
         return None;
     };
     for c in &mut root.children {
         for a in &mut c.children {
-            // The decoder already established a uniform grid.
-            a.attrs.shift_remove("keyTimes");
-            a.fields.shift_remove("keyTimes");
-            a.offsets.shift_remove("keyTimes");
             let source = a.attrs.get_mut("values")?;
             let values = source
                 .split(';')
-                .step_by(stride)
+                .enumerate()
+                .filter(|(i, _)| grid.contains(*i))
+                .map(|(_, s)| s)
                 .map(|s| {
                     let v = s.trim().parse::<f64>().ok()?;
                     if !v.is_finite() || v.abs() > 1e12 {
@@ -63,14 +121,28 @@ fn proposal(nodes: &[Node], stride: usize, digits: usize) -> Option<Vec<Node>> {
                 })
                 .collect::<Option<Vec<_>>>()?;
             *source = values.join(";");
+            if let Grid::Adaptive(keep) = grid {
+                let n = *keep.last()? as f64;
+                let times = keep
+                    .iter()
+                    .map(|&i| {
+                        format!("{:.9}", i as f64 / n)
+                            .trim_end_matches('0')
+                            .trim_end_matches('.')
+                            .to_owned()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(";");
+                a.attrs.insert("keyTimes".into(), times);
+            }
         }
     }
     Some(candidate)
 }
 
-// Over each old segment both curves are affine. The squared distance is
-// convex, so the maximum over the entire segment occurs at an old knot.
-fn certify(old: &Scene, new: &Scene, stride: usize, limit: &Q) -> Option<(Q, usize, usize)> {
+// On the union grid both curves are affine per segment. The squared
+// distance is convex and attains its maximum at a knot of one curve.
+fn certify(old: &Scene, new: &Scene, limit: &Q) -> Option<(Q, usize, usize)> {
     if old.scale != new.scale || old.circles.len() != new.circles.len() {
         return None;
     }
@@ -87,25 +159,15 @@ fn certify(old: &Scene, new: &Scene, stride: usize, limit: &Q) -> Option<(Q, usi
             }
             continue;
         }
-        if d.pts.len() < 2 || (d.pts.len() - 1) * stride != c.pts.len() - 1 {
+        if d.pts.len() < 2 || d.pts.len() > c.pts.len() {
             return None;
         }
         before += c.pts.len();
         after += d.pts.len();
-        for (i, p) in c.pts.iter().enumerate() {
-            let j = i / stride;
-            let m = i % stride;
-            let mut error = Q::zero();
-            for (axis, value) in p.iter().enumerate() {
-                let a = &d.pts[j][axis];
-                let q = if m == 0 {
-                    a.clone()
-                } else {
-                    a + (&d.pts[j + 1][axis] - a) * int(m) / int(stride)
-                };
-                error += (q - value).pow(2);
-            }
-            max = max.max(error);
+        for t in c.times.iter().chain(&d.times) {
+            let (p, _) = c.sample(t);
+            let (q, _) = d.sample(t);
+            max = max.max((&p[0] - &q[0]).pow(2) + (&p[1] - &q[1]).pow(2));
         }
     }
     max *= old.scale.pow(2);
@@ -154,6 +216,16 @@ impl Vm {
         else {
             return;
         };
+        // Explicit keyframes and author-specified keyTimes are immutable.
+        if self
+            .nodes
+            .iter()
+            .flat_map(|r| &r.children)
+            .flat_map(|n| &n.children)
+            .any(|a| !a.sampled_values || a.attrs.contains_key("keyTimes"))
+        {
+            return;
+        }
         let limit = self.options.visual_error.unwrap_or(0.15);
         if !limit.is_finite() || limit <= 0. {
             return;
@@ -170,8 +242,16 @@ impl Vm {
             .take(4)
             .collect();
         strides.push(1);
-        for stride in strides {
-            let Some(nodes) = proposal(&self.nodes, stride, digits) else {
+        let adaptive = Grid::adaptive(&scene, n, limit / scale * 0.9);
+        for grid in adaptive
+            .into_iter()
+            .chain(strides.into_iter().map(Grid::Uniform))
+        {
+            let stride = match &grid {
+                Grid::Uniform(k) => json!(k),
+                Grid::Adaptive(_) => json!(null),
+            };
+            let Some(nodes) = proposal(&self.nodes, &grid, digits) else {
                 continue;
             };
             let candidate = serialize(&nodes).into_bytes();
@@ -188,7 +268,7 @@ impl Vm {
             let source_id = format!("{:x}", Sha256::digest(&*bytes));
             let output_id = format!("{:x}", Sha256::digest(&candidate));
             let key = format!(
-                "linear-v1/{source_id}/{output_id}/{stride}/{}",
+                "linear-v2/{source_id}/{output_id}/{stride}/{}",
                 limit.to_bits()
             );
             let cache = self.options.baseline.is_none() && crate::incremental::enabled(self);
@@ -215,8 +295,7 @@ impl Vm {
             let Ok(updated) = Scene::read(&candidate) else {
                 continue;
             };
-            let Some((max, original_knots, retained_knots)) =
-                certify(&scene, &updated, stride, &limit_q)
+            let Some((max, original_knots, retained_knots)) = certify(&scene, &updated, &limit_q)
             else {
                 continue;
             };

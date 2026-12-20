@@ -62,18 +62,37 @@ A library may declare `!verify ideal`. Its checks run in its own scope when impo
 | `mix.preClipPeak`, `mix.peakFrame`, `mix.peakChannel`, `mix.clippedFrames`, `mix.frames` | Absolute peak before clamping, its location, hard-clipped frame count and total mixed frames |
 | `wav.frames`, `wav.sampleRate`, `wav.duration`, `wav.channels`, `wav.peak`, `wav.sample(i,c)` | Decoded frames, rate, seconds, channel count, absolute peak and signed sample. Divide PCM16 by 32768. Indices start at zero |
 | `frameError(t,fps)` | Distance in seconds to the nearest frame on a uniform clock starting at zero |
+| `svg.point(id,t[,x,y])` | Local point in root user coordinates at t seconds, decoded from the final SVG. Returns a 2D vector and defaults to the local origin |
 | `radialError(id,R) ≤ px(e)` | Maximum deviation from radius R about the SVG origin over a cycle |
 | `centerError(id,t,x,y) ≤ px(e)` | Distance from (x,y) at time t in seconds |
 | `separated(a,b,gap)` | Strict separation of two disks throughout a cycle. Optional gap defaults to zero |
 | `trajectoryError(id,f,i) ≤ px(e)` | Maximum distance to the pure two-coordinate function `f(i,t)` over a cycle. Omit i for `f(t)`. The final argument is time in seconds |
 
-SVG checks require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and gaps use SVG user units. Error limits use CSS pixels after uniform scaling. Moving centers use uniform linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock. The checker finds exact extrema of squared relative distance on closed segments. Timestamp queries wrap at the period. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
+Inside a drawing, use `getLocalMatrix()*[x,y]` for parent coordinates or `getCTM()` for the cumulative matrix. To check the exported motion, name the elements and use the same local anchors. This example checks their separation throughout one period.
+
+```vela
+!vela 0.8;
+svg "0 0 100 100" {
+  g id=drive transform="translate(50 50)" {
+    animateTransform transform rotate from=0 to=360 dur=2s repeatCount=indefinite additive=sum;
+    g id=arm transform="translate(25 0)" {circle 0 0 3;}
+    g id=pin {circle 25 0 1;}
+  }
+}
+!verify artifact {
+  ∀ t ∈ [0,2], ‖svg.point("arm",t)-svg.point("pin",t,25,0)‖ ≤ .01;
+}
+```
+
+`svg.point` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations and static matrix transforms, with linear `animateTransform` repeating indefinitely from zero (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). Closed intervals use conservative bounds with subdivision. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
+
+Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and gaps use SVG user units. Error limits use CSS pixels after uniform scaling. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock. The checker finds exact extrema of squared relative distance on closed segments. Timestamp queries wrap at the period. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
 
 ## Motion and optimization
 
 [Projection](../examples/verification/projection.vela) compares the encoded center against a perspective formula. The checker encloses both derivatives of smooth arithmetic, small nonnegative integer powers, sine and cosine. For interval length h and acceleration bound M, it adds Mh²/8 to the larger endpoint error. It subdivides inconclusive intervals. An unresolved singularity or branch yields unknown.
 
-With `-O2` and an applicable SVG claim, the compiler tries fewer knots and shorter decimals. It verifies the original, bounds the displacement between both decoded curves at all original knots and rechecks the claims on the candidate. Convexity bounds displacement between knots. Only a smaller candidate within `--visual-error` (default 0.15 CSS px) and the declared limits is eligible. Otherwise the original is retained and its claims still apply. See `verification.optimization` for both sizes, hashes and the exact squared displacement bound.
+With `-O2` and an applicable SVG claim, the compiler tries fewer knots and shorter decimals. For sampled center tracks it can retain nonuniform knots based on interpolation error. It never replays callbacks and leaves explicit keyframes and keyTimes intact. It verifies the original, bounds the displacement between both decoded curves at the union of both sets of knots and rechecks the claims on the candidate. Convexity bounds displacement between knots. Only a smaller candidate within `--visual-error` (default 0.15 CSS px) and the declared limits is eligible. Otherwise the original is retained and its claims still apply. See `verification.optimization` for both sizes, hashes and the exact squared displacement bound.
 
 ## Checking and protecting edits
 

@@ -438,3 +438,135 @@ fn bounded_component_obligations_survive_proof_limits() {
         .contains("bad(n: ℕ[0,4097])"));
     assert!(vm.warnings.iter().any(|w| w.code == "W_VERIFY_UNKNOWN"));
 }
+
+#[test]
+fn local_points_follow_serialized_transforms_and_repeat_boundaries() {
+    let src = r#"!vela 0.8;
+svg "0 0 100 100" {
+  g transform="translate(10 20) scale(2 3)" {
+    g id=link transform="translate(99 99)" {
+      animateTransform transform translate values=$([[0,0],[4,6],[8,0]]) keyTimes=$([0,.25,1]) dur=2s repeatCount=indefinite;
+      animateTransform transform rotate from=$([0,1,1]) to=$([360,1,1]) dur=2000ms additive=sum repeatCount=indefinite;
+    }
+  }
+}
+!verify artifact {
+  svg.point("link",0,2,1)=vector(14,23);
+  svg.point("link",.5,2,1)=vector(20,44);
+  svg.point("link",2,2,1)=vector(14,23);
+  svg.point("link",1.25,1,1)=vector(24,32);
+}"#;
+    check(src, &[]).unwrap();
+    for replacement in ["calcMode=discrete", "begin=1s", "accumulate=sum"] {
+        fails(
+            &src.replace("dur=2s", &format!("dur=2s {replacement}")),
+            "E_VERIFY_UNKNOWN",
+        );
+    }
+    fails(
+        &src.replace("id=link", "id=link style=\"transform: none\""),
+        "E_VERIFY_UNKNOWN",
+    );
+    fails(
+        &src.replace("id=link", "id=link transform-origin=center"),
+        "E_VERIFY_UNKNOWN",
+    );
+    fails(&src.replace("id=link", "id=missing"), "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn continuous_anchor_distance_cancels_only_synchronous_isometries() {
+    let src = r#"!vela 0.8;
+svg {
+  g id=arm {
+    animateTransform transform rotate from=0 to=360 dur=1s repeatCount=indefinite;
+    g id=foot transform="translate(-697 -878)" {}
+    g id=pedal {}
+  }
+}
+!verify artifact {
+  ∀ t ∈ [0,1], ‖svg.point("foot",t,697,873)-svg.point("pedal",t,0,-5)‖ ≤ .5;
+}"#;
+    check(src, &[]).unwrap();
+    let drift = fails(&src.replace("-878", "-898"), "E_VERIFY");
+    assert_eq!(drift.details["verification"]["witness"]["t"], "0.5");
+    fails(&src.replace("\"pedal\",t", "\"pedal\",0"), "E_VERIFY");
+    fails(
+        &src.replace("g id=arm", "g id=arm transform=\"scale(2)\"")
+            .replace("from=0", "additive=sum from=0")
+            .replace("-878", "-878.4"),
+        "E_VERIFY",
+    );
+}
+
+#[test]
+fn anchors_find_an_interior_violation_and_check_the_full_time_domain() {
+    let src = r#"!vela 0.8;
+svg {
+  g id=hub {}
+  g id=pedal {animateTransform transform translate from=$([5,0]) to=$([0,5]) dur=1s repeatCount=indefinite;}
+}
+!verify artifact {
+  ∀ t ∈ [0,1], 4 ≤ ‖svg.point("pedal",t)-svg.point("hub",t)‖ ≤ 6;
+}"#;
+    let err = fails(src, "E_VERIFY");
+    assert_eq!(err.details["verification"]["witness"]["t"], "0.5");
+    check(&src.replace("4 ≤", "3 ≤"), &[]).unwrap();
+    let reset = src.replace(
+        "[0,1], 4 ≤ ‖svg.point(\"pedal\",t)-svg.point(\"hub\",t)‖ ≤ 6",
+        "[.5,1], svg.point(\"pedal\",t)[1]>0",
+    );
+    assert_eq!(
+        fails(&reset, "E_VERIFY").details["verification"]["witness"]["t"],
+        1
+    );
+    let unsupported = src.replace(
+        "g id=hub {}",
+        "g id=hub {animateMotion path=\"M0 0H1\" dur=1s;}",
+    );
+    fails(&unsupported, "E_VERIFY_UNKNOWN");
+    fails(
+        &src.replace("4 ≤", "3 ≤").replace("0,1]", "-1,1]"),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn nonuniform_motion_is_certified_on_both_clocks_without_callback_replay() {
+    let src = r#"!vela 0.8;
+let calls=0;
+svg "0 0 100 100" width=100 height=100 {
+ !timeline dur=1s samples=64 repeatCount=indefinite {
+   circle 0 0 2 id=dot {
+     animate cx values=$(t=>{calls++; return t<.25?100*t:25;});
+   }
+ }
+}
+!verify {calls=65;}
+!verify artifact {centerError("dot",.125,12.5,0)≤px(0);centerError("dot",.8,25,0)≤px(0);}"#;
+    let mut vm = Vm::new(Options {
+        check: true,
+        optimization: 2,
+        ..Default::default()
+    });
+    let svg = vm.compile(src).unwrap();
+    let text = std::str::from_utf8(&svg).unwrap();
+    assert!(text.contains("keyTimes=\"0;0.25;1\""), "{text}");
+    let opt = &vm.manifest(&svg)["verification"]["optimization"];
+    assert_eq!(opt["after_knots"], 3);
+    assert_eq!(opt["maximum_squared_error"], "0");
+    let explicit = r#"!vela 0.8;
+svg "0 0 100 100" width=100 height=100 {
+ circle 0 0 2 id=dot {animate cx dur=1s repeatCount=indefinite values="0;1;2;3;4" keyTimes="0;.1;.2;.8;1";}
+}
+!verify artifact {centerError("dot",.1,1,0)≤px(0);}"#;
+    let mut vm = Vm::new(Options {
+        check: true,
+        optimization: 2,
+        ..Default::default()
+    });
+    let svg = vm.compile(explicit).unwrap();
+    assert!(std::str::from_utf8(&svg).unwrap().contains("0;.1;.2;.8;1"));
+    fails(&explicit.replace(".1;.2", ".1;.1"), "E_VERIFY_UNKNOWN");
+    fails(&explicit.replace("dot\",.1,1", "dot\",.1,2"), "E_VERIFY");
+}

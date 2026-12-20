@@ -40,6 +40,7 @@ pub fn wav(b: &[u8]) -> Check<Wav> {
 pub(super) type Point = [Q; 2];
 pub(super) struct Circle {
     pub pts: Vec<Point>,
+    pub times: Vec<Q>,
     pub r: Q,
     pub duration: Option<Q>,
 }
@@ -68,6 +69,50 @@ fn coord(s: &str) -> Check<Q> {
     }
     decimal(s)
 }
+pub(super) fn key_times(a: &Node, n: usize) -> Check<Vec<Q>> {
+    if !(2..=2049).contains(&n) {
+        return Err("Unsupported keyframe count".into());
+    }
+    let Some(t) = a.attrs.get("keyTimes") else {
+        return Ok((0..n).map(|i| int(i) / int(n - 1)).collect());
+    };
+    let times = t
+        .split(';')
+        .take(2050)
+        .map(|s| coord(s.trim()))
+        .collect::<Check<Vec<_>>>()?;
+    if times.len() != n
+        || !times[0].is_zero()
+        || !times[n - 1].is_one()
+        || times.windows(2).any(|p| p[0] >= p[1])
+    {
+        return Err("Expected increasing keyTimes from 0 to 1".into());
+    }
+    Ok(times)
+}
+pub(super) fn duration(a: &Node) -> Check<Q> {
+    if a.attrs.get("calcMode").is_some_and(|x| x != "linear")
+        || a.attrs
+            .get("begin")
+            .is_some_and(|x| !matches!(x.as_str(), "0" | "0s" | "0ms"))
+        || attr(a, "repeatCount")? != "indefinite"
+    {
+        return Err("Expected a repeating linear animation beginning at zero".into());
+    }
+    let dur = attr(a, "dur")?;
+    let secs = dur
+        .strip_suffix("ms")
+        .or_else(|| dur.strip_suffix('s'))
+        .unwrap_or(dur);
+    if !secs.bytes().all(|c| c.is_ascii_digit() || c == b'.') || secs.ends_with('.') {
+        return Err("Expected a decimal duration in s or ms".into());
+    }
+    let d = decimal(dur)?;
+    if d <= Q::zero() {
+        return Err("Expected positive duration".into());
+    }
+    Ok(d)
+}
 fn read_circle(n: &Node) -> Check<Circle> {
     only(
         n,
@@ -87,7 +132,8 @@ fn read_circle(n: &Node) -> Check<Circle> {
         return Err("Negative radius".into());
     }
     let mut axes = [vec![coord(attr(n, "cx")?)?], vec![coord(attr(n, "cy")?)?]];
-    let mut duration = None;
+    let mut period = None;
+    let mut times = None;
     for a in &n.children {
         if a.name != "animate" || !a.children.is_empty() {
             return Err("Only direct linear SVG animations are supported".into());
@@ -104,24 +150,8 @@ fn read_circle(n: &Node) -> Check<Circle> {
                 "begin",
             ],
         )?;
-        if a.attrs.get("calcMode").is_some_and(|x| x != "linear")
-            || a.attrs
-                .get("begin")
-                .is_some_and(|x| !matches!(x.as_str(), "0" | "0s" | "0ms"))
-            || attr(a, "repeatCount")? != "indefinite"
-        {
-            return Err("Expected a repeating linear animation beginning at zero".into());
-        }
-        let dur = attr(a, "dur")?;
-        let secs = dur
-            .strip_suffix("ms")
-            .or_else(|| dur.strip_suffix('s'))
-            .unwrap_or(dur);
-        if !secs.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
-            return Err("Expected a decimal duration in s or ms".into());
-        }
-        let d = decimal(dur)?;
-        if d <= Q::zero() || duration.replace(d.clone()).is_some_and(|x| x != d) {
+        let d = duration(a)?;
+        if period.replace(d.clone()).is_some_and(|x| x != d) {
             return Err("Incompatible animation durations".into());
         }
         let index = match attr(a, "attributeName")? {
@@ -137,23 +167,12 @@ fn read_circle(n: &Node) -> Check<Circle> {
             .take(2050)
             .map(|x| coord(x.trim()))
             .collect::<Check<Vec<_>>>()?;
-        if !(2..=2049).contains(&values.len()) {
-            return Err("Unsupported keyframe count".into());
-        }
-        if let Some(t) = a.attrs.get("keyTimes") {
-            let times = t
-                .split(';')
-                .take(2050)
-                .map(|x| coord(x.trim()))
-                .collect::<Check<Vec<_>>>()?;
-            if times.len() != values.len()
-                || times
-                    .iter()
-                    .enumerate()
-                    .any(|(i, t)| t * int(times.len() - 1) != int(i))
-            {
-                return Err("Key times must be uniform".into());
-            }
+        let grid = key_times(a, values.len())?;
+        if times
+            .replace(grid.clone())
+            .is_some_and(|other| other != grid)
+        {
+            return Err("Incompatible axis clocks".into());
         }
         axes[index] = values;
     }
@@ -170,8 +189,26 @@ fn read_circle(n: &Node) -> Check<Circle> {
     Ok(Circle {
         pts: xs.into_iter().zip(ys).map(|(x, y)| [x, y]).collect(),
         r,
-        duration,
+        duration: period,
+        times: times.unwrap_or_else(|| vec![Q::zero()]),
     })
+}
+impl Circle {
+    pub(super) fn sample(&self, u: &Q) -> (Point, usize) {
+        let i = self.times.partition_point(|t| t <= u).saturating_sub(1);
+        if i + 1 == self.pts.len() || self.times[i] == *u {
+            return (self.pts[i].clone(), i);
+        }
+        let delta = sub(&self.pts[i + 1], &self.pts[i]);
+        let x = (u - &self.times[i]) / (&self.times[i + 1] - &self.times[i]);
+        (
+            [
+                &self.pts[i][0] + &delta[0] * &x,
+                &self.pts[i][1] + &delta[1] * x,
+            ],
+            i,
+        )
+    }
 }
 impl Scene {
     pub fn read(bytes: &[u8]) -> Check<Self> {
@@ -229,18 +266,11 @@ impl Scene {
             return Err("Expected a nonnegative timestamp".into());
         }
         let c = self.get(id)?;
-        let (p, segment) = if let Some(period) = &c.duration {
-            let u = (t % period) * int(c.pts.len() - 1) / period;
-            let i = u.to_integer().to_usize().ok_or("Invalid time index")?;
-            let delta = sub(&c.pts[i + 1], &c.pts[i]);
-            let x = u - int(i);
-            (
-                [&c.pts[i][0] + &delta[0] * &x, &c.pts[i][1] + &delta[1] * x],
-                i,
-            )
-        } else {
-            (c.pts[0].clone(), 0)
-        };
+        let (p, segment) = c.sample(
+            &c.duration
+                .as_ref()
+                .map_or_else(Q::zero, |period| (t % period) / period),
+        );
         let diff = sub(&p, target);
         Ok((dot(&diff, &diff), t.clone(), segment))
     }
@@ -251,7 +281,7 @@ impl Scene {
         if let Some(b) = b {
             if a.duration.is_some()
                 && b.duration.is_some()
-                && (a.duration != b.duration || n != b.pts.len())
+                && (a.duration != b.duration || a.times != b.times)
             {
                 return Err("Circle clocks differ".into());
             }
@@ -272,27 +302,21 @@ impl Scene {
             max: init,
             radii: b.map_or_else(Q::zero, |b| &a.r + &b.r),
         };
-        let step = a
-            .duration
-            .as_ref()
-            .or(b.and_then(|b| b.duration.as_ref()))
-            .map_or_else(Q::zero, |t| t / int(n - 1));
+        let clock = if a.duration.is_some() {
+            a
+        } else {
+            b.unwrap_or(a)
+        };
+        let time = |i: usize, t: Q| {
+            (&clock.times[i] + t * (&clock.times[i + 1] - &clock.times[i]))
+                * clock.duration.as_ref().unwrap()
+        };
         for i in 0..n - 1 {
-            let p = delta(i);
-            let d = sub(&delta(i + 1), &p);
-            let length = dot(&d, &d);
-            let u = if length.is_zero() {
-                Q::zero()
-            } else {
-                (-dot(&p, &d) / length).clamp(Q::zero(), Q::one())
-            };
-            for t in [Q::zero(), u, Q::one()] {
-                let v = [&p[0] + &d[0] * &t, &p[1] + &d[1] * &t];
-                let q = dot(&v, &v);
+            for (t, q) in segment(&delta(i), &delta(i + 1)) {
                 if q < out.min.0 {
-                    out.min = (q, (int(i) + t) * &step, i)
+                    out.min = (q, time(i, t), i)
                 } else if q > out.max.0 {
-                    out.max = (q, (int(i) + t) * &step, i)
+                    out.max = (q, time(i, t), i)
                 }
             }
         }
@@ -300,6 +324,23 @@ impl Scene {
     }
 }
 use num_traits::Signed;
+// The norm squared of a linear segment has its extrema at the ends
+// and the perpendicular projection of the origin, clamped to the segment.
+pub(super) fn segment(p: &Point, end: &Point) -> [(Q, Q); 3] {
+    let d = sub(end, p);
+    let length = dot(&d, &d);
+    let u = if length.is_zero() {
+        Q::zero()
+    } else {
+        (-dot(p, &d) / length).clamp(Q::zero(), Q::one())
+    };
+    let v = [&p[0] + &d[0] * &u, &p[1] + &d[1] * &u];
+    [
+        (Q::zero(), dot(p, p)),
+        (u, dot(&v, &v)),
+        (Q::one(), dot(end, end)),
+    ]
+}
 fn dot(a: &Point, b: &Point) -> Q {
     &a[0] * &b[0] + &a[1] * &b[1]
 }

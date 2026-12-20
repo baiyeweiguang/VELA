@@ -62,18 +62,37 @@ svg { circle 0 0 $r; }
 | `mix.preClipPeak`、`mix.peakFrame`、`mix.peakChannel`、`mix.clippedFrames`、`mix.frames` | 限幅前绝对峰值、峰值位置、硬限幅帧数和混音总帧数 |
 | `wav.frames`、`wav.sampleRate`、`wav.duration`、`wav.channels`、`wav.peak`、`wav.sample(i,c)` | 解码后的帧数、采样率、秒数、声道数、绝对峰值和带符号样本值。PCM16 除以 32768，帧和声道从零编号 |
 | `frameError(t,fps)` | t 秒到从零开始的匀速显示时钟最近一帧的秒数 |
+| `svg.point(id,t[,x,y])` | 从最终 SVG 读出 t 秒时局部点在根 SVG 用户空间的位置。默认局部原点，返回二维向量 |
 | `radialError(id,R) ≤ px(e)` | 整个周期内，圆心到原点的距离与 R 的最大偏差 |
 | `centerError(id,t,x,y) ≤ px(e)` | t 秒时圆心距 (x,y) 不超过 e |
 | `separated(a,b,gap)` | 整个周期内两个圆盘严格分离，可选的额外间距默认为零 |
 | `trajectoryError(id,f,i) ≤ px(e)` | 整个周期内圆心与纯函数 `f(i,t)` 的二维坐标之间的最大距离。省略 i 则使用 `f(t)`。最后一个参数为秒数 |
 
-SVG 要求固定正尺寸的视口和 viewBox，采用默认宽高比规则。根节点直接包含具有唯一 ID、数值坐标和固定半径的圆。坐标、半径和间距使用 SVG 用户单位，误差上限使用等比缩放后的 CSS 像素。圆心可使用从零开始无限重复的等间隔线性 `cx` 或 `cy` 关键帧动画。参与比较的运动圆应共享时钟。检查器在每条闭线段上精确求相对位移长度平方的极值，指定时刻按周期取模。描边、填色与可见性不属于几何命题。不支持的结构、变换、脚本、缺失的媒体和 HTML 播放器会让相关度量返回未知。
+绘制时可在元素内部用 `getLocalMatrix()*[x,y]` 检查到父元素的坐标，用 `getCTM()` 检查累计变换。要验证最终动画，给相关元素命名，再用同一个局部点检查导出的变换链。下例在整个周期内检查两个锚点的距离。
+
+```vela
+!vela 0.8;
+svg "0 0 100 100" {
+  g id=drive transform="translate(50 50)" {
+    animateTransform transform rotate from=0 to=360 dur=2s repeatCount=indefinite additive=sum;
+    g id=arm transform="translate(25 0)" {circle 0 0 3;}
+    g id=pin {circle 25 0 1;}
+  }
+}
+!verify artifact {
+  ∀ t ∈ [0,2], ‖svg.point("arm",t)-svg.point("pin",t,25,0)‖ ≤ .01;
+}
+```
+
+`svg.point` 只映射坐标，不推断圆心、路径轮廓、可见性或屏幕像素。支持嵌套组中的平移、缩放、旋转和静态 matrix，以及从零时刻无限重复的线性 `animateTransform`（`from/to` 或 `values`，可用严格递增的 `keyTimes` 和 `additive=sum`）。闭区间证明使用区间包围，必要时细分。反例给出具体时刻。CSS 变换、嵌套视口、`animateMotion` 等超出范围时返回未知。
+
+圆心相关的检查要求固定正尺寸的视口和 viewBox，采用默认宽高比规则。根节点直接包含具有唯一 ID、数值坐标和固定半径的圆。坐标、半径和间距使用 SVG 用户单位，误差上限使用等比缩放后的 CSS 像素。圆心可使用从零开始无限重复的线性 `cx` 或 `cy` 关键帧动画。参与比较的运动圆应共享时钟。检查器在每条闭线段上精确求相对位移长度平方的极值，指定时刻按周期取模。描边、填色与可见性不属于几何命题。不支持的结构、变换、脚本、缺失的媒体和 HTML 播放器会让相关度量返回未知。
 
 ## 连续轨迹和优化
 
 [透视投影示例](../examples/verification/projection.vela)比较编码后的圆心与透视公式的结果。检查器为平滑算术、小整数非负次幂、正弦和余弦计算一阶、二阶导数的区间。若区间长度为 h，加速度范数上界为 M，则用两端误差的较大值加 Mh²/8 约束整段误差。界限不足时继续细分，无法排除奇点或处理分支时返回未知。
 
-在 `-O2` 下，若有适用的 SVG 命题，编译器尝试减少关键帧和小数位数。先验证原稿，再读回两份 SVG，在所有原始节点上比较位置，利用凸性约束段内位移，最后复核候选的全部相关命题。候选必须体积更小、位移满足 `--visual-error`（默认 0.15 CSS px），且通过原有命题。否则保留原稿，原稿仍需通过验证。`verification.optimization` 记录前后体积、摘要和精确的位移平方上界。
+在 `-O2` 下，若有适用的 SVG 命题，编译器尝试减少关键帧和小数位数。对函数采样的圆心轨迹，按插值误差选择保留的节点，允许非等距时间。不会重跑回调，也不会改写手写关键帧或指定的 `keyTimes`。先验证原稿，再读回两份 SVG，在两份时间节点的并集上比较位置，利用凸性约束段内位移，最后复核候选的全部相关命题。候选必须体积更小、位移满足 `--visual-error`（默认 0.15 CSS px），且通过原有命题。否则保留原稿，原稿仍需通过验证。`verification.optimization` 记录前后体积、摘要和精确的位移平方上界。
 
 ## 检查和编辑保护
 

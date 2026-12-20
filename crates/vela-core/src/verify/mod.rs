@@ -8,6 +8,7 @@ mod evaluate;
 mod ideal;
 mod linear;
 mod number;
+mod points;
 mod proof;
 mod trajectory;
 mod writes;

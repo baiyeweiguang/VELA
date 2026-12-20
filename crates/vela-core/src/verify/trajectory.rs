@@ -18,7 +18,7 @@ fn point(x: Q) -> Range {
 fn c(i: i64) -> Range {
     point(int(i))
 }
-fn pi() -> Range {
+pub(super) fn pi() -> Range {
     // Truncation of pi at twenty decimal places.
     let d = int(10).pow(20);
     let a = int(314159265358979323846u128);
@@ -424,7 +424,7 @@ pub fn check(
     };
     let mut last = None;
     for (i, p) in circle.pts.iter().enumerate() {
-        let time = int(i) * period / int(circle.pts.len() - 1);
+        let time = &circle.times[i] * period;
         let error = a.endpoint(&time, p)?;
         let next = Knot {
             time,

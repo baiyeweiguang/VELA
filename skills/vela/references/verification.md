@@ -13,7 +13,9 @@ svg {circle 0 0 $r;}
 
 Run `vela check scene.vela --param N=24 --manifest checks.json`. Inspect `verification.claims`. Keep the requested limits intact when fixing a counterexample. `unknown` means the compiler could not establish the claim.
 
-Use `!verify` for current scalars, `audio.eventCount`, `event(i).track`, `event(i).startFrame` and `mix.preClipPeak`. Use `!verify ideal` for pure arithmetic across bounded inputs and `!verify artifact` for decoded WAV or simple SVG circles. Inside checks, `=` compares, `^` raises to a power and `∀ i:Fin(N)` covers indices 0 through N−1. Ordinary expressions keep their JS meaning.
+Use `!verify` for current scalars, `audio.eventCount`, `event(i).track`, `event(i).startFrame` and `mix.preClipPeak`. Use `!verify ideal` for pure arithmetic across bounded inputs and `!verify artifact` for decoded WAV, SVG circles or local anchors. Inside checks, `=` compares, `^` raises to a power and `∀ i:Fin(N)` covers indices 0 through N−1. Ordinary expressions keep their JS meaning.
+
+`!verify artifact {∀ t ∈ [0,2], ‖svg.point("arm",t)-svg.point("pin",t,25,0)‖ ≤ .1;}` compares local anchors in root SVG units. Use seconds for repeating linear transforms. For a failing time, inspect the animation via `vela locate build/scene.svg --id drive --path 0` or seek a standalone SVG in a browser with `document.documentElement.pauseAnimations(); document.documentElement.setCurrentTime(0.075);`.
 
 ## Comparing builds
 

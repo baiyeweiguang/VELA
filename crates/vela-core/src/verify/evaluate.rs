@@ -17,6 +17,7 @@ pub(super) const BUDGET: usize = 2_000_000;
 pub(super) struct Evidence<'a> {
     svg: Option<&'a [u8]>,
     wav: Option<&'a [u8]>,
+    points: OnceCell<Check<super::points::Scene>>,
     circles: OnceCell<Check<artifact::Scene>>,
     wave: OnceCell<Check<artifact::Wav>>,
 }
@@ -25,9 +26,16 @@ impl<'a> Evidence<'a> {
         Self {
             svg,
             wav,
+            points: OnceCell::new(),
             circles: OnceCell::new(),
             wave: OnceCell::new(),
         }
+    }
+    fn points(&self) -> Check<&super::points::Scene> {
+        self.points
+            .get_or_init(|| super::points::Scene::read(self.svg.ok_or("No exported SVG")?))
+            .as_ref()
+            .map_err(Clone::clone)
     }
     fn circles(&self) -> Check<&artifact::Scene> {
         self.circles
@@ -139,7 +147,121 @@ struct Eval<'a> {
     max_radial_error: Option<f64>,
     depth: usize,
 }
+fn uses_point(t: &Term) -> bool {
+    match t {
+        Term::Apply(op, xs) => op == "svg.point" || xs.iter().any(uses_point),
+        Term::Chain(_, xs) => xs.iter().any(uses_point),
+        Term::Guard(_, x) | Term::Quantify(_, _, _, x) => uses_point(x),
+        _ => false,
+    }
+}
 impl Eval<'_> {
+    fn anchor(
+        &mut self,
+        args: &[Term],
+        local: &Vars,
+    ) -> Check<(String, Range, super::points::Point)> {
+        let [id, t, rest @ ..] = args else {
+            return Err("Expected svg.point(id,t[,x,y])".into());
+        };
+        let Val::Text(id) = self.value(id, local)? else {
+            return Err("Expected SVG id".into());
+        };
+        let t = self.value(t, local)?.range()?.clone();
+        let p = match rest {
+            [] => [Range::point(int(0)), Range::point(int(0))],
+            [x, y] => [
+                self.value(x, local)?.range()?.clone(),
+                self.value(y, local)?.range()?.clone(),
+            ],
+            _ => return Err("Expected svg.point(id,t[,x,y])".into()),
+        };
+        Ok((id, t, p))
+    }
+    fn anchor_distance(&mut self, args: &[Term], local: &Vars) -> Option<Check<Val>> {
+        let [Term::Apply(op, terms)] = args else {
+            return None;
+        };
+        let [Term::Apply(a, x), Term::Apply(b, y)] = terms.as_slice() else {
+            return None;
+        };
+        if !matches!(op.as_str(), "-" | "−") || a != "svg.point" || b != "svg.point" {
+            return None;
+        }
+        // The same bound time is essential for cancelling a common rotation.
+        if !matches!((x.get(1),y.get(1)),(Some(Term::Name(l)),Some(Term::Name(r))) if l==r) {
+            return None;
+        }
+        Some((|| {
+            let (a, t, p) = self.anchor(x, local)?;
+            let (b, _, q) = self.anchor(y, local)?;
+            Ok(Val::N(self.evidence.points()?.distance(
+                (&a, p),
+                (&b, q),
+                &t,
+                self.fuel,
+            )?))
+        })())
+    }
+    // Prove the whole closed interval. Point evaluations can refute a claim,
+    // never prove one. Only split ambiguous comparisons, not unsupported SVG.
+    fn time_interval(
+        &mut self,
+        name: &str,
+        body: &Term,
+        vars: &mut Vars,
+        span: Range,
+        depth: usize,
+    ) -> Check<Val> {
+        self.charge(64)?;
+        vars.insert(name.to_owned(), Val::N(span.clone()));
+        let result = self.value(body, vars).and_then(|v| v.truth());
+        match &result {
+            Ok(true) => return Ok(Val::Bool(true)),
+            Err(e) if e != "Bounds overlap" => return Err(e.clone()),
+            _ => (),
+        }
+        let mid = (&span.lo + &span.hi) / int(2);
+        // A repeat can reset only at a closed endpoint. Test the original
+        // boundaries once, then each newly introduced midpoint once.
+        let probes = [&mid, &span.lo, &span.hi];
+        for probe in probes.into_iter().take(if depth == 0 { 3 } else { 1 }) {
+            self.detail = Json::Null;
+            vars.insert(name.to_owned(), num(probe.clone()));
+            if matches!(self.value(body, vars).and_then(|v| v.truth()), Ok(false)) {
+                self.witness[name] = vars[name].json();
+                return Ok(Val::Bool(false));
+            }
+        }
+        self.detail = Json::Null;
+        if depth >= 16 || span.lo == span.hi {
+            return Err("Bounds overlap at SVG time resolution".into());
+        }
+        let left = self.time_interval(
+            name,
+            body,
+            vars,
+            Range {
+                lo: span.lo,
+                hi: mid.clone(),
+            },
+            depth + 1,
+        )?;
+        if !left.truth()? {
+            return Ok(left);
+        }
+        self.time_interval(
+            name,
+            body,
+            vars,
+            Range {
+                lo: mid,
+                hi: span.hi,
+            },
+            depth + 1,
+        )
+    }
+
     fn charge(&mut self, n: usize) -> Check<()> {
         *self.fuel = self
             .fuel
@@ -273,6 +395,18 @@ impl Eval<'_> {
                 Ok(Val::Bool(true))
             }
             Term::Apply(op, args) => {
+                if self.scope == Scope::Artifact {
+                    if op == "svg.point" {
+                        let (id, t, p) = self.anchor(args, local)?;
+                        let point = self.evidence.points()?.point(&id, &t, p, self.fuel)?;
+                        return Ok(Val::Vector(point.into_iter().map(Val::N).collect()));
+                    }
+                    if op == "norm" {
+                        if let Some(result) = self.anchor_distance(args, local) {
+                            return result;
+                        }
+                    }
+                }
                 if op == "trajectoryError" && self.scope == Scope::Artifact {
                     let [id, Term::Name(function), prefix @ ..] = args.as_slice() else {
                         return Err("Expected trajectoryError(id, function, ...args)".into());
@@ -670,6 +804,23 @@ impl Eval<'_> {
                 let b = self.value(b, local)?.range()?.clone();
                 if a.hi > b.lo || a.hi == b.lo && !(*l && *r) {
                     return Err("Cannot establish a nonempty interval".into());
+                }
+                if all
+                    && self.scope == Scope::Artifact
+                    && names.len() == 1
+                    && *l
+                    && *r
+                    && a.lo == a.hi
+                    && b.lo == b.hi
+                    && uses_point(body)
+                {
+                    return self.time_interval(
+                        &names[0],
+                        body,
+                        &mut vars,
+                        Range { lo: a.lo, hi: b.hi },
+                        0,
+                    );
                 }
                 for name in names {
                     vars.insert(
