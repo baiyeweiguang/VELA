@@ -58,24 +58,22 @@ const STATIC: &[&str] = &[
     "Array.from",
     "Array.isArray",
 ];
+pub(crate) const ARRAY_MUTATORS: &[&str] = &[
+    "push", "pop", "shift", "unshift", "fill", "splice", "sort", "reverse",
+];
+fn array_method_name(name: &str) -> bool {
+    ARRAY_MUTATORS.contains(&name) || ARRAY.contains(&name) || ITER.contains(&name)
+}
 const ARRAY: &[&str] = &[
-    "push",
-    "pop",
-    "shift",
-    "unshift",
-    "fill",
-    "splice",
     "join",
     "slice",
     "map",
     "filter",
     "reduce",
     "forEach",
-    "sort",
     "flat",
     "flatMap",
     "concat",
-    "reverse",
     "toReversed",
     "toSorted",
     "find",
@@ -135,7 +133,7 @@ fn method(v: &Value, key: &str) -> Option<Value> {
         },
         Num(_) => matches!(key, "toFixed" | "toString"),
         Str(_) | Units(_) => STRING.contains(&key),
-        Array(_) => ARRAY.contains(&key) || ITER.contains(&key),
+        Array(_) => array_method_name(key),
         Collection(list) => {
             if key == "size" {
                 return Some(Num(list.borrow().len() as f64));
@@ -144,7 +142,10 @@ fn method(v: &Value, key: &str) -> Option<Value> {
         }
         Cursor(_) => key == "next",
         Matrix(_) => matches!(key, "T" | "inverse"),
-        Path2D(_) => matches!(key, "getTotalLength" | "getPointAtLength"),
+        Path2D(_) => matches!(
+            key,
+            "getTotalLength" | "getPointAtLength" | "getPathData" | "mapPoints"
+        ),
         _ => return crate::model::property(v, key),
     };
     valid.then(|| Native(key.into()))
@@ -301,12 +302,7 @@ impl Vm {
                 if args.len() > 1 {
                     return Err(type_error(at, "Path2D accepts at most one argument"));
                 }
-                let s = match v {
-                    Undefined => "",
-                    Str(s) => s,
-                    _ => return Err(type_error(at, "Path2D expects an SVG path string")),
-                };
-                Ok(Path2D(Rc::new(crate::model::Path2D::parse(self, s, at)?)))
+                Ok(Path2D(Rc::new(crate::model::PathData::new(self, v, at)?)))
             }
             "Map" | "Set" => self.collection_new(name == "Map", v, at),
             _ => Err(Error::new(
@@ -426,22 +422,36 @@ impl Vm {
             "T" | "inverse" if matches!(receiver, Matrix(_)) => {
                 return self.matrix_method(&receiver, name, &args, at)
             }
-            "getTotalLength" | "getPointAtLength" if matches!(receiver, Path2D(_)) => {
+            "getTotalLength" | "getPointAtLength" | "getPathData" | "mapPoints"
+                if matches!(receiver, Path2D(_)) =>
+            {
                 let Path2D(path) = receiver else {
                     unreachable!()
                 };
-                if name == "getTotalLength" {
+                if name == "mapPoints" {
+                    if args.len() != 1 {
+                        return Err(type_error(at, "mapPoints expects one function"));
+                    }
+                    Path2D(Rc::new(path.map_points(self, a, at)?))
+                } else if name == "getPathData" {
+                    if !args.is_empty() {
+                        return Err(type_error(at, "getPathData takes no arguments"));
+                    }
+                    path.data(self, at)?
+                } else if name == "getTotalLength" {
                     if !args.is_empty() {
                         return Err(type_error(at, "getTotalLength takes no arguments"));
                     }
-                    Num(path.total_length())
+                    Num(path.metrics(self, at)?.total_length())
                 } else {
                     if args.len() != 1 {
                         return Err(type_error(at, "getPointAtLength expects one distance"));
                     }
                     self.charge(at, 32, 256)?;
                     self.capacity(2, at, 2)?;
-                    let [x, y] = path.point_at_length(a.as_num().unwrap_or(f64::NAN), at)?;
+                    let [x, y] = path
+                        .metrics(self, at)?
+                        .point_at_length(a.as_num().unwrap_or(f64::NAN), at)?;
                     Value::object(IndexMap::from([("x".into(), Num(x)), ("y".into(), Num(y))]))
                 }
             }
@@ -467,7 +477,7 @@ impl Vm {
                 }
             }
             _ => match &receiver {
-                Array(_) if ARRAY.contains(&name) || ITER.contains(&name) => {
+                Array(_) if array_method_name(name) => {
                     return self.array_method(name, &receiver, &args, at)
                 }
                 Str(_) | Units(_) if STRING.contains(&name) => {

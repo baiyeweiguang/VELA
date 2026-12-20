@@ -417,7 +417,7 @@ fn geometry(
                 "Expected a nonempty list of nonnegative dash lengths",
             ));
         }
-    } else if key == "rotate" && matches!(tag, "text" | "tspan") {
+    } else if key == "rotate" && positions {
         numbers(text, a, &[], false, false)?;
     } else if (length_field(key)
         || (matches!(
@@ -597,7 +597,16 @@ fn animation(node: &Node, parent: Option<&Node>, strict: bool) -> Result<()> {
     let mut previous = None;
     let mut check = |i: usize, a: Attr<'_>, text: &str| -> Result<()> {
         if let Some(sizes) = transform {
-            numbers(text, a, sizes, false, false)?;
+            numbers(text, a, sizes, false, false).map_err(|mut e| {
+                let hint = match get("type").unwrap_or("translate") {
+                    "rotate" => "rotate expects [angle] or [angle,cx,cy]",
+                    "scale" => "scale expects [s] or [sx,sy]",
+                    "translate" => "translate expects [x] or [x,y]",
+                    _ => "skew expects [angle]",
+                };
+                e.message = format!("{hint}. {}", e.message);
+                e
+            })?;
         } else if motion {
             numbers(text, a, &[2], false, false)?;
         } else if let Some(size) = matrix {

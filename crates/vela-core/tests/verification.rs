@@ -1,0 +1,671 @@
+//! The same verification blocks run in the CLI, Python and Rust APIs.
+use serde_json::json;
+use vela_core::{syntax::format_source, Error, Options, Vm};
+
+fn check(source: &str, inputs: &[(&str, f64)]) -> Result<serde_json::Value, Error> {
+    let mut vm = Vm::new(Options {
+        check: true,
+        params: inputs.iter().map(|&(k, x)| (k.into(), x)).collect(),
+        ..Default::default()
+    });
+    let svg = vm.compile(source)?;
+    Ok(vm.manifest(&svg)["verification"].clone())
+}
+fn fails(source: &str, code: &str) -> Error {
+    let err = check(source, &[]).unwrap_err();
+    assert_eq!(err.code, code, "{}", err.message);
+    err
+}
+
+#[test]
+fn inputs_are_checked_before_execution_and_defaults_must_witness_the_domain() {
+    let src="!vela 0.8; !params (x:ℤ(-2,4]=0,y:ℝ[0,1)=.25) where {-1 ≤ x < 3; x+y<3;} svg{} !verify{x+y<3;}";
+    assert_eq!(
+        check(src, &[("x", 2.)]).unwrap()["parameters"],
+        json!({"x":2.,"y":0.25})
+    );
+    for (k, v, code) in [
+        ("x", -2., "E_DOMAIN"),
+        ("x", 0.5, "E_DOMAIN"),
+        ("y", 1., "E_DOMAIN"),
+        ("x", 3., "E_PARAM"),
+        ("z", 0., "E_PARAM"),
+    ] {
+        assert_eq!(check(src, &[(k, v)]).unwrap_err().code, code);
+    }
+    assert_eq!(
+        check(&src.replace("]=0", "]=3"), &[("x", 0.)])
+            .unwrap_err()
+            .code,
+        "E_PARAM"
+    );
+    fails(
+        "!vela 0.8; !params(x:ℕ=0) where{x<0;} svg{circle $missing 1 1;}",
+        "E_PARAM",
+    );
+    fails("!vela 0.8; !params(x=1) const x=2;svg{}", "E_NAME");
+    fails("!vela 0.8; svg{} !params(x=1)", "E_PARSE");
+}
+#[test]
+fn annotations_are_checked_at_binding_call_and_write_boundaries() {
+    for body in [
+        "const x:ℝ(0,2]=0;",
+        "let n:ℕ=1;n--;n--;",
+        "function f(n:ℕ=0):ℤ{return n;}const x=f(-1);",
+        "function f():ℝ³{return [0,1];}const p=f();",
+        "function f(n):ℕ[0,8]{return n;} for(let i=0;i<10;i++){f(i);}",
+        "function f(n:ℝ²){return n;} const y=f([2,true]);",
+    ] {
+        fails(&format!("!vela 0.8;{body}svg{{}}"), "E_DOMAIN");
+    }
+    check(
+        "!vela 0.7; function f(n:ℕ=2):ℝ²{return [n,1];}const x=f();svg{}",
+        &[],
+    )
+    .unwrap();
+}
+#[test]
+fn math_is_read_only_and_separate_from_javascript() {
+    let src="!vela 0.8; const v=.1+.2;svg{} !verify { .1+.2=.3; v ≠ .3; -2^2=-4; (-1)%4=3; ∀ i:Fin(4),0 ≤ i < 4; ∃ j:Fin(3),j=2; }";
+    assert_eq!(
+        check(src, &[]).unwrap()["claims"].as_array().unwrap().len(),
+        6
+    );
+    let src = "!vela 0.8; let c=0; function f(){c++;return c;} svg{} !verify{f()=1;c=0;}";
+    let mut vm = Vm::new(Options::default());
+    let svg = vm.compile(src).unwrap();
+    assert_eq!(vm.warnings[0].code, "W_VERIFY_UNKNOWN");
+    let report = vm.manifest(&svg);
+    assert_eq!(report["verification"]["claims"][1]["status"], "proved");
+    fails(src, "E_VERIFY_UNKNOWN");
+    fails("!vela 0.8;svg{}!verify{1/0=2;}", "E_VERIFY_UNKNOWN");
+}
+#[test]
+fn ideal_checks_the_family_and_only_reports_feasible_counterexamples() {
+    let s = "!vela 0.8; !params(x:ℝ[-1,1]=1) const y=x*2; svg{} !verify ideal{y≥0;}";
+    let err = fails(s, "E_VERIFY");
+    assert_eq!(err.details["verification"]["witness"]["x"], -1);
+    check(&s.replace(" const", " where{x>0;} const"), &[]).unwrap();
+    check(&s.replace("y≥0", "y^2≥0"), &[]).unwrap();
+    let bad = "!vela 0.8;!params(N:ℕ[3,8]=4) where{N≥4;}svg{}!verify ideal{N≠5;}";
+    let typed = "!vela 0.8; !params(x:ℝ[-1,1]=.5) const y:ℝ[0,1]=x*2;svg{} !verify ideal {x≤1;}";
+    let e = fails(typed, "E_VERIFY");
+    assert_eq!(e.details["verification"]["witness"]["x"], -1);
+    check(&typed.replace("x*2", "x**2"), &[]).unwrap();
+    let e = fails(bad, "E_VERIFY");
+    assert_eq!(e.details["verification"]["witness"]["N"], 5);
+}
+#[test]
+fn mathematical_names_cannot_capture_shadowed_or_missing_js_values() {
+    for declarations in [
+        "let π=0; function f(){return π;}",
+        "function f(){return π;}",
+        "let sampleRate=2; function f(){return sampleRate;}",
+        "const x=5; function f(){const x=x;return x;}",
+        "let Math={PI:2}; function f(){return Math.PI;}",
+    ] {
+        let src = format!("!vela 0.8;{declarations}svg{{}}!verify ideal{{f()>3;}}");
+        fails(&src, "E_VERIFY_UNKNOWN");
+    }
+    check(
+        "!vela 0.8;function f(){return Math.PI;}svg{} !verify ideal {3<f()<4;}",
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn rotation_lemmas_depend_on_the_actual_function() {
+    let src = include_str!("../../../examples/verification/geometry.vela");
+    let manifest = check(src, &[("N", 5.)]).unwrap();
+    assert_eq!(manifest["claims"].as_array().unwrap().len(), 6);
+    for (a, b) in [
+        ("R*Math.sin", "2*R*Math.sin"),
+        ("i/N", "2*i/N"),
+        ("t/T", "t/(2*T)"),
+        ("2*N", "N/2"),
+    ] {
+        let err = check(&src.replace(a, b), &[]).unwrap_err();
+        assert!(
+            matches!(err.code.as_str(), "E_VERIFY" | "E_VERIFY_UNKNOWN"),
+            "{}",
+            err.message
+        );
+    }
+    for compact in [true, false] {
+        let fmt = format_source(src, compact).unwrap();
+        check(&fmt, &[]).unwrap();
+    }
+}
+#[test]
+fn ordinary_array_arithmetic_cannot_prove_vector_claims() {
+    let src = "!vela 0.8;function add(n:ℕ[1,2]):ℝ²{return [n,1]+[1,2];}
+        svg{} !verify ideal {add(1)=vector(2,3);}";
+    fails(src, "E_VERIFY_UNKNOWN");
+    fails(
+        &src.replace("add(1)=vector(2,3)", "1=1"),
+        "E_VERIFY_UNKNOWN",
+    );
+    fails(&src.replace("svg{}", "const p=add(1); svg{}"), "E_DOMAIN");
+    let indexed = "!vela 0.8;function f(){return +([2]+[3])[0];}
+        const x=f(); svg{} !verify{x=2;} !verify ideal{f()=5;}";
+    fails(indexed, "E_VERIFY_UNKNOWN");
+    let diff = "!vela 0.8;function f(){return [9]-[3];}
+        const x=f(); svg{} !verify{x=6;} !verify ideal{f()=vector(6);}";
+    fails(diff, "E_VERIFY_UNKNOWN");
+    check(
+        "!vela 0.8; svg{} !verify ideal{
+        vector(1,2)+vector(2,3)=vector(3,5);
+        vector(1,2)-vector(2,3)=vector(-1,-1);}",
+        &[],
+    )
+    .unwrap();
+
+    // The symbolic chord lemma is also restricted to mathematical subtraction.
+    let src = include_str!("../../../examples/verification/geometry.vela")
+        .replace(
+            "!verify ideal",
+            "function delta(i,j,t){return pos(i,t)-pos(j,t);} !verify ideal",
+        )
+        .replace("pos(i,t) - pos(j,t)", "delta(i,j,t)");
+    fails(&src, "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn component_witnesses_use_signed_argument_values() {
+    let src = "!vela 0.8;function bad(n:ℕ[10,12]):ℝ[0,1]{return n-10;}
+        svg{} !verify ideal{1=1;}";
+    let e = fails(src, "E_VERIFY");
+    let w = &e.details["verification"]["witness"];
+    assert_eq!(w["bad.n"], 12);
+    assert_eq!(w["replayed"], true);
+    assert_eq!(w["comparison"]["actual"], 2);
+    let src = "!vela 0.8;function bad(n:ℤ(-10,-7],k:ℕ[2,4)):ℝ[0,2]{return n+k+7;}
+        svg{} !verify ideal{1=1;}";
+    let e = fails(src, "E_VERIFY");
+    let w = &e.details["verification"]["witness"];
+    assert_eq!(w["bad.n"], -7);
+    assert_eq!(w["bad.k"], 3);
+    assert_eq!(w["comparison"]["actual"], 3);
+}
+
+#[test]
+fn repeating_motion_has_no_witness_at_the_excluded_endpoint() {
+    let src = r#"!vela 0.8;
+function origin(t){return [0,0];}
+svg "0 0 20 20" width=20 height=20 {
+    circle 0 0 1 id=a {animate cx dur=1s repeatCount=indefinite values="0;4;8" keyTimes="0;.2;1";}
+    circle 10 0 1 id=b;
+}
+!verify artifact {separated("a","b"); centerError("a",1,0,0)≤px(0);}"#;
+    check(src, &[]).unwrap();
+    check(&src.replace("\"a\",\"b\"", "\"b\",\"a\""), &[]).unwrap();
+    // The same distance at an interior knot, a plateau or the reset does count.
+    for (values, time) in [("0;8;4", "1/5"), ("0;8;8", "1/5"), ("8;4;0", "0")] {
+        let e = fails(&src.replace("0;4;8", values), "E_VERIFY");
+        assert_eq!(
+            e.details["verification"]["witness"]["comparison"]["time"],
+            time
+        );
+    }
+    // Verify each reported time independently against the final linear segment.
+    for claim in [
+        r#"separated("a","b",.01)"#,
+        r#"radialError("a",0)≤px(7.99)"#,
+        r#"radialError("a",10)≤px(7.99)"#,
+        r#"trajectoryError("a",origin)≤px(7.99)"#,
+    ] {
+        let mut s = src.replace(r#"separated("a","b")"#, claim);
+        let decreasing = claim.contains(",10)");
+        if decreasing {
+            s = s.replace("0;4;8", "10;6;2");
+        }
+        let e = fails(&s, "E_VERIFY");
+        let w = &e.details["verification"]["witness"]["comparison"];
+        let t = w["time_seconds"].as_f64().unwrap();
+        assert!(t < 1. && 3. + 5. * t > 7.99, "{w}");
+        if let Some(d) = w["distance_approx"].as_f64() {
+            let x = 3. + 5. * t;
+            let expected = if decreasing || claim.starts_with("separated") {
+                10. - x
+            } else {
+                x
+            };
+            assert!((d - expected).abs() < 1e-10, "{w}");
+        }
+    }
+}
+
+#[test]
+fn interior_collision_is_located_in_encoded_svg() {
+    let src = r#"!vela 0.8;
+svg "-20 -20 40 40" width=40 height=40 {
+    circle -10 0 1 id=a {animate cx dur=1s repeatCount=indefinite values="-10;10";}
+    circle 0 0 1 id=b;
+}
+!verify artifact {separated("a","b");}"#;
+    let err = fails(src, "E_VERIFY");
+    let info = &err.details["verification"];
+    assert_eq!(info["source"]["line"], 6);
+    assert_eq!(info["witness"]["comparison"]["time_seconds"], 0.5);
+    fails(
+        &src.replace("id=b", "id=b transform=\"translate(20)\""),
+        "E_VERIFY_UNKNOWN",
+    );
+    let at = src.replace(
+        r#"separated("a","b")"#,
+        r#"centerError("a",.25,-5,0)≤px(0)"#,
+    );
+    check(&at, &[]).unwrap();
+    fails(&at.replace(".25", ".26"), "E_VERIFY");
+}
+#[test]
+fn timing_model_and_hard_clipping_are_independent_of_output_quantization() {
+    let e = fails(
+        "!vela 0.8; svg{} !verify{frameError(.275,60)≤ms(1);}",
+        "E_VERIFY",
+    );
+    assert!(e.message.contains("0.00833"));
+    let mut vm = Vm::new(Options {
+        check: true,
+        clip: "hard".into(),
+        ..Default::default()
+    });
+    let src =
+        "!vela 0.8; svg{!sound 0 1ms $(t=>.8);!sound 1 1ms $(t=>.8);} !verify{mix.preClipPeak≤1;}";
+    assert_eq!(vm.compile(src).unwrap_err().code, "E_VERIFY");
+    let s="!vela 0.8;svg{!sound 3 1ms $(t=>.1);} !verify{event(0).track=3;} !verify artifact{wav.frames=48; wav.peak<1;}";
+    check(s, &[]).unwrap();
+    let mut vm = Vm::new(Options {
+        check: true,
+        svg_only: true,
+        ..Default::default()
+    });
+    assert_eq!(vm.compile(s).unwrap_err().code, "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn instance_facts_and_wav_samples_are_checked_in_their_own_scope() {
+    let src = r#"!vela 0.8;
+const a=[2,3];
+svg{circle 0 0 1 id=dot; !sound 2 1ms $(t=>.5);}
+!verify {
+  svg.count("circle")=1; svg.has("dot"); svg.unresolved=svg.duplicateIds=0;
+  a.length=2; a[0]=2; event(0).selected; event(0).endFrame=48;
+  mix.peakFrame=mix.peakChannel=0;
+}
+!verify artifact{wav.channels=2; wav.sample(47,1)=.5;}"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("47,1", "48,1"), "E_VERIFY_UNKNOWN");
+    fails(&src.replace("a[0]", "a[3]"), "E_VERIFY_UNKNOWN");
+    fails(&src.replace("=2; a[0]", "=3; a[0]"), "E_VERIFY");
+}
+
+#[test]
+fn identical_pcm_can_have_different_process_verdicts() {
+    let src =
+        "!vela 0.8; svg{!sound 2 1ms $(t=>1);} !verify artifact{wav.sample(1,1)=32767/32768;}";
+    let clipped = src.replace("=>1", "=>1.5");
+    let run = |code: &str| {
+        let mut vm = Vm::new(Options {
+            check: true,
+            clip: "hard".into(),
+            ..Default::default()
+        });
+        let bytes = vm.compile(code)?;
+        Ok::<_, Error>(vm.manifest(&bytes)["verification"].clone())
+    };
+    let a = run(src).unwrap();
+    let b = run(&clipped).unwrap();
+    assert!(a["baseline"]["wav"].is_string());
+    assert_eq!(a["baseline"]["wav"], b["baseline"]["wav"]);
+    let claim = " !verify{mix.preClipPeak≤1;}";
+    run(&format!("{src}{claim}")).unwrap();
+    let e = run(&format!("{clipped}{claim}")).unwrap_err();
+    assert_eq!(e.code, "E_VERIFY");
+    let peak = &e.details["verification"]["witness"]["mix"];
+    assert_eq!(peak["peak"], 1.5);
+    assert_eq!(peak["events"][0]["track"], 2);
+}
+
+#[test]
+fn affine_paths_respect_open_domains_and_replay_rational_models() {
+    let joint = "!vela 0.8; !params(x:ℝ[0,1]=1,y:ℝ[0,1]=.5) where{0<y<x;}
+      function positive(t){if(t>0){return t;} return -t;}
+      svg{} !verify ideal{x-y>0; positive(y-x)=x-y; ∀ t ∈ (0,x), 0<t<x;}";
+    let r = check(joint, &[]).unwrap();
+    assert!(r["claims"][0]["affine_paths"].as_u64().unwrap() > 0);
+    // The endpoints, default, and midpoint all pass.
+    let hidden="!vela 0.8; !params(x:ℝ[0,1]=1) function f(t){return t<.75?2*t:0;} svg{} !verify ideal{f(x)≤1;}";
+    for name in ["x", "exact"] {
+        let e = fails(&hidden.replace('x', name), "E_VERIFY");
+        assert_eq!(e.details["verification"]["witness"]["exact"][name], "5/8");
+    }
+    let mut vm = Vm::new(Options {
+        check: true,
+        verification_steps: 1,
+        ..Default::default()
+    });
+    let e = vm.compile(joint).unwrap_err();
+    assert_eq!(e.code, "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn invalid_expressions_cannot_prove_an_identity() {
+    for (expr, why) in [
+        ("1/(t-.25)", "division by zero"),
+        ("Math.sqrt(t-.25)", "negative square root"),
+        ("[1,2][2]", "index outside vector"),
+    ] {
+        let code=format!("!vela 0.8; !params(x:ℝ[0,1]=1) function f(t){{return {expr};}} svg{{}} !verify ideal{{f(x)=f(x);}}");
+        let e = fails(&code, "E_VERIFY");
+        assert_eq!(
+            e.details["verification"]["witness"]["comparison"]["undefined"],
+            why
+        );
+    }
+    let index="!vela 0.8;const a=[1,2];function f(i){return a[i];} svg{} !verify ideal{∀ i:Fin(3),f(i)>0;}";
+    let e = fails(index, "E_VERIFY");
+    assert_eq!(e.details["verification"]["witness"]["i"], 2);
+}
+
+#[test]
+fn induction_checks_both_margins_and_the_recursive_call() {
+    let code = include_str!("../../../examples/verification/branches.vela");
+    let r = check(code, &[]).unwrap();
+    assert_eq!(r["claims"][0]["method"], "natural_induction");
+    assert_eq!(r["claims"][0]["induction"]["step_margin_lower"], "0");
+    fails(&code.replace("reach(n-1)", "reach(n)"), "E_VERIFY_UNKNOWN");
+    fails(&code.replace("L+q*reach", "2*L+q*reach"), "E_VERIFY");
+}
+
+#[test]
+fn screen_tolerance_and_smooth_motion_are_continuous() {
+    let scale = r#"!vela 0.8;svg "-10 -10 20 20" width=40 height=60 {circle 5 0 1 id=a;} !verify artifact{centerError("a",0,4,0)≤px(1);}"#;
+    fails(scale, "E_VERIFY");
+    check(&scale.replace("px(1)", "px(2)"), &[]).unwrap();
+    let src = r#"!vela 0.8;function p(t:ℝ):ℝ²{return [t,4*t*(1-t)];}
+svg "0 0 10 10" width=10 height=10 {
+ circle 0 0 1 id=a {animate cx dur=1s repeatCount=indefinite values="0;1";}
+}
+!verify artifact{trajectoryError("a",p)≤px(.1);}"#;
+    let e = fails(src, "E_VERIFY");
+    assert_eq!(
+        e.details["verification"]["witness"]["comparison"]["time"],
+        "1/2"
+    );
+    fails(&src.replace("4*t*(1-t)", "0/(t-.5)"), "E_VERIFY_UNKNOWN");
+    check(&src.replace("4*t*(1-t)", "0"), &[]).unwrap();
+}
+
+#[test]
+fn compaction_proves_the_candidate_and_keeps_a_safe_fallback() {
+    let src = r#"!vela 0.8;
+function p(t:ℝ):ℝ²{return [100*t,100*t**2];}
+svg "0 0 100 100" width=100 height=100 {
+ !timeline dur=1s samples=64 repeatCount=indefinite {
+   circle 0 0 2 id=dot {
+    animate cx values=$(t=>p(t)[0]);
+    animate cy values=$(t=>p(t)[1]);
+   }
+ }
+}
+!verify artifact{trajectoryError("dot",p)≤px(.1);}"#;
+    let optimized = |code: &str| {
+        let mut vm = Vm::new(Options {
+            check: true,
+            optimization: 2,
+            ..Default::default()
+        });
+        let bytes = vm.compile(code)?;
+        Ok::<_, Error>(vm.manifest(&bytes)["verification"].clone())
+    };
+    let r = optimized(src).unwrap();
+    let opt = &r["optimization"];
+    assert_eq!(opt["status"], "accepted");
+    assert!(opt["before_bytes"].as_u64() > opt["after_bytes"].as_u64());
+    assert_eq!(opt["output_svg"], r["baseline"]["svg"]);
+    assert_eq!(opt["stride"], 4);
+    let tight = optimized(&src.replace("px(.1)", "px(.007)")).unwrap();
+    assert!(tight["optimization"]["status"] == "retained" || tight["optimization"]["stride"] == 1);
+    let bad = optimized(&src.replace("px(.1)", "px(.001)")).unwrap_err();
+    assert_eq!(bad.code, "E_VERIFY");
+}
+
+#[test]
+fn instrument_bound_uses_enclosures_and_detects_an_excessive_partial() {
+    let lib = include_str!("../../../examples/verification/lib/timbre.vela");
+    let report = check(lib, &[]).unwrap();
+    assert_eq!(
+        report["claims"][0]["evidence"]["coverage"],
+        "parameter_family"
+    );
+    let test = lib.replace("∀ a ∈ [0,1760*π], b ∈ [0,.4], ‖reed(a,b)‖", "‖reed(π/2,0)‖");
+    check(&test, &[]).unwrap();
+    fails(&test.replace(".6*Math.sin", "1.2*Math.sin"), "E_VERIFY");
+}
+
+#[test]
+fn captured_arrays_must_be_stable_across_the_parameter_family() {
+    let src = "!vela 0.8; !params(k:ℕ[0,1]=0) const a=[1,2]; \
+               function f(){return a[0];} svg{} !verify ideal { f()=1; }";
+    check(src, &[]).unwrap();
+    check(&src.replace("svg{}", "const b=[]; b.push(9); svg{}"), &[]).unwrap();
+    for mutation in [
+        "a[0]=9;",
+        "const b=a; b[0]++;",
+        "const b=[]; function edit(b){b[0]=9;} edit(a);",
+        "const b=[]; const edit=b=>b.reverse(); edit(a);",
+        "if(k>0){a.fill(9);}",
+        "function edit(b){b[0]=9;} edit(a);",
+        "const m='reverse'; a[m]();",
+    ] {
+        let err = fails(
+            &src.replace("svg{}", &format!("{mutation}svg{{}}")),
+            "E_VERIFY_UNKNOWN",
+        );
+        assert!(err.message.contains("writes to array a"), "{}", err.message);
+    }
+    // The algebra fallback must not certify an orbit from an old initializer.
+    let orbit = "!vela 0.8;const a=[Math.cos(0),Math.sin(0)]; a[0]=9; svg{} !verify ideal {‖a‖=1;}";
+    fails(orbit, "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn trajectory_cannot_reuse_a_mutated_array_initializer() {
+    let src = r#"!vela 0.8;
+const a=[1,2]; const alias=a; alias[0]=9;
+function f(t){return a;}
+const actualX=f(0)[0];
+svg "0 0 100 100" width=100 height=100 {
+  circle 1 2 1 id=dot {animate cx dur=1s repeatCount=indefinite values="1;1";}
+}
+!verify {actualX=9;}
+!verify artifact {trajectoryError("dot",f)≤px(.1);}"#;
+    for optimization in [0, 2] {
+        let mut vm = Vm::new(Options {
+            check: true,
+            optimization,
+            ..Default::default()
+        });
+        let e = vm.compile(src).unwrap_err();
+        assert_eq!(e.code, "E_VERIFY_UNKNOWN");
+        assert!(e.message.contains("writes to array a"), "{}", e.message);
+    }
+    let stable = src.replace("const alias=a; alias[0]=9;", "");
+    check(&stable.replace("actualX=9", "actualX=1"), &[]).unwrap();
+    fails(&stable.replace("[1,2]", "[9,2]"), "E_VERIFY");
+}
+
+#[test]
+fn strict_array_identity_is_not_vector_equality() {
+    let src = "!vela 0.8; function bad(n:ℕ[0,1]):ℝ[0,1] {return [n] === [n] ? 0 : 99;} \
+               svg{} !verify ideal {1=1;}";
+    for op in ["===", "!=="] {
+        let e = fails(&src.replace("===", op), "E_VERIFY_UNKNOWN");
+        assert!(e.message.contains("reference identity"), "{}", e.message);
+    }
+    fails(&src.replace("svg{}", "const v=bad(0); svg{}"), "E_DOMAIN");
+    check(
+        "!vela 0.8; function v(n){return [n,n];} function f(n){return n===0 ? 1:0;}
+           svg{} !verify ideal {v(1)=v(1); v(1)≠v(2); f(0)=1;}",
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn bounded_component_obligations_survive_proof_limits() {
+    let src = "!vela 0.8; function bad(n:ℕ[0,4097]):ℝ[0,1]{return 2;} svg{} !verify ideal{1=1;}";
+    let e = fails(src, "E_VERIFY_UNKNOWN");
+    assert!(e.message.contains("enumeration budget"));
+    fails(&src.replace("4097", "4096"), "E_VERIFY");
+    fails(&src.replace("4097]", "1]=0"), "E_VERIFY");
+    let params = (0..17)
+        .map(|i| format!("x{i}:ℝ[0,1]"))
+        .collect::<Vec<_>>()
+        .join(",");
+    fails(&src.replace("n:ℕ[0,4097]", &params), "E_VERIFY_UNKNOWN");
+    let mut vm = Vm::new(Options::default());
+    let svg = vm.compile(src).unwrap();
+    let report = vm.manifest(&svg);
+    let claim = &report["verification"]["claims"][1];
+    assert_eq!(claim["status"], "unknown");
+    assert!(claim["claim"]
+        .as_str()
+        .unwrap()
+        .contains("bad(n: ℕ[0,4097])"));
+    assert!(vm.warnings.iter().any(|w| w.code == "W_VERIFY_UNKNOWN"));
+}
+
+#[test]
+fn local_points_follow_serialized_transforms_and_repeat_boundaries() {
+    let src = r#"!vela 0.8;
+svg "0 0 100 100" {
+  g transform="translate(10 20) scale(2 3)" {
+    g id=link transform="translate(99 99)" {
+      animateTransform transform translate values=$([[0,0],[4,6],[8,0]]) keyTimes=$([0,.25,1]) dur=2s repeatCount=indefinite;
+      animateTransform transform rotate from=$([0,1,1]) to=$([360,1,1]) dur=2000ms additive=sum repeatCount=indefinite;
+    }
+  }
+}
+!verify artifact {
+  svg.point("link",0,2,1)=vector(14,23);
+  svg.point("link",.5,2,1)=vector(20,44);
+  svg.point("link",2,2,1)=vector(14,23);
+  svg.point("link",1.25,1,1)=vector(24,32);
+}"#;
+    check(src, &[]).unwrap();
+    for replacement in ["calcMode=discrete", "begin=1s", "accumulate=sum"] {
+        fails(
+            &src.replace("dur=2s", &format!("dur=2s {replacement}")),
+            "E_VERIFY_UNKNOWN",
+        );
+    }
+    fails(
+        &src.replace("id=link", "id=link style=\"transform: none\""),
+        "E_VERIFY_UNKNOWN",
+    );
+    fails(
+        &src.replace("id=link", "id=link transform-origin=center"),
+        "E_VERIFY_UNKNOWN",
+    );
+    fails(&src.replace("id=link", "id=missing"), "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn continuous_anchor_distance_cancels_only_synchronous_isometries() {
+    let src = r#"!vela 0.8;
+svg {
+  g id=arm {
+    animateTransform transform rotate from=0 to=360 dur=1s repeatCount=indefinite;
+    g id=foot transform="translate(-697 -878)" {}
+    g id=pedal {}
+  }
+}
+!verify artifact {
+  ∀ t ∈ [0,1], ‖svg.point("foot",t,697,873)-svg.point("pedal",t,0,-5)‖ ≤ .5;
+}"#;
+    check(src, &[]).unwrap();
+    let drift = fails(&src.replace("-878", "-898"), "E_VERIFY");
+    assert_eq!(drift.details["verification"]["witness"]["t"], "0.5");
+    fails(&src.replace("\"pedal\",t", "\"pedal\",0"), "E_VERIFY");
+    fails(
+        &src.replace("g id=arm", "g id=arm transform=\"scale(2)\"")
+            .replace("from=0", "additive=sum from=0")
+            .replace("-878", "-878.4"),
+        "E_VERIFY",
+    );
+}
+
+#[test]
+fn anchors_find_an_interior_violation_and_check_the_full_time_domain() {
+    let src = r#"!vela 0.8;
+svg {
+  g id=hub {}
+  g id=pedal {animateTransform transform translate from=$([5,0]) to=$([0,5]) dur=1s repeatCount=indefinite;}
+}
+!verify artifact {
+  ∀ t ∈ [0,1], 4 ≤ ‖svg.point("pedal",t)-svg.point("hub",t)‖ ≤ 6;
+}"#;
+    let err = fails(src, "E_VERIFY");
+    assert_eq!(err.details["verification"]["witness"]["t"], "0.5");
+    check(&src.replace("4 ≤", "3 ≤"), &[]).unwrap();
+    let reset = src.replace(
+        "[0,1], 4 ≤ ‖svg.point(\"pedal\",t)-svg.point(\"hub\",t)‖ ≤ 6",
+        "[.5,1], svg.point(\"pedal\",t)[1]>0",
+    );
+    assert_eq!(
+        fails(&reset, "E_VERIFY").details["verification"]["witness"]["t"],
+        1
+    );
+    let unsupported = src.replace(
+        "g id=hub {}",
+        "g id=hub {animateMotion path=\"M0 0H1\" dur=1s;}",
+    );
+    fails(&unsupported, "E_VERIFY_UNKNOWN");
+    fails(
+        &src.replace("4 ≤", "3 ≤").replace("0,1]", "-1,1]"),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn nonuniform_motion_is_certified_on_both_clocks_without_callback_replay() {
+    let src = r#"!vela 0.8;
+let calls=0;
+svg "0 0 100 100" width=100 height=100 {
+ !timeline dur=1s samples=64 repeatCount=indefinite {
+   circle 0 0 2 id=dot {
+     animate cx values=$(t=>{calls++; return t<.25?100*t:25;});
+   }
+ }
+}
+!verify {calls=65;}
+!verify artifact {centerError("dot",.125,12.5,0)≤px(0);centerError("dot",.8,25,0)≤px(0);}"#;
+    let mut vm = Vm::new(Options {
+        check: true,
+        optimization: 2,
+        ..Default::default()
+    });
+    let svg = vm.compile(src).unwrap();
+    let text = std::str::from_utf8(&svg).unwrap();
+    assert!(text.contains("keyTimes=\"0;0.25;1\""), "{text}");
+    let opt = &vm.manifest(&svg)["verification"]["optimization"];
+    assert_eq!(opt["after_knots"], 3);
+    assert_eq!(opt["maximum_squared_error"], "0");
+    let explicit = r#"!vela 0.8;
+svg "0 0 100 100" width=100 height=100 {
+ circle 0 0 2 id=dot {animate cx dur=1s repeatCount=indefinite values="0;1;2;3;4" keyTimes="0;.1;.2;.8;1";}
+}
+!verify artifact {centerError("dot",.1,1,0)≤px(0);}"#;
+    let mut vm = Vm::new(Options {
+        check: true,
+        optimization: 2,
+        ..Default::default()
+    });
+    let svg = vm.compile(explicit).unwrap();
+    assert!(std::str::from_utf8(&svg).unwrap().contains("0;.1;.2;.8;1"));
+    fails(&explicit.replace(".1;.2", ".1;.1"), "E_VERIFY_UNKNOWN");
+    fails(&explicit.replace("dot\",.1,1", "dot\",.1,2"), "E_VERIFY");
+}

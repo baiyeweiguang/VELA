@@ -1,4 +1,4 @@
-!vela 0.7;
+!vela 0.8;
 svg "0 0 360 220" width=360 height=220 style=--accent:#2563eb {
   title {|CSS text is preserved without conversion|}
   style {|

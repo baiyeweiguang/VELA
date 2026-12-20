@@ -1,0 +1,60 @@
+!vela 0.8;
+!params (
+  N: ℕ[3,48] = 12, K: ℕ[4,128] = 71,
+  T: ℝ[1,4] = 3s, F: ℝ[200,2000] = 440hz
+) where { 0 < F < sampleRate/2; }
+
+const R=100, tau=2*Math.PI, L=T/(2*N);
+const notes=[0,7,12,14,16,19,16,14,12,7,4,2];
+const colors=["#ff744a","#ffa451","#ffd78a","#ffeac4","#c4f3dd","#6edfcf",
+              "#34b2bc","#3697ca","#687fdb","#a995e9","#e297da","#ff9e96"];
+function pos(i,t) {
+  const a=tau*(i/N+t/T);
+  return [R*Math.cos(a), R*Math.sin(a)];
+}
+
+svg "-128 -128 256 256" width=256 height=256 {
+  circle 0 0 126 id=dial fill=#101b32;
+  for (const d of [61,95,R]) {
+    circle 0 0 $d id=$("orbit"+d) fill=none stroke=#344359 stroke-width=.5;
+  }
+  for (let j=0;j<60;j++) {
+    const a=j*tau/60;
+    circle $(115*Math.cos(a)) $(115*Math.sin(a)) $(j%5?0.6:1.4)
+           id=$("tick"+j) fill=$(j%5?"#526581":"#afc7df");
+  }
+  for (let j=0;j<12;j++) {
+    const a=j*tau/12;
+    circle $(31*Math.cos(a)) $(31*Math.sin(a)) 23 id=$("petal"+j)
+           fill=none stroke=$(colors[j]) stroke-width=.8;
+  }
+  circle 0 0 4 id=hub fill=#ffeac4;
+  circle $R 0 12 id=gate fill=none stroke=#ffeac4;
+
+  !timeline dur=$(T+"s") samples=$K repeatCount=indefinite {
+    for (let i=0;i<N;i++) {
+      circle $(pos(i,0)[0]) $(pos(i,0)[1]) $(Math.min(8,200/N))
+             id=$("b"+i) fill=$(colors[i%12]) {
+        animate cx values=$(u=>pos(i,u*T)[0]);
+        animate cy values=$(u=>pos(i,u*T)[1]);
+      }
+    }
+  }
+  for (let k=0;k<N;k++) {
+    const at=k*T/N, i=(N-k)%N, f=F*2**(notes[k%12]/12);
+    !sound $i $([at,(k+1)*T/N]) $(s=>s<L?.8*Math.sin(Math.PI*s/L)**2*Math.sin(tau*f*s):0);
+  }
+}
+
+!verify {
+  audio.eventCount = N;
+  ∀ k:Fin(N), event(k).track = (-k)%N;
+  ∀ k:Fin(N), ‖event(k).startFrame - k*T*sampleRate/N‖ ≤ 0.5;
+  mix.preClipPeak ≤ 1;
+}
+!verify artifact {
+  ∀ i:Fin(N), radialError("b"+i,R) ≤ px(0.1);
+  ∀ i:Fin(N), separated("b"+i,"b"+((i+1)%N));
+  ∀ k:Fin(N), centerError("b"+((-k)%N),k*T/N,R,0) ≤ px(0.1);
+  ‖wav.frames - T*sampleRate‖ ≤ 0.5;
+}

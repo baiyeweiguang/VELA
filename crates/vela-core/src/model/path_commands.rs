@@ -2,6 +2,7 @@
 //! Read one command at a time so consumers can meter work as they go.
 use crate::{Error, Result};
 
+#[derive(Debug, Clone)]
 pub(super) struct Command {
     pub op: u8,
     pub relative: bool,
@@ -9,7 +10,7 @@ pub(super) struct Command {
     pub len: usize,
 }
 
-fn coordinates(op: u8) -> &'static [&'static str] {
+pub(super) fn coordinates(op: u8) -> &'static [&'static str] {
     match op {
         b'M' | b'L' | b'T' => &["x", "y"],
         b'H' => &["x"],

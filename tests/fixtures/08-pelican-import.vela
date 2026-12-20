@@ -1,4 +1,4 @@
-!vela 0.7;
+!vela 0.8;
 svg "0 0 960 720" width=960 height=720 stroke-linecap=round stroke-linejoin=round {
   title {|鹈鹕的海岸骑行|}
   desc {|一只系着红围巾的白鹈鹕骑着自行车，沿着有灯塔和帆船的海岸公路前行。|}

@@ -41,6 +41,7 @@ QUICK = (
     "incremental.BuildTests.test_directory_layout_and_release",
     "incremental.IncrementalTests.test_conditional_reads_equal_outputs_and_undo",
     "incremental_std_audio.AudioBuildTests.test_schedule_and_graph_inputs",
+    "verification.VerificationTests.test_cli_manifest_and_parameter_errors",
     "workflow.ConversionTests.test_xml_roundtrip",
     "workflow.ConversionTests.test_example_index_and_gallery",
 )

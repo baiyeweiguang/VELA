@@ -196,7 +196,21 @@ impl Graph {
                     .unwrap_or_else(|| key.clone());
                 vm.sources.push(Source::new(name, text));
                 vm.via.push(Some((file, at)));
-                let program = syntax::parse(&vm.sources[i].text)?;
+                let mut program = syntax::parse(&vm.sources[i].text)?;
+                if !program.contracts.params.is_empty()
+                    || program
+                        .contracts
+                        .claims
+                        .iter()
+                        .any(|c| c.scope != syntax::Scope::Ideal)
+                {
+                    return Err(Error::new(
+                        0,
+                        "E_MODULE",
+                        "Libraries may declare only !verify ideal contracts",
+                    ));
+                }
+                vm.install_annotations(i, &mut program);
                 if let Some(bad) = program.block.code.iter().find(|s| !declaration(s)) {
                     return Err(Error::new(bad.at,"E_MODULE","Only imports and const, function or macro declarations are allowed at library scope. Place graphics and audio inside a macro"));
                 }
@@ -348,12 +362,26 @@ impl Vm {
         self.file = 0;
         self.event("syntax", "", 0);
         let mut envs: Vec<Option<Env>> = vec![None; graph.units.len()];
+        let needs_proofs = self.verification.needs_ideal()
+            || graph
+                .units
+                .iter()
+                .any(|unit| !unit.program.contracts.claims.is_empty());
+        if needs_proofs {
+            self.verification
+                .analyze_writes(graph.units.iter().map(|u| &u.program));
+        }
         for i in graph.order {
             self.file = i;
             self.initializing_module = i != 0 || library;
             let unit = &graph.units[i];
             let b = &unit.program.block;
             let env = self.scope(b, &self.globals.clone())?;
+            if i == 0 {
+                for (k, v) in &self.verification.inputs {
+                    env.define(k, Value::Num(*v), false);
+                }
+            }
             for (k, v) in &unit.builtins {
                 env.define(k, v.clone(), false);
             }
@@ -370,6 +398,10 @@ impl Vm {
             }
             if i != 0 {
                 self.event("module", &self.sources[i].name.clone(), 0);
+            }
+            self.component(i, &unit.program, &unit.imports, needs_proofs)?;
+            if i == 0 {
+                self.capture_contracts(&unit.program, &env);
             }
             envs[i] = Some(env);
         }

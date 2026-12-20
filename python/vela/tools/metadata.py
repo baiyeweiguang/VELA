@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .. import _core
 
-VERSION = "0.7"
+VERSION = "0.8"
 BACKEND = "vela-rust/" + _core.VERSION
 
 PACKAGE = Path(__file__).resolve().parents[1]

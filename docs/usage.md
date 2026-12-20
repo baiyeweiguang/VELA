@@ -17,7 +17,7 @@ For the [Python API](#python-api), run `python -m pip install .` with Python 3.1
 Save this program as `dots.vela`. See the [language specification](spec.md) for syntax and SVG mapping.
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 const points=[
   {id:"left",   x:10, r:4},
   {id:"middle", x:30, r:5},
@@ -38,7 +38,19 @@ This checks local references and SVG values while writing `build/dots.svg`. Use 
 
 To move only the middle circle, change its `x` to `32` and rebuild. Run `vela locate build/dots.svg --id middle` to see which expression sets its center. The result gives `fields.cx.path` as `p.x` and the loop index as `1`.
 
-`!vela 0.7;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
+`!vela 0.8;` declares the file version. The compiler applies the current language rules to all inputs. Use the original compiler to reproduce historical works, as older programs may be incompatible.
+
+## Inputs and verification
+
+```bash
+vela check examples/verification/geometry.vela --param N=24
+vela check examples/verification/ring.vela --manifest checks.json
+vela export examples/verification/ring.vela --format assets -o ring
+```
+
+Repeat `--param NAME=NUMBER` for multiple inputs. In Python use `Compiler(source, params={"N": 24})`. The manifest's `verification` section reports inputs, claims, verdicts and source positions. A counterexample stops the build. An unknown result warns in development and fails `check` and `build --release`. SVG-only builds cannot check the mix or WAV. See the [verification specification](verification.md).
+
+Use `--baseline checks.json` to recheck a previous manifest with the same build options. `--max-verification-steps 2M` sets the independent budget per proof pass.
 
 ## Multi-file projects
 
@@ -69,8 +81,8 @@ The Python API disables file imports by default. Pass a `modules` mapping of pro
 ```python
 from vela import compile_svg
 
-files = {"lib/dots.vela": "!vela 0.7; export macro dot(x){ circle $x 20 6; }"}
-source = '''!vela 0.7;
+files = {"lib/dots.vela": "!vela 0.8; export macro dot(x){ circle $x 20 6; }"}
+source = '''!vela 0.8;
 import {dot} from "../lib/dots.vela";
 svg "0 0 80 40" { dot(20); dot(60); }
 '''
@@ -159,7 +171,7 @@ For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`
 This single-file example uses `std:3d` to extrude a profile with a hole. It outlines the outer rim, hole and side edges. Save it as `frame.vela`.
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 import {extrude} from "std:3d";
 const frame=extrude("M-2 -2H2V2H-2Z M-1 -1H1V1H-1Z",.6);
 svg "0 0 320 240" {
@@ -326,6 +338,7 @@ Run `locate` from the project root. For project builds under `build/` or `releas
 
 - Start at the root, a unique `--id` (`id` or `xml:id` without `#`), or `--index N` in element preorder with the root at 0.
 - Append `--path 2 1` to select `children[2].children[1]`. Only elements count. In the example this selects the second `feMergeNode`.
+- On an animation element, `animation` summarizes the target attribute, transform type, timing and known keyframe count. Long `keyTimes` lists show only their count. Use `fields` to find the expression that supplied the values.
 - Use the tree as compiled. Scripts can invalidate indices and paths by editing the DOM. Runtime-created nodes and whole-document `!raw-svg` have no element mapping.
 
 With a playback time and pixel coordinates, [`inspect_frames`](#checking-compiled-output) can also trace candidate shapes back to the source.
@@ -353,7 +366,7 @@ Each macro or loop frame inspects its first 16 bindings and records only `null`,
 `Math.random()` runs at compile time. Save this program as `stars.vela`. The SVG stores each star’s position and twinkle period for playback in a browser.
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 svg "0 0 320 180" {
   rect 0 0 320 180 fill=#112640;
   for (let i=0;i<60;i++) {
@@ -501,7 +514,7 @@ With the source alone, use `observe` to check what one macro call produced. Here
 ```python
 from vela import Compiler
 
-source = """!vela 0.7;
+source = """!vela 0.8;
 macro cue(x) {
   circle $x 20 6 { animate r values="6;12;6"; }
   !sound 50ms $(s=>.2*Math.sin(2*Math.PI*440*s));

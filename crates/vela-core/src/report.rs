@@ -290,6 +290,9 @@ impl Vm {
             })
             .unwrap()
         ));
+        if let Some(report) = self.verification.report() {
+            out["verification"] = report;
+        }
         let all = walk(&self.nodes);
         let mut origins = vec![];
         let mut elements = vec![];

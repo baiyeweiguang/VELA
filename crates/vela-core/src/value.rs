@@ -30,7 +30,7 @@ pub enum Value {
     Cursor(Rc<RefCell<crate::builtins::Cursor>>),
     Typed(Rc<crate::builtins::TypedArray>),
     Matrix(Rc<crate::builtins::Matrix>),
-    Path2D(Rc<crate::model::Path2D>),
+    Path2D(Rc<crate::model::PathData>),
     Curve(Rc<crate::model::Curve>),
     Wave(Rc<crate::audio::Wave>),
 }
@@ -111,6 +111,7 @@ pub struct Closure {
 }
 #[derive(Clone)]
 struct Cell {
+    domain: Option<Rc<crate::syntax::Domain>>,
     value: Value,
     mutable: bool,
 }
@@ -216,9 +217,19 @@ impl Env {
     }
     pub fn define(&self, name: &str, value: Value, mutable: bool) {
         self.remember(&value, false);
-        self.cells
-            .borrow_mut()
-            .insert(name.into(), Cell { value, mutable });
+        self.cells.borrow_mut().insert(
+            name.into(),
+            Cell {
+                value,
+                mutable,
+                domain: None,
+            },
+        );
+    }
+    pub(crate) fn annotate(&self, name: &str, domain: Rc<crate::syntax::Domain>) {
+        if let Some(cell) = self.cells.borrow_mut().get_mut(name) {
+            cell.domain = Some(domain);
+        }
     }
     fn resolve(&self, name: &str) -> Option<&Self> {
         let mut current = Some(self);
@@ -297,6 +308,9 @@ impl Env {
                     "Cannot reassign a const, function, macro or built-in binding",
                 ));
             }
+        }
+        if let Some(domain) = &c.domain {
+            domain.validate(&v, at, name)?;
         }
         scope.remember(&v, !std::ptr::eq(self, scope));
         c.value = v;

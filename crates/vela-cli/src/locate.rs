@@ -318,6 +318,40 @@ pub fn locate(
     let mut result = position(&origin["file"], &origin["offset"])?;
     result["index"] = i.into();
     result["name"] = json!(node.name);
+    if matches!(
+        node.local(),
+        "animate" | "animateMotion" | "animateTransform" | "set"
+    ) {
+        let mut animation = json!({});
+        for k in [
+            "attributeName",
+            "type",
+            "begin",
+            "dur",
+            "repeatCount",
+            "calcMode",
+            "additive",
+        ] {
+            if let Some(value) = node.attrs.get(k) {
+                animation[k] = json!(value)
+            }
+        }
+        if let Some(values) = node.attrs.get("values") {
+            animation["keyframes"] = json!(values.trim_end_matches(';').split(';').count());
+        } else if node.attrs.contains_key("from")
+            && (node.attrs.contains_key("to") || node.attrs.contains_key("by"))
+        {
+            animation["keyframes"] = json!(2);
+        }
+        if let Some(times) = node.attrs.get("keyTimes") {
+            animation["keyTimes"] = if times.len() <= 256 {
+                json!(times)
+            } else {
+                json!({"count":times.split(';').count()})
+            };
+        }
+        result["animation"] = animation;
+    }
     if let Some(id) = node
         .attrs
         .get("id")

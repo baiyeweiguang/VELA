@@ -194,7 +194,18 @@ impl Parser<'_> {
                     kind: E::Rest(Box::new(rest)),
                 }
             } else {
-                self.pattern(true, false)?
+                let target = self.pattern(false, false)?;
+                if matches!(target.kind, E::Id(_)) {
+                    self.annotation(target.at)?;
+                }
+                if self.accept("=")? {
+                    Expr {
+                        at,
+                        kind: E::Default(Box::new(target), Box::new(self.expr()?)),
+                    }
+                } else {
+                    target
+                }
             };
             for name in param.binding_names() {
                 if !names.insert(name.to_owned()) {
@@ -373,7 +384,12 @@ impl Parser<'_> {
         Ok(key)
     }
 
-    fn unit_literal(&mut self, at: usize, word: &str, sign: Option<f64>) -> Result<Option<f64>> {
+    pub(super) fn unit_literal(
+        &mut self,
+        at: usize,
+        word: &str,
+        sign: Option<f64>,
+    ) -> Result<Option<f64>> {
         if !is_number(word) || number_base(word) != 10 {
             return Ok(None);
         }

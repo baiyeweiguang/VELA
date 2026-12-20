@@ -46,7 +46,7 @@ class ConversionTests(unittest.TestCase):
         seen = set()
         for name in (
             "README.md", "README_CN.md",
-            "docs/model-guide.md",
+            "docs/model-guide.md", "docs/verification.md", "docs/verification_CN.md",
             "docs/spec.md", "docs/spec_CN.md",
             "docs/std-3d.md", "docs/std-3d_CN.md",
             "docs/std-audio.md", "docs/std-audio_CN.md",
@@ -366,7 +366,7 @@ class BenchmarkTests(unittest.TestCase):
         original = (FIXTURES / "08-pelican-import.svg").read_text(encoding="utf-8")
         self.assertEqual(count(original), 11274)
         for name, svg_tokens, source_tokens, compact_tokens in (
-            ("pelican", 51722, 6852, 6036),
+            ("pelican", 138735, 16038, 15079),
             ("astrolabe", 20356, 899, 799),
             ("orbit", 234458, 422, 390),
         ):

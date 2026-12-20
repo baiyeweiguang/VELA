@@ -196,7 +196,7 @@ pub fn is_identifier(s: &str) -> bool {
     !reserved(s) && ident(s)
 }
 
-fn trivia(input: &str) -> &str {
+pub(super) fn trivia(input: &str) -> &str {
     let mut s = input;
     loop {
         s = s.trim_start_matches(char::is_whitespace);
@@ -292,7 +292,7 @@ fn operator(s: &str) -> &str {
     &s[..s.chars().next().map_or(0, char::len_utf8)]
 }
 
-pub(super) fn word(s: &str) -> &str {
+pub(crate) fn word(s: &str) -> &str {
     if s.starts_with(ident_start) {
         return &s[..s.find(|c| !ident_char(c)).unwrap_or(s.len())];
     }

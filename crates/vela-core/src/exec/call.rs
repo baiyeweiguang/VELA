@@ -46,7 +46,14 @@ impl Vm {
             Value::Wave(_) => self.invoke_extension("wave", args, function.clone(), at),
             Value::Function(f) => {
                 self.file = f.file;
-                self.invoke_closure(f, args, at, visual)
+                self.invoke_closure(f, args, at, visual).and_then(|v| {
+                    if !self.verification.types.is_empty() {
+                        if let Some(d) = self.verification.types.get(&(f.file, f.at)) {
+                            d.validate(&v, f.at, "return value")?;
+                        }
+                    }
+                    Ok(v)
+                })
             }
             _ => unreachable!(),
         });

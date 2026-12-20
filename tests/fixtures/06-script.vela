@@ -1,4 +1,4 @@
-!vela 0.7;
+!vela 0.8;
 svg "0 0 240 100" width=240 height=100 {
   path "M20 70Q120 -30 220 70" fill=none stroke=#899bb1;
   circle r=9 fill=#2075aa {

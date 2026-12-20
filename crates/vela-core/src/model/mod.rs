@@ -4,6 +4,8 @@ mod curves;
 mod extrude;
 mod path;
 mod path_commands;
+mod path_data;
+pub use path_data::PathData;
 mod queries;
 mod solids;
 mod surfaces;

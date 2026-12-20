@@ -16,6 +16,7 @@ pub mod space3d;
 pub mod svg;
 pub mod syntax;
 mod value;
+mod verify;
 pub use compiler::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
@@ -23,6 +24,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 pub use svg::{serialize, Attrs, Clock, Node};
 pub use value::{Closure, Env, Value};
+pub use verify::DeliveryPlan;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -79,6 +81,10 @@ limits!(steps:200_000_000,depth:256,array:1_000_000,string:8_000_000,nodes:100_0
 #[serde(default)]
 pub struct Options {
     pub limits: Limits,
+    pub params: std::collections::BTreeMap<String, f64>,
+    pub strict_verification: bool,
+    pub verification_steps: usize,
+    pub baseline: Option<Json>,
     pub strict_refs: bool,
     pub strict_svg: bool,
     pub jobs: usize,
@@ -110,6 +116,10 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             limits: Limits::default(),
+            params: Default::default(),
+            strict_verification: false,
+            verification_steps: 2_000_000,
+            baseline: None,
             strict_refs: false,
             strict_svg: false,
             profile3d: false,

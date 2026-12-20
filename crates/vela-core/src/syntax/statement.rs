@@ -142,6 +142,25 @@ impl Parser<'_> {
             if word.is_empty() || (!top && word == "}") {
                 break;
             }
+            if top && word == "!" {
+                if self.rest().starts_with("!params") {
+                    if !block.code.is_empty()
+                        || !self.contracts.params.is_empty()
+                        || !self.contracts.claims.is_empty()
+                    {
+                        return Err(parse_error(
+                            self.at,
+                            "Place one !params declaration before executable code",
+                        ));
+                    }
+                    self.file_params(&mut names)?;
+                    continue;
+                }
+                if self.rest().starts_with("!verify") {
+                    self.verification_block()?;
+                    continue;
+                }
+            }
             let mut exporting = false;
             if matches!(word, "import" | "export") && self.xml_name() == word {
                 if !top {
@@ -152,7 +171,10 @@ impl Parser<'_> {
                     ));
                 }
                 if word == "import" {
-                    if !block.code.is_empty() {
+                    if !block.code.is_empty()
+                        || !self.contracts.params.is_empty()
+                        || !self.contracts.claims.is_empty()
+                    {
                         return Err(Error::new(
                             self.at,
                             "E_IMPORT",
@@ -225,6 +247,9 @@ impl Parser<'_> {
                 self.take(w)?;
                 let name = self.identifier()?;
                 let params = self.parameters()?;
+                if !is_macro {
+                    self.annotation(at)?;
+                }
                 let body = self.callable_body(&params, is_macro)?;
                 self.accept_role(";", Role::End)?;
                 return Ok(S::Function {
@@ -369,6 +394,9 @@ impl Parser<'_> {
         let mut bindings = Vec::new();
         loop {
             let target = self.pattern(false, false)?;
+            if matches!(target.kind, E::Id(_)) {
+                self.annotation(target.at)?;
+            }
             let init = if self.accept("=")? {
                 Some(self.expr()?)
             } else {

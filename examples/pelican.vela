@@ -1,445 +1,806 @@
-!vela 0.7;
-
-// 海风顺行 · 8 秒一圈。角度以自行车右曲柄水平向前时为零。
-const pi = Math.PI;
-const tau = 2*pi;
-const cos = Math.cos;
-const sin = Math.sin;
-const n = x => Number(x.toFixed(2));
-const pair = (x,y) => `${n(x)} ${n(y)}`;
-const move = (x,y) => `translate(${pair(x,y)})`;
-const turn = (a,x,y) => `rotate(${n(a)} ${pair(x,y)})`;
-const navy = "#132f45";
-const white = "#fffdf2";
-const ice = "#b5e1e5";
-const red = "#f04437";
-const sun = "#ffca37";
-const pen = {stroke:navy, "stroke-width":7};
-
-// 整秒内的整圈数避免小数时长累计误差，后飞轮与车轮每两秒转三圈。
-macro spin(revolutions) {
-  animateTransform transform rotate from=0 to=$(360*revolutions) dur=2s;
+!vela 0.8;
+// TAILWIND  /  La poste des pélicans
+// One continuous seaside tracking shot. Times are in seconds and dimensions in viewBox units.
+const PI=Math.PI, TAU=PI*2, lap=10, cadence=1.25;
+const S=t=>Math.sin(TAU*t), C=t=>Math.cos(TAU*t);
+const q=x=>Math.round(x*100)/100;
+const pt=(x,y)=>`${q(x)} ${q(y)}`;
+const move=(x,y)=>`translate(${pt(x,y)})`;
+const rot=(a,x=0,y=0)=>`rotate(${q(a)} ${pt(x,y)})`;
+const ink="#163454", navy="#22496c", paper="#fff7da", cream="#fffbe9", red="#ee4339", rose="#9a2636", blue="#05859b";
+const dark={stroke:ink,"stroke-width":4.5};
+const outline={stroke:ink,"stroke-width":3};
+const chalk={stroke:cream,"stroke-width":2,fill:"none"};
+const loop={repeatCount:"indefinite"};
+macro spin(a,b,seconds=lap,x=0,y=0){
+  animateTransform transform rotate from=$([a,x,y]) to=$([b,x,y]) dur=$seconds ...loop;
 }
-
-// 拼接相同的横向景片，按行程多留几份以便无缝接续。
-macro glide(distance,duration) {
-  animateTransform transform translate from="0 0" to=$(pair(-distance,0))
-    dur=$duration;
+macro scroll(distance,seconds=lap){
+  animateTransform transform translate from="0 0" to=$([-distance,0]) dur=$seconds ...loop;
 }
-
-macro cloud(x,y,k) {
-  path "M-119 0 Q-112 -14 -78 -14 Q-63 -42 -25 -38 C-8 -99 88 -81 83 -23 Q115 -25 132 0 Z"
-    transform=$(`${move(x,y)} scale(${k})`);
-}
-
-macro headland() {
-  path "M-220 0 Q-180 -17 -137 -17 L-91 -44 L-23 -52 L41 -47 L75 -23 L121 -22 L181 0 Z"
-    fill=#478f97;
-  path "M-111 -32 L-74 -57 L-38 -54 L-6 -67 L47 -53 L64 -32 L-10 -43 L-43 -37 L-68 -42 Z"
-    fill=#74ae91;
-  g stroke=#356277 stroke-width=3.5 {
-    path "M-21 -55 L-14 -127 L15 -127 L24 -55 Z" fill=$white;
-    path "M-18 -83 L-16 -104 L18 -104 L21 -83 Z" fill=#f37852 stroke=none;
-    rect -20 -134 40 9 rx=2 fill=#356277;
-    rect -13 -154 27 20 fill=#ffdd75;
-    path "M-19 -154 L0 -171 L20 -154 Z" fill=#ed6d51;
-    line 0 -174 0 -169;
-    path "M-5 -56 V-65 Q0 -74 6 -65 V-56" fill=#356277;
-    rect 21 -79 42 23 fill=$white;
-    path "M16 -79 L27 -93 H54 L67 -79 Z" fill=#f37852;
-    line 47 -69 51 -69;
-  }
-  path "M-64 -48 Q-57 -68 -42 -64 Q-24 -76 -17 -54 L28 -57 Q52 -71 68 -52 L84 -26 L41 -44 Z" fill=#388a87;
-  path "M-32 -25 L-19 -37 L-4 -39 M37 -19 L51 -22 L61 -15 M-97 -15 L-74 -28" fill=none stroke=#70b1ab stroke-width=6;
-}
-
-macro scenery() {
-  rect 0 0 1200 900 fill="url(#sky)";
-  circle 226 184 120 fill=#fff0b4;
-  circle 226 184 109 fill="url(#sunset)";
-  g fill=$white {
-    cloud(74,285,1.23);
-    cloud(404,125,0.5);
-    cloud(1145,311,1.11);
-    cloud(895,96,0.65);
-    path "M-18 310 H270 M951 328 H1240 M887 117 H984" stroke=$white stroke-width=7;
-  }
-  g stroke=#ffffed fill=none stroke-width=6 {
-    for (const [x,y,length] of [[162,354,126],[249,404,79],[101,383,36]]) {
-      g transform=$(move(x,y)) {
-        line 0 0 $length 0 {
-          animateTransform transform translate from="0 0" to="-252 0"
-            begin=$(`-${length/120}s`);
-          animate opacity values=$([0,.9,.9,0]) begin=$(`-${length/120}s`);
-        }
-      }
-    }
-  }
-  g fill=none stroke=#407383 stroke-width=5 {
-    for (const bird of [[110,119,1],[170,92,0.65],[1102,368,0.8]]) {
-      path "M-24 -4 Q-9 -8 0 7 Q6 -9 24 -10"
-        transform=$(`${move(bird[0],bird[1])} scale(${bird[2]})`);
-    }
-  }
-  path "M0 457 Q65 434 130 464 T279 473 Q406 441 500 494 Q817 435 903 467 Q1030 490 1098 457 T1200 459 V565 H0 Z" fill=#91c9c5;
-  path "M0 499 Q52 491 111 502 Q171 488 256 482 Q337 479 412 505 Q783 451 978 499 Q1109 521 1200 487 V565 H0 Z" fill=#6eb4b6;
-  rect 0 544 1200 206 fill="url(#sea)";
-  g {
-    glide(1500,"8s");
-    for (let i=0;i<2;i++) {
-      g transform=$(move(1060+i*1500,544)) { headland(); }
-    }
-  }
-  g stroke=$white stroke-width=4 opacity=0.8 {
-    line 0 547 1680 547;
-    glide(480,"2s");
-    for (let i=-1;i<4;i++) {
-      g transform=$(move(i*480,0)) {
-        for (let j=0;j<17;j++) {
-          const x = (j*j*37+311*j)%471;
-          const y = 560+(j*53)%166;
-          line $x $y $(x+17+(j*47)%71) $y stroke-width=$(j%3+2.5);
-        }
-        path "M91 597 h78 M391 634 h63 M295 714 h94 M8 684 h113" stroke=#339fa9 stroke-width=7;
-      }
-    }
-  }
-  rect 0 737 1200 163 fill=#f7d29a;
-  rect 0 737 1200 20 fill=#fff1c7;
-  rect 0 757 1200 6 fill=#e6ad7d;
-  // 每片路面宽度等于一个轮周，与轮辋同步平移。
-  const strip = tau*151;
-  g {
-    glide(3*strip,"2s");
-    for (let i=0;i<5;i++) {
-      g transform=$(move(i*strip,0)) {
-        path "M12 786 h105 M330 780 h56 M634 797 h144 M95 839 h179 M572 855 h89 M791 834 h110"
-          fill=none stroke=#e5ac7d stroke-width=6;
-        path "M15 878 h338 M496 878 h325" fill=none stroke=#fff1c7 stroke-width=12;
-      }
-    }
-  }
-  ellipse 594 819 456 20 fill=#d59166 opacity=0.6;
-  for (const x of [rear.x,front.x]) {
-    ellipse $x 810 122 10 fill=#916864 opacity=0.85;
+macro vertical(name,colors){
+  linearGradient 0 0 0 1 id=$name {
+    for(const [i,color] of colors.entries()) stop $(i/(colors.length-1)) $color;
   }
 }
-
-// 车轮的光斑固定在迎光处，辐条、反光片和气门一起转。
-macro wheel(x,phase) {
-  g transform=$(move(x,658)) {
-    circle 0 0 138 fill=none stroke=$navy stroke-width=26;
-    circle 0 0 136 fill=none stroke=$white stroke-width=10;
-    circle 0 0 129 fill=none stroke=#6ea4ae stroke-width=4;
-    path "M-132 -60 A145 145 0 0 1 -52 -135 M-33 -141 A145 145 0 0 1 1 -145"
-      stroke=#526475 stroke-width=4 fill=none;
-    g {
-      spin(3);
-      for (let i=0;i<12;i++) {
-        g transform=$(turn(i*30,0,0)) {
-          line 0 -7 0 -126 stroke=#284d62 stroke-width=3;
-          line 0 -119 0 -125 stroke=$navy stroke-width=5;
-        }
-      }
-      g transform=$(turn(phase,0,0)) {
-        rect -13 -113 26 13 rx=5 fill=$sun stroke=$navy stroke-width=4;
-        line 0 125 0 112 stroke=$navy stroke-width=5;
-      }
-    }
-    circle 0 0 18 fill=#94c9d0 ...pen;
-    circle 0 0 6 fill=$navy;
-  }
+macro palette(){
+  vertical("sky",["#439fcd","#7fd0e1","#ffeab5"]);
+  vertical("apricot",["#ffcb58","#ffae42","#ef6239"]);
+  vertical("lemon",["#ffe476","#ffc239","#f68637"]);
+  vertical("cherry",["#ff7650","#f33634","#a12743"]);
 }
-
-macro tube(d,w,color) {
-  path $d stroke=$navy stroke-width=$(w+11) fill=none;
-  path $d stroke=$color stroke-width=$w fill=none;
+// Crank drive. Each shoe and pedal share an axle and counterrotate as the arm turns.
+// Two-segment inverse kinematics keeps the knees forward while the hips follow the saddle.
+const axle=[575,532], radius=52, phase=30;
+function pedal(t,side){
+  const a=t+phase/360+side*.5;
+  return [axle[0]+radius*C(a),axle[1]+radius*S(a)];
 }
-
-const hub = {x:549,y:667};
-const orbit = 59;
-const rear = {x:342,y:658};
-const front = {x:845,y:658};
-
-// 以齿轮中心连线为局部横轴，求两圆公切点及链条的包角。
-macro drive() {
-  const dx = hub.x-rear.x;
-  const dy = hub.y-rear.y;
-  const span = Math.sqrt(dx*dx+dy*dy);
-  const small = 29;
-  const large = 43.5;
-  const a = Math.asin((large-small)/span);
-  const link = tau*large/24;
-  g transform=$(`${move(rear.x,rear.y)} rotate(${Math.atan2(dy,dx)*180/pi})`) {
-    const sx = -small*sin(a);
-    const sy = small*cos(a);
-    const bx = span-large*sin(a);
-    const by = large*cos(a);
-    const chain = `M${pair(sx,-sy)} L${pair(bx,-by)} A${large} ${large} 0 1 1 ${pair(bx,by)} L${pair(sx,sy)} A${small} ${small} 0 0 1 ${pair(sx,-sy)}Z`;
-    path $chain fill=none stroke=$navy stroke-width=11;
-    path $chain fill=none stroke=#87abb3 stroke-width=4 stroke-dasharray=$(`3 ${link-3}`) {
-      animate stroke-dashoffset from=0 to=$(-link*24);
-    }
-  }
-  for (const gear of [rear,hub]) {
-    const r = gear===rear?small:large;
-    g transform=$(move(gear.x,gear.y)) {
-      spinGear(r,gear===rear?3:2);
-    }
-  }
-}
-
-macro spinGear(r,revolutions) {
-  circle 0 0 $(r-2) fill=#8fbac1 stroke=$navy stroke-width=6;
-  circle 0 0 $(r-11) fill=$navy;
-  g {
-    spin(revolutions);
-    for (let i=0;i<5;i++) {
-      line 0 -6 0 $(11-r) stroke=#8fbac1 stroke-width=8 transform=$(turn(72*i,0,0));
-    }
-  }
-  circle 0 0 11 fill=$white stroke=$navy stroke-width=5;
-}
-
-macro bicycle() {
-  wheel(rear.x,-60);
-  wheel(front.x,60);
-  tube("M472 462 L498 528 M740 453 L721 395 Q715 373 740 373 H789",12,"#93c6ce");
-  tube("M342 658 L489 501 L549 667 Z",12,red);
-  tube("M489 501 L750 471 L768 514 L549 667 Z",16,red);
-  tube("M740 447 L788 582 Q808 638 845 658",17,red);
-  path "M509 495 L722 471 M562 647 L751 514 M754 472 L791 580" fill=none stroke=#ffad69 stroke-width=4;
-  path "M528 497 L547 495 M568 492 L575 491 M740 448 L743 456 M766 523 L768 529"
-    stroke=$sun stroke-width=13 stroke-linecap=butt;
-  g fill=#653840 ...pen {
-    path "M421 448 Q468 437 538 452 Q550 455 546 467 Q545 475 522 474 L459 481 Q424 483 421 448 Z";
-    rect 703 359 66 27 rx=11;
-  }
-  g ...pen {
-    circle 788 352 6 fill=#d78025;
-    path "M767 371 Q768 352 788 352 Q805 354 807 371 Z" fill=$sun;
-    line 766 372 810 372;
-    circle $(front.x) $(front.y) 11 fill=$white;
-  }
-  drive();
-}
-
-// 在脚踏上固定脚掌，踝关节随脚掌俯仰。两段腿长固定，取膝朝前的交点。
-const sway = a => 3.6*sin(2*a);
-// 首帧把两只脚错开，以便静止预览时也看得清曲柄。
-const initial = 240;
-const crank = a => a+initial*pi/180;
-function pose(a,near) {
-  const pedalX = hub.x + orbit*cos(a);
-  const pedalY = hub.y + orbit*sin(a);
-  const pitch = (5+10*cos(a-0.36))*pi/180;
-  const ankleX = pedalX-22*cos(pitch)+24*sin(pitch);
-  const ankleY = pedalY-22*sin(pitch)-24*cos(pitch);
-  const hipX = near?507:518;
-  const hipY = 416+sway(a);
-  const dx = ankleX-hipX;
-  const dy = ankleY-hipY;
-  const d = Math.sqrt(dx*dx+dy*dy);
-  const u = (140*140-158*158+d*d)/(2*d);
-  const h = Math.sqrt(140*140-u*u);
-  const kx = hipX+(dx*u+dy*h)/d;
-  const ky = hipY+(dy*u-dx*h)/d;
+function joints(t,side){
+  const [px,py]=pedal(t,side);
+  const hx=536-side*8,hy=389+3*C(2*t);
+  const ax=px-22,ay=py-20;
+  const dx=ax-hx,dy=ay-hy;
+  const d=Math.hypot(dx,dy),u=dx/d,v=dy/d;
+  const a=(d*d+93*93-108*108)/(2*d),b=Math.sqrt(93*93-a*a);
+  const kx=hx+a*u+b*v,ky=hy+a*v-b*u;
+  const L=x=>pt(kx+x*(ax-kx),ky+x*(ay-ky));
+  const A=x=>pt(kx+x*(hx-kx),ky+x*(hy-ky));
   return {
-    foot:pair(pedalX,pedalY), tilt:n(pitch*180/pi),
-    leg:`M${pair(hipX,hipY)} L${pair(kx,ky)} L${pair(ankleX,ankleY)}`,
-    hip:pair(hipX,hipY), thigh:n(Math.atan2(hipX-kx,ky-hipY)*180/pi)
+    leg:`M${pt(hx,hy)} L${A(.18)} Q${pt(kx,ky)} ${L(.15)} L${L(1)}`,
+    shin:`M${L(.09)} L${L(.88)}`,
+    thigh:`M${pt(hx,hy)} L${A(.58)}`,
+    scales:[.24,.32,.4,.7,.78].map(n=>`M${L(n)} l${pt((ay-ky)*.06,(kx-ax)*.06)}`).join("")
   };
 }
-
-// 五条动画轨道共用同一组关节姿态，闭环末帧复用起点。
-function pedalCycle(near,steps=48) {
-  const phase = near?0:pi;
-  return Array.from({length:steps+1},(_,i)=>pose(crank(tau*(i%steps)/steps)+phase,near));
-}
-const nearLeg = pedalCycle(true), farLeg = pedalCycle(false);
-
-macro ride(near) {
-  const start = initial+(near?0:180);
-  const poses = near?nearLeg:farLeg;
-  const footColor = near?"#ffac2b":"#e4662c";
-  g transform=$(move(hub.x,hub.y)) {
-    g transform=$(turn(start,0,0)) {
-      animateTransform transform rotate from=$start to=$(start+360);
-      tube(`M0 0 H${orbit}`,10,"#96b2bc");
-      circle 0 0 10 fill=$white stroke=$navy stroke-width=5;
-    }
-  }
-  for (const p of [{w:34,c:navy},{w:21,c:footColor}]) {
-    path $(poses[0].leg) fill=none stroke=$(p.c) stroke-width=$(p.w) {
-      animate d values=$(poses.map(q=>q.leg));
-    }
-  }
-  g transform=$(`translate(${poses[0].foot})`) {
-    animateTransform transform translate values=$(poses.map(q=>q.foot));
-    g transform=$(`rotate(${poses[0].tilt})`) {
-      animateTransform transform rotate values=$(poses.map(q=>q.tilt));
-      rect -39 -7 80 16 rx=6 fill=#f2912f ...pen;
-      rect -22 -3 30 7 rx=2 fill=$sun;
-      path "M-36 -23 Q-37 -39 -24 -39 Q-14 -40 -7 -32 Q4 -27 35 -38 Q51 -43 47 -33 L40 -26 Q64 -34 64 -22 Q64 -19 59 -15 Q72 -13 67 -6 L-15 -6 Q-38 -5 -36 -23Z"
-        fill=$footColor ...pen;
-      path "M-29 -19 Q-28 -11 -12 -11 L55 -11 Q36 -20 21 -18 Q-8 -14 -29 -19" fill=#ee6c26;
-      path "M21 -21 L41 -27 M38 -13 L58 -16" fill=none stroke=$navy stroke-width=4;
-    }
+const stride=[0,1].map(side=>Array.from({length:73},(_,i)=>joints(i/72,side)));
+macro limb(drawing,width,color,offset=0){
+  path $drawing[0] fill=none stroke=$color stroke-width=$width transform=$(move(offset,0)) {
+    animate d values=$drawing dur=$cadence ...loop;
   }
 }
-
-// 近侧腿根压住腹羽，远侧腿根遮在身体及车架之后。
-macro legFeathers(near) {
-  const poses = near?nearLeg:farLeg;
-  g transform=$(`translate(${poses[0].hip})`) {
-    animateTransform transform translate values=$(poses.map(q=>q.hip));
-    g transform=$(`rotate(${poses[0].thigh})`) {
-      animateTransform transform rotate values=$(poses.map(q=>q.thigh));
-      const shape = "M-39 6 Q-47 57 -17 102 L-5 88 Q3 102 20 104 Q42 48 38 10";
-      path $(shape+" Q12 -19 -10 -16 Q-31 -12 -39 6 Z") fill=$(near?white:ice);
-      path "M-39 6 Q-47 57 -17 102 L-5 88 Q3 102 20 104 L28 81 Q-22 73 -39 6" fill=$ice;
-      path $shape ...pen fill=none;
+macro leg(side){
+  const a=stride[side].map(s=>s.leg),b=stride[side].map(s=>s.thigh);
+  const c=side?"#e36534":"#ffa43c";
+  g id=$(side?"farLeg":"nearLeg"){
+    limb(a,23,ink);
+    limb(a,15,side?"#aa3e33":"#df5932");
+    limb(a,10,c,2);
+    limb(stride[side].map(s=>s.shin),2.8,side?"#ff9f41":"#ffe488",5);
+    limb(stride[side].map(s=>s.scales),1.8,"#c45337");
+    limb(b,47,ink);
+    limb(b,39,side?"#80adc3":"#bee3de");
+    limb(b,26,side?"#a6cccf":paper,5);
+  }
+}
+macro arm(side){
+  const x=side?-radius:radius;
+  g transform=$(move(...axle)){
+    g id=$(side?"farCrank":"nearCrank"){
+      spin(phase,phase+360,cadence);
+      line 0 0 $x 0 stroke=$ink stroke-width=16;
+      line 0 0 $x 0 stroke=#a4c8ce stroke-width=8;
+      line 0 -2 $x -2 stroke=$cream stroke-width=3;
+      g transform=$(move(x,0)){
+        g{
+          spin(-phase,-phase-360,cadence);
+          g id=$(side?"farPin":"nearPin"){
+            rect -23 -4 46 13 rx=4 fill=$ink;
+            rect -18 0 36 5 rx=2 fill=#ffb431;
+            circle 0 2.5 3.4 fill=$ink;
+          }
+          g id=$(side?"farSole":"nearSole") transform="translate(-22 -4)"{
+            path "M-9 -20 Q-6 -14 6 -16 C20 -19 30 -27 42 -24 Q48 -23 44 -18 Q59 -22 60 -14 C76 -13 73 -1 61 0 H-3 Q-19 -2 -9 -20Z" fill=$(side?"#cf5131":"#fd8832") ...dark;
+            path "M-5 -14 Q-4 -10 8 -12 L35 -20 Q40 -22 42 -19 L22 -12 L48 -15 Q58 -15 57 -12 L35 -8 L61 -10 Q68 -9 65 -6 L4 -5 Q-7 -6 -5 -14Z" fill=$(side?"#ec8235":"#ffbd47");
+            path "M23 -12 Q34 -18 44 -18 M34 -8 Q48 -12 60 -14" ...outline fill=none;
+            path "M-6 -20 Q-2 -13 6 -17" stroke-width=6 fill=none stroke=$(side?"#e36534":"#ffa43c");
+          }
+        }
+      }
+    }
+    circle 0 0 11 fill=#a5c8cf ...outline;
+    circle 0 0 4.5 fill=$ink;
+  }
+}
+// True rolling radius. One wheel turn each second, 40 teeth against 32.
+const wheelRadius=120, roadSpeed=TAU*wheelRadius;
+const rear=410, front=816;
+macro wheel(x){
+  g transform=$(move(x,532)){
+    circle 0 0 108 stroke=$ink stroke-width=24 fill=none;
+    circle 0 0 107 stroke=#2a5170 stroke-width=14 fill=none;
+    circle 0 0 104 stroke=#efbe88 stroke-width=12 fill=none;
+    circle 0 0 105 stroke=$paper stroke-width=8 fill=none;
+    circle 0 0 99 stroke=#4688a0 stroke-width=4 fill=none;
+    circle 0 0 97 stroke=$ink stroke-width=2 fill=none;
+    path "M-111 -34 A116 116 0 0 1 113 -26" stroke=#578098 stroke-width=3.5 fill=none;
+    path "M-90 58 A107 107 0 0 0 75 76" stroke=#ecaf81 stroke-width=4.5 fill=none;
+    g id=$(x===rear?"rearWheel":"frontWheel") {
+      spin(0,360,1);
+      for(let j=0;j<12;j++){
+        g transform=$(rot(j*30)){
+          path "M-10 1 L0 -95 M10 1 L0 -95" fill=none stroke=#26526b stroke-opacity=.68 stroke-width=1.65;
+          path "M0 -91V-98" fill=none stroke=$ink stroke-width=3;
+        }
+      }
+      path "M0 -116 A116 116 0 0 1 61 -99 M-5 116 A116 116 0 0 1 -53 103" stroke=#78a0a9 stroke-width=2.2 stroke-opacity=.9 fill=none;
+      rect -12 -78 24 9 rx=3 fill=#ff9f28 stroke=$ink stroke-width=2;
+      path "M-9 -75 H9" stroke=#ffef8f stroke-width=2.5;
+      path "M0 97V88" stroke=$ink stroke-width=4;
+      circle 0 0 18 fill=#77aabd ...outline;
+      circle 0 0 12 fill=#e3e6d8 stroke=$ink stroke-width=2;
     }
   }
 }
-
-// 两条围巾的中线是自颈部向后传播的波。边线与织带共享采样点。
-function silk(t,s,top,edge,inset) {
-  const length = top?363:305;
-  const rise = top?-63:-3;
-  const y = 241+rise*s+s*(15*sin(8*s-2*t)+7*cos(5*s-t))+(top?0:8);
-  return pair(561-length*s,y+edge*((top?20:15)*(1-0.2*s)-inset));
+macro mudguard(d){
+  path $d fill=none stroke=$ink stroke-width=16;
+  path $d fill=none stroke=$rose stroke-width=9;
+  path $d fill=none stroke=#fa5640 stroke-width=5 transform="translate(0 -2)";
 }
-
-function ribbon(t,top,start,end) {
-  const steps = Math.ceil(26*(end-start));
-  const inset = start===0?0:3.5;
-  const samples = Array.from({length:steps+1},(_,i)=>start+(end-start)*i/steps);
-  const upper = samples.map(s=>silk(t,s,top,-1,inset));
-  const lower = samples.map(s=>silk(t,s,top,1,inset));
-  return "M"+upper.concat(lower.reverse()).join(" L")+"Z";
-}
-
-macro scarfTail(top) {
-  !timeline dur=2s samples=28 repeatCount=indefinite {
-    for (const [start,end] of [[0,1],[0.83,0.87],[0.9,0.92]]) {
-      const edge = start===0;
-      const wave = t=>ribbon(t*tau,top,start,end);
-      path $(wave(0)) fill=$(edge?(top?red:"#be303b"):"#ffe8ac")
-        stroke=$(edge?navy:"none") stroke-width=7 {
-        animate d values=$wave;
+macro chain(){
+  path "M410 505 L575 497 A35 35 0 0 1 575 567 L410 559 A27 27 0 1 1 410 505Z" stroke=$ink fill=none stroke-width=8;
+  path "M410 505 L575 497 A35 35 0 0 1 575 567 L410 559 A27 27 0 1 1 410 505Z" stroke=#88aeb4 fill=none stroke-width=3 stroke-dasharray="3 4" {
+    animate stroke-dashoffset from=0 to=-56 dur=.3125s ...loop;
+  }
+  g transform="translate(575 532)"{
+    g {
+      spin(0,360,cadence);
+      circle 0 0 32 fill=#c34c38 ...dark;
+      circle 0 0 29 fill=#f57740 stroke=#ffc07b stroke-width=3;
+      circle 0 0 24 fill=$ink;
+      for(let i=0;i<5;i++){
+        path "M0 -23V-13" stroke-width=6 stroke=#f57740 transform=$(rot(i*72));
       }
     }
   }
 }
-
-macro face() {
-  g {
-    !timeline dur=2s samples=40 repeatCount=indefinite {
-      animateTransform transform rotate values=$(t=>[n(1.3*sin(tau*t)+0.7*cos(4*tau*t)),600,240]);
+// Powder-coated post bicycle, sprung leather seat and brass headlight.
+macro tubing(d,w=17){
+  path $d stroke=$ink stroke-width=$w fill=none;
+  path $d stroke=$rose stroke-width=$(w-7) fill=none;
+  path $d stroke=$red stroke-width=$(w-10) fill=none transform="translate(0 -1.8)";
+  path $d stroke=#ffa376 stroke-width=2.3 fill=none transform="translate(0 -3.7)";
+}
+macro metal(d,w=11){
+  path $d stroke=$ink stroke-width=$w fill=none;
+  path $d stroke=#78aabd stroke-width=$(w-6) fill=none;
+  path $d stroke=$cream stroke-width=2.3 fill=none transform="translate(0 -1.6)";
+}
+macro bolt(x,y){
+  circle $x $y 10 fill=#7caebd ...outline;
+  circle $x $y 6 fill=$paper;
+  circle $x $y 3 fill=$ink;
+}
+macro rack(){
+  metal("M410 532 L261 389 M410 532 L414 390 L520 436",10);
+  rect 226 381 214 13 rx=5 fill=$blue ...dark;
+  rect 228 381 207 5 rx=2 fill=#89d7cc;
+  rect 218 380 18 25 rx=5 fill=$red ...dark;
+  path "M222 386V393" stroke=#ffdec0 stroke-width=4;
+}
+macro steering(){
+  metal("M754 383 L741 327 Q736 305 721 307 L690 310",19);
+  path "M751 372 L769 367 M739 358 L760 352" stroke=$ink stroke-width=5;
+  path "M718 299 C755 278 823 338 775 396" stroke=$ink fill=none stroke-width=4;
+  path "M719 300 C753 282 822 339 774 395" stroke=#8ecccb fill=none stroke-width=1.3;
+  path "M722 317 Q729 338 695 344" fill=none stroke=$ink stroke-width=6;
+  path "M722 317 Q730 337 696 343" fill=none stroke=#9ecad3 stroke-width=2;
+  path "M679 309 L712 306" stroke=$ink stroke-width=23;
+  path "M679 309 L711 306" stroke=#a34a36 stroke-width=15;
+  path "M680 305 L712 302" stroke=#ff9c55 stroke-width=3;
+  // Brass bell
+  g transform="translate(736 303) rotate(-10)"{
+    path "M0 0 V-18 M-10 -13 L-20 -22" fill=none stroke=$ink stroke-width=6;
+    circle -20 -23 4.5 fill=$ink;
+    path "M-14 -9 C-16 -35 16 -35 14 -9Z" fill=#e78a2f ...outline;
+    path "M-11 -11 Q-9 -29 2 -24 L6 -11Z" fill=#ffda5f;
+    path "M-6 -18 L-3 -21" stroke=$cream stroke-width=3;
+    path "M-16 -7 H16" stroke=$ink stroke-width=4;
+  }
+  // Headlamp
+  g transform="translate(805 351) rotate(-9)"{
+    metal("M-35 27 Q-14 24 -16 15",11);
+    path "M6 -23 C-54 -23 -54 24 6 23Z" fill=$rose ...dark;
+    path "M4 -19 C-39 -20 -49 8 3 5Z" fill=$red;
+    path "M-25 -9 Q-19 -14 -7 -14" fill=none stroke=#ffbb7d stroke-width=4;
+    ellipse 4 0 14 24 fill=#f8ad42 ...dark;
+    ellipse 7 0 9 20 fill=#ffea8b;
+    ellipse 9 -4 6 12 fill=$cream;
+    path "M24 -2 L36 -2 M22 -12 L30 -17 M22 9 L30 15" stroke=$cream stroke-width=3;
+  }
+}
+macro cycle(){
+  mudguard("M282 509 A130 130 0 0 1 495 434");
+  mudguard("M691 496 A130 130 0 0 1 907 439");
+  rack();
+  chain();
+  tubing("M410 532 L529 448 M410 532 H575",15);
+  metal("M506 393 L539 463",18);
+  tubing("M534 450 Q656 438 749 377",23);
+  tubing("M573 534 Q732 476 764 415",24);
+  tubing("M816 532 Q806 519 796 494 L766 413",18);
+  tubing("M765 417 L747 362",28);
+  path "M747 372 L754 393" stroke=#ffce5b stroke-width=16;
+  path "M751 382 L754 391" stroke=$red stroke-width=10;
+  path "M765 427L778 421 M737 368L757 362" stroke=$ink stroke-width=6;
+  tubing("M575 532 L521 428",22);
+  path "M526 452 L541 445 M546 489L561 482" stroke=#ffc858 stroke-width=6;
+  path "M645 424 L687 406 M661 490 L699 470" stroke=#ffb441 stroke-width=10;
+  path "M665 411 L668 420 M675 407 L678 415 M677 477 L681 485" stroke=$cream stroke-width=3.8;
+  bolt(410,532); bolt(816,532);
+  g fill=none stroke=$ink stroke-width=5{
+    path "M469 402 L485 414 M477 402 L492 414 M485 402 L500 414 M474 414H515";
+  }
+  path "M463 404 Q443 403 448 387 C456 364 485 382 510 384 C537 386 570 377 572 393 C572 403 548 401 529 400 Q509 401 500 405Z" fill=#78373b ...dark;
+  path "M453 388 Q454 376 474 378 C514 389 554 383 564 390 L512 393 Q460 398 453 388Z" fill=#c36038;
+  path "M465 395 L488 395 M532 393 L550 393" stroke-dasharray="3 5" stroke=#ffc67a stroke-width=2;
+  steering();
+}
+// Canvas pannier full of airmail. Loose letters move independently under the straps.
+macro letter(x,y,a,i){
+  g transform=$(move(x,y)){
+    g{
+      !timeline dur=1.25s samples=24 ...loop {
+        animateTransform transform rotate values=$(t=>[q(a+2.8*S(2*t+i*.45)),40,19]);
+      }
+      rect 0 0 80 42 rx=3 fill=$cream ...outline;
+      path "M2 2 L39 24 L78 2" stroke=#ce8b60 stroke-width=2 fill=none;
+      for(let j=0;j<8;j++) path "M0 0L4 1" transform=$(move(4+j*9.5,3)) stroke=$(j%2?red:blue) stroke-width=3;
+      circle 40 24 5 fill=$red;
     }
-    // 头顶后掠的羽冠，前颈被围巾遮住。
-    path "M539 243 Q558 213 555 151 Q531 163 506 146 Q529 143 535 127 Q494 123 477 89 Q515 102 546 85 Q516 79 504 55 Q540 67 575 60 C633 35 702 60 708 125 Q715 170 660 196 Q643 228 656 254 Z"
-      fill=$white ...pen;
-    path "M543 114 Q502 114 487 97 Q499 118 539 124 L557 114 Z M519 148 Q540 144 556 131 Q568 157 583 172 Q576 210 601 241 L548 237 Q562 211 558 145 Q540 155 519 148" fill=$ice;
-    path "M607 155 Q605 112 643 98 Q691 81 704 136 L696 174 Q656 211 615 172 Z" fill=$sun;
-    // 喉囊和上喙分层，让末端的钩形轮廓保持清楚。
-    path "M638 174 L1021 191 C995 234 887 315 782 314 C708 314 689 273 638 193 Z"
-      fill="url(#pouch)" ...pen;
-    path "M669 234 C747 327 851 278 956 248 C904 282 842 309 781 309 Q711 312 669 234" fill=#eb5a32;
-    path "M708 216 Q748 231 804 226 M821 226 L842 225" fill=none stroke=#ffdc61 stroke-width=9;
-    path "M644 160 Q674 151 689 133 C797 145 914 151 1013 176 Q1058 184 1041 222 Q1034 236 1020 213 L1013 204 Q818 210 676 191 Q652 188 639 178 Q630 171 644 160 Z"
-      fill=$sun ...pen;
-    path "M696 144 Q850 158 925 170 L710 162 Q688 162 677 157 Z" fill=#fff39e;
-    path "M971 182 Q1050 178 1036 217 L1015 200 L944 202 Q975 196 971 182" fill=#f68526;
-    path "M627 181 Q633 161 650 159" fill=none stroke=$navy stroke-width=6;
-    ellipse 724 167 13 4.5 fill=#bf5622 transform="rotate(6 724 167)";
-    ellipse 594 170 19 11 fill=#ffad84;
-    g transform="translate(656 125)" {
-      path "M-29 1 Q0 -11 29 1" stroke=$navy stroke-width=7 fill=none;
-      g {
-        animateTransform transform scale
-          values=$([1,1,0,1,1,0,1,1].map(h=>[1,h]))
-          keyTimes=$([0,.222,.236,.251,.726,.74,.755,1]) dur=8s;
-        ellipse 0 0 31 34 fill=$white ...pen;
-        ellipse 8 1 19 24 fill=$navy;
-        circle 13 -9 6.5 fill=$white;
-        circle 3 7 3 fill=#9ee3e4;
+  }
+}
+macro post(){
+  g id=postbag{
+    path "M240 313 Q233 293 265 291 L360 295 Q390 295 391 321 L388 348 L238 344Z" fill=#713543 ...dark;
+    letter(231,278,-16,1); letter(311,284,7,2); letter(268,278,-5,3);
+    path "M241 312L394 312L387 372Q386 381 374 381H259Q244 381 242 370Z" fill=#b4552e ...dark;
+    path "M249 324 H379 L374 370 Q373 376 362 376 H266 Q257 376 256 368Z" fill=#e78532;
+    path "M253 337 L260 367 H371 L374 335" stroke=#ffcb68 stroke-dasharray="4 5" stroke-width=2 fill=none;
+    path "M243 302 Q236 302 235 311 L240 336 Q313 351 393 336 L399 310 Q399 303 391 303Z" fill=#ffb844 ...dark;
+    path "M243 311Q319 312 391 310" stroke=#ffe68c stroke-width=6;
+    for(const x of [258,365]){
+      rect $(x-8) 301 16 55 rx=5 fill=#a8422e ...outline;
+      rect $(x-11) 328 22 17 rx=4 fill=#ffcb69 ...outline;
+      path "M-6 0H6" transform=$(move(x,336)) stroke=$rose stroke-width=4;
+    }
+    g transform="translate(317 324) rotate(-6)"{
+      path "M-22 -8H-36 M-22 -1H-33 M-22 6H-28" fill=none stroke=$paper stroke-width=4;
+      rect -16 -11 38 25 rx=3 fill=$paper stroke=$rose stroke-width=3;
+      path "M-15 -10L3 3 21 -10 M-15 13L-1 0 M21 13L7 0" fill=none stroke=$rose stroke-width=2;
+    }
+  }
+}
+const bounce=t=>q(3.7*C(2*t)+.95*S(t));
+const body="M379 315 C398 255 447 242 495 206 Q511 193 514 180 L611 189 Q612 211 637 235 C673 274 660 348 618 374 C555 415 442 391 402 356 Q378 337 379 315Z";
+macro shirt(){
+  clipPath id=bodyClip {path $body;}
+  g transform="translate(411 283)"{ g{
+    !timeline dur=$cadence samples=28 ...loop {
+      animateTransform transform rotate values=$(t=>q(5*S(2*t-.14)+1.5*S(t)));
+    }
+    path "M13 -30 Q-60 -26 -86 -61 C-93 -43 -77 -26 -48 -18 Q-69 -22 -79 -26 Q-77 -8 -46 -5 Q-55 -5 -62 -3 Q-46 17 -6 17Z" fill=#2a6083 ...dark;
+    path "M8 -20 Q-44 -27 -57 -41 L-45 -20 L-58 -19 Q-52 -11 -34 -8 L-46 -4 Q-23 14 1 10Z" fill=#93c9cc;
+    path "M-64 -37 Q-58 -30 -48 -27 M-62 -16 L-55 -13" fill=none stroke=#75b2cf stroke-width=3;
+  } }
+  path $body fill=$paper;
+  g clip-path="url(#bodyClip)"{
+    for(let i=0;i<5;i++){
+      path "M348 207 Q477 279 691 184" transform=$(move(-8*i,i*34)) stroke-width=$(i===0?19:16) fill=none stroke=$(i%2?"#205883":"#1e527b");
+    }
+    path "M359 207 L508 200 C406 265 379 394 609 364 C641 355 663 321 674 303 L667 415 H343Z" fill=#12446c opacity=.26;
+    path "M352 265 Q433 375 626 370 L635 408 H350Z" fill=#122f55 opacity=.19;
+    path "M487 220 L615 197 Q666 236 654 332 Q610 253 487 246Z" fill=#1b3d62 opacity=.24;
+    path "M472 300 C475 373 584 385 653 339 L667 269Z" fill=#153b5f opacity=.32;
+    path "M406 293 Q435 253 475 234" fill=none stroke=#ffffff stroke-width=9 opacity=.32;
+    path "M636 234Q668 282 642 330" fill=none stroke=#feeab1 stroke-width=9 opacity=.74;
+  }
+  path $body fill=none stroke=$ink stroke-width=5;
+}
+macro wing(){
+  g id=steeringWing{
+    !timeline dur=$cadence samples=32 ...loop{
+      animateTransform transform rotate values=$(t=>[q(-bounce(t)*.27),697,306]);
+    }
+    path "M498 268 C524 240 557 255 589 273 C619 290 642 278 682 286 Q715 285 721 303 Q725 316 714 322 Q707 328 704 314 Q699 339 687 325 Q682 334 667 329 C613 326 579 366 518 335 C490 321 479 286 498 268Z" fill=#265378 stroke=$ink stroke-width=5;
+    path "M634 287 C669 292 705 273 713 306 Q708 297 699 298 L701 308 Q689 295 670 303 L682 310 Q655 306 638 320Z" fill=#497d9b;
+    path "M704 315 Q705 300 694 298 M687 325 Q688 307 676 306 M663 316 Q672 313 673 327" ...outline fill=none;
+    path "M495 259 C521 236 553 252 591 271 Q620 284 665 282 Q674 293 651 299 C677 306 661 319 640 317 Q652 329 632 332 C587 344 534 364 496 323 Q464 289 495 259Z" fill=#a5d4d7 ...dark;
+    path "M501 258 Q534 235 592 275 Q625 290 664 284 Q666 290 649 293 L627 294 L648 300 Q661 305 634 310 L613 311 Q633 320 609 326 C511 355 459 290 501 258Z" fill=$cream;
+    path "M498 283 C524 240 563 295 608 290 Q600 298 574 298 Q592 309 570 310 Q554 312 537 302 Q546 314 527 308 Q515 306 509 295" fill=#e2efdf;
+    path "M507 286 Q531 314 539 297 M548 302 Q568 314 581 300 M625 294 L651 299 M614 312 L640 317" fill=none stroke=#6395b2 stroke-width=3.2;
+    path "M518 263 Q532 257 553 265 M563 270 L570 273" fill=none stroke=#ffdf9e stroke-width=4;
+    path "M603 324 Q602 330 590 332 M573 328 Q567 333 557 331" fill=none stroke=#6da4ba stroke-width=2.5;
+    path "M491 254 Q456 272 487 315 Q493 313 499 307 Q479 279 504 257Z" fill=$red ...dark;
+    path "M488 265 Q473 278 488 300" fill=none stroke=#ffbe78 stroke-width=4;
+  }
+}
+// The carrier catches sight of the swallow at 3.5 s, calls back, then tucks down.
+const cue=[0,1.1,1.65,2.3,3.23,3.66,4.04,4.27,4.67,5.1,5.41,5.79,6.1,6.62,7.1,7.84,8.3,9.1,10];
+const nods=[0,1.6,-1,-2,1,1.7,-1.2,-4.5,-7,-8,-6,-7,-8,-6.5,-3,2.5,3.4,1,0];
+const opens=[0,0,0,0,0,0,0,0,1.2,1.7,.3,2.2,1,0,0,0,0,0,0];
+function ease(t,marks,angles){
+  const t0=t*lap;
+  const i=Math.max(1,marks.findIndex(v=>v>=t0));
+  const u=(t0-marks[i-1])/(marks[i]-marks[i-1]);
+  return q(angles[i-1]+(angles[i]-angles[i-1])*u*u*(3-2*u));
+}
+macro cap(){
+  // Soft wool cycling cap, glazed visor.
+  path "M522 116 Q506 89 524 64 C547 28 602 25 637 64 L613 79 Q549 90 522 116Z" fill=$red stroke=$ink stroke-width=5;
+  path "M519 103 Q544 75 600 67 Q553 62 540 50 Q510 69 519 103Z" fill=#b72739;
+  path "M543 49 C554 40 574 38 589 42 L598 48 Q566 33 558 81 L538 92 Q532 71 543 49Z" fill=#ffb942;
+  path "M553 46 Q539 60 542 79" ...chalk;
+  path "M589 43 Q613 48 625 60 L598 60 Q594 50 589 43Z" fill=#ff9e55;
+  ellipse 551 43 10 6 fill=#e34239 ...outline transform="rotate(-16 551 43)";
+  circle 589 60 4 fill=$ink;
+  path "M520 106 Q559 62 636 60 L645 74 Q574 77 525 121Z" fill=#173e60 ...dark;
+  path "M527 102 Q554 77 598 71" fill=none stroke=#5188a0 stroke-width=4;
+  path "M589 73 C626 59 674 46 698 59 Q710 70 672 80 L634 85 Q615 74 589 73Z" fill=#2c5879 ...dark;
+  path "M594 70 Q682 45 697 62 Q640 61 618 76Z" fill=#f3553e;
+  path "M627 67 Q656 58 678 58" fill=none stroke=#ffbb76 stroke-width=3;
+  circle 560 83 18 fill=#ffb735 ...outline;
+  circle 560 83 13 fill=$ink;
+  g transform="translate(560 83) rotate(-23)"{
+    rect -8 -5 16 10 rx=1 fill=$paper;
+    path "M-8 -5 L0 1 L8 -5" fill=none stroke=$ink stroke-width=1.8;
+  }
+}
+macro eyes(){
+  path "M604 117 C610 89 633 80 657 92 Q678 101 678 126 L685 144 L664 163 Q618 165 602 139Z" fill=#ffd57b;
+  path "M608 103 Q618 88 640 92" stroke=$ink stroke-width=5 fill=none;
+  path "M599 141 Q612 136 628 148 Q640 158 637 165 Q609 180 591 164 Q584 152 599 141Z" fill=#ffb284 opacity=.82;
+  path "M594 157 L600 150 M607 160L613 153 M620 162L625 156" stroke=#ec7850 stroke-width=3.5;
+  g transform="translate(635 120)"{
+    g{
+      !timeline $([0,1.25,1.32,1.37,1.45,3.75,3.82,3.87,3.95,5.25,5.42,5.54,5.72,7.63,7.7,7.76,7.83,7.95,8,8.08,10]) ...loop {
+        animateTransform transform scale values=$([1,1,.06,.06,1,1,.06,.06,1,1,.65,.65,1,1,.06,.06,1,1,.06,1,1].map(v=>[1,v]));
+      }
+      ellipse 0 0 26.5 30 fill=#fffef3 ...dark;
+      path "M-24 -7 Q-16 -33 5 -27 Q21 -22 22 -13 C4 -25 -16 -16 -24 -7Z" fill=#c8e4de;
+      g{
+        !timeline dur=10s samples=150 ...loop {
+          animateTransform transform translate values=$(t=>[ease(t,cue,[9,10,9,7,9,10,11,11,10,10,10,9,7,3,7,10,9,10,9]),ease(t,cue,[1,4,0,1,2,4,6,4,2,1,-1,-2,-4,-8,-2,3,3,1,1])]);
+        }
+        ellipse 0 0 14.5 19 fill=$ink;
+        path "M-9 8 Q-1 13 11 4 Q7 19 -3 16 Q-8 15 -9 8Z" fill=#147f97;
+        ellipse 4 -7 5.3 6 fill=#fffefa;
+        circle -5 3 2.7 fill=$cream;
       }
     }
-    path "M620 87 Q635 73 655 78" fill=none stroke=$navy stroke-width=7;
+    path "M-24 -1 Q0 -13 24 -1" fill=none stroke=$ink stroke-width=5 opacity=0{
+      animate opacity values="0;1;0;1;0;1;0;1;0;0" keyTimes="0;.131;.138;.381;.388;.769;.777;.799;.802;1" calcMode=discrete dur=10s ...loop;
+    }
+  }
+  path "M609 86 Q624 75 640 79" fill=none stroke=$ink stroke-width=5{
+    !timeline dur=10s samples=120 ...loop {
+      animateTransform transform translate values=$(t=>[0,ease(t,cue,[0,2,1,1,2,3,-1,-4,-5,-3,2,-1,-6,-5,0,3,3,1,0])]);
+    }
   }
 }
-
-macro pelican() {
-  g {
-    animateTransform transform translate values=$(t=>[0,n(sway(crank(tau*t)))]);
-    scarfTail(false);
-    scarfTail(true);
-    use #plumage fill=$white;
-    g clip-path="url(#bodyClip)" {
-      path "M303 316 Q360 307 383 299 C376 370 434 418 479 432 Q454 456 443 463 L338 470 Z" fill=$ice;
-      path "M213 265 L355 269 Q352 290 321 310 Q343 308 351 318 Q319 333 339 356 L352 347 Q355 390 387 423 L217 413 Z" fill=#274c62;
-      path "M281 310 Q306 317 319 311 M299 345 Q313 351 321 351" fill=none stroke=#497f90 stroke-width=6;
-      path "M368 318 Q393 302 414 310 Q409 318 392 322 M398 339 Q410 329 422 330" fill=none stroke=#71b4bf stroke-width=5;
+macro bill(){
+  // The lower pouch yields by a few degrees as the bird calls.
+  g id=pouch{
+    !timeline dur=10s samples=200 ...loop {
+      animateTransform transform rotate values=$(t=>[q(.37*S(8*t-.1)+ease(t,cue,opens)),654,146]);
     }
-    use #plumage ...pen fill=none;
-    face();
-    path "M551 213 Q587 238 649 221 Q667 233 658 261 Q602 289 528 246 Z" fill=$red ...pen;
-    path "M537 240 Q583 262 656 243 L655 258 Q595 279 534 245 Z" fill=#bd3039;
-    path "M575 235 Q599 243 631 236" fill=none stroke=#ff9a64 stroke-width=6;
-    path "M526 209 Q548 201 565 221 L550 258 Q522 269 504 245 Q503 223 526 209 Z" fill=$red ...pen;
-    path "M518 243 Q533 242 537 228" fill=none stroke=#b9323a stroke-width=6;
+    path "M653 137 C704 157 907 135 969 171 Q945 195 894 208 C833 225 811 258 744 253 C697 250 670 220 659 186 Q653 169 642 152Z" fill="url(#apricot)" stroke=$ink stroke-width=5;
+    path "M654 160 C673 184 751 214 905 201 Q877 208 844 225 C798 251 738 259 701 233 Q672 214 662 180Z" fill=#e96637;
+    path "M662 162 Q716 202 936 190 C859 209 839 227 774 232 Q699 235 662 162Z" fill=#ff9737;
+    path "M653 151 Q664 178 696 195 Q718 205 758 210 Q686 190 681 160Z" fill=#dc5334;
+    path "M680 186 C710 219 782 221 842 209 M687 204 Q729 245 797 234" fill=none stroke=#c44e36 stroke-width=3 opacity=.6;
+    path "M712 220 Q741 235 784 232 M800 230 L810 228" fill=none stroke=#ffcc5c stroke-width=4;
+    path "M655 152 Q690 180 724 184 Q820 196 931 182" fill=none stroke=#ffed9b stroke-width=5;
   }
-  legFeathers(true);
-  // 翼尖紧扣车把，肩部随踏频摆动。
-  g {
-    animateTransform transform rotate values=$(t=>[n(-sway(crank(tau*t))*0.23),738,372]);
-    path "M489 308 C474 355 528 430 620 415 Q649 413 687 390 L606 346 Z" fill=#7bc2cc;
-    use #wing fill=$white;
-    g clip-path="url(#wingClip)" {
-      path "M469 331 Q526 390 609 373 L657 373 L663 411 L510 416 Z" fill=$ice;
-      path "M604 313 H772 V417 L605 416 Q622 387 642 378 Q636 369 602 363 Q616 357 638 360 Q636 346 604 313" fill=#254c62;
+  path "M650 146 Q777 145 966 169 Q753 213 650 146Z" fill=#9d2e39 ...outline {
+    !timeline dur=10s samples=160 ...loop {
+      animate d values=$(t=>{
+        const u=ease(t,cue,opens);
+        return `M650 146 Q777 ${q(145-5*u)} 966 ${q(166-18*u)} Q${q(837+23*u)} ${q(186+27*u)} 650 146Z`;
+      });
     }
-    use #wing fill=none ...pen;
-    path "M727 367 Q737 375 732 392 M695 374 Q703 383 701 397 M661 379 L663 395"
-      stroke=$navy stroke-width=6 fill=none;
-    path "M509 335 Q526 338 542 354 Q548 347 560 347 M551 367 Q582 378 605 373" stroke=#82bdc9 stroke-width=5 fill=none;
-    path "M680 360 Q692 359 708 362 M734 355 L742 358" stroke=#497f90 stroke-width=5 fill=none;
+  }
+  g id=bill{
+    !timeline dur=10s samples=200 ...loop {
+      animateTransform transform rotate values=$(t=>[q(-3.1*ease(t,cue,opens)),652,144]);
+    }
+    path "M649 146 Q668 141 677 123 C706 93 895 114 964 140 Q995 151 980 180 Q974 191 966 190 L962 174 C845 170 704 179 649 146Z" fill="url(#lemon)" stroke=$ink stroke-width=5;
+    path "M657 145 C768 128 877 137 957 155 Q963 160 958 172 C838 168 711 177 657 145Z" fill=#ffa238;
+    path "M686 124 Q743 102 909 134 Q817 122 704 133Z" fill=#fff3a8;
+    path "M715 123 Q735 118 756 119 M770 119 L786 120" stroke=#fffeea stroke-width=4.5 fill=none;
+    path "M943 137 Q979 143 982 160 Q983 178 969 187 L964 172 L938 171 Q960 150 943 137Z" fill=#ef5338;
+    path "M955 146 Q967 147 972 157" fill=none stroke=#ffbb75 stroke-width=4;
+    path "M680 154 Q758 164 880 161 M896 161L920 162" fill=none stroke=#ffdc65 stroke-width=3;
+    path "M685 136 Q694 126 712 130 Q695 130 685 136Z" fill=#a04a35 stroke=#a04a35 stroke-width=3;
+    path "M655 148 C705 174 868 170 962 174" fill=none stroke=$ink stroke-width=4.5;
+  }
+  path "M640 151 Q651 151 656 144" fill=none stroke=$ink stroke-width=5;
+}
+macro head(){
+  g id=pelican{
+    !timeline dur=10s samples=280 ...loop {
+      animateTransform transform rotate values=$(t=>[q(ease(t,cue,nods)+1.14*S(8*t+.1)+.52*S(16*t+.26)),565,206]);
+    }
+    path "M498 207 C539 167 503 127 543 91 C581 57 673 61 682 114 C693 149 665 171 623 185 Q607 198 621 222 C578 243 523 233 498 207Z" fill=$cream stroke=$ink stroke-width=5;
+    path "M502 208 C542 164 509 129 556 85 Q526 144 559 167 Q589 190 655 155 Q606 195 615 219 Q565 241 502 208Z" fill=#c1e4db;
+    path "M504 206 Q525 186 525 158 Q535 200 599 192 L613 219 L544 227Z" fill=#87bbca;
+    path "M562 182 Q594 196 641 168 Q618 188 623 194 Q601 190 591 201 L592 191 L574 196Z" fill=$cream;
+    g{
+      !timeline dur=$cadence samples=36 ...loop {
+        animateTransform transform rotate values=$(t=>[q(2.2*C(2*t+.25)+1.8*S(3*t)),547,132]);
+      }
+      path "M536 107 C514 115 486 113 460 94 Q462 112 490 127 Q477 130 457 123 Q466 148 507 148 Q500 156 485 160 Q502 176 531 157" fill=$paper stroke=$ink stroke-width=5;
+      path "M484 118 Q511 132 535 117 Q510 145 484 118 M472 132 Q500 146 520 135 Q491 155 472 132 M493 161 Q517 158 534 139 L534 153 Q510 170 493 161" fill=#a6d4d1;
+    }
+    path "M530 148 Q551 151 561 136 M540 159 Q552 162 562 155" stroke=#63a7bf stroke-width=3.3 fill=none;
+    cap();
+    eyes();
+    bill();
   }
 }
-
-svg "0 0 1200 900" width=1200 height=900 stroke-linecap=round stroke-linejoin=round role=img aria-labelledby=title {
-  title id=title {|海风顺行 · 骑车的鹈鹕|}
-  desc {|戴红围巾的白鹈鹕蹬着红色自行车沿海岸飞驰，身后掠过一座灯塔。|}
-  defs {
-    path "M552 219 Q530 255 456 267 C386 275 323 307 238 284 Q248 311 281 328 L254 332 Q273 356 320 368 L303 377 C364 393 383 455 463 457 C595 475 690 428 665 320 L644 235 Z" id=plumage;
-    path "M474 337 C468 294 522 276 572 303 Q653 346 714 346 Q755 339 762 369 Q767 399 745 401 Q737 398 732 392 Q720 414 701 397 Q677 411 663 395 C560 420 492 382 474 337 Z" id=wing;
-    clipPath id=bodyClip { use #plumage; }
-    clipPath id=wingClip { use #wing; }
-    linearGradient 0% 0% 0% 100% id=sky {
-      stop 0% #8edcdd;
-      stop 53% #fff0c8;
+// A travelling wave along the silk keeps the knot fixed. A second, shorter end flutters downwind.
+function silk(t,front,band){
+  const L=front?262:188;
+  const y=u=>206+(front?-37:10)*u+u*(13*S(2*t-1.25*u+.19)+9*S(t-.8*u)+6*C(3*t-.95*u));
+  const w=u=>front?(11+8*u):(8+5*u);
+  const P=(u,z)=>pt(496-L*u,y(u)+w(u)*z);
+  if(band) return `M${P(.77,-1)} L${P(.815,-1)} L${P(.815,1)} L${P(.77,1)}Z M${P(.845,-1)} L${P(.865,-1)} L${P(.865,1)} L${P(.845,1)}Z`;
+  const edge=(j,z)=>`Q${P((j+(z<0?.5:-.5))*.125,z)} ${P((j+(z<0?1:-1))*.125,z)}`;
+  let d=`M${P(0,-1)}`;
+  for(let j=0;j<8;j++) d+=edge(j,-1);
+  d+=`L${P(.925,0)} L${P(1,1)}`;
+  for(let j=8;j>0;j--) d+=edge(j,1);
+  return d+"Z";
+}
+macro silkEnd(front,band){
+  const paths=Array.from({length:41},(_,j)=>silk(j/40,front,band));
+  path $paths[0] fill=$(band?"#ffde83":front?"url(#cherry)":"#ac283f") stroke=$(band?"none":ink) stroke-width=4.5 {
+    animate d values=$paths dur=1.25s ...loop;
+  }
+}
+macro scarf(){
+  g id=scarf{
+    silkEnd(false,false);
+    silkEnd(true,false);
+    silkEnd(true,true);
+    path "M503 189 Q547 215 620 192 C641 198 637 225 620 229 Q552 253 483 224 Q473 205 503 189Z" fill=$rose ...dark;
+    path "M506 193 Q565 217 619 194 Q636 201 627 215 Q592 236 531 226 L502 219Z" fill=$red;
+    path "M528 203 Q567 217 609 201 Q590 213 557 213Z" fill=#ff9761;
+    path "M516 226 Q529 232 556 233 M592 219 Q612 216 623 208" fill=none stroke=#ba2333 stroke-width=3.5;
+    path "M480 194 Q492 179 509 192 Q528 209 512 225 Q491 239 476 218 Q469 207 480 194Z" fill=#eb3539 ...dark;
+    path "M484 218 Q500 229 515 207 Q518 223 500 227 Q490 228 484 218" fill=$rose;
+    path "M482 202 Q489 190 499 194" fill=none stroke=#ffb46a stroke-width=4;
+  }
+}
+// A little barn swallow banks in front of the carrier, then climbs out of frame.
+function swallowWing(t,near){
+  const r=C(t+(near?0:.08));
+  const xi=near?11:-2,yi=near?0:-5;
+  const P=(x,y)=>pt(xi+x*(near?1:-.8),yi-y*r);
+  return `M${P(0,0)} Q${P(-4,26)} ${P(15,44)} Q${P(27,53)} ${P(48,61)} L${P(34,43)}
+    L${P(41,45)} Q${P(40,40)} ${P(29,32)} L${P(38,34)} Q${P(31,22)} ${P(24,16)} L${P(27,15)} Q${P(17,3)} ${P(8,-2)}Z`;
+}
+macro flap(near){
+  const a=Array.from({length:25},(_,i)=>swallowWing(i/24,near));
+  path $a[0] fill=$(near?"#225888":"#497899") ...outline {
+    animate d values=$a dur=.25s ...loop;
+  }
+}
+macro swallow(){
+  const times=[0,2.2,2.65,3.33,4.1,4.69,5.24,5.81,6.32,6.62,7.12,7.7,10];
+  const x=[1510,1420,1278,1120,1039,1062,1080,1066,1067,1023,777,1510,1510];
+  const y=[307,307,271,225,209,162,170,141,86,9,-120,-120,307];
+  g id=swallow{
+    !timeline dur=10s samples=240 ...loop {
+      animateTransform transform translate values=$(t=>[q(ease(t,times,x)+10*S(11*t)),q(ease(t,times,y)+5*S(12*t)+3*C(40*t))]);
     }
-    linearGradient 0% 0% 0% 100% id=sunset {
-      stop 0% #ffe675;
-      stop 100% #ffb448;
-    }
-    linearGradient 0% 0% 0% 100% id=sea {
-      stop 0% #45babb;
-      stop 100% #a2e6d8;
-    }
-    linearGradient 0% 0% 0% 100% id=pouch {
-      stop 0% #ffb22c;
-      stop 100% #ff7b30;
+    g{
+      !timeline dur=10s samples=150 ...loop {
+        animateTransform transform rotate values=$(t=>q(ease(t,times,[0,0,8,17,3,12,-12,20,39,48,25,0,0])+4*S(8*t)));
+      }
+      flap(false);
+      path "M16 1 L67 -7 L43 3 L64 13 L14 8Z" fill=$ink ...outline;
+      path "M-31 0 Q-34 -24 -11 -23 Q5 -23 13 -12 L39 4 Q15 17 -6 16 Q-26 15 -31 0Z" fill=$cream ...outline;
+      path "M-31 0 Q-34 -24 -11 -23 Q3 -23 13 -12 L39 4 Q19 6 3 -1 Q-8 7 -31 0Z" fill=$ink;
+      path "M-23 -20 Q-3 -30 10 -11 Q-5 -19 -23 -17Z" fill=#5183a6;
+      path "M-29 -4 Q-14 -4 -5 -1 Q-12 3 -13 11 Q-23 10 -29 -4Z" fill=#f75d38;
+      path "M-27 -9L-45 -3L-25 -1Z" fill=#ffbd48 stroke=$ink stroke-width=2;
+      circle -18 -10 5 fill=$cream;
+      circle -19 -10 3.2 fill=$ink;
+      circle -20 -11 1.3 fill=$cream;
+      flap(true);
     }
   }
-  !timeline dur=1s samples=32 repeatCount=indefinite {
-    scenery();
-    ride(false);
-    legFeathers(false);
-    bicycle();
-    ride(true);
-    pelican();
+}
+// Sunlit layers of cumulus and haze. Each strip contains one complete repeating cell.
+!seed 386;
+const rand=(a,b)=>q(a+(b-a)*Math.random());
+macro roll(id,width,n,dur=lap){
+  g {
+    scroll(width,dur);
+    for(let i=-1;i<n;i++) use $("#"+id) x=$(q(i*width));
   }
+}
+macro cloud(x,y,z){
+  g transform=$(`${move(x,y)} scale(${z})`){
+    path "M-204 0 L-161 -6 Q-152 -23 -134 -22 C-140 -59 -79 -74 -62 -61 C-59 -90 -24 -116 18 -106 Q57 -104 69 -67 Q97 -69 111 -47 Q149 -58 161 -22 L223 -2 Q145 8 -204 0Z" fill=#fff7dc;
+    path "M-155 -5 Q-120 -22 -98 -17 Q-87 -47 -62 -41 Q-12 -68 16 -38 C22 -55 55 -65 69 -48 Q86 -45 84 -34 Q109 -29 112 -13 L188 -2Z" fill=#fde1c2;
+    path "M-205 0 Q-3 -7 225 -1 L133 3 H-155Z" fill=#fffbe9;
+    path "M-89 12 H78 M132 11 H194 M-188 -19 H-160 M131 28 H157" stroke=#fff5d7 stroke-width=5;
+  }
+}
+macro gull(x,y,s,delay){
+  g transform=$(`${move(x,y)} scale(${s})`){
+    path "M-22 -3 Q-9 -10 0 2 Q8 -12 26 -10" stroke=#387994 stroke-width=3.5 fill=none {
+      !timeline dur=2s samples=24 ...loop {
+        animate d values=$(t=>{
+          const v=S(2*t+delay);
+          return `M-22 ${q(-3+v*10)} Q-9 ${q(-10+v*8)} 0 2 Q8 ${q(-12+v*7)} 26 ${q(-10+v*10)}`;
+        });
+      }
+    }
+  }
+}
+macro skyDefs(){
+  radialGradient .5 .5 .5 id=heat{
+    stop 0 #ffed9d; stop .32 #ffec9a stop-opacity=.73; stop .62 #ffec9a stop-opacity=.24; stop 1 #ffeb8c stop-opacity=0;
+  }
+  vertical("water",["#249bb6","#29c2c8","#0a98ae","#197998"]);
+  g id=fair{
+    cloud(8,194,.8);
+    cloud(383,312,1.4);
+    cloud(624,131,.56);
+    cloud(951,266,1.3);
+    cloud(291,96,.33);
+  }
+  g id=flock{
+    gull(238,105,1,.1); gull(179,133,.62,.3); gull(293,130,.64,.6);
+    gull(859,68,.6,.36); gull(885,56,.4,.48);
+  }
+  g id=hills{
+    path "M0 328 Q30 327 67 311 L96 302 L139 311 Q187 341 211 329 Q232 323 268 307 L313 289 Q334 289 351 305 L373 311 Q398 321 412 319 L440 334 Q471 335 513 337 Q533 335 552 325 L588 306 Q623 328 641 328 L641 367 H0Z" fill=#83bac8;
+    path "M98 303 L147 317 L126 318 L151 332 L83 326 L107 319Z M313 291 Q350 296 356 316 L401 332 L350 328 L333 317 L338 315 L310 311Z M590 310 L631 340 L584 334 L602 330Z" fill=#abd0cf;
+    path "M0 353 Q91 318 167 341 Q182 346 223 343 L330 326 L393 343 L416 345 L439 352 L508 346 Q550 344 572 333 Q619 356 641 353 V368H0Z" fill=#539bb4;
+    path "M0 361 H641 M46 348H94 M103 348 H110 M364 353 H406 M448 354H472" stroke-width=3 stroke=#9ccbc9;
+  }
+  g id=ripples{
+    for(let i=0;i<53;i++){
+      const x=rand(0,640),y=rand(371,494),a=(y-360)/120;
+      path $(`M${pt(x,y)} h${q(rand(8,86)*(.3+a))} l${pt(-rand(7,31),1+6*a)} h${-rand(18,73)}Z`) fill=$(["#76ddd3","#63d2cb","#187fa3","#0e7e9b"][i%4]) opacity=$(rand(.24,.6));
+    }
+    for(let i=0;i<23;i++){
+      path $(`M${pt(rand(0,640),rand(368,486))} h${rand(6,34)}`) stroke=#e1ffdf stroke-width=$(rand(1.2,3.7)) opacity=$(rand(.38,.96));
+    }
+  }
+}
+macro horizon(){
+  rect 0 0 1280 397 fill="url(#sky)";
+  circle 1103 120 280 fill="url(#heat)";
+  circle 1103 120 95 fill=none stroke=#ffe298 stroke-width=2 opacity=.62;
+  circle 1103 120 83 fill=#ffdb75 opacity=.48;
+  circle 1103 120 72 fill=#fff5b7;
+  circle 1103 116 68 fill=#fffbd4;
+  g opacity=.88 {roll("fair",1280,3,10);}
+  roll("flock",1170,3,10);
+  roll("hills",640,4,10);
+  rect 0 362 1280 198 fill="url(#water)";
+  path "M0 362 H1280" stroke=#ffe5b7 stroke-width=3;
+  roll("ripples",640,4,5);
+  for(let i=0;i<42;i++){
+    const x=rand(1002,1190),y=rand(366,496);
+    const w=rand(6,52);
+    path $(`M${pt(x,y)} h${w}`) stroke=#fff2aa stroke-width=$(rand(2,5)) {
+      animate opacity values=$([.08,.85,.9,.36,.08]) dur=$(i%2?2.5:2) begin=$(-q((i*1.38)%2)) ...loop;
+    }
+  }
+  for(let i=0;i<8;i++){
+    g transform=$(move(rand(954,1224),rand(367,491))) {
+      path "M0 -11 Q1 -1 9 0 Q1 1 0 12 Q-1 1 -9 0 Q-1 -1 0 -11Z" fill=#fff9bc {
+        animateTransform transform scale values="0.05;1;0.05;0.05" dur=2s begin=$(-q(i*.25)) ...loop;
+      }
+    }
+  }
+}
+// Whitewashed houses and a striped harbor light, on separate headlands.
+macro cypress(x,y,k){
+  g transform=$(`${move(x,y)} scale(${k})`){
+    path "M-1 3 Q-9 -5 -6 -21 Q-5 -42 1 -49 Q10 -38 8 -17 Q8 -4 3 2Z" fill=#237b87;
+    path "M2 -46 Q9 -30 6 -13 L2 -8 L0 -20Z" fill=#6caf86;
+  }
+}
+macro house(x,y,k,tile){
+  g transform=$(`${move(x,y)} scale(${k})`){
+    path "M-29 0 V-23 L-13 -37 L4 -24 V0Z" fill=#d1b9a7;
+    path "M4 0 V-23 H31V0Z" fill=#ffedcc;
+    path "M-13 -39 H17 L34 -23 H3Z" fill=$tile;
+    path "M-31 -23 L-13 -39 L4 -23" stroke=#ad5651 stroke-width=3 fill=none;
+    path "M-17 0 V-14H-10 V0 M12 -16H17V-8H12ZM23 -16H27V-8H23Z" fill=#486c84;
+    path "M18 -36 V-43H24V-33Z" fill=#ffe2b4;
+  }
+}
+macro beacon(){
+  g transform="translate(118 352) scale(.9)"{
+    path "M-25 0 L-14 -121 H13 L26 0Z" fill=#fff2d1;
+    path "M-26 -2 L-14 -121 H0L-6 -2Z" fill=#b4c8d0;
+    path "M-16 -101 H16L19 -76H-19Z M-21 -49H21L24 -23H-24Z" fill=#ea6050;
+    path "M-16 -101 H-1L-2 -76H-19Z M-21 -49H-4L-5 -23H-24Z" fill=#b34b4a;
+    path "M-6 0V-12 Q0 -21 6 -12 V0 M3 -69H9V-57H3Z M4 -95H9V-85H4Z" fill=#27708b;
+    rect -13 -149 26 24 fill=#ffc55e stroke=#396e85 stroke-width=4;
+    path "M-13 -145 H13 L-6 -129H-13Z" fill=#ffe995;
+    path "M-21 -124V-132H21V-124 M-5 -145V-125 M5 -145V-125 M0 -161V-169" fill=none stroke=#386881 stroke-width=2.7;
+    path "M-22 -123H22L15 -115H-15Z" fill=#3e6c82;
+    path "M-18 -149 Q0 -177 18 -149Z" fill=#e25847;
+    path "M-17 -149H17" stroke=#446b7d stroke-width=3;
+    circle 0 -166 3.1 fill=#37697e;
+    path "M-60 -138H-28 M31 -138 H52" stroke=#ffe5a0 stroke-width=3;
+  }
+}
+macro harbor(){
+  g id=harbor{
+    path "M-95 373 L-55 358 L-39 354 L11 340 Q44 323 101 335 Q158 343 195 353 L223 366 L267 374Z" fill=#5d9e87;
+    cypress(11,336,.86); cypress(27,339,1.18);
+    house(66,350,.88,"#e8644d");
+    beacon();
+    cypress(154,353,.77);
+    house(182,354,.74,"#fd8154");
+    path "M-115 380 L-81 361 L-13 356 L17 338 L56 345 L76 341 L143 347 L169 353 L194 351 L251 377 L266 380Z" fill=#347f8c;
+    path "M-90 378 L-32 360 L7 366 L43 352 L80 356 L65 363 L106 359 L153 366 L198 357 L223 368 L240 378Z" fill=#32688c;
+    path "M106 359 L142 366 L118 370 L166 379 H89 L110 370Z M198 357 L224 367 L239 377 H219 L201 370 L207 367Z" fill=#589cb3;
+    path "M-102 379 H273 M-57 385 H85 M151 385H223 M106 388 H137" stroke=#b1e6d4 stroke-width=3;
+    g transform="translate(670 65) scale(.84)"{
+      path "M-285 368 Q-111 330 8 286 L120 277 Q191 327 284 334 L408 367Z" fill=#509793;
+      for(let i=0;i<21;i++){
+        const x=rand(-125,234);
+        cypress(x,315+Math.abs(x-85)*.22,rand(.35,.99));
+      }
+      for(let i=0;i<28;i++){
+        const x=rand(-148,262);
+        house(x,303+i*1.7+Math.abs(x-88)*.12,rand(.56,.88),i%3?"#ef7956":"#bd6050");
+      }
+      path "M-290 369 Q-200 365 -125 349 L-62 347 L-4 338 L31 330 L94 340 L133 332 L159 340 L206 336 L234 349 L281 347 L405 371Z" fill=#287d87;
+      path "M-298 370 Q-222 362 -173 366 L-96 356 L12 364 L67 349 L96 351 L141 358 L202 351 L319 362 L389 370Z" fill=#366f90;
+      path "M-277 370 H403 M-109 377H16 M78 376 H151 M215 377 H320" stroke=#c7e5cf stroke-width=3;
+    }
+  }
+}
+macro sailboat(x,y,k,s){
+  g transform=$(`${move(x,y)} scale(${k})`){
+    g{
+      !timeline dur=2.5s samples=32 ...loop {
+        animateTransform transform rotate values=$(t=>q(3*S(t+s)));
+      }
+      path "M-52 -12 L49 -10 L37 3 H-35Z" fill=#276287;
+      path "M-50 -13 L47 -12" stroke=#ffdfa4 stroke-width=4;
+      path "M6 -14 V-128" stroke=#407f96 stroke-width=3;
+      path "M2 -121 Q-35 -72 -39 -24 L2 -26Z" fill=#fff7de;
+      path "M-18 -88 Q-25 -60 -24 -29 L-39 -24 Q-38 -56 -18 -88Z" fill=#ffc18e;
+      path "M11 -101 L41 -23 H11Z" fill=#ffe7b2;
+      path "M11 -101 L21 -75H11Z M11 -61H26L30 -50H11Z M6 -127 L-18 -120 L6 -114Z" fill=#ed6348;
+    }
+    path "M-57 3H49 M-48 10 H26" stroke=#edf7db stroke-width=3;
+    path "M-35 15 H22 M-41 24 H-10" stroke=#10869f stroke-width=4;
+  }
+}
+macro coastDefs(){
+  harbor();
+  g id=boats{
+    sailboat(1078,419,.75,.36);
+    sailboat(1185,398,.37,.6);
+    sailboat(387,428,.63,.1);
+  }
+}
+macro coast(){
+  roll("harbor",1330,3);
+  roll("boats",1510,3);
+}
+// The retaining wall is a little further from the camera. Road texture passes at exactly 2πR/s.
+const roadCell=2*roadSpeed;
+macro flowers(x,y,k){
+  g transform=$(`${move(x,y)} scale(${k})`){
+    for(let i=0;i<16;i++){
+      const w=rand(-100,100),h=rand(46,130);
+      path $(`M${pt(w*.5,0)} q${pt(w*.4,-h*.67)} ${pt(w,-h)} q${pt(-w*.3,h*.75)} ${pt(-w*.55,h)}Z`) fill=$(["#1b6374","#268678","#284f69","#1f847a"][i%4]);
+    }
+    for(let i=0;i<5;i++){
+      const x=rand(-74,70),y=rand(-116,-64);
+      path $(`M${pt(x*.6,0)} Q${pt(x*.4,y*.56)} ${pt(x,y)}`) fill=none stroke=#196067 stroke-width=5;
+      g transform=$(move(x,y)){
+        for(let j=0;j<5;j++) ellipse 0 -11 6 10 transform=$(rot(72*j)) fill=$(i%2?"#ffcd3e":"#fff3b7");
+        circle 0 0 7 fill=#f28732;
+      }
+    }
+    path "M-138 -13 Q-94 -34 -118 -85 Q-51 -63 -41 -16 Q-26 -79 49 -87 Q19 -54 19 -28 Q82 -52 121 -48 L79 0 H-118Z" fill=#144260;
+  }
+}
+macro promenadeDefs(){
+  vertical("paving",["#efad78","#ffce8d","#ffbc74"]);
+  vertical("stone",["#f5a87d","#ffc18d","#ffd6a2"]);
+  g id=blocks{
+    for(let i=0;i<5;i++){
+      const x=160*i;
+      g transform=$(move(x,0)){
+        path "M0 487 L18 514 V535 M81 535 V558 L72 567" stroke=#c67e66 stroke-width=3.4 fill=none opacity=.68;
+        path "M81 535V557 M17 498 L24 506" stroke=#ffe2ae stroke-width=2.2;
+        path "M6 491 H157 L171 507 H21Z" fill=$(i%2?"#ffe4ad":"#ffedbf");
+        path "M51 523H84 M27 544H42 M113 551H146" stroke=#ffe2a6 stroke-width=4 opacity=.77;
+      }
+    }
+    for(let i=0;i<14;i++){
+      path $(`M${pt(rand(0,800),rand(516,557))} h${rand(4,15)}`) stroke=#cb8065 stroke-width=$(rand(1.5,4)) opacity=.56;
+    }
+  }
+  g id=street{
+    for(let i=0;i<50;i++){
+      const x=rand(0,roadCell),y=rand(579,715);
+      path $(`M${pt(x,y)} h${rand(9,86)}`) stroke=$(i%3?"#ffe3a7":"#c37565") stroke-width=$(rand(1.6,4.1)) opacity=$(rand(.34,.65));
+    }
+    for(let i=0;i<5;i++){
+      const x=q(i*roadCell/5);
+      path "M0 582L-93 615H-214 M-169 698 L-251 722" fill=none stroke=#ca8067 stroke-width=2.8 opacity=.39 transform=$(move(x,0));
+      path "M-38 600 H139 M-140 697H67" stroke=#fff0b3 stroke-width=6 opacity=.92 transform=$(move(x,0));
+    }
+  }
+  g id=verge{
+    flowers(95,763,.8); flowers(0,767,1.05);
+    flowers(1236,788,1.18);
+    flowers(2100,764,.68);
+  }
+}
+macro ground(){
+  rect -64 488 1408 81 fill="url(#stone)";
+  rect -64 487 1408 20 fill=#f0b380;
+  rect -64 509 1408 12 fill=#bb796d opacity=.45;
+  path "M-64 535H1344 M-64 565H1344" stroke=#c57a6b stroke-width=3 opacity=.6;
+  roll("blocks",800,4,1.25);
+  path "M-64 488H1344 M-64 507H1344" stroke=#fff4cb stroke-width=5;
+  rect -64 565 1408 170 fill="url(#paving)";
+  rect -64 564 1408 16 fill=#b06e61 opacity=.38;
+  path "M-64 582 H1344" stroke=#ffe3a5 stroke-width=4;
+  roll("street",roadCell,4,2);
+  ellipse 574 657 390 18 fill=#aa6059 opacity=.25;
+  ellipse 555 655 357 11 fill=#8c4b55 opacity=.23;
+  for(const x of [rear,front]){
+    ellipse $(x-25) 653 91 8 fill=#733e52 opacity=.32;
+    ellipse $x 652 37 5 fill=#59384a opacity=.7;
+  }
+}
+macro foreground(){
+  const gap=q(4*roadSpeed);
+  g {
+    scroll(3*gap,10);
+    for(let j=-1;j<5;j++) use "#verge" x=$(q(j*gap));
+  }
+}
+svg "0 0 1280 720" width=1280 height=720 stroke-linejoin=round stroke-linecap=round {
+  title {|顺风邮路 · Tailwind|}
+  desc {|一只红围巾鹈鹕骑着邮车沿阳光海岸送信，途中与一只飞来的小燕子打了招呼。十秒循环。|}
+  defs { palette(); skyDefs(); coastDefs(); promenadeDefs(); }
+  horizon(); coast();
+  g id=trackingShot{
+    !timeline dur=10s samples=100 ...loop {
+      animateTransform transform translate values=$(t=>[q(23*S(t)+9*S(2*t)),q(2.6*S(3*t)+1.1*S(8*t))]);
+    }
+    ground();
+    wheel(rear); wheel(front);
+    leg(1); arm(1);
+    cycle();
+    post();
+    leg(0); arm(0);
+    g{
+      !timeline dur=$cadence samples=40 ...loop { animateTransform transform translate values=$(t=>[0,bounce(t)]); }
+      shirt();
+      head();
+      scarf();
+    }
+    wing();
+    swallow();
+    foreground();
+  }
+}
+// The top of each tread is at y=-4. Foot paths use an origin 22 units behind its center.
+!verify artifact {
+  ∀ t ∈ [0,10], ‖svg.point("nearPin",t,0,-4)-svg.point("nearSole",t,22,0)‖ ≤ .01;
+  ∀ t ∈ [0,10], ‖svg.point("farPin",t,0,-4)-svg.point("farSole",t,22,0)‖ ≤ .01;
+  ∀ t ∈ [0,10], ‖svg.point("nearCrank",t,52,0)-svg.point("nearPin",t)‖ ≤ .01;
+  ∀ t ∈ [0,10], ‖svg.point("farCrank",t,-52,0)-svg.point("farPin",t)‖ ≤ .01;
 }

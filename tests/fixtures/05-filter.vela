@@ -1,4 +1,4 @@
-!vela 0.7;
+!vela 0.8;
 svg "-10 -10 300 150" xmlns:xlink=http://www.w3.org/1999/xlink width=300 height=150 {
   rect -10 -10 100% 100% fill=#101827;
   g opacity=.85 filter="url(#shadow)" {

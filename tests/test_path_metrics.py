@@ -148,3 +148,51 @@ class PathMetricTests(unittest.TestCase):
                 compile_svg(source, limits=Limits(**{metric: limit}))
             self.assertEqual(caught.exception.code, "E_BUDGET")
             self.assertEqual(caught.exception.details["budget"]["metric"], metric)
+
+    def test_edit_path_records_and_map_absolute_handles(self):
+        src = document("""
+            const p=new Path2D("m1 2h4v5q1 2 2 3t2 3z m2 0s2 3 4 5");
+            const data=p.getPathData();
+            const copy=new Path2D(data);
+            data[0].values[0]=99;
+            path $p;
+            path $copy;
+            path $(new Path2D(data));
+            path $(p.mapPoints((x,y)=>[x+1,y*2]));
+        """)
+        root = xml(src)
+        self.assertEqual(root[0].get("d"), "m1 2h4v5q1 2 2 3t2 3z m2 0s2 3 4 5")
+        self.assertEqual(root[1].get("d"), "m1 2 h4 v5 q1 2 2 3 t2 3 z m2 0 s2 3 4 5")
+        self.assertTrue(root[2].get("d").startswith("m99 2"))
+        self.assertEqual(root[3].get("d"),
+                         "M2 4 L6 4 L6 14 Q7 18 8 20 Q9 22 10 26 Z M4 4 C4 4 6 10 8 14")
+
+    def test_path_animation_and_arc_roundtrip(self):
+        src = document("""
+            const p=new Path2D([{type:"M",values:[0,0]},{type:"L",values:[4,4]}]);
+            const q=p.mapPoints((x,y)=>[x,y+1]);
+            const arc=new Path2D("M0 0A4 5 0 1 0 9 8");
+            !timeline dur=1s samples=2 {
+              path $p {animate d values=$(t=>p.mapPoints((x,y)=>[x,y+t]));}
+              path $p {animate d values=$([p,q]);}
+              path $p {animate d from=$p to=$q;}
+              g {animateMotion path=$(new Path2D(arc.getPathData()));}
+            }
+        """)
+        root = xml(src, strict_svg=True)
+        self.assertEqual(root[0][0].get("values"), "M0 0 L4 4;M0 0.5 L4 4.5;M0 1 L4 5")
+        self.assertEqual(root[1][0].get("values"), "M0 0 L4 4;M0 1 L4 5")
+        self.assertEqual(root[2][0].get("to"), "M0 1 L4 5")
+        self.assertEqual(root[3][0].get("path"), "M0 0 A4 5 0 1 0 9 8")
+        self.assertEqual(compile_svg(format_source(src, True)), compile_svg(src))
+
+    def test_invalid_path_edits(self):
+        for expr in [
+            'new Path2D([{type:"M",values:[1]}])',
+            'new Path2D([{type:"M",values:[0,NaN]}])',
+            'new Path2D("M0 0 A1 2 0 0 1 3 4").mapPoints((x,y)=>[x,y])',
+            'new Path2D("M0 0").mapPoints(x=>[x])',
+            'new Path2D("M0 0").mapPoints(x=>[x,Infinity])',
+        ]:
+            with self.subTest(expr=expr), self.assertRaises(VelaError):
+                compile_svg(document(f"const p={expr};"))

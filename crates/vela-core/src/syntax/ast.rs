@@ -2,6 +2,8 @@
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Program {
     pub version: String,
+    #[serde(default)]
+    pub contracts: super::Contracts,
     pub imports: Vec<Import>,
     pub exports: Vec<String>,
     pub block: Block,

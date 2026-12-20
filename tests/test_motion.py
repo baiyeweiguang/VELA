@@ -476,3 +476,28 @@ class DiagnosticTests(unittest.TestCase):
                 else:
                     self.assertIn("v=NaN", buf.getvalue())
                 self.assertEqual(out.read_bytes(), b"previous")
+
+
+class VectorEndpointTests(unittest.TestCase):
+    def test_vector_endpoints(self):
+        root = xml("""g {
+          animateTransform transform rotate from=$([0,10,20]) to=$([360,10,20]) dur=1s;
+          animateTransform transform translate ...({from:[1,2],by:[3,4]}) dur=1s;
+          animateMotion from=$([1,2]) to=$([5,6]) dur=1s;
+          animate stroke-dasharray from=$([1,2]) to=$([4,5]) dur=1s;
+        }""")
+        self.assertEqual(root[0][0].get("to"), "360 10 20")
+        self.assertEqual(root[0][1].get("by"), "3 4")
+        self.assertEqual(root[0][2].get("from"), "1 2")
+        self.assertEqual(root[0][3].get("to"), "4 5")
+
+    def test_invalid_endpoints(self):
+        for body in [
+            "animateTransform transform rotate from=$([1,2])",
+            "animateTransform transform translate to=$([1,2,3])",
+            "animateTransform transform scale by=$([1,NaN])",
+            "animateMotion from=$([[1,2],[3,4]])",
+            "animate opacity from=$([0,1])",
+        ]:
+            with self.subTest(body=body), self.assertRaises(VelaError):
+                xml("g {" + body + " dur=1s;}")

@@ -1,6 +1,6 @@
 """Synchronized outputs from one native compilation."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 from ..audio import AudioBuffer
 from ..compiler import Compiler
@@ -18,13 +18,14 @@ class CompiledMedia:
     audio: AudioBuffer | None
     timing: VisualTiming
     manifest: dict
+    _delivery: object = field(default=None, repr=False, compare=False)
 
 
 def compiled_media(vm, svg):
     timing = VisualTiming(**vm.timing)
     manifest = vm.manifest(svg)
     manifest["timing"] = asdict(timing)
-    return CompiledMedia(svg, vm.audio, timing, manifest)
+    return CompiledMedia(svg, vm.audio, timing, manifest, vm._delivery)
 
 
 def compile_media(source, **options):

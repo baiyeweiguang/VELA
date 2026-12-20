@@ -1,6 +1,6 @@
 # VELA · Motion
 
-Nest SVG animations inside the target. A single animation can use `from`, `to` and `dur=2s`. In expressions `2s` and `2000ms` both mean the number `2` in seconds. Write `pulse(4.8s)` or `pulse(320ms)`. Quote `"320ms"` to preserve its spelling.
+Nest SVG animations inside the target. Use one vector per endpoint, e.g. `animateTransform transform rotate from=$([0,10,20]) to=$([360,10,20]) dur=2s;`. For path deformation, try `animate d values=$(t=>p.mapPoints((x,y)=>[x,y+t*x]));` inside a timeline. In expressions `2s` and `2000ms` both mean the number `2` in seconds. Write `pulse(4.8s)` or `pulse(320ms)`. Quote `"320ms"` to preserve its spelling.
 
 ```vela
 !vela 0.7;

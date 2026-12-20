@@ -17,7 +17,7 @@ cargo install --path crates/vela-cli --locked
 将下面的程序保存为 `dots.vela`。有关语法和 SVG 映射，参见[语言规范](spec_CN.md)。
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 const points=[
   {id:"left",   x:10, r:4},
   {id:"middle", x:30, r:5},
@@ -38,7 +38,19 @@ vela build dots.vela --strict-refs --strict-svg
 
 要单独移动中间的圆，将它的 `x` 改成 `32` 后重新构建。运行 `vela locate build/dots.svg --id middle` 可反查圆心的来源。结果中 `fields.cx.path` 为 `p.x`，循环序号为 `1`。
 
-`!vela 0.7;` 声明文件版本。编译器按当前语言规则处理所有输入，不保证兼容旧程序。复现历史作品时，请使用当时的编译器。
+`!vela 0.8;` 声明文件版本。编译器按当前语言规则处理所有输入，不保证兼容旧程序。复现历史作品时，请使用当时的编译器。
+
+## 参数与验证
+
+```bash
+vela check examples/verification/geometry.vela --param N=24
+vela check examples/verification/ring.vela --manifest checks.json
+vela export examples/verification/ring.vela --format assets -o ring
+```
+
+重复使用 `--param 名称=数值` 可覆盖多个输入。Python 使用 `Compiler(source, params={"N": 24})`。在清单的 `verification` 中查看参数、命题、结果和源码位置。反例会停止编译，未知在开发构建中产生警告，在 `check` 和 `build --release` 中报错。只生成 SVG 时无法验证混音或 WAV。详见[验证规范](verification_CN.md)。
+
+使用相同的构建选项配合 `--baseline checks.json` 可复核先前的清单。`--max-verification-steps 2M` 设置每轮证明的独立预算。
 
 ## 编译多文件项目
 
@@ -69,8 +81,8 @@ Python API 默认禁用文件导入。将项目内相对路径和 UTF-8 解码�
 ```python
 from vela import compile_svg
 
-files = {"lib/dots.vela": "!vela 0.7; export macro dot(x){ circle $x 20 6; }"}
-source = '''!vela 0.7;
+files = {"lib/dots.vela": "!vela 0.8; export macro dot(x){ circle $x 20 6; }"}
+source = '''!vela 0.8;
 import {dot} from "../lib/dots.vela";
 svg "0 0 80 40" { dot(20); dot(60); }
 '''
@@ -159,7 +171,7 @@ vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 下面的单文件示例使用 `std:3d` 拉伸一个带孔的轮廓，沿外框、孔边和侧棱描线。将源码保存为 `frame.vela`。
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 import {extrude} from "std:3d";
 const frame=extrude("M-2 -2H2V2H-2Z M-1 -1H1V1H-1Z",.6);
 svg "0 0 320 240" {
@@ -326,6 +338,7 @@ vela locate filter.svg --id shadow
 
 - 默认从根元素开始。可用 `--id` 指定唯一的 `id` 或 `xml:id`（不带 `#`），或用 `--index N` 指定元素前序编号，根为 0。
 - 追加 `--path 2 1` 选择 `children[2].children[1]`，仅计算元素节点。上例选中第二个 `feMergeNode`。
+- 选中动画元素时，`animation` 摘要显示目标属性、变换类型、时钟和可确定的关键帧数。较长的 `keyTimes` 只显示数量。通过 `fields` 追溯关键值表达式。
 - 查询以编译时的树为准。脚本修改 DOM 后，编号或路径可能失效。运行时新增节点和整文 `!raw-svg` 没有元素级来源映射。
 
 已知播放时刻和像素坐标时，也可以用 [`inspect_frames`](#检查编译产物) 反查候选图元的源码位置。
@@ -353,7 +366,7 @@ vela locate filter.svg --id shadow
 `Math.random()` 在编译时取样。将下面的程序保存为 `stars.vela`。每颗星的位置和闪烁周期会写入 SVG，浏览器直接播放动画。
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 svg "0 0 320 180" {
   rect 0 0 320 180 fill=#112640;
   for (let i=0;i<60;i++) {
@@ -501,7 +514,7 @@ except VelaError as error:
 ```python
 from vela import Compiler
 
-source = """!vela 0.7;
+source = """!vela 0.8;
 macro cue(x) {
   circle $x 20 6 { animate r values="6;12;6"; }
   !sound 50ms $(s=>.2*Math.sin(2*Math.PI*440*s));

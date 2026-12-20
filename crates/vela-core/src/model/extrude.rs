@@ -138,7 +138,7 @@ impl Contours {
                 parsed=Path2D::parse(ctx.vm,data,at)?;
                 &parsed
             },
-            Value::Path2D(path)=>path.as_ref(),
+            Value::Path2D(path)=>path.metrics(ctx.vm,at)?,
             _=>return Err(ctx.error("extrude expects a nonempty point sequence, an array of contours or a closed SVG path","E_TYPE")),
         };
         path.rings(ctx.vm, at, |vm, ring| {

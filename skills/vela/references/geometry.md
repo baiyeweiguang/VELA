@@ -1,6 +1,6 @@
 # VELA · Paths and matrices
 
-Use `new Path2D(d)` on SVG path data. `getTotalLength()` returns local arc length. `getPointAtLength(s)` takes distance, clamps it to the path, and returns `{x,y}`. Sample nonempty paths only.
+`const p=new Path2D(d);` accepts SVG data or `[{type:"M",values:[0,0]},…]`. Use `path $p` directly. Map absolute endpoints and controls with `p.mapPoints((x,y)=>[x,y+2])`. For arcs, edit `p.getPathData()` and reconstruct. `getTotalLength()` returns local arc length. `getPointAtLength(s)` takes distance, clamps it to the path, and returns `{x,y}`. Sample nonempty paths only.
 
 ```vela
 !vela 0.7;
