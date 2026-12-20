@@ -42,7 +42,7 @@ ORIGINALS = {"smil": "02-smil", "text-foreign": "04-text-foreign", "filter": "05
 CASES = {
     **IMPORT_CASES,
     **{name: IMPORT_CASES[original] for name, original in ORIGINALS.items()},
-    "pelican": ([0, 0.2, 0.5, 1, 1.887, 1.888, 1.889, 4, 7.999, 8, 8.001], None, (1200, 900)),
+    "pelican": ([0, 0.25, 0.625, 1.25, 1.32, 1.45, 5.72, 6.34, 10, 9.999, 10.001], None, (1280, 720)),
     "astrolabe": ([0, 7, 12, 24], None, (640, 640)),
     "beats": ([0, 0.5, 1.2, 2], None, (240, 100)),
     "blink": ([0, 1.45, 1.7, 3.82, 4.8], None, (360, 240)),
@@ -362,16 +362,21 @@ class RenderTest(unittest.TestCase):
                     self.assertEqual(actual[0.6].getpixel((466, 284)), (236, 71, 49))
                     self.assertNotEqual(actual[3].getpixel((713, 240)), actual[4.96].getpixel((713, 240)))
                 elif name == "pelican":
-                    self.assertEqual(actual[0].size, (1200, 900))
-                    self.assertIsNone(ImageChops.difference(actual[0], actual[8]).getbbox())
-                    # Track the foot, front wheel reflector and blink independently.
-                    for point, color, at in [
-                        ((513, 590), (255, 172, 43), 0.2),
-                        ((935, 604), (255, 202, 55), 0.2),
-                        ((653, 116), (19, 47, 69), 1.888),
+                    self.assertEqual(actual[0].size, (1280, 720))
+                    self.assertIsNone(ImageChops.difference(actual[0], actual[10]).getbbox())
+                    # Track the webbed foot, front wheel reflector and first blink.
+                    for point, color, before, after in [
+                        ((620, 545), (255, 189, 71), 0, 0.25),
+                        ((816, 459), (255, 159, 40), 0, 0.25),
+                        ((665, 125), (22, 52, 84), 1.25, 1.32),
                     ]:
-                        self.assertEqual(actual[0].getpixel(point), color)
-                        self.assertNotEqual(actual[at].getpixel(point), color)
+                        self.assertEqual(actual[before].getpixel(point), color)
+                        self.assertNotEqual(actual[after].getpixel(point), color)
+                    # The swallow crosses the sun as the pelican looks up.
+                    for t, visible in [(0, False), (5.72, True)]:
+                        colors = actual[t].crop((1010, 60, 1150, 200)).getcolors(140 * 140)
+                        pixels = sum(count for count, color in colors if color == (34, 88, 136))
+                        self.assertEqual(pixels > 100, visible)
                 elif name == "08-pelican-import":
                     self.assertEqual(actual[0].size, (960, 720))
                     self.assertIsNone(ImageChops.difference(actual[0], actual[4.8]).getbbox())

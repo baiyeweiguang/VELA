@@ -68,9 +68,9 @@ Change the depth in `branch(5,48,spread)` from 5 to 7. The tree grows from 31 br
 <table>
   <tr>
     <td width="43%" align="center" valign="top">
-      <a href="examples/pelican.svg"><img src="examples/pelican.svg" width="100%" alt="A white pelican rides a red bicycle along the coast, its scarf fluttering"></a><br>
+      <a href="examples/pelican.svg"><img src="examples/pelican.svg" width="100%" alt="A pelican in a red scarf delivers mail by bicycle along the coast"></a><br>
       <strong>Tailwind</strong> · <a href="examples/pelican.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/pelican.svg">SVG</a><br>
-      Pedal positions determine the angles of the legs.
+      The compiler verifies foot contact with both pedals throughout the 10-second loop.
     </td>
     <td width="57%" align="center" valign="top">
       <a href="examples/summit.svg"><img src="examples/summit.svg" width="100%" alt="Red and teal gondolas pass a cable tower against snowy mountains"></a><br>
@@ -116,19 +116,20 @@ Change the depth in `branch(5,48,spread)` from 5 to 7. The tree grows from 31 br
   </tr>
 </table>
 
-### Token counts for hand-written SVG and VELA
+### Token counts
 
-We sampled 19 PNG frames from Tailwind, 16 from Astrolabe and 16 from Orbit. Three independent model sessions each recreated one animation in SVG from the frames, sample times and loop duration. They could use `<use>`, CSS and SMIL. None saw the original VELA or its compiled SVG.
+**Source and compiled output.** [Tailwind](examples/pelican.vela) takes **16,038 tokens** in VELA and 15,079 after `vela fmt --compact`. Both compile to the same [animated SVG](examples/pelican.svg) of 138,735 tokens.
+
+**Hand-written SVG and VELA.** Two independent model sessions recreated Astrolabe and Orbit, one animation each. Each session received 16 PNG frames, sample times and the loop duration. It could use `<use>`, CSS and SMIL without seeing the original VELA or its compiled SVG.
 
 | Work | Direct SVG | Readable VELA | Token difference | Relative change | Compact VELA |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Tailwind | 8,353 | [6,852](examples/pelican.vela) | -1,501 | **-17.97%** | 6,036 |
 | Astrolabe | 3,821 | [899](examples/astrolabe.vela) | -2,922 | **-76.47%** | 799 |
 | Orbit | 6,124 | [422](examples/orbit.vela) | -5,702 | **-93.11%** | 390 |
 
 Counts use `o200k_base` in `tiktoken 0.14.0` over complete sources, including comments, whitespace and imports. Orbit calls `icosahedron(2)` and the count excludes the library implementation. The difference is readable VELA minus direct SVG, relative to direct SVG. The compact column shows the output of `vela fmt --compact` for reference.
 
-Details of the artwork and motion differ. For example, the SVG recreation of Orbit approximates rotation and occlusion with 2D keyframes. The VELA source specifies the 3D model and camera motion. These three comparisons measure source length and cannot predict savings at equal visual quality.
+Details of the artwork and motion differ. For example, the SVG recreation of Orbit approximates rotation and occlusion with 2D keyframes. The VELA source specifies the 3D model and camera motion. These comparisons measure source length and cannot predict savings at equal visual quality.
 
 ## Quick start
 
@@ -144,7 +145,7 @@ vela build examples/pelican.vela --strict-refs --strict-svg
 [Trace the pelican’s wing](docs/usage.md#svg-element-lookup) from its SVG ID to the source.
 
 ```bash
-vela locate build/examples/pelican.svg --id wing
+vela locate build/examples/pelican.svg --id steeringWing
 ```
 
 The [musical ring](examples/verification/ring.vela) stays within 0.1 px of its intended radius with 71 segments per revolution. With `K=64`, the compiler pinpoints a deviation of 0.12045 px between keyframes.
@@ -173,7 +174,7 @@ The top level of [examples/](examples/) contains 18 pairs of `.vela` programs an
 | Summit | [Independent motion, dynamic lighting and planar textures](examples/summit.vela) | [Animation](examples/summit.svg) |
 | Twilight Viaduct | [Arc-length sampling along rails and carriage transforms](examples/viaduct.vela) | [Animation](examples/viaduct.svg) |
 | Crane Lantern | [Curved UV mapping, dynamic clipping and nonuniform sampling](examples/crane-lantern.vela) | [Animation](examples/crane-lantern.svg) |
-| Tailwind | [Joint movement and function sampling](examples/pelican.vela) | [Animation](examples/pelican.svg) |
+| Tailwind | [Inverse kinematics and SVG anchor verification](examples/pelican.vela) | [Animation](examples/pelican.svg) |
 | Astrolabe | [Parameterized macros and layered rotation](examples/astrolabe.vela) | [Animation](examples/astrolabe.svg) |
 | Orbit | [Camera motion and occlusion](examples/orbit.vela) | [Animation](examples/orbit.svg) |
 | Dial | [Shared key times, sampled functions and easing](examples/dial.vela) | [Animation](examples/dial.svg) |

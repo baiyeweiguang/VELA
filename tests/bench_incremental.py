@@ -18,7 +18,7 @@ CASES = {
     "2d": ("reflection", "#ffedb6", lambda i: f"#ffee{i:02x}"),
     "3d": ("orbit", ".25+Math.random()", lambda i: f".{25+i}+Math.random()"),
     "camera": ("orbit", "!intrinsic 875 875", lambda i: f"!intrinsic {875+i} 875"),
-    "animation": ("pelican", 'glide(1500,"8s")', lambda i: f'glide(1500,"{8+i}s")'),
+    "animation": ("pelican", 'roll("flock",1170,3,10)', lambda i: f'roll("flock",1170,3,{10+i})'),
     "audio": ("audio/viaduct", "10.7*turn,1.24", lambda i: f"10.7*turn,{1.24+.01*i:.2f}"),
     "move": ("audio/viaduct", "10.7*turn", lambda i: f"{10.70+.01*i:.2f}*turn"),
     "lake": ("west-lake", "#ffdeb4", lambda i: f"#ffdc{i:02x}"),

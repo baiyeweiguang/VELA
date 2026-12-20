@@ -15,7 +15,7 @@
 | 设计理念 | 在创作中的体现 |
 | --- | --- |
 | **Compact · 紧凑** | 用位置参数和共享样式减少重复。比如 `circle 0 0 3 ...ink;` 一行就能写清圆心、半径和样式。 |
-| **Expressive · 表达力** | 用函数描述对象之间的关系。[海风顺行](examples/pelican.vela)中，鹈鹕双腿的弯曲角度由脚踏板的位置决定。 |
+| **Expressive · 表达力** | 用函数描述对象之间的关系。[顺风邮路](examples/pelican.vela)中，鹈鹕双腿的弯曲角度由脚踏板的位置决定。 |
 | **Observable · 可观测** | 从 [SVG 元素反查源码](docs/usage_CN.md#svg-元素反查)，或[逐次查看宏调用](docs/usage_CN.md#观察宏调用和循环迭代)生成了哪些图形。 |
 | **Editable · 可编辑** | 用 `!params` 声明可独立调整的参数。在[透视投影示例](examples/verification/projection.vela)中，调整 `tone` 就能改变音色，动画保持不变。 |
 | **Verifiable · 可验证** | 证明[一组圆在整个参数域内互不相交](examples/verification/geometry.vela)，也可以检查[导出的动画](examples/verification/ring.vela)在关键帧之间是否超出误差上限。 |
@@ -68,9 +68,9 @@ svg "-120 -165 240 180" {
 <table>
   <tr>
     <td width="43%" align="center" valign="top">
-      <a href="examples/pelican.svg"><img src="examples/pelican.svg" width="100%" alt="白鹈鹕骑着红色自行车驶过海岸，围巾在风中起伏"></a><br>
-      <strong>海风顺行</strong>　<a href="examples/pelican.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/pelican.svg">SVG</a><br>
-      由脚踏轨迹反推双腿的姿态。
+      <a href="examples/pelican.svg"><img src="examples/pelican.svg" width="100%" alt="系着红围巾的鹈鹕骑自行车沿海岸送信"></a><br>
+      <strong>顺风邮路</strong>　<a href="examples/pelican.vela">VELA</a>&nbsp;·&nbsp;<a href="examples/pelican.svg">SVG</a><br>
+      编译器验证鹈鹕的双脚在 10 秒循环中始终贴合踏板。
     </td>
     <td width="57%" align="center" valign="top">
       <a href="examples/summit.svg"><img src="examples/summit.svg" width="100%" alt="红色与青色缆车在雪山前交会，先后经过索道支架"></a><br>
@@ -116,19 +116,20 @@ svg "-120 -165 240 180" {
   </tr>
 </table>
 
-### 直接编写 SVG 与 VELA 的 Token 对比
+### Token 对比
 
-我们从海风顺行、星轨花盘和 Orbit 中分别截取 19、16 和 16 张 PNG，让三个独立的模型会话各复现一段。模型根据画面、采样时间和循环时长直接编写 SVG，可以使用 `<use>`、CSS 和 SMIL。每个会话都没有看过原作的 VELA 源码或编译后的 SVG。
+**源码与编译产物**　[顺风邮路](examples/pelican.vela)的 VELA 源码为 **16,038 tokens**，经 `vela fmt --compact` 压缩后为 15,079 tokens。两者编译出的 [SVG 动画](examples/pelican.svg)完全相同，均为 138,735 tokens。
+
+**直接编写 SVG 与 VELA**　我们从星轨花盘和 Orbit 中各截取 16 张 PNG，让两个独立的模型会话各复现一段。模型根据画面、采样时间和循环时长直接编写 SVG，可以使用 `<use>`、CSS 和 SMIL。两个会话都没有看过原作的 VELA 源码或编译后的 SVG。
 
 | 作品 | 直写 SVG | 可读版 VELA | Token 差值 | 相对变化 | 紧凑版 VELA |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 海风顺行 | 8,353 | [6,852](examples/pelican.vela) | -1,501 | **-17.97%** | 6,036 |
 | 星轨花盘 | 3,821 | [899](examples/astrolabe.vela) | -2,922 | **-76.47%** | 799 |
 | Orbit | 6,124 | [422](examples/orbit.vela) | -5,702 | **-93.11%** | 390 |
 
 用 `tiktoken 0.14.0` 的 `o200k_base` 对完整源码计数，包含注释、空白和导入语句。Orbit 用内置的 `icosahedron(2)` 生成正二十面体，计数不含标准库实现。差值为可读版 VELA 减去直写 SVG，相对变化以直写 SVG 为基准。紧凑版由 `vela fmt --compact` 生成，仅供参考。
 
-两种实现的画面和运动细节有差异。例如，Orbit 的直写 SVG 用二维关键帧近似多面体的旋转和轨道遮挡，VELA 则直接描述三维模型和相机运动。这组数字只比较三对源码的长度，不能据此推算同等画质下的普遍节省比例。
+两种实现的画面和运动细节有差异。例如，Orbit 的直写 SVG 用二维关键帧近似多面体的旋转和轨道遮挡，VELA 则直接描述三维模型和相机运动。这组数字只比较源码长度，不能据此推算同等画质下的普遍节省比例。
 
 ## 快速开始
 
@@ -144,7 +145,7 @@ vela build examples/pelican.vela --strict-refs --strict-svg
 用鹈鹕翅膀的 [SVG 元素 ID 反查源码](docs/usage_CN.md#svg-元素反查)。
 
 ```bash
-vela locate build/examples/pelican.svg --id wing
+vela locate build/examples/pelican.svg --id steeringWing
 ```
 
 [音乐圆环](examples/verification/ring.vela)每圈分成 71 段时，径向偏差在 0.1 px 以内。改为 `K=64` 后，编译器会定位到两个关键帧之间偏差达到 0.12045 px 的时刻。
@@ -173,7 +174,7 @@ vela check examples/verification/ring.vela --param K=71
 | 双峰索道 | [独立运动、动态光照与三维平面贴图](examples/summit.vela) | [动画](examples/summit.svg) |
 | 暮色山行 | [轨道弧长采样与车厢矩阵变换](examples/viaduct.vela) | [动画](examples/viaduct.svg) |
 | 月下鹤灯 | [曲面 UV 贴图、动态裁剪与非均匀采样](examples/crane-lantern.vela) | [动画](examples/crane-lantern.svg) |
-| 海风顺行 | [关节运动与函数采样](examples/pelican.vela) | [动画](examples/pelican.svg) |
+| 顺风邮路 | [逆运动学与 SVG 锚点验证](examples/pelican.vela) | [动画](examples/pelican.svg) |
 | 星轨花盘 | [参数化宏与分层旋转](examples/astrolabe.vela) | [动画](examples/astrolabe.svg) |
 | Orbit | [相机环绕与轨道遮挡](examples/orbit.vela) | [动画](examples/orbit.svg) |
 | 仪表盘 | [共享关键帧时间、函数采样与缓动曲线](examples/dial.vela) | [动画](examples/dial.svg) |
