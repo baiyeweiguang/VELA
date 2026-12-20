@@ -1,0 +1,127 @@
+//! Evidence for inconclusive proofs. Bounds belong to a closed interval, never
+//! to a failed midpoint probe. Only a replayed point may become a witness.
+use super::number::{int, Range, Q};
+use serde_json::{json, Value as Json};
+
+pub(super) const MAX_SUBDIVISION: usize = 16;
+
+#[derive(Default)]
+pub(super) struct Trace {
+    pub intervals: usize,
+    pub probes: usize,
+    pub span: Option<(Range, usize)>,
+    pub comparison: Option<(Range, String, Range)>,
+    pub objects: Vec<String>,
+    pub chain: usize,
+    pub symbolic: usize,
+    pub bounds: usize,
+}
+
+fn category(reason: &str) -> &'static str {
+    match reason {
+        "Verification budget exceeded"
+        | "Trajectory proof budget exceeded"
+        | "Linear proof budget exceeded" => "step_limit",
+        "Bounds overlap at SVG time resolution" => "subdivision_depth",
+        "Bounds overlap" => "inconclusive_bounds",
+        "Verification arithmetic budget exceeded"
+        | "Exponent outside the proof budget"
+        | "Affine coefficient budget exceeded" => "arithmetic_limit",
+        "Verification call depth exceeded" | "Trajectory depth limit" => "call_depth",
+        "Path budget exceeded" | "Linear elimination budget exceeded" | "Linear path too large" => {
+            "path_limit"
+        }
+        s if s.ends_with("enumeration budget") => "enumeration_limit",
+        _ => "unsupported",
+    }
+}
+
+// Decimal summaries round outwards, including for negative coordinates.
+// Preserve the exact rational endpoints for programmatic consumers.
+fn decimal(x: &Q, upper: bool) -> String {
+    let n = x * int(1_000_000_000);
+    let rounded = if upper { n.ceil() } else { n.floor() }.to_integer();
+    let digits = rounded.to_string();
+    let sign = if digits.starts_with('-') { "-" } else { "" };
+    let padded = format!("{:0>10}", digits.trim_start_matches('-'));
+    let (whole, fract) = padded.split_at(padded.len() - 9);
+    let text = format!("{sign}{whole}.{fract}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn enclosure(r: &Range) -> Json {
+    let a = decimal(&r.lo, false);
+    let b = decimal(&r.hi, true);
+    let display = if a == b { a } else { format!("[{a}, {b}]") };
+    json!({"lo":r.lo.to_string(),"hi":r.hi.to_string(),"display":display})
+}
+
+impl Trace {
+    pub fn object(&mut self, id: &str) {
+        if self.objects.len() < 8 && !self.objects.iter().any(|s| s == id) {
+            self.objects.push(id.to_string());
+        }
+    }
+    pub fn unknown(&self, reason: &str) -> Json {
+        let mut info = json!({"kind":category(reason)});
+        if !self.objects.is_empty() {
+            info["objects"] = json!(self.objects);
+        }
+        if let Some((span, depth)) = &self.span {
+            info["interval"] = enclosure(span);
+            info["depth"] = json!(depth);
+            info["max_depth"] = json!(MAX_SUBDIVISION);
+            if let Some((left, op, right)) = &self.comparison {
+                info["comparison"] =
+                    json!({"left":enclosure(left),"operator":op,"right":enclosure(right)});
+            }
+        }
+        if self.intervals > 0 || !self.objects.is_empty() {
+            info["intervals"] = json!(self.intervals);
+            info["probes"] = json!(self.probes);
+            info["motion_steps"] =
+                json!({"chain":self.chain,"symbolic":self.symbolic,"bounds":self.bounds});
+        }
+        info
+    }
+}
+
+pub(super) fn usage(info: &mut Json, limit: usize, remaining: usize, claim_steps: usize) {
+    info["steps"] = json!({"claim":claim_steps,"pass":limit-remaining,"limit":(limit!=usize::MAX).then_some(limit)});
+}
+
+pub(super) fn summary(d: &Json) -> String {
+    let mut msg = String::new();
+    if let Some(ids) = d["objects"].as_array() {
+        msg.push_str(&format!(
+            "\n  objects {}",
+            ids.iter()
+                .filter_map(Json::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if let Some(t) = d["interval"]["display"].as_str() {
+        msg.push_str(&format!(
+            "\n  time {t} s, depth {}/{}",
+            d["depth"], d["max_depth"]
+        ));
+    }
+    let c = &d["comparison"];
+    if let (Some(l), Some(op), Some(r)) = (
+        c["left"]["display"].as_str(),
+        c["operator"].as_str(),
+        c["right"]["display"].as_str(),
+    ) {
+        msg.push_str(&format!("\n  bounds {l} {op} {r}"));
+    }
+    let steps = &d["steps"];
+    msg.push_str(&format!(
+        "\n  proof steps {} for this claim, {} in pass",
+        steps["claim"], steps["pass"]
+    ));
+    if let Some(n) = steps["limit"].as_u64() {
+        msg.push_str(&format!(" (limit {n})"));
+    }
+    msg
+}

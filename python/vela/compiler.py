@@ -91,7 +91,8 @@ class Compiler:
         self.audio_event_count = self.audio_sample_count = 0
         self.source_bytes = self.byte_count = self.steps = self.allocated = self.node_count = 0
         self._options = {
-            "limits": {k: min(v, 2 * sys.maxsize + 1) for k, v in asdict(self.limits).items()},
+            "limits": {k: min(v, 2 * sys.maxsize + 1) for k, v in asdict(self.limits).items()
+                       if k != "steps" or v is not None},
             "seed": self.seed, "strict_refs": strict_refs,
             "strict_svg": strict_svg, "projection_digits": projection_digits, "optimization": optimization,
             "optimize_2d": optimize_2d, "svg_target": svg_target, "visual_error": self.visual_error,

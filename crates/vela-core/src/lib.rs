@@ -62,11 +62,23 @@ pub enum Flow {
     Continue,
     Return(Value),
 }
+// Keep the hot path as an integer comparison. In manifests and API input,
+// null denotes an absent limit and round-trips through media export.
+mod step_limit {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &usize, s: S) -> Result<S::Ok, S::Error> {
+        (*value != usize::MAX).then_some(*value).serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+        Ok(Option::<usize>::deserialize(d)?.unwrap_or(usize::MAX))
+    }
+}
 macro_rules! limits {
-    ($($k:ident:$v:expr),*) => {
+    ($($(#[$attr:meta])* $k:ident:$v:expr),*) => {
         #[derive(Clone,Debug,Serialize,Deserialize)]
         #[serde(default)]
-        pub struct Limits{$(pub $k:usize),*}
+        pub struct Limits{$($(#[$attr])* pub $k:usize),*}
         impl Default for Limits {fn default()->Self{Self{$($k:$v),*}}}
         impl Limits {
             pub fn get(&self,k:&str)->Option<usize>{match k {$(stringify!($k)=>Some(self.$k),)*_=>None}}
@@ -74,7 +86,8 @@ macro_rules! limits {
         }
     }
 }
-limits!(steps:200_000_000,depth:256,array:1_000_000,string:8_000_000,nodes:100_000,output:32<<20,
+// Step counters are observational unless a caller sets a finite limit.
+limits!(#[serde(with="step_limit")] steps:usize::MAX,depth:256,array:1_000_000,string:8_000_000,nodes:100_000,output:32<<20,
     allocation:usize::try_from(4096u64<<20).unwrap_or(usize::MAX),audio_events:100_000,
     audio_samples:48_000*600,audio_frames:48_000*300,export_bytes:128<<20,modules:256,module_depth:64,source_bytes:32<<20);
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -83,6 +96,7 @@ pub struct Options {
     pub limits: Limits,
     pub params: std::collections::BTreeMap<String, f64>,
     pub strict_verification: bool,
+    #[serde(with = "step_limit")]
     pub verification_steps: usize,
     pub baseline: Option<Json>,
     pub strict_refs: bool,
@@ -118,7 +132,7 @@ impl Default for Options {
             limits: Limits::default(),
             params: Default::default(),
             strict_verification: false,
-            verification_steps: 2_000_000,
+            verification_steps: usize::MAX,
             baseline: None,
             strict_refs: false,
             strict_svg: false,

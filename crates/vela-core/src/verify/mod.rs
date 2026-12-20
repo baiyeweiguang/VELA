@@ -4,6 +4,7 @@ mod algebra;
 mod artifact;
 mod compact;
 mod component;
+mod diagnostic;
 mod evaluate;
 mod ideal;
 mod linear;
@@ -253,16 +254,41 @@ impl Vm {
             inputs.insert(param.name.clone(), param.default);
         }
         // The defaults form an explicit witness that the domain is inhabited.
-        let mut fuel = evaluate::BUDGET;
+        let mut fuel = self.options.verification_steps;
         let validate = |inputs: &BTreeMap<String, f64>, fuel: &mut usize| -> Result<()> {
             for claim in &spec.requires {
+                let before = *fuel;
                 let ok = evaluate::require(claim, inputs, self.options.sample_rate, fuel).map_err(
                     |s| {
-                        Error::new(
+                        if s != "Verification budget exceeded" {
+                            return Error::new(
+                                claim.at,
+                                "E_PARAM",
+                                format!("Cannot evaluate {}: {s}", claim.source),
+                            );
+                        }
+                        let mut info = diagnostic::Trace::default().unknown(&s);
+                        diagnostic::usage(
+                            &mut info,
+                            self.options.verification_steps,
+                            *fuel,
+                            before - *fuel,
+                        );
+                        let mut err = Error::new(
                             claim.at,
-                            "E_PARAM",
-                            format!("Cannot evaluate {}: {s}", claim.source),
-                        )
+                            "E_VERIFY_UNKNOWN",
+                            format!(
+                                "Cannot evaluate {}: {s}{}",
+                                claim.source,
+                                diagnostic::summary(&info)
+                            ),
+                        );
+                        err.details.insert(
+                            "verification".into(),
+                            json!({"scope":"input","claim":claim.source,
+                            "status":"unknown","reason":s,"diagnostic":info}),
+                        );
+                        err
                     },
                 )?;
                 if !ok {
@@ -407,6 +433,9 @@ impl Vm {
                 let mut message = format!("{status}: {}", claim.source);
                 if let Some(note) = report["reason"].as_str() {
                     message.push_str(&format!(" ({note})"))
+                }
+                if let Some(d) = report.get("diagnostic") {
+                    message.push_str(&diagnostic::summary(d));
                 }
                 if let Some(w) = report.get("witness") {
                     let mut human = w.clone();

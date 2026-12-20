@@ -84,7 +84,7 @@ svg "0 0 100 100" {
 }
 ```
 
-`svg.point` 只映射坐标，不推断圆心、路径轮廓、可见性或屏幕像素。支持嵌套组中的平移、缩放、旋转和静态 matrix，以及从零时刻无限重复的线性 `animateTransform`（`from/to` 或 `values`，可用严格递增的 `keyTimes` 和 `additive=sum`）。闭区间证明使用区间包围，必要时细分。反例给出具体时刻。CSS 变换、嵌套视口、`animateMotion` 等超出范围时返回未知。
+`svg.point` 只映射坐标，不推断圆心、路径轮廓、可见性或屏幕像素。支持嵌套组中的平移、缩放、旋转和静态 matrix，以及从零时刻无限重复的线性 `animateTransform`（`from/to` 或 `values`，可用严格递增的 `keyTimes` 和 `additive=sum`）。对同一时刻的点间距离，验证器能消去独立分组中等价的平移和旋转，在相邻关键帧间合并运动表达式。无法化简时使用保守区间包围，必要时细分。循环结束前的极限和重置后的值分别检查。反例给出具体时刻。CSS 变换、嵌套视口、`animateMotion` 等超出范围时返回未知。
 
 圆心相关的检查要求固定正尺寸的视口和 viewBox，采用默认宽高比规则。根节点直接包含具有唯一 ID、数值坐标和固定半径的圆。坐标、半径和间距使用 SVG 用户单位，误差上限使用等比缩放后的 CSS 像素。圆心可使用从零开始无限重复的线性 `cx` 或 `cy` 关键帧动画。参与比较的运动圆应共享时钟。
 
@@ -110,4 +110,6 @@ vela check examples/verification/projection.vela -O2 --baseline before.json
 
 完整基线保护契约、音频事件表和交付物摘要。若允许部分修改，复制 `verification.baseline`，保留必需的 `version`、`contracts` 和想保护的字段。例如保留 `geometry` 允许配色变化，或只保留 `objects` 中指定的 ID。后两项仅适用于支持的圆形场景，几何摘要忽略圆的填色、描边颜色和透明度。字段不一致或缺失会触发 `E_BASELINE`。
 
-`E_VERIFY` 表示找到反例。遇到不支持的表达式、界限不足或预算耗尽时，开发构建给出 `W_VERIFY_UNKNOWN`，`check`、`build --release` 或指定基线时返回 `E_VERIFY_UNKNOWN`。每轮证明的 `--max-verification-steps` 默认为 2M，另有数值大小、枚举、路径和细分深度限制。Python 使用 `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`。
+`E_VERIFY` 表示找到反例。遇到不支持的表达式、界限不足或预算耗尽时，开发构建给出 `W_VERIFY_UNKNOWN`，`check`、`build --release` 或指定基线时返回 `E_VERIFY_UNKNOWN`。默认不限制验证步数。指定 `--max-verification-steps` 后，参数校验、实例与参数族证明、优化尝试、交付检查各自计步。参数校验须在执行前通过。数值大小、枚举、路径和细分深度仍有独立限制。Python 使用 `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`。
+
+未能判定的断言在 `diagnostic` 中记录原因类别、本条与本轮的步数以及显式上限。连续锚点检查还会报告未能判定的时间区间、细分深度、变换计算步数和可用的比较界限。`lo` 和 `hi` 是精确有理数，`display` 向外舍入。只有反例才提供 `witness`。

@@ -13,7 +13,6 @@ use num_traits::{ToPrimitive, Zero};
 use serde_json::{json, Value as Json};
 use std::{cell::OnceCell, collections::BTreeMap};
 
-pub(super) const BUDGET: usize = 2_000_000;
 pub(super) struct Evidence<'a> {
     svg: Option<&'a [u8]>,
     wav: Option<&'a [u8]>,
@@ -128,6 +127,7 @@ impl Val {
     }
 }
 struct Eval<'a> {
+    trace: super::diagnostic::Trace,
     scope: Scope,
     vm: Option<&'a Vm>,
     evidence: &'a Evidence<'a>,
@@ -167,6 +167,7 @@ impl Eval<'_> {
         let Val::Text(id) = self.value(id, local)? else {
             return Err("Expected SVG id".into());
         };
+        self.trace.object(&id);
         let t = self.value(t, local)?.range()?.clone();
         let p = match rest {
             [] => [Range::point(int(0)), Range::point(int(0))],
@@ -200,6 +201,7 @@ impl Eval<'_> {
                 (&b, q),
                 &t,
                 self.fuel,
+                &mut self.trace,
             )?))
         })())
     }
@@ -213,6 +215,9 @@ impl Eval<'_> {
         span: Range,
         depth: usize,
     ) -> Check<Val> {
+        self.trace.intervals += 1;
+        self.trace.span = Some((span.clone(), depth));
+        self.trace.comparison = None;
         self.charge(64)?;
         vars.insert(name.to_owned(), Val::N(span.clone()));
         let result = self.value(body, vars).and_then(|v| v.truth());
@@ -225,16 +230,26 @@ impl Eval<'_> {
         // A repeat can reset only at a closed endpoint. Test the original
         // boundaries once, then each newly introduced midpoint once.
         let probes = [&mid, &span.lo, &span.hi];
+        let enclosure = self.trace.comparison.take();
         for probe in probes.into_iter().take(if depth == 0 { 3 } else { 1 }) {
+            self.trace.probes += 1;
             self.detail = Json::Null;
             vars.insert(name.to_owned(), num(probe.clone()));
-            if matches!(self.value(body, vars).and_then(|v| v.truth()), Ok(false)) {
-                self.witness[name] = vars[name].json();
-                return Ok(Val::Bool(false));
+            match self.value(body, vars).and_then(|v| v.truth()) {
+                Ok(false) => {
+                    self.witness[name] = vars[name].json();
+                    return Ok(Val::Bool(false));
+                }
+                Err(e) if e != "Bounds overlap" => {
+                    self.trace.comparison = enclosure;
+                    return Err(e);
+                }
+                _ => {}
             }
         }
+        self.trace.comparison = enclosure;
         self.detail = Json::Null;
-        if depth >= 16 || span.lo == span.hi {
+        if depth >= super::diagnostic::MAX_SUBDIVISION || span.lo == span.hi {
             return Err("Bounds overlap at SVG time resolution".into());
         }
         let left = self.time_interval(
@@ -384,7 +399,13 @@ impl Eval<'_> {
                 let mut a = self.value(&args[0], local)?;
                 for (op, b) in ops.iter().zip(&args[1..]) {
                     let b = self.value(b, local)?;
-                    if !self.compare(&a, op, &b)? {
+                    let verdict = self.compare(&a, op, &b);
+                    if self.trace.span.is_some() && !matches!(verdict, Ok(true)) {
+                        if let (Val::N(x), Val::N(y)) = (&a, &b) {
+                            self.trace.comparison = Some((x.clone(), op.clone(), y.clone()));
+                        }
+                    }
+                    if !verdict? {
                         if self.detail.is_null() {
                             self.detail = json!({"left":a.json(),"operator":op,"right":b.json()})
                         }
@@ -398,7 +419,13 @@ impl Eval<'_> {
                 if self.scope == Scope::Artifact {
                     if op == "svg.point" {
                         let (id, t, p) = self.anchor(args, local)?;
-                        let point = self.evidence.points()?.point(&id, &t, p, self.fuel)?;
+                        let point = self.evidence.points()?.point(
+                            &id,
+                            &t,
+                            p,
+                            self.fuel,
+                            &mut self.trace,
+                        )?;
                         return Ok(Val::Vector(point.into_iter().map(Val::N).collect()));
                     }
                     if op == "norm" {
@@ -828,13 +855,17 @@ impl Eval<'_> {
                     && b.lo == b.hi
                     && uses_point(body)
                 {
-                    return self.time_interval(
+                    let result = self.time_interval(
                         &names[0],
                         body,
                         &mut vars,
                         Range { lo: a.lo, hi: b.hi },
                         0,
                     );
+                    if result.is_ok() {
+                        self.trace.span = None;
+                    }
+                    return result;
                 }
                 for name in names {
                     vars.insert(
@@ -1247,6 +1278,7 @@ pub(super) fn require(
     fuel: &mut usize,
 ) -> Check<bool> {
     let mut eval = Eval {
+        trace: Default::default(),
         scope: Scope::Input,
         vm: None,
         defs: &Definitions::new(),
@@ -1286,6 +1318,7 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
         }
     }
     let mut eval = Eval {
+        trace: Default::default(),
         scope: claim.scope,
         vm: Some(vm),
         defs: &state.definitions,
@@ -1361,6 +1394,7 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
         }
         Err(reason) => {
             r["status"] = "unknown".into();
+            r["diagnostic"] = eval.trace.unknown(&reason);
             r["reason"] = reason.into();
         }
     }

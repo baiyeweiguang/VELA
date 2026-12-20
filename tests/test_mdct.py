@@ -232,9 +232,11 @@ class MDCTTests(unittest.TestCase):
             self.assertEqual(exc.exception.stack[-1][0], "mdct")
 
     def test_budget_checks_expansion_before_allocation(self):
+        expansion = "[[1,8,1],[0,0,[],[[0,8,[0,0],[100000000,0]]]]]"
         for data, limits, metric in (
             ("[[1,1000000000,1],[0,0,[[0,[0,1]]]]]", Limits(), "array"),
-            ("[[1,8,1],[0,0,[],[[0,8,[0,0],[100000000,0]]]]]", Limits(), "steps"),
+            (expansion, Limits(), "allocation"),
+            (expansion, Limits(steps=200_000_000), "steps"),
         ):
             with self.subTest(metric=metric), self.assertRaises(VelaError) as exc:
                 compile_svg(HEADER + f" const wave=mdct({data}); svg;", limits=limits)

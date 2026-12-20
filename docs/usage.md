@@ -426,13 +426,15 @@ Inspect scripts and external references before opening an SVG from an unknown so
 
 ## Execution budgets
 
+Execution and verification count steps without a default step limit. Set `--max-steps` and `--max-verification-steps` when running untrusted programs. The manifest reports `limits.steps` as `null` when unset.
+
 The following limits apply to `check`, `build` and `export`. Exceeding a budget raises `E_BUDGET`. `build` and `export` check the total output size, including files and stdout.
 
-Append `M` to an integer for `--max-steps` or `--max-allocation` to specify millions of steps or MiB (1,048,576 bytes), respectively. Bare integers, Python `Limits` and JSON use steps and bytes.
+Append `M` to an integer for `--max-steps`, `--max-verification-steps` or `--max-allocation` to count steps in millions and allocation in MiB (1,048,576 bytes). Bare integers, Python `Limits` and JSON use steps and bytes.
 
 | Option | Default limit |
 | --- | ---: |
-| `--max-steps` | `200M` (200 million steps) |
+| `--max-steps` | Unlimited |
 | `--max-modules` | 256 dependencies, excluding the entry. Each directly imported local JavaScript file counts once. Each npm specifier counts once per importing VELA file. |
 | `--max-module-depth` | 64 imports on the longest path from the entry |
 | `--max-source-bytes` | 33,554,432 bytes across VELA sources and directly imported local JavaScript files, each counted once |
@@ -449,7 +451,7 @@ Append `M` to an integer for `--max-steps` or `--max-allocation` to specify mill
 
 For configurable limits, `budget` reports the metric, count, limit and CLI option. For example, `{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` means node 101 triggered the limit. Counts include the rejected operation. A batch can overshoot by multiple items. Intermediate output before optimization also counts. Cancellation, host stack and system memory limits have no configurable counter.
 
-The manifest reports `step_version` 2. Charges include statements, expressions, calls, parameter binding, loops, destructuring, collection traversal, array spread, sorting and batch work. Iterators, callbacks, macros, 3D vertices, faces, potential occluders, split fragments, animation sampling and output share the budget. The allocation budget tracks estimated cumulative allocations. It does not measure peak memory. Platform math libraries may differ slightly on transcendental functions. Ctrl+C interrupts the CLI.
+The manifest reports `step_version` 2. Charges include statements, expressions, calls, parameter binding, loops, destructuring, collection traversal, array spread, sorting and batch work. Iterators, callbacks, macros, 3D vertices, faces, potential occluders, split fragments, animation sampling and output share the same counters. The allocation budget tracks estimated cumulative allocations. It does not measure peak memory. Platform math libraries may differ slightly on transcendental functions. Ctrl+C interrupts the CLI.
 
 ## XML import and formatting
 
