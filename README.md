@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README_CN.md)
 
-**VELA** lets language models describe graphics and animation with fewer tokens. It keeps the SVG document model and adds compact syntax, compile-time computation and reusable structures.
+**VELA** is a language for AI agents to create and revise graphics, animation and sound. A single program can describe a 3D scene, animate its camera and synchronize motion with audio. The compiler produces standard SVG and WAV files and can check the result against properties declared in the source.
 
 <p align="center">
   <a href="examples/west-lake.svg"><img src="examples/west-lake.svg" width="800" alt="The camera circles a pavilion on West Lake at sunset as a covered boat passes and lantern reflections ripple across the water"></a>
@@ -10,29 +10,31 @@
   <strong>Sunset over West Lake</strong> · <a href="examples/west-lake.vela">VELA source</a> · <a href="examples/west-lake.svg">Animated SVG</a>
 </p>
 
-## Features
+## Six design principles
 
-- **Token efficiency** Compact syntax, positional arguments and keywords chosen with tokenizers in mind reduce repetition.
+| Principle | In practice |
+| --- | --- |
+| **Compact** | Positional arguments and shared styles cut repetition. `circle 0 0 3 ...ink;` gives the center, radius and style in one line. |
+| **Expressive** | Describe relationships with functions. In [Tailwind](examples/pelican.vela), the positions of the pedals determine how the pelican bends its legs. |
+| **Observable** | [Trace an SVG element](docs/usage.md#svg-element-lookup) to its source or [inspect each macro call](docs/usage.md#observing-macro-calls-and-loop-iterations) and the shapes it produced. |
+| **Editable** | Expose independent controls with `!params`. In [Projection](examples/verification/projection.vela), `tone` controls the timbre independently of the animation. |
+| **Verifiable** | Prove that circles [stay apart across a range of inputs](examples/verification/geometry.vela), or check the [encoded animation](examples/verification/ring.vela) for errors between keyframes. |
+| **Zero-Shot Friendly** | VELA builds on familiar SVG elements and JavaScript syntax. The [Model Guide](docs/model-guide.md) covers the basics in under 1,000 tokens. |
+
+With `o200k_base`, the Model Guide takes 993 tokens excluding its final newline. The keywords `function`, `macro` and `return` each take one token in isolation.
+
+## Language features
+
+- **SVG** Keep SVG element names, attributes and the document tree. The compiler expands the program into SVG that browsers can render directly.
 - **Compile-time computation** Generate geometry and keyframes with variables, functions, loops, branches and recursion.
-- **Structural abstraction** Define styles and graphics once with attribute spreads and parameterized macros. Share functions, components and sounds across files with [modules](docs/spec.md#11-modules).
-- **3D graphics** Use meshes, cameras, materials, multiple lights, cast shadows, outlines and [vector textures](docs/spec.md#98-mesh-textures). Import [`std:3d`](docs/std-3d.md) to create solids, sample curves and plan motion.
-- **Animation** Synchronize keyframes and time-dependent functions on a [timeline](docs/spec.md#25-timelines-and-function-sampling).
-- **Audio** Schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export). Combine oscillators, envelopes, filters and reverb from [`std:audio`](docs/std-audio.md) and [share time marks with animation](examples/audio/chimes.vela).
-- **SVG compatibility** Use the full range of SVG elements and attributes and compile directly to standard SVG.
-- **Compile-time verification** Declare [input ranges and properties](docs/verification.md). Check a [family of orbits](examples/verification/geometry.vela) or catch [animation and audio errors](examples/verification/ring.vela) with a concrete counterexample.
-- **LLM support** Familiar JavaScript syntax and a small standard library keep the learning cost low. Agents can [step through a program](docs/usage.md#step-debugging-and-source-tracing) or [inspect what each macro call produces](docs/usage.md#observing-macro-calls-and-loop-iterations) in Python.
+- **Structural reuse** Share styles with attribute spreads, parameterize shapes with macros and import functions, components and sounds from [modules](docs/spec.md#11-modules).
+- **3D graphics** Build meshes and curves with [`std:3d`](docs/std-3d.md). Set up cameras, materials, lights, shadows, outlines and [vector textures](docs/spec.md#98-mesh-textures).
+- **Animation and audio** Drive keyframes and functions from a [timeline](docs/spec.md#25-timelines-and-function-sampling). Synthesize sounds with [`std:audio`](docs/std-audio.md), schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export).
+- **Compile-time verification** Use [`!verify`](docs/verification.md) for the current build, `!verify ideal` for a family of inputs and `!verify artifact` for the encoded SVG or WAV.
 
-## Why VELA?
+## A recursive tree
 
-SVG describes graphics in XML. A model writing SVG repeatedly emits tags and attribute names and often lists every coordinate, transform and keyframe. A pattern that follows a simple rule can expand into a long document.
-
-VELA uses SVG as its compilation target. Authors keep element names, attributes and the document tree, express geometry with functions and reuse structures with macros. The compiler evaluates the program, expands macros and serializes SVG that browsers can render and animate directly.
-
-VELA builds on programming knowledge that general-purpose models already have. It needs no specialized training or custom tokenizer. With `o200k_base`, each of `function`, `macro` and `return` encodes as one token in isolation. The [Model Guide](docs/model-guide.md) fits in 1,000 tokens, excluding its final newline.
-
-### A recursive tree
-
-The `branch` macro creates two branches at each fork. `spread` computes the angle from the remaining depth and `...ink` shares a line style. At depth zero, `bud` draws a flower bud at the tip.
+The `branch` macro draws a stem and splits it into two smaller branches. The function `spread` sets the angle at each fork. When the depth reaches zero, the macro draws a bud and stops.
 
 ```vela
 !vela 0.8;
@@ -60,8 +62,6 @@ svg "-120 -165 240 180" {
 [VELA source](examples/branches.vela) · [Compiled SVG](examples/branches.svg)
 
 Change the depth in `branch(5,48,spread)` from 5 to 7. The tree grows from 31 branches and 32 buds to 127 branches and 128 buds. Measured over each complete file with `o200k_base`, the compiled SVG grows from **3,510** to **14,521** tokens. Each VELA program takes **171 tokens**.
-
-**The goal is to let a model express more visual detail with fewer tokens.**
 
 ## Gallery
 
@@ -141,17 +141,23 @@ cargo install --path crates/vela-cli --locked
 vela build examples/pelican.vela --strict-refs --strict-svg
 ```
 
-Open `build/examples/pelican.svg` in a browser to check the animation. To find where the wing shape is defined, [trace its SVG ID](docs/usage.md#svg-element-lookup) back to the source.
+[Trace the pelican’s wing](docs/usage.md#svg-element-lookup) from its SVG ID to the source.
 
 ```bash
 vela locate build/examples/pelican.svg --id wing
+```
+
+The [musical ring](examples/verification/ring.vela) stays within 0.1 px of its intended radius with 71 segments per revolution. With `K=64`, the compiler pinpoints a deviation of 0.12045 px between keyframes.
+
+```bash
+vela check examples/verification/ring.vela --param K=71
 ```
 
 For the [Python API](docs/usage.md#python-api), run `python -m pip install .`. It uses the same Rust compiler. The optional [`inspect_frames`](docs/usage.md#checking-compiled-output) tool traces a pixel at a given time back to the shapes that affect it.
 
 For just the SVG, use `vela build examples/pelican.vela -o pelican.svg`.
 
-[Night Chimes](examples/modules/main.vela) imports its score from the adjacent [music.vela](examples/modules/music.vela) with `import { notes } from music;`. The same notes drive both the motion and the sound. Run `vela build examples/modules/main.vela -O1 --stats` for an [incremental build](docs/usage.md#incremental-builds) of the SVG and WAV. Use `vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
+In [Night Chimes](examples/modules/main.vela), the [animation](examples/modules/chimes.vela) and the [sound](examples/modules/music.vela) share one score. Run `vela build examples/modules/main.vela -O1 --stats` for an [incremental build](docs/usage.md#incremental-builds) of the SVG and WAV. Use `vela export examples/modules/main.vela -O1 -o chimes.html` for an [offline player](docs/usage.md#multi-file-projects).
 
 For 3D animation, `-O1` compresses SVG while keeping frame transition times. `-O2` can also interpolate to reduce the number of keyframes. See [Compressing SVG animation](docs/usage.md#compressing-svg-animation).
 
@@ -188,6 +194,7 @@ To reproduce Sunset over West Lake, pass `--projection-digits 2`. For Summit and
 | --- | --- |
 | [Model Guide](docs/model-guide.md) | Compact instructions and complete examples for a model prompt |
 | [Language specification](docs/spec.md) | SVG mapping, compile-time semantics, [built-in APIs](docs/spec.md#7-built-in-apis) and [JavaScript compatibility](docs/spec.md#8-javascript-compatibility) |
+| [Compile-time verification](docs/verification.md) | Input domains, supported proofs, counterexamples and [protecting edits](docs/verification.md#checking-and-protecting-edits) |
 | [Compiler manual](docs/usage.md) | Installation, CLI, Python API, diagnostics, debugging, import, optimization and [tests](docs/usage.md#testing-and-reproduction) |
 | [`std:3d`](docs/std-3d.md) | Meshes, curves, surfaces, projection and [3D rendering](docs/std-3d.md#rendering) |
 | [`std:audio`](docs/std-audio.md) | Oscillators, envelopes, mixing, effects, PCM and MDCT |

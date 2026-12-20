@@ -1,8 +1,8 @@
-# VELA：AI Native 视觉绘图语言
+# VELA · 面向 AI 智能体的图形与音频语言
 
 [English](README.md) · **简体中文**
 
-**VELA（Vector Expression Language for Agents）** 是一种面向大语言模型设计的视觉描述语言，旨在通过对 SVG 进行语法重构与结构化抽象，在保留其视觉表达能力的同时，降低视觉生成过程中的 Token 消耗。
+**VELA（Vector Expression Language for Agents）** 让 AI 智能体用同一份源码绘制图形、编排动画和合成声音。编译器输出标准 SVG 和 WAV 文件，并能在每次修改后检查作品是否仍满足源码中声明的约束。
 
 <p align="center">
   <a href="examples/west-lake.svg"><img src="examples/west-lake.svg" width="800" alt="镜头环绕夕阳下的西湖湖心亭，乌篷船掠过前景，灯笼的倒影随水波起伏"></a>
@@ -10,29 +10,31 @@
   <strong>湖心晚照</strong> · <a href="examples/west-lake.vela">VELA 源码</a> · <a href="examples/west-lake.svg">SVG 动画</a>
 </p>
 
-## 核心特性
+## 六大设计理念
 
-- **Token-Efficient**　通过紧凑语法、位置参数和 Tokenizer-aware 关键字设计，减少表征冗余。
-- **Compile-Time Computation**　支持编译期变量、函数、循环、条件分支和递归，用算法生成几何数据与动画关键帧。
-- **Structural Abstraction**　通过属性复用、参数化宏和结构组合，让同一组样式或图形结构只需定义一次。用[编译期模块](docs/spec_CN.md#11-模块)跨文件复用函数、图形组件和音色。
-- **3D Graphics**　支持三维网格、相机、材质、多光源、投影阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。按需导入 [`std:3d`](docs/std-3d_CN.md)，生成立体造型、采样空间曲线或规划运动轨迹。
-- **Animation**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
-- **Audio**　用 `!sound` 编排[多轨音频](examples/audio/)，可[按轨导出 WAV](docs/usage_CN.md#音画导出)。按需导入 [`std:audio`](docs/std-audio_CN.md)，组合振荡器、包络、滤波器与混响，让[声音和动画共用时间标记](examples/audio/chimes.vela)。
-- **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
-- **Verifiable**　用[参数域和数学命题](docs/verification_CN.md)描述约束，证明[一族旋转轨迹](examples/verification/geometry.vela)的几何性质，或在[音画作品](examples/verification/ring.vela)中定位反例。
-- **LLM Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，降低模型首次使用 VELA 的学习成本。Agent 可以[分步调试](docs/usage_CN.md#分步调试与来源追踪)，也可以用 Python [检查每次宏调用的产出](docs/usage_CN.md#观察宏调用和循环迭代)。
+| 设计理念 | 在创作中的体现 |
+| --- | --- |
+| **Compact · 紧凑** | 用位置参数和共享样式减少重复。比如 `circle 0 0 3 ...ink;` 一行就能写清圆心、半径和样式。 |
+| **Expressive · 表达力** | 用函数描述对象之间的关系。[海风顺行](examples/pelican.vela)中，鹈鹕双腿的弯曲角度由脚踏板的位置决定。 |
+| **Observable · 可观测** | 从 [SVG 元素反查源码](docs/usage_CN.md#svg-元素反查)，或[逐次查看宏调用](docs/usage_CN.md#观察宏调用和循环迭代)生成了哪些图形。 |
+| **Editable · 可编辑** | 用 `!params` 声明可独立调整的参数。在[透视投影示例](examples/verification/projection.vela)中，调整 `tone` 就能改变音色，动画保持不变。 |
+| **Verifiable · 可验证** | 证明[一组圆在整个参数域内互不相交](examples/verification/geometry.vela)，也可以检查[导出的动画](examples/verification/ring.vela)在关键帧之间是否超出误差上限。 |
+| **Zero-Shot Friendly · 零样本友好** | 沿用模型熟悉的 SVG 元素名和 JavaScript 语法。[模型生成指南](docs/model-guide.md)在 1,000 个 Token 以内讲清基本规则。 |
 
-## 为什么需要 VELA？
+按 `o200k_base` 计数，模型生成指南共 993 个 Token（不含文件末尾换行）。`function`、`macro` 和 `return` 单独编码时各占 1 个 Token。
 
-SVG 用 XML 描述图形。直接生成 SVG 时，模型需要反复输出标签和属性名，还要逐项列出路径坐标、变换参数和动画关键帧。即使一组图形可以用简短的规则描述，展开后的 SVG 也可能很长。
+## 语言功能
 
-VELA 将 SVG 作为编译目标。模型沿用 SVG 的元素名、属性名和文档树，用紧凑语法描述图形，用函数表达几何关系，用宏复用结构。编译器负责计算、展开和序列化，生成的 SVG 可以直接在浏览器中渲染和播放。
+- **SVG**　沿用 SVG 的元素名、属性和文档树，编译器将程序展开为浏览器可直接渲染的标准 SVG。
+- **编译期计算**　用变量、函数、循环、条件分支和递归生成几何数据与动画关键帧。
+- **结构复用**　用属性展开共享样式，用参数化宏定义图形，通过[模块](docs/spec_CN.md#11-模块)跨文件复用函数、组件和音色。
+- **三维图形**　用 [`std:3d`](docs/std-3d_CN.md) 构建网格和曲线，设置相机、材质、光源、阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。
+- **动画与音频**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步关键帧和随时间变化的函数。用 [`std:audio`](docs/std-audio_CN.md) 合成声音，通过 `!sound` 编排[多轨音频](examples/audio/)，支持[按轨导出 WAV](docs/usage_CN.md#音画导出)。
+- **编译期验证**　用 [`!verify`](docs/verification_CN.md) 检查当前构建，用 `!verify ideal` 验证整个参数域上的性质，用 `!verify artifact` 检查编码后的 SVG 或 WAV。
 
-VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识，无需专门训练模型或定制 Tokenizer。以 `o200k_base` 为例，`function`、`macro`、`return` 这三个关键字单独编码时各占 1 个 Token。[英文模型生成指南](docs/model-guide.md)不超过 1,000 个 Token，计数时去除文件末尾换行。
+## 递归生成分形树
 
-### 代码示例 · 递归生成分形树
-
-下面的 `branch` 宏在每个分叉点生成两条子枝。函数 `spread` 根据递归深度计算分叉角度，`...ink` 复用线条样式。递归深度降至零时，`bud` 在枝梢绘制花苞。
+`branch` 宏画出一段树枝，再递归生成两条更短的子枝。`spread` 根据剩余深度计算分叉角度。深度降至零时，宏调用 `bud` 画出花苞，结束递归。
 
 ```vela
 !vela 0.8;
@@ -60,8 +62,6 @@ svg "-120 -165 240 180" {
 [查看 VELA 源码](examples/branches.vela) · [查看编译后的 SVG](examples/branches.svg)
 
 将 `branch(5,48,spread)` 的递归深度从 5 调到 7，树枝从 31 条增加到 127 条，花苞从 32 个增加到 128 个。按 `o200k_base` 对完整文件计数，编译后的 SVG 从 **3,510** 增至 **14,521** 个 Token，两份 VELA 源码均为 **171 个 Token**。
-
-**VELA 的核心目标是让模型以更少的 Token 表达更丰富的视觉信息。**
 
 ## 实际效果
 
@@ -141,17 +141,23 @@ cargo install --path crates/vela-cli --locked
 vela build examples/pelican.vela --strict-refs --strict-svg
 ```
 
-在浏览器中打开 `build/examples/pelican.svg` 检查动画。要找到鹈鹕翅膀的轮廓定义，可以[用 SVG 元素的 ID 反查源码](docs/usage_CN.md#svg-元素反查)。
+用鹈鹕翅膀的 [SVG 元素 ID 反查源码](docs/usage_CN.md#svg-元素反查)。
 
 ```bash
 vela locate build/examples/pelican.svg --id wing
+```
+
+[音乐圆环](examples/verification/ring.vela)每圈分成 71 段时，径向偏差在 0.1 px 以内。改为 `K=64` 后，编译器会定位到两个关键帧之间偏差达到 0.12045 px 的时刻。
+
+```bash
+vela check examples/verification/ring.vela --param K=71
 ```
 
 如需 [Python 接口](docs/usage_CN.md#python-接口)，运行 `python -m pip install .`。它调用同一个 Rust 编译器。可选工具 [`inspect_frames`](docs/usage_CN.md#检查编译产物) 可根据播放时刻和像素坐标找出影响该像素的图元。
 
 只需要一份 SVG 时，可用 `vela build examples/pelican.vela -o pelican.svg`。
 
-[夜风铃](examples/modules/main.vela)用 `import { notes } from music;` 从同目录的 [music.vela](examples/modules/music.vela) 导入音符表，让风铃摆动和敲击声共用一份乐谱。运行 `vela build examples/modules/main.vela -O1 --stats` 即可[增量构建](docs/usage_CN.md#增量构建) SVG 和 WAV。运行 `vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage_CN.md#编译多文件项目)。
+[夜风铃](examples/modules/main.vela)的[摆动动画](examples/modules/chimes.vela)和[敲击声](examples/modules/music.vela)共用一份乐谱。运行 `vela build examples/modules/main.vela -O1 --stats` 即可[增量构建](docs/usage_CN.md#增量构建) SVG 和 WAV。运行 `vela export examples/modules/main.vela -O1 -o chimes.html` 可生成[离线音画播放器](docs/usage_CN.md#编译多文件项目)。
 
 编译三维动画时，添加 `-O1` 可压缩 SVG 并保留原有切帧时刻，`-O2` 还可通过插值减少关键帧。详见[压缩 SVG 动画](docs/usage_CN.md#压缩-svg-动画)。
 
@@ -188,6 +194,7 @@ vela locate build/examples/pelican.svg --id wing
 | --- | --- |
 | [模型生成指南](docs/model-guide.md) | 可直接提供给模型的英文规则和完整示例 |
 | [VELA 语言规范](docs/spec_CN.md) | 查阅 SVG 映射、编译期语义、[内置 API](docs/spec_CN.md#7-内置-api) 和 [JavaScript 兼容边界](docs/spec_CN.md#8-javascript-兼容边界) |
+| [编译期验证](docs/verification_CN.md) | 参数域、证明范围、反例和[编辑保护](docs/verification_CN.md#检查和编辑保护) |
 | [编译器使用说明](docs/usage_CN.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与[测试](docs/usage_CN.md#测试与复现) |
 | [`std:3d`](docs/std-3d_CN.md) | 网格、曲线、曲面、投影与[三维渲染](docs/std-3d_CN.md#三维渲染) |
 | [`std:audio`](docs/std-audio_CN.md) | 振荡器、包络、混音、效果器、PCM 和 MDCT |
