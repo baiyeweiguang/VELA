@@ -2,7 +2,7 @@
 //! rotation, or the chord between two distinct equally spaced directions.
 //! No approximate trigonometric evaluation or matching by author names.
 use super::{
-    ideal::{Definition, Definitions},
+    ideal::{Definition, Definitions, JS_ADD, JS_SUB},
     number::*,
 };
 use crate::syntax::{Set, Term};
@@ -193,8 +193,8 @@ impl Proof<'_> {
             .map(|x| self.expr(x, env, d))
             .collect::<Option<Vec<_>>>()?;
         match (op, &args[..]) {
-            ("+", [Scalar(a), Scalar(b)]) => Some(Scalar(a.plus(b, false)?)),
-            ("-" | "−", [Scalar(a), Scalar(b)]) => Some(Scalar(a.plus(b, true)?)),
+            ("+" | JS_ADD, [Scalar(a), Scalar(b)]) => Some(Scalar(a.plus(b, false)?)),
+            ("-" | "−" | JS_SUB, [Scalar(a), Scalar(b)]) => Some(Scalar(a.plus(b, true)?)),
             ("-" | "−", [Scalar(a)]) => Some(Scalar(Poly::default().plus(a, true)?)),
             ("*" | "·" | "×", [Scalar(a), Scalar(b)]) => Some(Scalar(a.times(b)?)),
             ("/", [Scalar(a), Scalar(b)]) => Some(Scalar(a.times(&b.reciprocal(&self.bounds)?)?)),
@@ -241,6 +241,8 @@ impl Proof<'_> {
         let mut locals = Bindings::new();
         while let Term::Quantify(true, names, set, body) = t {
             let bound = match set {
+                // Component domains are enumerated, never used as cyclic indices.
+                Set::Integers { .. } => return None,
                 Set::Fin(size) => {
                     let q = self.expr(size, &locals, 0)?.poly()?.scalar()?;
                     if !q.is_integer() || !q.is_positive() {
@@ -424,7 +426,7 @@ pub fn induction(
         return None;
     };
     if op != "?"
-        || plus != "+"
+        || plus != JS_ADD
         || !matches!(test.as_slice(),[cmp] if cmp=="===" || cmp=="<=")
         || !matches!(operands.as_slice(),[Name(v),Number(z)] if v==n&&z=="0")
     {
@@ -442,7 +444,7 @@ pub fn induction(
     let [Apply(minus, decrement)] = recursive_args.as_slice() else {
         return None;
     };
-    if minus != "-" || !matches!(decrement.as_slice(),[Name(i),Number(one)] if i==n&&one=="1") {
+    if minus != JS_SUB || !matches!(decrement.as_slice(),[Name(i),Number(one)] if i==n&&one=="1") {
         return None;
     }
     let mut proof = Proof {

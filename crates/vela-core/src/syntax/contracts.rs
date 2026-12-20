@@ -52,6 +52,8 @@ pub enum Term {
 pub enum Set {
     Fin(Box<Term>),
     Range(Box<Term>, bool, Box<Term>, bool),
+    // Compiler-generated component domains bind the actual signed argument.
+    Integers { first: i64, count: usize },
 }
 
 fn priority(op: &str) -> u8 {

@@ -85,15 +85,11 @@ fn signature<'a>(
         .collect()
 }
 
-fn argument(domain: &Domain, key: &str) -> super::Check<(Set, T)> {
+fn argument(domain: &Domain, key: &str) -> super::Check<Set> {
     let (a, l, b, h) = domain.bounds.ok_or("Missing parameter bounds")?;
-    let id = T::Name(key.into());
-    let number = |x: f64| T::Number(x.to_string());
     if domain.kind == "ℝ" {
-        return Ok((
-            Set::Range(Box::new(number(a)), l, Box::new(number(b)), h),
-            id,
-        ));
+        let number = |x: f64| Box::new(T::Number(x.to_string()));
+        return Ok(Set::Range(number(a), l, number(b), h));
     }
     if a.abs() > 9007199254740991. || b.abs() > 9007199254740991. {
         return Err(format!(
@@ -113,10 +109,10 @@ fn argument(domain: &Domain, key: &str) -> super::Check<(Set, T)> {
             "Integer domain for {key} exceeds the enumeration budget"
         ));
     }
-    Ok((
-        Set::Fin(Box::new(number(hi - lo + 1.))),
-        T::Apply("+".into(), vec![number(lo), id]),
-    ))
+    Ok(Set::Integers {
+        first: lo as i64,
+        count: (hi - lo) as usize + 1,
+    })
 }
 
 fn obligation(name: &str, params: &[(&str, &Domain)]) -> super::Check<T> {
@@ -127,9 +123,9 @@ fn obligation(name: &str, params: &[(&str, &Domain)]) -> super::Check<T> {
     let mut binders = vec![];
     for (key, d) in params {
         let symbol = format!("{name}.{key}");
-        let (set, x) = argument(d, &symbol)?;
+        let set = argument(d, &symbol)?;
+        inputs.push(T::Name(symbol.clone()));
         binders.push((symbol, set));
-        inputs.push(x);
     }
     let mut term = T::Apply("@defined".into(), vec![T::Apply(name.into(), inputs)]);
     for (k, set) in binders.into_iter().rev() {

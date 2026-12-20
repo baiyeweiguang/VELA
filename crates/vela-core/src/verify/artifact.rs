@@ -301,6 +301,7 @@ impl Scene {
             min: init.clone(),
             max: init,
             radii: b.map_or_else(Q::zero, |b| &a.r + &b.r),
+            last: None,
         };
         let clock = if a.duration.is_some() {
             a
@@ -318,6 +319,18 @@ impl Scene {
                 } else if q > out.max.0 {
                     out.max = (q, time(i, t), i)
                 }
+            }
+        }
+        // Strict updates above keep the earliest occurrence in case of a tie.
+        // Only a new extremum at the excluded endpoint needs special handling.
+        if let Some(end) = &clock.duration {
+            if out.min.1 == *end || out.max.1 == *end {
+                out.last = Some(LastSegment {
+                    start: delta(n - 2),
+                    end: delta(n - 1),
+                    duration: end * (Q::one() - &clock.times[n - 2]),
+                    period: end.clone(),
+                });
             }
         }
         Ok(out)
@@ -348,12 +361,37 @@ fn sub(a: &Point, b: &Point) -> Point {
     [&a[0] - &b[0], &a[1] - &b[1]]
 }
 pub type Sample = (Q, Q, usize);
+struct LastSegment {
+    start: Point,
+    end: Point,
+    duration: Q,
+    period: Q,
+}
 pub struct Extrema {
     min: Sample,
     max: Sample,
     radii: Q,
+    last: Option<LastSegment>,
 }
 impl Extrema {
+    // SMIL repeats on [0, period). A limit equal to the threshold need not
+    // be attained. For a strict violation, move inside the final segment by
+    // a rational fraction u small enough to preserve the violation.
+    fn witness(&self, sample: &Sample, threshold: &Q) -> Option<Sample> {
+        let Some(last) = self.last.as_ref().filter(|s| s.period == sample.1) else {
+            return Some(sample.clone());
+        };
+        let margin = (&sample.0 - threshold).abs();
+        if margin.is_zero() {
+            return None;
+        }
+        // | ‖end + u*d‖² - ‖end‖² | ≤ u (2|end·d| + ‖d‖²) for 0 ≤ u ≤ 1.
+        let d = sub(&last.start, &last.end);
+        let bound = int(2) * dot(&last.end, &d).abs() + dot(&d, &d);
+        let u = &margin / (int(2) * (&margin + bound));
+        let p = [&last.end[0] + &u * &d[0], &last.end[1] + &u * &d[1]];
+        Some((dot(&p, &p), &last.period - u * &last.duration, sample.2))
+    }
     // Display only. The actual verdict compares rational squares below.
     pub fn approx_radial_error(&self, r: &Q) -> Option<f64> {
         let r = r.to_f64()?;
@@ -362,23 +400,29 @@ impl Extrema {
         let err = (hi - r).abs().max((r - lo).abs());
         err.is_finite().then_some(err)
     }
-    pub fn radial(&self, r: &Q, e: &Q) -> Check<Option<&Sample>> {
+    pub fn radial(&self, r: &Q, e: &Q) -> Check<Option<Sample>> {
         if r.is_negative() || e.is_negative() {
             return Err("Expected nonnegative radius and tolerance".into());
         }
-        if r > e && self.min.0 < (r - e).pow(2) {
-            Ok(Some(&self.min))
-        } else if self.max.0 > (r + e).pow(2) {
-            Ok(Some(&self.max))
+        let lower = (r - e).pow(2);
+        let upper = (r + e).pow(2);
+        if r > e && self.min.0 < lower {
+            Ok(self.witness(&self.min, &lower))
+        } else if self.max.0 > upper {
+            Ok(self.witness(&self.max, &upper))
         } else {
             Ok(None)
         }
     }
-    pub fn collision(&self, gap: &Q) -> Check<Option<&Sample>> {
+    pub fn collision(&self, gap: &Q) -> Check<Option<Sample>> {
         if gap.is_negative() {
             return Err("Expected a nonnegative gap".into());
         }
-        Ok((self.min.0 <= (&self.radii + gap).pow(2)).then_some(&self.min))
+        let threshold = (&self.radii + gap).pow(2);
+        if self.min.0 > threshold {
+            return Ok(None);
+        }
+        Ok(self.witness(&self.min, &threshold))
     }
 }
 pub fn evidence((q, t, i): &Sample) -> serde_json::Value {

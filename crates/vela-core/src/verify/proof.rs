@@ -37,7 +37,7 @@ use crate::{
     syntax::{Set, Term},
 };
 use std::collections::BTreeSet;
-const ABI: &str = "vela-proof-7";
+const ABI: &str = "vela-proof-8";
 #[derive(Default)]
 struct Use {
     names: BTreeSet<String>,
@@ -71,6 +71,7 @@ impl Use {
             Term::Guard(_, t) => self.term(t),
             Term::Quantify(_, _, set, t) => {
                 match set {
+                    Set::Integers { .. } => (),
                     Set::Fin(n) => self.term(n),
                     Set::Range(a, _, b, _) => {
                         self.term(a);

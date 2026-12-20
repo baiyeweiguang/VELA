@@ -2,6 +2,11 @@
 //! value observed in one run for an expression quantified over a parameter box.
 use crate::syntax::{self, Expr, ExprKind as E, Program, StmtKind as S, Term as T};
 use std::collections::HashMap;
+// In ordinary code these operators coerce arrays. Only the corresponding
+// contract operators may construct a vector sum, difference or chord.
+pub(super) const JS_ADD: &str = "@js+";
+pub(super) const JS_SUB: &str = "@js-";
+
 pub type Definitions = HashMap<String, Definition>;
 #[derive(serde::Serialize, Clone)]
 pub enum Definition {
@@ -77,7 +82,12 @@ impl Lower<'_> {
                 T::Apply(op.clone(), vec![sub(x)?])
             }
             E::Binary(op, x, y) if matches!(op.as_str(), "+" | "-" | "*" | "/" | "**") => {
-                T::Apply(op.clone(), vec![sub(x)?, sub(y)?])
+                let op = match op.as_str() {
+                    "+" => JS_ADD,
+                    "-" => JS_SUB,
+                    other => other,
+                };
+                T::Apply(op.into(), vec![sub(x)?, sub(y)?])
             }
             E::Choose(test, yes, no) => T::Apply("?".into(), vec![sub(test)?, sub(yes)?, sub(no)?]),
             E::Binary(op, a, b)

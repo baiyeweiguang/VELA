@@ -1,6 +1,6 @@
 use super::{
     artifact,
-    ideal::{Definition, Definitions},
+    ideal::{Definition, Definitions, JS_ADD, JS_SUB},
     linear::{Aff, Solver},
     number::*,
     Check, Claim, Scope,
@@ -521,11 +521,16 @@ impl Eval<'_> {
                     self.max_radial_error = Some(self.max_radial_error.map_or(x, |old| old.max(x)));
                 }
                 if let Some(p) = range.radial(r, &(e.singleton()? / &s.scale))? {
-                    self.detail = artifact::evidence(p);
+                    self.detail = artifact::evidence(&p);
                     self.detail["object"] = json!(id);
                     self.detail["radius"] = json!(show(r));
                     self.detail["scale"] = json!(s.scale.to_string());
-                    self.detail["deviation_px_approx"] = json!(observed);
+                    let deviation =
+                        p.0.to_f64()
+                            .zip(r.to_f64())
+                            .zip(s.scale.to_f64())
+                            .map(|((d, r), scale)| (d.sqrt() - r).abs() * scale);
+                    self.detail["deviation_px_approx"] = json!(deviation);
                     self.detail["limit"] = json!(e.describe());
                     return Ok(false);
                 }
@@ -550,6 +555,14 @@ impl Eval<'_> {
     }
     fn apply(&mut self, op: &str, args: &[Val]) -> Check<Val> {
         use Val::*;
+        let op = match op {
+            JS_ADD | JS_SUB if !args.iter().all(|v| matches!(v, N(_) | Linear(_))) => {
+                return Err("Cannot prove JavaScript coercion of nonnumeric operands".into());
+            }
+            JS_ADD => "+",
+            JS_SUB => "-",
+            _ => op,
+        };
         match (op, args) {
             ("@defined", [_]) => Ok(Bool(true)),
             (".ℝ", [Linear(_)]) => Ok(Bool(true)),
@@ -729,7 +742,7 @@ impl Eval<'_> {
                     .cloned()
                     .unwrap_or_default();
                 if let Some(p) = range.collision(&gap)? {
-                    self.detail = artifact::evidence(p);
+                    self.detail = artifact::evidence(&p);
                     self.detail["objects"] = json!([a, b]);
                     return Ok(Bool(false));
                 }
@@ -791,13 +804,14 @@ impl Eval<'_> {
             );
         }
         let mut vars = local.clone();
-        let size = match set {
+        let finite = match set {
+            Set::Integers { first, count } => Some((*first, *count)),
             Set::Fin(expr) => {
                 let n = self.value(expr, local)?.index()?;
                 if n == 0 {
                     return Ok(Val::Bool(all));
                 }
-                Some(n)
+                Some((0, n))
             }
             Set::Range(a, l, b, r) => {
                 let a = self.value(a, local)?.range()?.clone();
@@ -836,9 +850,9 @@ impl Eval<'_> {
         };
         let mut indices = vec![0usize; names.len()];
         loop {
-            if size.is_some() {
+            if let Some((first, _)) = finite {
                 for (k, &i) in names.iter().zip(&indices) {
-                    vars.insert(k.clone(), n(i));
+                    vars.insert(k.clone(), num(int(i128::from(first) + i as i128)));
                 }
             }
             let value = match self.value(body, &vars).and_then(|v| v.truth()) {
@@ -860,7 +874,7 @@ impl Eval<'_> {
                 }
                 return Ok(Val::Bool(value));
             }
-            let Some(len) = size else { break };
+            let Some((_, len)) = finite else { break };
             let Some(i) = indices.iter().rposition(|&i| i < len - 1) else {
                 break;
             };

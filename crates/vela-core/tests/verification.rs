@@ -138,6 +138,105 @@ fn rotation_lemmas_depend_on_the_actual_function() {
     }
 }
 #[test]
+fn ordinary_array_arithmetic_cannot_prove_vector_claims() {
+    let src = "!vela 0.8;function add(n:ℕ[1,2]):ℝ²{return [n,1]+[1,2];}
+        svg{} !verify ideal {add(1)=vector(2,3);}";
+    fails(src, "E_VERIFY_UNKNOWN");
+    fails(
+        &src.replace("add(1)=vector(2,3)", "1=1"),
+        "E_VERIFY_UNKNOWN",
+    );
+    fails(&src.replace("svg{}", "const p=add(1); svg{}"), "E_DOMAIN");
+    let indexed = "!vela 0.8;function f(){return +([2]+[3])[0];}
+        const x=f(); svg{} !verify{x=2;} !verify ideal{f()=5;}";
+    fails(indexed, "E_VERIFY_UNKNOWN");
+    let diff = "!vela 0.8;function f(){return [9]-[3];}
+        const x=f(); svg{} !verify{x=6;} !verify ideal{f()=vector(6);}";
+    fails(diff, "E_VERIFY_UNKNOWN");
+    check(
+        "!vela 0.8; svg{} !verify ideal{
+        vector(1,2)+vector(2,3)=vector(3,5);
+        vector(1,2)-vector(2,3)=vector(-1,-1);}",
+        &[],
+    )
+    .unwrap();
+
+    // The symbolic chord lemma is also restricted to mathematical subtraction.
+    let src = include_str!("../../../examples/verification/geometry.vela")
+        .replace(
+            "!verify ideal",
+            "function delta(i,j,t){return pos(i,t)-pos(j,t);} !verify ideal",
+        )
+        .replace("pos(i,t) - pos(j,t)", "delta(i,j,t)");
+    fails(&src, "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn component_witnesses_use_signed_argument_values() {
+    let src = "!vela 0.8;function bad(n:ℕ[10,12]):ℝ[0,1]{return n-10;}
+        svg{} !verify ideal{1=1;}";
+    let e = fails(src, "E_VERIFY");
+    let w = &e.details["verification"]["witness"];
+    assert_eq!(w["bad.n"], 12);
+    assert_eq!(w["replayed"], true);
+    assert_eq!(w["comparison"]["actual"], 2);
+    let src = "!vela 0.8;function bad(n:ℤ(-10,-7],k:ℕ[2,4)):ℝ[0,2]{return n+k+7;}
+        svg{} !verify ideal{1=1;}";
+    let e = fails(src, "E_VERIFY");
+    let w = &e.details["verification"]["witness"];
+    assert_eq!(w["bad.n"], -7);
+    assert_eq!(w["bad.k"], 3);
+    assert_eq!(w["comparison"]["actual"], 3);
+}
+
+#[test]
+fn repeating_motion_has_no_witness_at_the_excluded_endpoint() {
+    let src = r#"!vela 0.8;
+function origin(t){return [0,0];}
+svg "0 0 20 20" width=20 height=20 {
+    circle 0 0 1 id=a {animate cx dur=1s repeatCount=indefinite values="0;4;8" keyTimes="0;.2;1";}
+    circle 10 0 1 id=b;
+}
+!verify artifact {separated("a","b"); centerError("a",1,0,0)≤px(0);}"#;
+    check(src, &[]).unwrap();
+    check(&src.replace("\"a\",\"b\"", "\"b\",\"a\""), &[]).unwrap();
+    // The same distance at an interior knot, a plateau or the reset does count.
+    for (values, time) in [("0;8;4", "1/5"), ("0;8;8", "1/5"), ("8;4;0", "0")] {
+        let e = fails(&src.replace("0;4;8", values), "E_VERIFY");
+        assert_eq!(
+            e.details["verification"]["witness"]["comparison"]["time"],
+            time
+        );
+    }
+    // Verify each reported time independently against the final linear segment.
+    for claim in [
+        r#"separated("a","b",.01)"#,
+        r#"radialError("a",0)≤px(7.99)"#,
+        r#"radialError("a",10)≤px(7.99)"#,
+        r#"trajectoryError("a",origin)≤px(7.99)"#,
+    ] {
+        let mut s = src.replace(r#"separated("a","b")"#, claim);
+        let decreasing = claim.contains(",10)");
+        if decreasing {
+            s = s.replace("0;4;8", "10;6;2");
+        }
+        let e = fails(&s, "E_VERIFY");
+        let w = &e.details["verification"]["witness"]["comparison"];
+        let t = w["time_seconds"].as_f64().unwrap();
+        assert!(t < 1. && 3. + 5. * t > 7.99, "{w}");
+        if let Some(d) = w["distance_approx"].as_f64() {
+            let x = 3. + 5. * t;
+            let expected = if decreasing || claim.starts_with("separated") {
+                10. - x
+            } else {
+                x
+            };
+            assert!((d - expected).abs() < 1e-10, "{w}");
+        }
+    }
+}
+
+#[test]
 fn interior_collision_is_located_in_encoded_svg() {
     let src = r#"!vela 0.8;
 svg "-20 -20 40 40" width=40 height=40 {

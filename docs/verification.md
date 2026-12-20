@@ -46,7 +46,7 @@ The checker uses rational arithmetic and conservative enclosures. Observed numbe
 
 The pure subset includes local constants, fixed numeric vectors, indexing, named calls, arithmetic, ternaries and simple `if` branches that return a value. The checker enumerates small integer ranges, simplifies polynomial identities and bounds real expressions by intervals. On affine paths it uses exact linear elimination, retaining strict inequalities and joint `where` conditions. A candidate counterexample must satisfy the domain and replay the failure. A zero divisor, negative square root or invalid index can refute a claim even inside an apparent identity.
 
-Contract `=` compares vectors component by component. In functions, `===` and `!==` compare array references. Unresolved reference identity or possible writes to a captured top-level array yield `unknown` in proofs that depend on them.
+In contracts, `=`, `+` and `-` compare, add and subtract vectors component by component. In ordinary code, `===` and `!==` compare array references, and `+` and `-` follow JavaScript coercion rules. Proofs that depend on array coercion, unresolved reference identity or possible writes to a captured top-level array yield `unknown`.
 
 The rotation rule recognizes matching sine and cosine coordinates with a common radius and phase. For distinct equally spaced indices, the chord is at least 4R/N by concavity of sine. [Recursive branches](../examples/verification/branches.vela) uses induction on natural numbers. For a recurrence `f(0)=b`, `f(n+1)=c+a*f(n)`, the checker establishes an upper bound P/Q by checking Q positive, a nonnegative, bQ ≤ P and cQ+aP ≤ P. This proves the length bound on the recurrence alone.
 
@@ -86,7 +86,9 @@ svg "0 0 100 100" {
 
 `svg.point` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations and static matrix transforms, with linear `animateTransform` repeating indefinitely from zero (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). Closed intervals use conservative bounds with subdivision. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
 
-Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and gaps use SVG user units. Error limits use CSS pixels after uniform scaling. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock. The checker finds exact extrema of squared relative distance on closed segments. Timestamp queries wrap at the period. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
+Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and gaps use SVG user units. Error limits use CSS pixels after uniform scaling. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock.
+
+Each cycle covers `[0,T)`. At `T` the animation returns to its first keyframe. The checker computes exact bounds on squared relative distance along each segment. Contact only in the left limit at `T` satisfies `separated`. A collision report gives a time within the cycle. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
 
 ## Motion and optimization
 

@@ -3,7 +3,7 @@
 //! Add the *decoded* endpoint errors before accepting the interval.
 use super::{
     artifact::{Circle, Point},
-    ideal::Definition,
+    ideal::{Definition, JS_ADD, JS_SUB},
     number::*,
     Check, State,
 };
@@ -193,6 +193,7 @@ struct Analyzer<'a> {
     name: &'a str,
     args: Vec<Data>,
     limit: Q,
+    period: &'a Q,
     max: Q,
     leaves: usize,
 }
@@ -291,8 +292,8 @@ impl Analyzer<'_> {
                 match (op.as_str(), b) {
                     ("+", None) => a,
                     ("-", None) => a.minus(),
-                    ("+", Some(v)) => a.sum(&v)?,
-                    ("-", Some(v)) => a.sum(&v.minus())?,
+                    (JS_ADD, Some(v)) => a.sum(&v)?,
+                    (JS_SUB, Some(v)) => a.sum(&v.minus())?,
                     ("*", Some(v)) => a.product(&v)?,
                     ("/", Some(v)) => a.product(&v.inverse()?)?,
                     ("sin" | "cos", None) => a.trig(op == "sin")?,
@@ -337,13 +338,30 @@ impl Analyzer<'_> {
             &sub(&y.v, &point(p[1].clone()))?,
         )
     }
+    fn midpoint(&mut self, a: &Knot, b: &Knot) -> Check<Knot> {
+        let time = (&a.time + &b.time) / int(2);
+        let p = [(&a.p[0] + &b.p[0]) / int(2), (&a.p[1] + &b.p[1]) / int(2)];
+        let error = self.endpoint(&time, &p)?;
+        Ok(Knot { time, p, error })
+    }
     fn interval(&mut self, a: &Knot, b: &Knot, depth: usize) -> Check<Option<Json>> {
-        for k in [a, b] {
-            if k.error.lo > self.limit {
-                return Ok(Some(
-                    json!({"time":k.time.to_string(),"time_seconds":k.time.to_f64(),"lower_user_units":k.error.lo.to_string()}),
-                ));
+        if a.error.lo > self.limit {
+            return Ok(Some(a.witness()));
+        }
+        if b.error.lo > self.limit {
+            if b.time < *self.period {
+                return Ok(Some(b.witness()));
             }
+            // The last knot is a left limit. Replay the reference at an actual
+            // time before the reset, or decline to report a counterexample.
+            let mut mid = self.midpoint(a, b)?;
+            for _ in 0..32 {
+                if mid.error.lo > self.limit {
+                    return Ok(Some(mid.witness()));
+                }
+                mid = self.midpoint(&mid, b)?;
+            }
+            return Err("Inconclusive trajectory error near the repeat boundary".into());
         }
         let range = Range {
             lo: a.time.clone(),
@@ -362,14 +380,9 @@ impl Analyzer<'_> {
             Err(reason) if reason == "Divisor may be zero" => (),
             Err(reason) => return Err(reason),
         }
-        let time = (&a.time + &b.time) / int(2);
-        let p = [(&a.p[0] + &b.p[0]) / int(2), (&a.p[1] + &b.p[1]) / int(2)];
-        let error = self.endpoint(&time, &p)?;
-        let mid = Knot { time, p, error };
+        let mid = self.midpoint(a, b)?;
         if mid.error.lo > self.limit {
-            return Ok(Some(
-                json!({"time":mid.time.to_string(),"time_seconds":mid.time.to_f64(),"lower_user_units":mid.error.lo.to_string()}),
-            ));
+            return Ok(Some(mid.witness()));
         }
         if depth == 7 {
             return Err("Inconclusive interpolation bound".into());
@@ -384,6 +397,11 @@ struct Knot {
     time: Q,
     p: Point,
     error: Range,
+}
+impl Knot {
+    fn witness(&self) -> Json {
+        json!({"time":self.time.to_string(),"time_seconds":self.time.to_f64(),"lower_user_units":self.error.lo.to_string()})
+    }
 }
 #[derive(Debug, Clone)]
 pub struct Reference {
@@ -419,6 +437,7 @@ pub fn check(
             .map(|x| Data::Number(Jet::fixed(point(x))))
             .collect(),
         limit: epsilon / scale,
+        period,
         max: Q::zero(),
         leaves: 0,
     };
