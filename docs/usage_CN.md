@@ -338,6 +338,7 @@ vela locate filter.svg --id shadow
 
 - 默认从根元素开始。可用 `--id` 指定唯一的 `id` 或 `xml:id`（不带 `#`），或用 `--index N` 指定元素前序编号，根为 0。
 - 追加 `--path 2 1` 选择 `children[2].children[1]`，仅计算元素节点。上例选中第二个 `feMergeNode`。
+- 选中动画元素时，`animation` 摘要显示目标属性、变换类型、时钟和可确定的关键帧数。较长的 `keyTimes` 只显示数量。通过 `fields` 追溯关键值表达式。
 - 查询以编译时的树为准。脚本修改 DOM 后，编号或路径可能失效。运行时新增节点和整文 `!raw-svg` 没有元素级来源映射。
 
 已知播放时刻和像素坐标时，也可以用 [`inspect_frames`](#检查编译产物) 反查候选图元的源码位置。

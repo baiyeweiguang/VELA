@@ -48,6 +48,23 @@ class LocateTests(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
         return json.loads(out.getvalue())
 
+    def test_animation_clock_from_selected_child(self):
+        self.compile("""!vela 0.8;
+svg {
+  g id=pedal {
+    animateTransform transform translate values=$([[1,2],[2,3],[3,4]])
+      keyTimes=$([0,.25,1]) dur=2s repeatCount=indefinite;
+  }
+}""")
+        self.assertNotIn("animation", self.lookup("--id", "pedal"))
+        result = self.lookup("--id", "pedal", "--path", "0")
+        self.assertEqual(result["line"], 4)
+        self.assertEqual(result["animation"], {
+            "attributeName": "transform", "type": "translate", "keyframes": 3,
+            "keyTimes": "0;0.25;1", "dur": "2s", "repeatCount": "indefinite",
+        })
+        self.assertIn("values", result["fields"])
+
     def test_dom_indices_and_macro_trace(self):
         source = """!vela 0.5;
 macro pad(i){

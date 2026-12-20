@@ -338,6 +338,7 @@ Run `locate` from the project root. For project builds under `build/` or `releas
 
 - Start at the root, a unique `--id` (`id` or `xml:id` without `#`), or `--index N` in element preorder with the root at 0.
 - Append `--path 2 1` to select `children[2].children[1]`. Only elements count. In the example this selects the second `feMergeNode`.
+- On an animation element, `animation` summarizes the target attribute, transform type, timing and known keyframe count. Long `keyTimes` lists show only their count. Use `fields` to find the expression that supplied the values.
 - Use the tree as compiled. Scripts can invalidate indices and paths by editing the DOM. Runtime-created nodes and whole-document `!raw-svg` have no element mapping.
 
 With a playback time and pixel coordinates, [`inspect_frames`](#checking-compiled-output) can also trace candidate shapes back to the source.
