@@ -30,7 +30,7 @@ pub enum Value {
     Cursor(Rc<RefCell<crate::builtins::Cursor>>),
     Typed(Rc<crate::builtins::TypedArray>),
     Matrix(Rc<crate::builtins::Matrix>),
-    Path2D(Rc<crate::model::Path2D>),
+    Path2D(Rc<crate::model::PathData>),
     Curve(Rc<crate::model::Curve>),
     Wave(Rc<crate::audio::Wave>),
 }

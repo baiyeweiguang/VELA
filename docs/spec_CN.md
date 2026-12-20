@@ -117,6 +117,7 @@ svg {
 | `feColorMatrix` | `values` | `type=matrix` 或省略类型时用 4 行 5 列或 20 个数。`saturate`、`hueRotate` 用一个数。`luminanceToAlpha` 忽略该属性 |
 | `feConvolveMatrix` | `order`、`kernelMatrix` | `order` 为宽、高，单值表示正方形，默认 3×3。核矩阵用高×宽的二维数组或等长的一维数组 |
 | `polygon`、`polyline` | `points` | `[[0,0],[5,8],[10,0]]` 或 `[0,0,5,8,10,0]` 写为 `0 0 5 8 10 0` |
+| `animateTransform`、`animateMotion`、列表属性的 `animate` | `from`、`to`、`by` | 每项一个向量，如 `from=$([0,10,20]) to=$([360,10,20])`。多帧使用 `values` |
 | `animate`、`animateTransform`、`animateMotion` | `values` | 外层每项为一个关键值，向量分量以空格连接。如 `[[0,10,20],[90,10,20]]` 写为 `0 10 20;90 10 20` |
 | 同上 | `keyTimes`、`keySplines` | 时间为一维数组，样条每段有四个控制点坐标。各项或各段以分号连接 |
 | `animateMotion` | `keyPoints` | 路径进度的一维数组，长度与 `keyTimes` 相同 |
@@ -541,8 +542,10 @@ svg "0 0 80 48" {
 
 ### 7.9 路径长度与弧长采样
 
-`new Path2D(d)` 接受 SVG 路径字符串，支持 `M L H V C S Q T A Z`、对应的相对命令和省略的重复命令。构造时固定几何信息，后续查询共用弧长索引。以下两个方法采用 SVG 几何查询的语义，是 VELA 为编译期 Path2D 提供的扩展。
+`new Path2D(d)` 接受 SVG 路径字符串或 `[{type:"M",values:[0,0]},…]` 命令数组。支持 M L H V C S Q T A Z 及其相对形式。构造时固定几何信息，首次测长时建立共享索引。可直接将对象交给 `path $p`、`animateMotion path=$p` 或 `animate d` 的端点、关键值和采样函数。
 
+- `p.getPathData()` 返回独立的命令数组。保留相对命令和子路径，展开省略的重复命令。修改副本后用 `new Path2D(data)` 构造新路径。
+- `p.mapPoints((x,y)=>[x,y+2])` 用绝对坐标映射端点和控制点，返回新路径。先将 H/V、S/T 展开为 L、C/Q，保留 M/Z。回调须返回两个有限数。含 A 的路径请用命令数组编辑，避免将半径或标志当成坐标。
 - `p.getTotalLength()` 返回局部坐标中的总长度。闭合边计入长度，移动命令不计入。曲线使用数值积分。不受元素的 `pathLength`、描边或外部变换影响。
 - `p.getPointAtLength(s)` 返回沿路径前进 s 个单位处的 `{x,y}`。有限距离限制在零到总长度之间。距离为零时取首个移动点，正距离恰好落在子路径交界时取前一段的终点。空路径长度为零，在空路径上取点会报错。
 

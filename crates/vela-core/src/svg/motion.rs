@@ -49,6 +49,11 @@ pub(super) fn sequence(k: &str, v: &Value, at: usize) -> Result<String> {
             &format!("{k} requires finite numbers or nonempty strings without semicolons"),
         )),
     };
+    if let Value::Path2D(p) = v {
+        if k == "values" {
+            return Ok(p.source.clone());
+        }
+    }
     if let Value::Array(a) = v {
         let row = a.borrow();
         if row.is_empty()
@@ -72,7 +77,11 @@ pub(super) fn key_error(mut e: Error, i: usize, n: usize, k: &str) -> Error {
 }
 pub(super) fn accepts_array(tag: &str, key: &str) -> bool {
     (tag == "!timeline" && key == "keyTimes")
-        || (animation(tag) && matches!(key, "values" | "keyTimes" | "keyPoints" | "keySplines"))
+        || (animation(tag)
+            && matches!(
+                key,
+                "from" | "to" | "by" | "values" | "keyTimes" | "keyPoints" | "keySplines"
+            ))
         || (matches!(tag, "polyline" | "polygon") && key == "points")
         || matches!(
             key,
@@ -86,6 +95,18 @@ pub(crate) fn array(tag: &str, k: &str, items: &[Value], at: usize) -> Result<St
     let err = |m: &str| attr_error(at, k, m);
     if items.is_empty() {
         return Err(err("Expected a nonempty array"));
+    }
+    if animation(tag) && matches!(k, "from" | "to" | "by") {
+        if items.iter().any(|x| matches!(x, Value::Array(_))) {
+            return Err(err(
+                "Expected one vector. Use values for multiple keyframes",
+            ));
+        }
+        return items
+            .iter()
+            .map(|x| sequence(k, x, at))
+            .collect::<Result<Vec<_>>>()
+            .map(|x| x.join(" "));
     }
     if animation(tag) && matches!(k, "values" | "keyTimes" | "keyPoints" | "keySplines")
         || matches!(tag, "polyline" | "polygon") && k == "points"
@@ -330,6 +351,7 @@ impl Vm {
                     .or_insert_with(|| "linear".into());
             }
             let shared = !node.attrs.contains_key("keyTimes");
+            node.sampled_values = k == "values" && shared && clock.times.is_none();
             let times = if let Some(t) = node.attrs.get("keyTimes") {
                 validation::times(t, &mode, at)?
             } else {
@@ -347,7 +369,12 @@ impl Vm {
                 let result = self.call(f.clone(), vec![Value::Num(t), Value::Num(i as f64)], at);
                 self.sample = prev;
                 let s = result
-                    .and_then(|v| sequence("values", &v, at))
+                    .and_then(|v| {
+                        if matches!(v, Value::Path2D(_)) && !path_target(node) {
+                            return Err(attr_error(at, "values", "Path2D requires animate d"));
+                        }
+                        sequence("values", &v, at)
+                    })
                     .map_err(|e| {
                         let mut e = key_error(e, i, times.len(), "values");
                         e.details.insert("keyframe_time".into(), t.into());
@@ -382,4 +409,12 @@ pub(super) fn joined(times: &[f64]) -> String {
         .map(decimal)
         .collect::<Vec<_>>()
         .join(";")
+}
+
+pub(super) fn path_target(node: &Node) -> bool {
+    node.local() == "animate"
+        && node
+            .attrs
+            .get("attributeName")
+            .is_some_and(|s| s.trim() == "d")
 }

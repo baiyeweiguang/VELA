@@ -35,6 +35,8 @@ pub struct Node {
     pub at: usize,
     pub xlinks: Vec<String>,
     pub fields: IndexMap<String, FieldOrigin>,
+    /// Values produced by callback sampling on a uniform clock.
+    pub sampled_values: bool,
     pub projected: bool,
     pub projection_order: usize,
     pub kernel_shape: Option<(usize, usize)>,
@@ -328,6 +330,7 @@ impl Vm {
                 let value = if let Some(tag) = tag {
                     match value {
                         Value::Array(_) if motion::accepts_array(tag, &k) => value,
+                        Value::Path2D(_) => value,
                         Value::Matrix(_)
                             if matches!(
                                 k.as_str(),
@@ -423,6 +426,8 @@ impl Vm {
         let n = values.iter().take_while(|(k, _, _)| k.is_none()).count();
         let mut callbacks = Vec::new();
         let mut typed = false;
+        let mut path_animation = None;
+        let mut endpoints = Vec::new();
         let mut count = None;
         for (i, (key, v, pos)) in values.into_iter().enumerate() {
             let k = if let Some(key) = key {
@@ -489,10 +494,31 @@ impl Vm {
                     .to_string()
             };
             let text = match &v {
+                Value::Path2D(path)
+                    if uri == SVG
+                        && matches!(
+                            (local, k.as_str()),
+                            ("path", "d")
+                                | ("animateMotion", "path")
+                                | ("animate", "from" | "to" | "by")
+                        ) =>
+                {
+                    typed = true;
+                    if local == "animate" {
+                        path_animation = Some(pos);
+                    }
+                    self.svg_value(&Value::Str(path.source.clone()), pos)?
+                }
                 Value::Array(_) if uri == SVG => {
                     typed = true;
                     let items = v.items().unwrap();
+                    if matches!(k.as_str(), "from" | "to" | "by") {
+                        endpoints.push((pos, k.clone()));
+                    }
                     if k == "values" {
+                        if items.iter().any(|v| matches!(v, Value::Path2D(_))) {
+                            path_animation = Some(pos);
+                        }
                         count = Some(items.len())
                     }
                     if k == "kernelMatrix" {
@@ -561,6 +587,41 @@ impl Vm {
             }
         }
         if uri == SVG {
+            if let Some(pos) = path_animation {
+                if !motion::path_target(&node) {
+                    return Err(attr_error(pos, "values", "Path2D requires animate d"));
+                }
+            }
+            for (pos, key) in endpoints {
+                if local == "animate"
+                    && !matches!(
+                        node.attrs.get("attributeName").map(|s| s.trim()),
+                        Some(
+                            "points"
+                                | "viewBox"
+                                | "stroke-dasharray"
+                                | "x"
+                                | "y"
+                                | "dx"
+                                | "dy"
+                                | "rotate"
+                                | "values"
+                                | "kernelMatrix"
+                                | "order"
+                                | "stdDeviation"
+                                | "baseFrequency"
+                                | "radius"
+                                | "kernelUnitLength"
+                        )
+                    )
+                {
+                    return Err(attr_error(
+                        pos,
+                        &key,
+                        "Expected a list-valued animation target",
+                    ));
+                }
+            }
             self.motion(&mut node, count, callbacks)?;
             if typed || self.options.strict_svg {
                 let cost = node

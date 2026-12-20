@@ -1,6 +1,6 @@
 //! Compile SVG paths to an arc-length index. Lines, curves and arcs retain
 //! the original segment endpoints for exact boundaries and extrusion.
-use super::path_commands::Commands;
+use super::path_commands::{Command, Commands};
 use crate::{
     math::{norm, sincos},
     Error, Result, Vm,
@@ -251,6 +251,75 @@ pub struct Path2D {
     pieces: Vec<Piece>,
 }
 
+// Expand against the original geometry, before applying a point mapping.
+// This also preserves the reflected handles of smooth segments.
+#[derive(Default)]
+pub(super) struct Cursor {
+    current: Point,
+    subpath: Point,
+    control: Point,
+    previous: u8,
+}
+impl Cursor {
+    pub(super) fn expand(&mut self, cmd: &Command, at: usize) -> Result<Command> {
+        let mut out = cmd.clone();
+        let start = self.current;
+        let origin = if cmd.relative {
+            start
+        } else {
+            Point::default()
+        };
+        let args = cmd.args;
+        let n = cmd.len;
+        let end = match cmd.op {
+            b'Z' => self.subpath,
+            b'H' => Point(origin.0 + args[0], start.1),
+            b'V' => Point(start.0, origin.1 + args[0]),
+            _ => origin + Point(args[n - 2], args[n - 1]),
+        };
+        out.relative = false;
+        out.op = match cmd.op {
+            b'H' | b'V' => b'L',
+            b'T' => b'Q',
+            b'S' => b'C',
+            op => op,
+        };
+        out.len = super::path_commands::coordinates(out.op).len();
+        if out.op == b'M' {
+            self.subpath = end;
+        }
+        if matches!(out.op, b'C' | b'Q') {
+            let first = match cmd.op {
+                b'Q' | b'C' => origin + Point(args[0], args[1]),
+                _ if self.previous == out.op => start + (start - self.control),
+                _ => start,
+            };
+            out.args[0] = first.0;
+            out.args[1] = first.1;
+            self.control = first;
+            if out.op == b'C' {
+                self.control = origin + Point(args[n - 4], args[n - 3]);
+                out.args[2] = self.control.0;
+                out.args[3] = self.control.1;
+            }
+        }
+        if out.len > 0 {
+            out.args[out.len - 2] = end.0;
+            out.args[out.len - 1] = end.1;
+        }
+        if !out.args[..out.len].iter().all(|v| v.is_finite()) {
+            return Err(Error::new(
+                at,
+                "E_SVG_PATH",
+                "Path2D coordinates exceed the numeric range",
+            ));
+        }
+        self.previous = out.op;
+        self.current = end;
+        Ok(out)
+    }
+}
+
 impl Path2D {
     pub fn parse(vm: &mut Vm, data: &str, at: usize) -> Result<Self> {
         vm.charge(at, 1 + data.chars().count() / 8, 256)?;
@@ -260,55 +329,24 @@ impl Path2D {
             segments: Vec::new(),
             pieces: Vec::new(),
         };
-        let (mut start, mut subpath, mut control) =
-            (Point::default(), Point::default(), Point::default());
-        let mut previous = 0;
+        let mut cursor = Cursor::default();
         let mut commands = Commands::new(data, at);
         while let Some(command) = commands.next()? {
-            let n = command.len;
-            vm.charge(at, 1 + n, 128)?;
-            let op = command.op;
-            let args = command.args;
-            let origin = if command.relative {
-                start
-            } else {
-                Point::default()
-            };
-            let end = match op {
-                b'Z' => subpath,
-                b'H' => Point(origin.0 + args[0], start.1),
-                b'V' => Point(start.0, origin.1 + args[0]),
-                _ => origin + Point(args[n - 2], args[n - 1]),
-            };
-            if !end.0.is_finite() || !end.1.is_finite() {
-                return Err(Error::new(
-                    at,
-                    "E_SVG_PATH",
-                    "Path2D coordinates exceed the numeric range",
-                ));
-            }
+            vm.charge(at, 1 + command.len, 128)?;
+            let start = cursor.current;
+            let Command { op, args, .. } = cursor.expand(&command, at)?;
+            let end = cursor.current;
             let curve = match op {
                 b'M' => {
-                    subpath = end;
                     path.first.get_or_insert(end);
                     None
                 }
-                b'Q' | b'T' | b'C' | b'S' => {
-                    let first = match op {
-                        b'Q' | b'C' => origin + Point(args[0], args[1]),
-                        b'T' if matches!(previous, b'Q' | b'T') => start + (start - control),
-                        b'S' if matches!(previous, b'C' | b'S') => start + (start - control),
-                        _ => start,
-                    };
-                    let second = if matches!(op, b'Q' | b'T') {
-                        control = first;
-                        None
-                    } else {
-                        control = origin + Point(args[n - 4], args[n - 3]);
-                        Some(control)
-                    };
-                    Some(Curve::bezier(start, end, first, second))
-                }
+                b'Q' | b'C' => Some(Curve::bezier(
+                    start,
+                    end,
+                    Point(args[0], args[1]),
+                    (op == b'C').then(|| Point(args[2], args[3])),
+                )),
                 b'A' if args[0] != 0. && args[1] != 0. && start != end => {
                     Some(Curve::Arc(Arc::new(start, end, &args, at)?))
                 }
@@ -332,8 +370,6 @@ impl Path2D {
                     path.segments.push(Segment { start, end, curve });
                 }
             }
-            start = end;
-            previous = op;
         }
         Ok(path)
     }

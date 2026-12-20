@@ -117,6 +117,7 @@ Structured content uses the XML 1.0 character repertoire. CDATA, comment and pro
 | `feColorMatrix` | `values` | For `type=matrix` or omitted type, use four rows of five numbers or a flat array of 20. `saturate` and `hueRotate` take one number. `luminanceToAlpha` ignores this field. |
 | `feConvolveMatrix` | `order`, `kernelMatrix` | `order` specifies width and height. One value means square, default 3×3. Supply a height-by-width array or a flat kernel of equal size. |
 | `polygon`, `polyline` | `points` | `[[0,0],[5,8],[10,0]]` or `[0,0,5,8,10,0]` emits `0 0 5 8 10 0`. |
+| `animateTransform`, `animateMotion`, list-valued `animate` | `from`, `to`, `by` | One vector each, e.g. `from=$([0,10,20]) to=$([360,10,20])`. Use `values` for multiple frames. |
 | `animate`, `animateTransform`, `animateMotion` | `values` | Each outer item is a key value. Vector components join with spaces. `[[0,10,20],[90,10,20]]` emits `0 10 20;90 10 20`. |
 | Same | `keyTimes`, `keySplines` | A flat time list or four control coordinates per spline segment. Items or segments join with semicolons. |
 | `animateMotion` | `keyPoints` | Flat array of path progress values matching the length of `keyTimes` |
@@ -541,8 +542,10 @@ Inside the canvas, `getLocalMatrix()` returns the current element’s transform 
 
 ### 7.9 Path length and sampling by distance
 
-`new Path2D(d)` accepts SVG path strings with `M L H V C S Q T A Z`, their relative forms and implicit repeated commands. Construction captures geometry. Subsequent queries share an arc-length index. These two compile-time extensions to Path2D follow SVG geometry query semantics.
+`new Path2D(d)` snapshots an SVG path string or an array of commands such as `[{type:"M",values:[0,0]},…]`. It supports M L H V C S Q T A Z and their relative forms. Length queries build a shared index on first use. Use the object directly in `path $p`, `animateMotion path=$p`, or as an endpoint, key value or callback result for `animate d`.
 
+- `p.getPathData()` returns a fresh command array. It preserves relative commands and subpaths and expands implicit repetitions. Edit the copy and pass it to `new Path2D(data)`.
+- `p.mapPoints((x,y)=>[x,y+2])` maps absolute endpoints and control points into a new path. It expands H/V to L and S/T to C/Q before mapping and preserves M/Z. Return two finite numbers. For arcs (A), edit the command array to handle radii and flags explicitly.
 - `p.getTotalLength()` returns total local length, including closing edges and excluding moves. Curves use numerical integration. `pathLength`, stroke and external transforms have no effect.
 - `p.getPointAtLength(s)` returns `{x,y}` at distance s along the path. Finite distances clamp to [0,total length]. Zero selects the first move point. A positive distance exactly on a subpath boundary selects the preceding endpoint. Empty paths have length zero and reject point queries.
 
