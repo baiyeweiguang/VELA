@@ -2,9 +2,14 @@
 //! scalar bindings cross the boundary, never a live closure or a JS handle.
 mod algebra;
 mod artifact;
+mod compact;
+mod component;
 mod evaluate;
 mod ideal;
+mod linear;
 mod number;
+mod proof;
+mod trajectory;
 use crate::{
     syntax::{Claim, Contracts, Domain, Program, Scope, StmtKind},
     Env, Error, Result, Value, Vm,
@@ -23,18 +28,43 @@ pub(crate) struct State {
     pub guarded: bool,
     spec: Contracts,
     values: BTreeMap<String, Json>,
+    arrays: BTreeMap<String, Vec<f64>>,
     definitions: ideal::Definitions,
     shadowed: Option<String>,
     results: Vec<Json>,
+    components: Vec<Json>,
+    execution: String,
+    // The final delivery pass can consume an accepted candidate's proof
+    // only under the identical claim, environment and encoded bytes.
+    candidate_proofs: HashMap<String, Json>,
+    base: Json,
+    baseline: Json,
+    optimization: Json,
     deferred: bool,
 }
 impl State {
+    pub(super) fn active(&self) -> bool {
+        !self.spec.claims.is_empty() || !self.components.is_empty() || !self.inputs.is_empty()
+    }
+    pub(crate) fn needs_ideal(&self) -> bool {
+        self.spec
+            .claims
+            .iter()
+            .any(|c| c.scope == Scope::Ideal || proof::references_function(c))
+    }
+    pub(crate) fn library_compatible(&self) -> bool {
+        self.inputs.is_empty() && self.spec.claims.iter().all(|c| c.scope == Scope::Ideal)
+    }
+
     pub fn report(&self) -> Option<Json> {
-        if self.spec.claims.is_empty() && self.inputs.is_empty() {
+        if self.spec.claims.is_empty() && self.inputs.is_empty() && self.components.is_empty() {
             return None;
         }
         Some(json!({
             "parameters":self.inputs,
+            "baseline":self.baseline,
+            "optimization":self.optimization,
+            "components":self.components,
             "domains":self.spec.params.iter().map(|p| json!({"name":p.name,"domain":p.domain.label(),"default":p.default})).collect::<Vec<_>>(),
             "where":self.spec.requires.iter().map(|c|&c.source).collect::<Vec<_>>(),
             "claims":self.results
@@ -113,6 +143,11 @@ impl Domain {
 /// Immutable inputs needed to repeat delivery checks after a Python exporter
 /// trims or pads the audio. Retains no live VM, closures, or audio buffers.
 pub struct DeliveryPlan {
+    definitions: ideal::Definitions,
+    shadowed: Option<String>,
+    base: Json,
+    baseline: Option<Json>,
+    budget: usize,
     source: crate::Source,
     rate: usize,
     strict: bool,
@@ -125,9 +160,14 @@ impl DeliveryPlan {
         let mut vm = Vm::new(crate::Options {
             sample_rate: self.rate,
             strict_verification: self.strict,
+            baseline: self.baseline.clone(),
+            verification_steps: self.budget,
             ..Default::default()
         });
         vm.sources.push(self.source.clone());
+        vm.verification.definitions.clone_from(&self.definitions);
+        vm.verification.shadowed.clone_from(&self.shadowed);
+        vm.verification.base.clone_from(&self.base);
         vm.verification.inputs.clone_from(&self.inputs);
         vm.verification.values.clone_from(&self.values);
         vm.verification.spec.claims.clone_from(&self.claims);
@@ -141,7 +181,22 @@ impl DeliveryPlan {
 }
 impl Vm {
     pub fn delivery_plan(&self) -> Option<DeliveryPlan> {
-        self.has_artifact_claims().then(|| DeliveryPlan {
+        (self.has_artifact_claims() || self.options.baseline.is_some()).then(|| DeliveryPlan {
+            definitions: if self
+                .verification
+                .spec
+                .claims
+                .iter()
+                .any(proof::references_function)
+            {
+                self.verification.definitions.clone()
+            } else {
+                ideal::Definitions::new()
+            },
+            shadowed: self.verification.shadowed.clone(),
+            base: self.verification.base.clone(),
+            baseline: self.options.baseline.clone(),
+            budget: self.options.verification_steps,
             source: self.sources[0].clone(),
             rate: self.options.sample_rate,
             strict: self.options.check || self.options.strict_verification,
@@ -243,27 +298,13 @@ impl Vm {
         if state.spec.claims.is_empty() {
             return;
         }
-        if state.spec.claims.iter().any(|c| c.scope == Scope::Ideal) {
+        if state.needs_ideal() {
             state.shadowed = ideal::shadowed(p);
-            state.definitions = ideal::definitions(p, &self.sources[0].text, &state.spec);
-            // An annotated constant contributes a proof obligation, never an
-            // axiom. Keep the expression in the same graph as explicit claims.
-            for s in &p.block.code {
-                if let StmtKind::Declare {
-                    mutable: false,
-                    bindings,
-                } = &s.kind
-                {
-                    for (target, _) in bindings {
-                        if let (crate::syntax::ExprKind::Id(name), Some(domain)) =
-                            (&target.kind, state.types.get(&(0, target.at)))
-                        {
-                            if domain.dim() == 0 {
-                                state.spec.claims.push(domain.obligation(target.at, name));
-                            }
-                        }
-                    }
-                }
+            state
+                .definitions
+                .extend(ideal::definitions(p, &self.sources[0].text, 0, state));
+            if state.spec.claims.iter().any(|c| c.scope == Scope::Ideal) {
+                state.obligations(p, 0);
             }
         }
         for s in &p.block.code {
@@ -271,6 +312,22 @@ impl Vm {
                 if let Some((_, v, _)) = env.lookup(name) {
                     if let Some(x) = v.scalar() {
                         state.values.insert(name.into(), x);
+                    } else if let Value::Array(a) = v {
+                        let a = a.borrow();
+                        state
+                            .values
+                            .insert(format!("{name}.length"), json!(a.len()));
+                        if a.len() <= 65536
+                            && state.arrays.values().map(Vec::len).sum::<usize>() + a.len() <= 65536
+                        {
+                            if let Some(numbers) = a
+                                .iter()
+                                .map(|v| v.as_num().filter(|x| x.is_finite()))
+                                .collect::<Option<Vec<_>>>()
+                            {
+                                state.arrays.insert(name.into(), numbers);
+                            }
+                        }
                     }
                 }
             }
@@ -284,11 +341,12 @@ impl Vm {
         self.compile(source)
     }
     pub(crate) fn verify_build(&mut self, svg: &[u8]) -> Result<()> {
-        if self.verification.spec.claims.is_empty() {
+        if !self.needs_delivery() {
             return Ok(());
         }
+        self.record_process();
         self.verify_pass(None, None, false)?;
-        if !self.verification.deferred && self.has_artifact_claims() {
+        if !self.verification.deferred {
             let wav = if self.audio.pcm.is_empty() {
                 None
             } else {
@@ -309,7 +367,9 @@ impl Vm {
             .any(|c| c.scope == Scope::Artifact)
     }
     pub fn verify_delivery(&mut self, svg: Option<&[u8]>, wav: Option<&[u8]>) -> Result<()> {
-        self.verify_pass(svg, wav, true)
+        self.verify_pass(svg, wav, true)?;
+        self.verification.candidate_proofs.clear();
+        self.record_delivery(svg, wav)
     }
     fn verify_pass(
         &mut self,
@@ -317,15 +377,22 @@ impl Vm {
         wav: Option<&[u8]>,
         artifact: bool,
     ) -> Result<()> {
-        let strict = self.options.check || self.options.strict_verification;
+        let strict = self.options.check
+            || self.options.strict_verification
+            || self.options.baseline.is_some();
         let evidence = evaluate::Evidence::new(svg, wav);
-        let mut fuel = evaluate::BUDGET;
-        for claim in &self.verification.spec.claims {
+        let media = proof::Media::new(svg, wav);
+        let mut fuel = self.options.verification_steps;
+        for i in 0..self.verification.spec.claims.len() {
+            let claim = self.verification.spec.claims[i].clone();
             if (claim.scope == Scope::Artifact) != artifact {
                 continue;
             }
-            let mut report = evaluate::verify(self, claim, &evidence, &mut fuel);
-            report["source"] = self.sources[0].position(claim.at);
+            let mut report = proof::check(self, &claim, &media, &evidence, &mut fuel);
+            report["source"] = self.sources[self.file].position(claim.at);
+            if self.file != 0 {
+                report["component"] = json!(self.sources[self.file].name)
+            }
             let status = report["status"].as_str().unwrap();
             let warning = status == "unknown" && !strict;
             if status != "proved" {
@@ -347,6 +414,7 @@ impl Vm {
                     message.push_str(&format!("\n  witness {human}"))
                 }
                 let mut err = Error::new(claim.at, code, message);
+                err.file = Some(self.file);
                 err.details.insert("verification".into(), report.clone());
                 if !warning {
                     self.verification.results.push(report);

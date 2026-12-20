@@ -18,15 +18,17 @@ pub fn wav(b: &[u8]) -> Check<Wav> {
         || &b[8..24] != b"WAVEfmt \x10\0\0\0\x01\0\x02\0"
         || &b[32..40] != b"\x04\0\x10\0data"
         || u32_at(40) as usize != b.len() - 44
-        || b.len() % 4 != 0
+        || !b.len().is_multiple_of(4)
         || !matches!(u32_at(24), 44100 | 48000)
         || u32_at(28) != 4 * u32_at(24)
     {
         return Err("Expected a complete VELA stereo PCM16 WAV".into());
     }
     let peak = b[44..]
-        .chunks_exact(2)
-        .map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs() as u32)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| i16::from_le_bytes(*b).unsigned_abs() as u32)
         .max()
         .unwrap_or(0);
     Ok(Wav {
@@ -35,14 +37,15 @@ pub fn wav(b: &[u8]) -> Check<Wav> {
         peak,
     })
 }
-type Point = [Q; 2];
-struct Circle {
-    pts: Vec<Point>,
-    r: Q,
-    duration: Option<Q>,
+pub(super) type Point = [Q; 2];
+pub(super) struct Circle {
+    pub pts: Vec<Point>,
+    pub r: Q,
+    pub duration: Option<Q>,
 }
 pub struct Scene {
-    circles: HashMap<String, Circle>,
+    pub circles: HashMap<String, Circle>,
+    pub scale: Q,
 }
 fn attr<'a>(n: &'a Node, k: &str) -> Check<&'a str> {
     n.attrs
@@ -184,13 +187,15 @@ impl Scene {
             .split_ascii_whitespace()
             .map(coord)
             .collect::<Check<Vec<_>>>()?;
-        if v.len() != 4
-            || v[2] <= Q::zero()
-            || v[3] <= Q::zero()
-            || v[2] != coord(attr(root, "width")?)?
-            || v[3] != coord(attr(root, "height")?)?
-        {
-            return Err("Expected a fixed viewport at one CSS px per user unit".into());
+        if v.len() != 4 || v[2] <= Q::zero() || v[3] <= Q::zero() {
+            return Err("Expected a positive viewBox".into());
+        }
+        // The profile excludes preserveAspectRatio overrides. SVG's default
+        // xMidYMid meet applies the smaller scale on both axes.
+        let scale =
+            (coord(attr(root, "width")?)? / &v[2]).min(coord(attr(root, "height")?)? / &v[3]);
+        if scale <= Q::zero() {
+            return Err("Expected a positive fixed viewport".into());
         }
         let mut circles = HashMap::new();
         let mut count = 0;
@@ -207,12 +212,12 @@ impl Scene {
                 return Err("Ambiguous circle id".into());
             }
         }
-        Ok(Self { circles })
+        Ok(Self { circles, scale })
     }
     pub fn segments(&self, id: &str) -> Check<usize> {
         Ok(self.get(id)?.pts.len())
     }
-    fn get(&self, id: &str) -> Check<&Circle> {
+    pub fn get(&self, id: &str) -> Check<&Circle> {
         self.circles
             .get(id)
             .ok_or_else(|| format!("Missing circle {id}"))

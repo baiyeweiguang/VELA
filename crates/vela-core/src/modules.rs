@@ -197,11 +197,17 @@ impl Graph {
                 vm.sources.push(Source::new(name, text));
                 vm.via.push(Some((file, at)));
                 let mut program = syntax::parse(&vm.sources[i].text)?;
-                if !program.contracts.params.is_empty() || !program.contracts.claims.is_empty() {
+                if !program.contracts.params.is_empty()
+                    || program
+                        .contracts
+                        .claims
+                        .iter()
+                        .any(|c| c.scope != syntax::Scope::Ideal)
+                {
                     return Err(Error::new(
                         0,
                         "E_MODULE",
-                        "Only the entry file can declare !params or !verify",
+                        "Libraries may declare only !verify ideal contracts",
                     ));
                 }
                 vm.install_annotations(i, &mut program);
@@ -356,6 +362,11 @@ impl Vm {
         self.file = 0;
         self.event("syntax", "", 0);
         let mut envs: Vec<Option<Env>> = vec![None; graph.units.len()];
+        let needs_proofs = self.verification.needs_ideal()
+            || graph
+                .units
+                .iter()
+                .any(|unit| !unit.program.contracts.claims.is_empty());
         for i in graph.order {
             self.file = i;
             self.initializing_module = i != 0 || library;
@@ -384,6 +395,7 @@ impl Vm {
             if i != 0 {
                 self.event("module", &self.sources[i].name.clone(), 0);
             }
+            self.component(i, &unit.program, &unit.imports, needs_proofs)?;
             if i == 0 {
                 self.capture_contracts(&unit.program, &env);
             }

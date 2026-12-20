@@ -1,0 +1,27 @@
+!vela 0.8;
+import {project, ease} from "./lib/lens.vela";
+import {reed} from "./lib/timbre.vela";
+!params (f: ℝ[250,350]=320, tone: ℝ[0,.4]=.1)
+const tau=2*Math.PI;
+function screen(t: ℝ): ℝ² {
+  const a=tau*t/2, z=5+Math.sin(a);
+  return [project(Math.cos(a),z,f), project(.65*Math.sin(a),z,f)];
+}
+
+svg "-100 -100 200 200" width=200 height=200 {
+  circle 0 0 98 id=sky fill=#111b32;
+  circle 0 0 15 id=sun fill=#ffd386;
+  !timeline dur=2s samples=192 repeatCount=indefinite {
+    circle $(screen(0)[0]) 0 6 id=moon fill=#61e1d0 {
+      animate cx values=$(u=>screen(2*u)[0]);
+      animate cy values=$(u=>screen(2*u)[1]);
+    }
+  }
+  !sound 0 2s $(s=>.25*ease(s/2)*reed(tau*440*s,tone));
+}
+!verify { mix.preClipPeak ≤ .25; }
+!verify artifact {
+  trajectoryError("moon",screen) ≤ px(.1);
+  separated("moon","sun",5);
+  wav.frames = 2*sampleRate;
+}

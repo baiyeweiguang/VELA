@@ -3,6 +3,7 @@
 use crate::syntax::{self, Expr, ExprKind as E, Program, StmtKind as S, Term as T};
 use std::collections::HashMap;
 pub type Definitions = HashMap<String, Definition>;
+#[derive(serde::Serialize, Clone)]
 pub enum Definition {
     Const(T),
     Function {
@@ -22,8 +23,17 @@ struct Lower<'s> {
     source: &'s str,
     offsets: Vec<usize>,
     math: bool,
+    file: usize,
+    types: &'s HashMap<(usize, usize), std::rc::Rc<syntax::Domain>>,
+    functions: std::collections::HashSet<String>,
 }
 impl Lower<'_> {
+    fn guarded(&self, at: usize, t: T) -> T {
+        match self.types.get(&(self.file, at)) {
+            Some(d) => T::Guard((**d).clone(), Box::new(t)),
+            None => t,
+        }
+    }
     fn term(&self, e: &Expr, d: usize) -> Option<T> {
         if d > 48 {
             return None;
@@ -57,7 +67,20 @@ impl Lower<'_> {
             E::Binary(op, x, y) if matches!(op.as_str(), "+" | "-" | "*" | "/" | "**") => {
                 T::Apply(op.clone(), vec![sub(x)?, sub(y)?])
             }
-            E::Array(xs) if xs.len() <= 4 => {
+            E::Choose(test, yes, no) => T::Apply("?".into(), vec![sub(test)?, sub(yes)?, sub(no)?]),
+            E::Binary(op, a, b)
+                if matches!(op.as_str(), "<" | "<=" | ">" | ">=" | "===" | "!==") =>
+            {
+                T::Chain(vec![op.clone()], vec![sub(a)?, sub(b)?])
+            }
+            E::Binary(op, a, b) if op == "&&" || op == "||" => {
+                T::Apply(op.clone(), vec![sub(a)?, sub(b)?])
+            }
+            E::Get(obj, key, false) => T::Apply("[]".into(), vec![sub(obj)?, sub(key)?]),
+            E::Call(f, args, false) if matches!(&f.kind,E::Id(n) if self.functions.contains(n)) => {
+                T::Apply(name(f)?, args.iter().map(sub).collect::<Option<_>>()?)
+            }
+            E::Array(xs) if xs.len() <= 64 => {
                 T::Apply("vector".into(), xs.iter().map(sub).collect::<Option<_>>()?)
             }
             E::Call(f, args, false) if self.math => {
@@ -66,7 +89,7 @@ impl Lower<'_> {
                 };
                 let E::Str(k) = &key.kind else { return None };
                 if name(obj).as_deref() != Some("Math")
-                    || !matches!(k.as_str(), "sin" | "cos" | "abs" | "min" | "max")
+                    || !matches!(k.as_str(), "sin" | "cos" | "sqrt" | "abs" | "min" | "max")
                 {
                     return None;
                 }
@@ -75,49 +98,78 @@ impl Lower<'_> {
             _ => return None,
         })
     }
-    fn function(&self, params: &[Expr], stmts: &[syntax::Stmt]) -> Option<Definition> {
-        let params = params.iter().map(name).collect::<Option<Vec<_>>>()?;
-        let (last, body) = stmts.split_last()?;
-        let S::Return(Some(e)) = &last.kind else {
+    fn tail(&self, code: &[syntax::Stmt], depth: usize) -> Option<T> {
+        if depth > 24 {
             return None;
-        };
+        }
+        let (first, rest) = code.split_first()?;
+        match &first.kind {
+            S::Return(Some(e)) if rest.is_empty() => self.term(e, 0),
+            S::If(test, a, b) => {
+                let yes = self.tail(&a.code, depth + 1)?;
+                let no = match b {
+                    Some(b) if rest.is_empty() => self.tail(&b.code, depth + 1)?,
+                    None => self.tail(rest, depth + 1)?,
+                    _ => return None,
+                };
+                Some(T::Apply("?".into(), vec![self.term(test, 0)?, yes, no]))
+            }
+            _ => None,
+        }
+    }
+    fn function(&self, at: usize, args: &[Expr], stmts: &[syntax::Stmt]) -> Option<Definition> {
+        let params = args.iter().map(name).collect::<Option<Vec<_>>>()?;
         let mut locals = Vec::new();
-        for s in body {
+        let mut rest = stmts;
+        while let Some((s, tail)) = rest.split_first() {
             let S::Declare {
                 mutable: false,
                 bindings,
             } = &s.kind
             else {
-                return None;
+                break;
             };
             for (target, x) in bindings {
-                locals.push((name(target)?, self.term(x.as_ref()?, 0)?))
+                locals.push((
+                    name(target)?,
+                    self.guarded(target.at, self.term(x.as_ref()?, 0)?),
+                ));
             }
+            rest = tail;
         }
-        // Reject shadowed intrinsics and any read of an uninitialized local.
+        let body = self.guarded(at, self.tail(rest, 0)?);
+        // Do not fold through a shadowed callable or an uninitialized local.
         fn reads(t: &T, name: &str) -> bool {
             match t {
                 T::Name(n) => n == name,
-                T::Apply(_, args) => args.iter().any(|a| reads(a, name)),
+                T::Guard(_, x) => reads(x, name),
+                T::Apply(_, args) | T::Chain(_, args) => args.iter().any(|a| reads(a, name)),
                 _ => false,
             }
         }
         if params
             .iter()
             .chain(locals.iter().map(|(n, _)| n))
-            .any(|n| matches!(n.as_str(), "Math" | "π"))
+            .any(|n| matches!(n.as_str(), "Math" | "π") || self.functions.contains(n))
         {
             return None;
         }
-        for (i, (name, _)) in locals.iter().enumerate() {
-            if locals[..=i].iter().any(|(_, t)| reads(t, name)) {
+        for (i, (key, _)) in locals.iter().enumerate() {
+            if locals[..=i].iter().any(|(_, t)| reads(t, key)) {
                 return None;
             }
         }
+        let mut checks = vec![];
+        for (arg, key) in args.iter().zip(&params) {
+            if self.types.contains_key(&(self.file, arg.at)) {
+                checks.push((key.clone(), self.guarded(arg.at, T::Name(key.clone()))));
+            }
+        }
+        checks.extend(locals);
         Some(Definition::Function {
             params,
-            locals,
-            body: self.term(e, 0)?,
+            locals: checks,
+            body,
         })
     }
 }
@@ -127,7 +179,8 @@ pub fn shadowed(p: &Program) -> Option<String> {
     let reserved_call = |name: &str| {
         matches!(
             name,
-            "sin"
+            "sqrt"
+                | "sin"
                 | "cos"
                 | "norm"
                 | "abs"
@@ -159,8 +212,8 @@ pub fn shadowed(p: &Program) -> Option<String> {
     None
 }
 
-pub fn definitions(p: &Program, source: &str, spec: &syntax::Contracts) -> Definitions {
-    let math = !spec.params.iter().any(|p| p.name == "Math")
+pub fn definitions(p: &Program, source: &str, file: usize, state: &super::State) -> Definitions {
+    let math = !state.spec.params.iter().any(|p| p.name == "Math")
         && !p
             .block
             .code
@@ -172,6 +225,31 @@ pub fn definitions(p: &Program, source: &str, spec: &syntax::Contracts) -> Defin
             .any(|i| i.names.iter().any(|(_, n, _)| n == "Math"));
     let lower = Lower {
         source,
+        file,
+        types: &state.types,
+        functions: p
+            .block
+            .code
+            .iter()
+            .filter_map(|stmt| {
+                if let S::Function {
+                    name,
+                    is_macro: false,
+                    ..
+                } = &stmt.kind
+                {
+                    Some(name.clone())
+                } else {
+                    None
+                }
+            })
+            .chain(
+                p.imports
+                    .iter()
+                    .filter(|m| m.path.ends_with(".vela"))
+                    .flat_map(|i| i.names.iter().map(|(_, n, _)| n.clone())),
+            )
+            .collect(),
         offsets: source.char_indices().map(|(i, _)| i).collect(),
         math,
     };
@@ -196,7 +274,7 @@ pub fn definitions(p: &Program, source: &str, spec: &syntax::Contracts) -> Defin
                 body,
                 is_macro: false,
             } => {
-                if let Some(f) = lower.function(params, &body.code) {
+                if let Some(f) = lower.function(s.at, params, &body.code) {
                     defs.insert(name.clone(), f);
                 }
             }

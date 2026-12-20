@@ -26,45 +26,65 @@ svg { circle 0 0 $r; }
 | ℝ²、ℝ³、ℝ⁴ | 恰含二、三或四个有限数值的数组。文件参数仅支持标量 |
 | `ℝ(a,b]` | 大于 a 且不超过 b。方括号包含端点，圆括号排除端点。向量各分量分别检查 |
 
-简单的 `const`、`let` 绑定、具名形参和函数返回值都可标注。编译器检查实际发生的初始化、重新赋值、传参和返回，不跟踪通过别名对向量内部的修改。文件中有理想验证块时，带标注的顶层标量常量还会自动生成参数族验证目标。常量标注不能收窄输入范围。证明函数表达式的性质不代表覆盖所有调用和执行路径。
+简单的 `const`、`let` 绑定、具名形参和函数返回值都可标注。编译器检查实际发生的初始化、重新赋值、传参和返回，不跟踪通过别名对向量内部的修改。常量标注不能收窄输入范围。证明函数表达式的性质不代表覆盖所有调用和执行路径。
 
 ## 数学命题
 
 分号分隔独立命题，比较可以连写。验证块内的 `=` 表示相等，`^` 表示 0 至 32 次整数幂，`%` 对整数和正模数取非负余数。支持 `∧ ∨ ¬ → ↔`、`≠ ≤ ≥`、`π` 和 `‖v‖`。创作代码保留原有的 JavaScript 风格运算规则。
 
-`∀ i,j:Fin(N), i ≠ j → ...` 枚举 0 到 N−1 的全部有序索引对。`∃` 表示存在。多组变量可以连写，如 `∀ i:Fin(N), t ∈ [0,T], ...`。量词应使用新变量名。连续区间计算采用保守的闭区间包围，靠近开端点的严格不等式可能返回未知。
+`∀ i,j:Fin(N), i ≠ j → ...` 枚举 0 到 N−1 的全部有序索引对。`∃` 表示存在。多组变量可以连写，如 `∀ i:Fin(N), t ∈ [0,T], ...`。量词应使用新变量名。
 
 | 作用域 | 验证依据 |
 |---|---|
-| `!verify` | 本次编译结束时入口文件的标量绑定、事件表和选定音轨的混音 |
-| `!verify ideal` | 全部合法参数组合、纯标量常量，以及由局部常量和返回表达式组成的简单具名函数 |
+| `!verify` | 本次编译结束时入口文件的绑定、输出结构、事件表和选定音轨的混音 |
+| `!verify ideal` | 全部合法参数组合上的纯表达式 |
 | `!verify artifact` | 标量参考值与读回的 SVG 或双声道 PCM16 WAV。`check` 检查内存产物，导出时检查编码后、写入前的目标文件 |
 
 检查器使用有理数运算。对已观测数值及参数区间端点，使用可往返还原的最短十进制表示。理想模型按数学含义解释源码中的十进制字面量。该模型的证明不保证 binary64 的累积误差、浏览器舍入、扬声器延迟或主观质量。
 
-理想验证器枚举小规模有界整数域，用区间包围实数表达式，在确认除数非零后化简多项式。它能识别形如 `[R*cos(a),R*sin(a),0]` 的向量及其二维形式。相位相差整数圈时位置相同。半径非负时，由正弦函数的凹性可知，等距分布的不同索引间弦长至少为 4R/N。遇到不支持的代码、依赖无界输入、界限不足或预算耗尽时，返回 `unknown`。具体输入可以用来反驳通用命题，不能凭采样通过宣称已证明。
+## 参数族和模块
+
+纯表达式支持局部常量、定长数值向量、索引、具名函数调用、算术、三元表达式和直接返回结果的简单 `if` 分支。检查器枚举小规模有界整数域，用区间包围实数表达式，并化简多项式恒等式。对仿射路径用精确线性消元，保留严格不等式和联合 `where` 条件。候选反例必须在合法输入上重放。即使等式两边写得相同，也会检查除零、负数开方和索引越界。
+
+旋转规则识别半径和相位相同的余弦、正弦坐标。由正弦的凹性可知，等距分布的不同索引间弦长至少为 4R/N。[递归树](../examples/verification/branches.vela)使用自然数归纳法。对 `f(0)=b`、`f(n+1)=c+a*f(n)`，验证 Q 为正、a 非负、bQ ≤ P 和 cQ+aP ≤ P，即可证明上界 P/Q。该结论只覆盖递推式描述的长度。
+
+库文件可声明 `!verify ideal`，导入或单独检查时在自己的词法作用域内验证。含理想验证块的文件还会自动验证带标注的顶层标量常量，以及形参均为有界标量且返回值有标注的函数，即使当前作品没有调用它。参见 [lens.vela](../examples/verification/lib/lens.vela) 和[谐波振幅上界](../examples/verification/lib/timbre.vela)。无界输入需要适用的证明规则，也可以在命题中显式量化有界范围。
 
 ## 度量
 
 | 表达式 | 含义 |
 |---|---|
-| `audio.eventCount`、`event(k).track`、`.startFrame`、`.frames` | 按提交顺序从零编号的事件。时间以整数音频帧计 |
-| `mix.preClipPeak`、`mix.clippedFrames`、`mix.frames` | 限幅前各声道的最大绝对值、硬限幅帧数、混音总帧数 |
-| `wav.frames`、`wav.sampleRate`、`wav.duration`、`wav.peak` | 解码后的帧数、采样率、秒数、PCM16 样本绝对值最大值除以 32768 |
+| `a.length`、`a[i]` | 入口数组长度和从零编号的数值元素。单次构建最多保留 65,536 个数值用于下标读取 |
+| `svg.has(id)`、`svg.count(tag)`、`svg.unresolved`、`svg.duplicateIds` | 指定 ID 是否唯一存在、元素数量、未解析引用数量、重复 ID 数量 |
+| `audio.eventCount`、`event(k).track`、`.selected`、`.startFrame`、`.endFrame`、`.frames` | 按提交顺序从零编号的事件。结束帧不计入事件 |
+| `mix.preClipPeak`、`mix.peakFrame`、`mix.peakChannel`、`mix.clippedFrames`、`mix.frames` | 限幅前绝对峰值、峰值位置、硬限幅帧数和混音总帧数 |
+| `wav.frames`、`wav.sampleRate`、`wav.duration`、`wav.channels`、`wav.peak`、`wav.sample(i,c)` | 解码后的帧数、采样率、秒数、声道数、绝对峰值和带符号样本值。PCM16 除以 32768，帧和声道从零编号 |
 | `frameError(t,fps)` | t 秒到从零开始的匀速显示时钟最近一帧的秒数 |
-| `radialError(id,R) ≤ px(e)` | 整个周期内，圆心到 SVG 坐标原点的距离处于 R ± e 范围内 |
+| `radialError(id,R) ≤ px(e)` | 整个周期内，圆心到原点的距离与 R 的最大偏差 |
 | `centerError(id,t,x,y) ≤ px(e)` | t 秒时圆心距 (x,y) 不超过 e |
 | `separated(a,b,gap)` | 整个周期内两个圆盘严格分离，可选的额外间距默认为零 |
+| `trajectoryError(id,f,i) ≤ px(e)` | 整个周期内圆心与纯函数 `f(i,t)` 的二维坐标之间的最大距离。省略 i 则使用 `f(t)`。最后一个参数为秒数 |
 
-SVG 验证要求固定视口、每用户单位对应一个 CSS 像素，根节点直接包含具有唯一 ID、数值坐标和固定半径的圆。圆心可用 `cx` 或 `cy` 的等间隔线性关键帧动画，共享时钟，从零开始无限重复。检查器在每条闭线段上求相对位移长度平方的最小值，检查端点最大值。指定时刻按周期取模。几何命题不包含描边、填色与可见性。不支持的场景结构、变换、脚本、缺失的媒体和 HTML 播放器会让相关度量返回未知。
+SVG 要求固定正尺寸的视口和 viewBox，采用默认宽高比规则。根节点直接包含具有唯一 ID、数值坐标和固定半径的圆。坐标、半径和间距使用 SVG 用户单位，误差上限使用等比缩放后的 CSS 像素。圆心可使用从零开始无限重复的等间隔线性 `cx` 或 `cy` 关键帧动画。参与比较的运动圆应共享时钟。检查器在每条闭线段上精确求相对位移长度平方的极值，指定时刻按周期取模。描边、填色与可见性不属于几何命题。不支持的结构、变换、脚本、缺失的媒体和 HTML 播放器会让相关度量返回未知。
 
-## 运行
+## 连续轨迹和优化
+
+[透视投影示例](../examples/verification/projection.vela)比较编码后的圆心与透视公式的结果。检查器为平滑算术、小整数非负次幂、正弦和余弦计算一阶、二阶导数的区间。若区间长度为 h，加速度范数上界为 M，则用两端误差的较大值加 Mh²/8 约束整段误差。界限不足时继续细分，无法排除奇点或处理分支时返回未知。
+
+在 `-O2` 下，若有适用的 SVG 命题，编译器尝试减少关键帧和小数位数。先验证原稿，再读回两份 SVG，在所有原始节点上比较位置，利用凸性约束段内位移，最后复核候选的全部相关命题。候选必须体积更小、位移满足 `--visual-error`（默认 0.15 CSS px），且通过原有命题。否则保留原稿，原稿仍需通过验证。`verification.optimization` 记录前后体积、摘要和精确的位移平方上界。
+
+## 检查和编辑保护
 
 ```bash
-vela check examples/verification/ring.vela --manifest checks.json
 vela check examples/verification/ring.vela --param K=64 --json-errors
+vela build examples/verification/projection.vela -O2 --manifest before.json
+vela check examples/verification/projection.vela -O2 --baseline before.json
 ```
 
-第二条命令故意触发错误。半径为 100 时，64 段的向内偏差约为 0.12045 px，超过 0.1 px 上限。71 段时约为 0.09788 px。成功时查看清单中的 `verification.claims`，失败时查看 JSON 诊断中的 `verification`。
+第一条命令故意触发反例。半径为 100 时，64 段的最大偏差约为 0.12045 px，71 段和 79 段分别约为 0.09788 和 0.07906 px。构建 release 版 CLI 后可用 `python3 tests/bench_verification.py` 复现对比并测量投影示例的编译耗时。
 
-`E_VERIFY` 表示找到反例。开发构建遇到未知时给出 `W_VERIFY_UNKNOWN`。`vela check` 和 `vela build --release` 要求所有声明的命题通过，遇到未知时返回 `E_VERIFY_UNKNOWN`。联合检查 SVG 与 WAV 时使用 assets 导出。Python 的 `Compiler(source, params={"N": 24}).check()` 使用相同的严格规则。
+`verification.claims` 记录方法、源码位置、依赖摘要、证明步数和缓存命中情况。只有已证明的参数族与产物结论可从本地构建缓存复用。实例检查始终重算。指定基线会重新证明，构建时可再加 `--no-cache` 跳过其他增量产物。信任边界包含 Rust 检查器和本地缓存，复核时使用源码和参数重放，无需单独的证明助手。
+
+完整基线保护契约、音频事件表和交付物摘要。若允许部分修改，复制 `verification.baseline`，保留必需的 `version`、`contracts` 和想保护的字段。例如保留 `geometry` 允许配色变化，或只保留 `objects` 中指定的 ID。后两项仅适用于支持的圆形场景，几何摘要忽略圆的填色、描边颜色和透明度。字段不一致或缺失会触发 `E_BASELINE`。
+
+`E_VERIFY` 表示找到反例。遇到不支持的表达式、界限不足或预算耗尽时，开发构建给出 `W_VERIFY_UNKNOWN`，`check`、`build --release` 或指定基线时返回 `E_VERIFY_UNKNOWN`。每轮证明的 `--max-verification-steps` 默认为 2M，另有数值大小、枚举、路径和细分深度限制。Python 使用 `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`。

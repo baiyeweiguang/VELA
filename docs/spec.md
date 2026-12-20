@@ -1066,6 +1066,8 @@ svg { circle 0 0 $r; }
 
 Annotations check values on binding, reassignment, argument binding and return. Within `where` and top-level `!verify` blocks, semicolons separate read-only propositions. Here `=` means equality and `^` means exponentiation. Ordinary expressions retain their usual semantics. `!verify` checks the current instance, `!verify ideal` checks the parameter family and `!verify artifact` checks encoded assets. Each proposition yields a proof, counterexample or unknown result. See the [verification specification](verification.md) for domains, quantifiers, supported proofs and media semantics.
 
+Libraries can declare `!verify ideal` in their own scope. In a file with an ideal block, fully annotated functions over bounded scalar inputs also generate result checks.
+
 ## Appendix Grammar summary
 
 Square brackets mark optional items, braces mark repetition and double quotes mark terminals. See section 4 for `expr` operators and precedence. A `computationBlock` contains only computation statements. Nested branches and loops inherit this restriction. The patterns below apply to declarations and parameters. Destructuring assignment can also replace binding targets with writable properties or indexed elements. Parameters, destructuring patterns and jumps must meet the contextual rules in sections 5 and 6. Section 9 restricts where `space`, `setting` and spatial primitives can appear. In `rawText`, the two runs of `=` have equal length and `rawCharacters` stops at the first matching closing delimiter (section 2.3).

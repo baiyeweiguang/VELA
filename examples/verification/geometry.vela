@@ -23,7 +23,7 @@ svg "-12 -12 24 24" width=360 height=360 {
 !verify { 0 < r < R; }
 !verify ideal {
   ∀ i : Fin(N), t ∈ [0,T], ‖pos(i,t)‖ = R;
-  ∀ i,j : Fin(N), t ∈ [0,T], i ≠ j → ‖pos(i,t) - pos(j,t)‖ > 2*r;
+  ∀ i,j : Fin(N), t ∈ [0,T], i ≠ j → ‖pos(i,t) - pos(j,t)‖ ≥ 2*r+.06;
   ∀ i : Fin(N), pos(i,0) = pos(i,T);
   N ≥ 10 → r ≤ R/20;
 }

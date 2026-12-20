@@ -58,6 +58,25 @@ impl Range {
             hi: v,
         }
     }
+    pub fn fits(&self, d: &crate::syntax::Domain, integral: bool) -> bool {
+        let integer = matches!(d.kind.as_str(), "ℕ" | "ℤ");
+        if integer
+            && (!(integral || self.singleton().is_ok_and(Q::is_integer))
+                || self.lo
+                    < int(if d.kind == "ℕ" {
+                        0
+                    } else {
+                        -9007199254740991i64
+                    })
+                || self.hi > int(9007199254740991i64))
+        {
+            return false;
+        }
+        d.bounds.is_none_or(|(a, l, b, r)| {
+            let (a, b) = (crate::svg::seconds(a), crate::svg::seconds(b));
+            (self.lo > a || l && self.lo == a) && (self.hi < b || r && self.hi == b)
+        })
+    }
     pub fn singleton(&self) -> Check<&Q> {
         if self.lo == self.hi {
             Ok(&self.lo)
@@ -132,6 +151,34 @@ impl Range {
             _ => return Err(format!("Unsupported arithmetic operator {op}")),
         };
         Self { lo, hi }.bounded()
+    }
+    pub fn sqrt(&self) -> Check<Self> {
+        if self.lo < Q::zero() {
+            return Err("Square root may be undefined".into());
+        }
+        let root = |x: &Q, upper: bool| {
+            let scale = int(1u64 << 48);
+            let floor = (x * &scale * &scale).to_integer().sqrt();
+            let q = int(floor) / &scale;
+            if upper && q.pow(2) < *x {
+                q + Q::one() / scale
+            } else {
+                q
+            }
+        };
+        let exact = |x: &Q, up| {
+            let q = Q::new(x.numer().sqrt(), x.denom().sqrt());
+            if q.pow(2) == *x {
+                q
+            } else {
+                root(x, up)
+            }
+        };
+        Self {
+            lo: exact(&self.lo, false),
+            hi: exact(&self.hi, true),
+        }
+        .bounded()
     }
     pub fn abs(&self) -> Self {
         let (x, y) = (self.lo.abs(), self.hi.abs());

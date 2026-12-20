@@ -1,0 +1,18 @@
+!vela 0.8;
+!params (N: ℕ=6, L: ℝ[10,40]=32, q: ℝ[.5,.75]=.69)
+function reach(n: ℕ): ℝ {
+  return n===0 ? L : L+q*reach(n-1);
+}
+macro branch(n,len) {
+  line 0 0 0 $(-len) stroke-width=$(len/10);
+  if (n===0) { return; }
+  for (const angle of [-28,28]) {
+    g transform=$(`translate(0 ${-len}) rotate(${angle})`) {
+      branch(n-1,len*q);
+    }
+  }
+}
+svg "-160 -160 320 170" stroke=#156673 stroke-linecap=round {
+  branch(N,L);
+}
+!verify ideal { reach(N) ≤ L/(1-q); }

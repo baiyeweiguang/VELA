@@ -140,6 +140,28 @@ impl Proof<'_> {
         use Expr::*;
         let one = || Poly::constant(Q::one());
         let (op, terms) = match t {
+            Term::Guard(domain, x) => {
+                let e = self.expr(x, env, d)?;
+                match &e {
+                    Expr::Scalar(p) if domain.dim() == 0 => {
+                        let integer = p.0.iter().all(|(k, c)| {
+                            c.is_integer()
+                                && k.iter().all(|(key, n)| {
+                                    *n >= 0
+                                        && key
+                                            .strip_prefix('#')
+                                            .is_some_and(|v| self.finite.contains_key(v))
+                                })
+                        });
+                        if !p.bounds(&self.bounds)?.fits(domain, integer) {
+                            return None;
+                        }
+                    }
+                    Expr::Orbit(_, _, dim) if domain.dim() == *dim && domain.bounds.is_none() => (),
+                    _ => return None,
+                }
+                return Some(e);
+            }
             Term::Number(s) => {
                 return Some(Scalar(Poly::constant(decimal(&s.replace('_', "")).ok()?)))
             }
@@ -341,4 +363,121 @@ pub fn proves(t: &Term, defs: &Definitions, mut bounds: BoxDomain, fuel: &mut us
     }
     .prove(t)
     .is_some()
+}
+
+// Induction for a pure scalar recurrence f(0)=b, f(n+1)=c+a*f(n).
+// Prove the supplied invariant U=P/Q by checking b Q <= P and
+// c Q + a P <= P. Q must be positive and a nonnegative. Unknown or
+// dynamic control flow, another recursive call or a different decrement
+// cannot discharge this rule.
+pub fn induction(
+    goal: &Term,
+    defs: &Definitions,
+    bounds: &BoxDomain,
+    spec: &crate::syntax::Contracts,
+    fuel: &mut usize,
+) -> Option<serde_json::Value> {
+    use Term::*;
+    let Chain(ops, terms) = goal else { return None };
+    if !matches!(ops.as_slice(),[op] if op=="≤"||op=="<=") {
+        return None;
+    }
+    let [Apply(function, args), upper] = terms.as_slice() else {
+        return None;
+    };
+    let [Name(input)] = args.as_slice() else {
+        return None;
+    };
+    if !spec
+        .params
+        .iter()
+        .any(|p| p.name == *input && p.domain.kind == "ℕ" && p.domain.bounds.is_none())
+    {
+        return None;
+    }
+    let Definition::Function {
+        params,
+        locals,
+        body,
+    } = defs.get(function)?
+    else {
+        return None;
+    };
+    let [n] = params.as_slice() else { return None };
+    if !locals.is_empty()
+        && !matches!(locals.as_slice(),[(k,Guard(d,x))] if k==n && d.kind=="ℕ" && d.bounds.is_none() && matches!(&**x,Name(a) if a==n))
+    {
+        return None;
+    }
+    let body = match body {
+        Guard(d, x) if d.kind == "ℝ" && d.bounds.is_none() => &**x,
+        t => t,
+    };
+    let Apply(op, branches) = body else {
+        return None;
+    };
+    let [Chain(test, operands), base, Apply(plus, step)] = branches.as_slice() else {
+        return None;
+    };
+    if op != "?"
+        || plus != "+"
+        || !matches!(test.as_slice(),[cmp] if cmp=="===" || cmp=="<=")
+        || !matches!(operands.as_slice(),[Name(v),Number(z)] if v==n&&z=="0")
+    {
+        return None;
+    }
+    let [offset, Apply(times, product)] = step.as_slice() else {
+        return None;
+    };
+    let [scale, Apply(call, recursive_args)] = product.as_slice() else {
+        return None;
+    };
+    if times != "*" || call != function {
+        return None;
+    }
+    let [Apply(minus, decrement)] = recursive_args.as_slice() else {
+        return None;
+    };
+    if minus != "-" || !matches!(decrement.as_slice(),[Name(i),Number(one)] if i==n&&one=="1") {
+        return None;
+    }
+    let mut proof = Proof {
+        defs,
+        bounds: bounds.clone(),
+        finite: BTreeMap::new(),
+        fuel,
+    };
+    let local = Bindings::from([(n.clone(), Expr::Scalar(Poly::symbol("#induction")))]);
+    let b = proof.expr(base, &local, 0)?.poly()?;
+    let c = proof.expr(offset, &local, 0)?.poly()?;
+    let a = proof.expr(scale, &local, 0)?.poly()?;
+    let (p, q) = match upper {
+        Apply(div, x) if div == "/" && x.len() == 2 => (
+            proof.expr(&x[0], &Bindings::new(), 0)?.poly()?,
+            proof.expr(&x[1], &Bindings::new(), 0)?.poly()?,
+        ),
+        _ => (
+            proof.expr(upper, &Bindings::new(), 0)?.poly()?,
+            Poly::constant(Q::one()),
+        ),
+    };
+    let denominator = q.bounds(bounds)?.lo;
+    let multiplier = a.bounds(bounds)?.lo;
+    if !denominator.is_positive() || multiplier.is_negative() {
+        return None;
+    }
+    let start = p.plus(&b.times(&q)?, true)?.bounds(bounds)?.lo;
+    let step = p
+        .plus(&c.times(&q)?, true)?
+        .plus(&a.times(&p)?, true)?
+        .bounds(bounds)?
+        .lo;
+    if start.is_negative() || step.is_negative() {
+        return None;
+    }
+    Some(
+        serde_json::json!({"function":function,"parameter":input,"decrement":1,
+        "denominator_lower":denominator.to_string(),"multiplier_lower":multiplier.to_string(),
+        "base_margin_lower":start.to_string(),"step_margin_lower":step.to_string()}),
+    )
 }

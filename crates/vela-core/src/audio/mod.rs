@@ -57,6 +57,7 @@ pub struct Audio {
     pub pcm: Vec<u8>,
     pub sample_calls: usize,
     pub peak: f64,
+    pub peak_position: usize,
     pub clipped_frames: usize,
     pub optimized_events: usize,
     pub cache_hits: usize,

@@ -446,11 +446,11 @@ impl Vm {
         }
         let library =
             !program.exports.is_empty() && program.block.code.iter().all(modules::declaration);
-        if library && self.verification.report().is_some() {
+        if library && !self.verification.library_compatible() {
             return Err(Error::new(
                 0,
                 "E_MODULE",
-                "Only the entry file can declare !params or !verify",
+                "Libraries may declare only !verify ideal contracts",
             ));
         }
         if self.options.svg_only {
@@ -459,6 +459,7 @@ impl Vm {
         self.run_project(program, library)?;
         if library {
             if self.options.check {
+                self.verify_build(&[])?;
                 return Ok(vec![]);
             }
             return Err(Error::new(
@@ -474,7 +475,7 @@ impl Vm {
         self.count_expansions();
         svg::optimize::finish(self)?;
         let text = serialize(&self.nodes);
-        let output = if self.opaque {
+        let mut output = if self.opaque {
             svg::validation::encode_xml(text, self.nodes.first().map_or(0, |node| node.at))?
         } else {
             text.into_bytes()
@@ -485,6 +486,7 @@ impl Vm {
         if !self.options.svg_only {
             self.mix_audio()?;
         }
+        self.compact_verified(&mut output);
         self.verify_build(&output)?;
         self.event("document", "", end);
         Ok(output)

@@ -40,6 +40,7 @@ pub struct Claim {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Term {
+    Guard(Domain, Box<Term>),
     Number(String),
     Name(String),
     String(String),

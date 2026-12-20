@@ -28,6 +28,7 @@ class Compiler:
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
         optimization=0, visual_error=None, optimize_2d=False, strict_svg=False, svg_target="portable",
         audio=None, filename=None, modules=None, numeric=True, jobs=None, node=None, params=None,
+        baseline=None, max_verification_steps=None,
     ):
         for name, value in (("backend", backend), ("backend3d", backend3d)):
             if value not in (None, "auto", "rust", "python"):
@@ -98,6 +99,14 @@ class Compiler:
             "sample_rate": self.audio_options.sample_rate, "tracks": self.audio_options.tracks,
             "clip": self.audio_options.clip,
         }
+        if baseline is not None:
+            if not isinstance(baseline, Mapping):
+                raise TypeError("baseline must be a manifest or verification lock")
+            self._options["baseline"] = dict(baseline)
+        if max_verification_steps is not None:
+            if type(max_verification_steps) is not int or not 0 < max_verification_steps < 2**63:
+                raise ValueError("max_verification_steps must be a positive integer")
+            self._options["verification_steps"] = max_verification_steps
         if params is not None:
             if not isinstance(params, Mapping) or any(
                 not isinstance(k, str) or type(v) not in (float, int) for k, v in params.items()

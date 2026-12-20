@@ -101,3 +101,111 @@ class VerificationTests(unittest.TestCase):
                 Compiler(change, params=params).check()
             self.assertEqual(err.exception.code, "E_VERIFY")
             self.assertIn(expected, str(err.exception))
+
+    def test_component_closure_and_unused_return_contract(self):
+        src = """!vela 0.8;
+        import {fade as weight} from "./lens.vela";
+        !params(x:ℝ[-1,1]=.5,y:ℝ[-1,1]=.25) where {0<y<x;}
+        const k=-5;
+        svg { circle 0 0 1 opacity=$(weight(x)); }
+        !verify ideal {0≤weight(x)≤1; x-y>0;}"""
+        lib = """!vela 0.8;
+        const k=2;
+        function twice(x){return k*x;}
+        export function fade(x:ℝ[0,1]):ℝ[0,1] {
+          if (x<.5) {return twice(x);}
+          return twice(1-x);
+        }
+        export function unused(x:ℝ[0,1]):ℝ[0,1] {return x;}
+        !verify ideal {∀ t ∈ [0,1], 0 ≤ fade(t) ≤ 1;}"""
+        vm = Compiler(src, modules={"lens.vela": lib})
+        report = vm.manifest(vm.check())["verification"]
+        self.assertEqual(len(report["components"]), 1)
+        self.assertEqual(len([c for c in report["claims"] if "component" in c]), 3)
+        broken = lib.replace("return x;", "return x+1;")
+        for code in (src, broken):
+            with self.assertRaises(VelaError) as err:
+                Compiler(code, modules={"lens.vela": broken}).check()
+            self.assertEqual(err.exception.code, "E_VERIFY")
+        self.scene.write_text(lib, encoding="utf-8")
+        self.run_cli("check")
+        self.scene.write_text(broken, encoding="utf-8")
+        self.assertIn("E_VERIFY", self.run_cli("check", ok=False))
+
+    def test_baseline_selective_lock_and_publication(self):
+        src = """!vela 0.8;
+        svg "0 0 10 10" width=10 height=10 {circle 1 1 1 id=a fill=red; circle 8 8 1 id=b;}
+        !verify artifact {separated("a","b");}"""
+        old = self.root / "old.json"
+        self.scene.write_text(src, encoding="utf-8")
+        self.run_cli("check", "--manifest", old)
+        data = json.loads(old.read_text(encoding="utf-8"))
+        lock = data["verification"]["baseline"]
+        self.run_cli("check", "--baseline", old)
+        painted = src.replace("red", "blue")
+        self.scene.write_text(painted, encoding="utf-8")
+        output = self.root / "protected.svg"
+        output.write_bytes(b"old")
+        self.assertIn("E_BASELINE", self.run_cli("build", "-o", output, "--baseline", old, ok=False))
+        self.assertEqual(output.read_bytes(), b"old")
+        subset = {k: lock[k] for k in ("version", "contracts", "geometry")}
+        Compiler(painted, baseline=subset).check()
+        subset["objects"] = {"b": lock["objects"]["b"]}
+        Compiler(painted, baseline=subset).check()
+        for code in (
+            painted.replace("8 8", "7 8"),
+            painted.replace("id=b", "id=b fill=red"),
+            painted.split("!verify")[0],
+        ):
+            with self.assertRaises(VelaError) as err:
+                Compiler(code, baseline=subset).check()
+            self.assertEqual(err.exception.code, "E_BASELINE")
+        with self.assertRaises(VelaError):
+            Compiler(painted, baseline={}).check()
+        self.assertIn("E_VERIFY_UNKNOWN", self.run_cli("check", "--max-verification-steps", "1", ok=False))
+        with self.assertRaises(VelaError):
+            Compiler(painted, max_verification_steps=1).check()
+
+    def test_incremental_media_dependencies_and_replay(self):
+        src = """!vela 0.8;
+        !params (f:ℝ[1,2]=1,tone:ℝ[.1,.9]=.25)
+        function screen(t){return [f*t,0];}
+        svg "0 0 10 10" width=10 height=10 {
+          circle 0 0 1 id=a {animate cx dur=1s repeatCount=indefinite values=$([0,f]);}
+          !sound 1ms $(t=>tone);
+        }
+        !verify {mix.preClipPeak≤1;}
+        !verify artifact {trajectoryError("a",screen)≤px(.1); wav.peak≤1;}"""
+        def build(code=src, **options):
+            vm = IncrementalCompiler(code, self.root, **options)
+            svg = vm.compile()
+            vm.store.commit()
+            result = vm.manifest(svg)["verification"]
+            return result, [c["cached"] for c in result["claims"]]
+        original, hits = build()
+        self.assertEqual(hits, [False, False, False])
+        tone, hits = build(params={"tone": .5})
+        self.assertEqual(hits, [False, True, False])
+        self.assertNotEqual(original["baseline"]["wav"], tone["baseline"]["wav"])
+        camera, hits = build(params={"tone": .5, "f": 2})
+        self.assertEqual(hits, [False, False, True])
+        self.assertNotEqual(camera["baseline"]["svg"], tone["baseline"]["svg"])
+        _, hits = build(baseline=original)
+        self.assertEqual(hits, [False, False, False])
+        with self.assertRaises(VelaError) as err:
+            build(src.replace("f*t", "2*f*t"))
+        self.assertEqual(err.exception.code, "E_VERIFY")
+
+    def test_wav_baseline_applies_to_post_export_bytes(self):
+        source = "!vela 0.8; svg{!sound 1ms $(t=>.25);} !verify artifact{wav.channels=2;}"
+        vm = Compiler(source)
+        lock = vm.manifest(vm.compile())["verification"]["baseline"]
+        del lock["svg"]
+        dest = self.root / "clip.wav"
+        media = compile_media(source, baseline=lock)
+        export_wav(media, dest)
+        original = dest.read_bytes()
+        with self.assertRaises(VelaError) as e:
+            export_wav(media, dest, duration=.002)
+        self.assertEqual(e.exception.code, "E_BASELINE")
+        self.assertEqual(dest.read_bytes(), original)

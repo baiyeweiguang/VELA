@@ -50,6 +50,8 @@ vela export examples/verification/ring.vela --format assets -o ring
 
 重复使用 `--param 名称=数值` 可覆盖多个输入。Python 使用 `Compiler(source, params={"N": 24})`。在清单的 `verification` 中查看参数、命题、结果和源码位置。反例会停止编译，未知在开发构建中产生警告，在 `check` 和 `build --release` 中报错。只生成 SVG 时无法验证混音或 WAV。详见[验证规范](verification_CN.md)。
 
+使用相同的构建选项配合 `--baseline checks.json` 可复核先前的清单。`--max-verification-steps 2M` 设置每轮证明的独立预算。
+
 ## 编译多文件项目
 
 用入口文件编译完整作品。示例[夜风铃](../examples/modules/main.vela)用 `import { chime } from chimes;` 导入[绘图宏](../examples/modules/chimes.vela)，用 `import { play as melody } from music;` 导入[配乐](../examples/modules/music.vela)。两者共享同一张音符表。

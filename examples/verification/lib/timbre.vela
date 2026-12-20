@@ -1,0 +1,7 @@
+!vela 0.8;
+export function reed(phase, tone) {
+  return .6*Math.sin(phase) + tone*Math.sin(2*phase);
+}
+!verify ideal {
+  ∀ a ∈ [0,1760*π], b ∈ [0,.4], ‖reed(a,b)‖ ≤ 1;
+}

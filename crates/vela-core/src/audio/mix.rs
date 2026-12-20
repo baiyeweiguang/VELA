@@ -159,6 +159,7 @@ fn render(vm: &mut Vm, events: &[AudioEvent]) -> Result<()> {
         );
         return Err(e);
     }
+    vm.audio.peak_position = position;
     vm.audio.peak = peak;
     vm.audio.clipped_frames = clipped;
     vm.audio.pcm = output;

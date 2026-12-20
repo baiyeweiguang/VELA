@@ -78,3 +78,5 @@ for node in trace["nodes"]:
     if node["affected_pixels"]:
         print(node["line"], node["calls"])
 ```
+
+Put pure component checks in the library's `!verify ideal`. Fully annotated functions on bounded scalar domains then get result checks automatically. For fixed-viewport circles use `trajectoryError("dot",pos) ≤ px(.1)` in `!verify artifact` with a pure `pos(t)` returning two coordinates and t in seconds. With `-O2` inspect `verification.optimization`. To protect earlier results, rerun with the same flags and `--baseline checks.json`.

@@ -50,6 +50,8 @@ vela export examples/verification/ring.vela --format assets -o ring
 
 Repeat `--param NAME=NUMBER` for multiple inputs. In Python use `Compiler(source, params={"N": 24})`. The manifest's `verification` section reports inputs, claims, verdicts and source positions. A counterexample stops the build. An unknown result warns in development and fails `check` and `build --release`. SVG-only builds cannot check the mix or WAV. See the [verification specification](verification.md).
 
+Use `--baseline checks.json` to recheck a previous manifest with the same build options. `--max-verification-steps 2M` sets the independent budget per proof pass.
+
 ## Multi-file projects
 
 Compile the entry file. [Night Chimes](../examples/modules/main.vela) imports a [drawing macro](../examples/modules/chimes.vela) with `import { chime } from chimes;` and a [score](../examples/modules/music.vela) with `import { play as melody } from music;`. Both use the same note table.

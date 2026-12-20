@@ -26,45 +26,65 @@ After imports, an entry file may declare one `!params (...)` before executable s
 | ℝ², ℝ³, ℝ⁴ | Arrays of exactly two, three or four finite numbers. File inputs are scalar |
 | `ℝ(a,b]` | Greater than a and at most b. Square brackets include, parentheses exclude. Vector bounds apply componentwise |
 
-Use annotations on simple `const` and `let` bindings, named parameters and function results. They check initial values, reassignments, arguments and results that actually execute. The compiler does not track mutations through aliases of a vector. With an ideal block, annotated top-level scalar constants also generate family obligations. Their bounds never narrow the input domain. A proof about a function expression does not certify every execution path or every call.
+Annotate simple `const` and `let` bindings, named parameters and results. The VM checks each executed binding, assignment, call and return. It cannot track vector mutations through aliases. Annotations on computed values never narrow the input domain.
 
 ## Reading a proposition
 
-Use semicolons to separate claims. Comparisons chain. Inside checks `=` compares, `^` raises to an integer power from 0 to 32, and `%` gives the nonnegative residue for an integer and a positive modulus. Use `∧ ∨ ¬ → ↔`, `≠ ≤ ≥`, `π` and `‖v‖`. Ordinary VELA keeps its JavaScript-style operators.
+Separate claims with semicolons. Comparisons chain. Inside checks `=` compares, `^` raises to an integer power from 0 to 32 and `%` gives the nonnegative residue for an integer and a positive modulus. Use `∧ ∨ ¬ → ↔`, `≠ ≤ ≥`, `π` and `‖v‖`. Ordinary code keeps its JavaScript-style operators.
 
-`∀ i,j:Fin(N), i ≠ j → ...` ranges over every ordered pair of indices from 0 through N−1. `∃` asks for a witness. Combine groups as in `∀ i:Fin(N), t ∈ [0,T], ...`. Use fresh variable names. Real intervals use conservative closed bounds, so strict claims near open endpoints can remain unknown.
+`∀ i,j:Fin(N), i ≠ j → ...` ranges over all ordered pairs of indices from 0 through N−1. `∃` asks for a witness. Combine groups as in `∀ i:Fin(N), t ∈ [0,T], ...`. Use fresh variable names.
 
-| Scope | What the checker uses |
+| Scope | Evidence |
 |---|---|
-| `!verify` | Final scalar bindings in the entry file, the event schedule and selected mix for this build |
-| `!verify ideal` | All admissible inputs, pure scalar constants and simple named functions consisting of local constants and a return expression |
-| `!verify artifact` | Scalar references and decoded SVG or stereo PCM16 WAV. `check` uses the in-memory assets. Export checks the requested files after encoding, before publication |
+| `!verify` | Final entry bindings, emitted structure, schedule and selected mix in this build |
+| `!verify ideal` | Pure expressions over every admissible input tuple |
+| `!verify artifact` | Decoded SVG or stereo PCM16 WAV for this instance. Export checks the requested assets after encoding, trimming or padding and before publication |
 
-Calculations in checks use rational arithmetic. Observed numbers and input bounds use their shortest round-tripping decimal values. The ideal subset interprets source decimals mathematically. A proof in this model makes no guarantee about accumulated binary64 error, rounding in a browser, speaker latency or subjective quality.
+The checker uses rational arithmetic and conservative enclosures. Observed numbers and domain endpoints use their shortest round-tripping decimal values. The ideal subset interprets source decimals mathematically. A proof about an expression alone cannot establish where it was used, the error in ordinary binary64 execution, browser rounding or playback latency.
 
-The ideal checker enumerates small bounded integer domains, encloses real expressions with intervals and simplifies polynomial identities with guarded division. It recognizes vectors of the form `[R*cos(a),R*sin(a),0]` or their 2D equivalent. Equal phases modulo full turns give identical positions. For distinct equally spaced indices and nonnegative R, the shortest chord is at least 4R/N by concavity of sine. Unsupported code, unbounded dependencies, inconclusive bounds or budget exhaustion yield `unknown`. Testing individual inputs can refute a property but never establishes a universal claim.
+## Parameter families and libraries
+
+The pure subset includes local constants, fixed numeric vectors, indexing, named calls, arithmetic, ternaries and simple `if` branches that return a value. The checker enumerates small integer ranges, simplifies polynomial identities and bounds real expressions by intervals. On affine paths it uses exact linear elimination, retaining strict inequalities and joint `where` conditions. A candidate counterexample must satisfy the domain and replay the failure. A zero divisor, negative square root or invalid index can refute a claim even inside an apparent identity.
+
+The rotation rule recognizes matching sine and cosine coordinates with a common radius and phase. For distinct equally spaced indices, the chord is at least 4R/N by concavity of sine. [Recursive branches](../examples/verification/branches.vela) uses induction on natural numbers. For a recurrence `f(0)=b`, `f(n+1)=c+a*f(n)`, the checker establishes an upper bound P/Q by checking Q positive, a nonnegative, bQ ≤ P and cQ+aP ≤ P. This proves the length bound on the recurrence alone.
+
+A library may declare `!verify ideal`. Its checks run in its own scope when imported or checked directly. In a file with an ideal block, annotated top-level scalar constants and functions with bounded scalar parameters and an annotated result also produce obligations, including unused functions. See [lens.vela](../examples/verification/lib/lens.vela) and the [harmonic amplitude bound](../examples/verification/lib/timbre.vela). Unbounded parameters require a supported rule or explicit quantification over a bounded region.
 
 ## Measurements
 
 | Expression | Meaning |
 |---|---|
-| `audio.eventCount`, `event(k).track`, `.startFrame`, `.frames` | Events in submission order, indexed from zero. Times are integer audio frame counts |
-| `mix.preClipPeak`, `mix.clippedFrames`, `mix.frames` | Maximum absolute channel value before clamping, hard-clipped frames and total mixed frames |
-| `wav.frames`, `wav.sampleRate`, `wav.duration`, `wav.peak` | Decoded frame count, rate, seconds and largest absolute PCM16 sample divided by 32768 |
-| `frameError(t,fps)` | Distance in seconds to the nearest frame on a uniform display clock starting at zero |
-| `radialError(id,R) ≤ px(e)` | Center distance from the SVG origin stays within R ± e for a whole cycle |
-| `centerError(id,t,x,y) ≤ px(e)` | At time t in seconds the center lies within e of (x,y) |
-| `separated(a,b,gap)` | Strict separation of two disks throughout a cycle, with an optional extra gap of zero by default |
+| `a.length`, `a[i]` | Entry array length and zero-based numeric element. Element snapshots are limited to 65,536 numbers per build |
+| `svg.has(id)`, `svg.count(tag)`, `svg.unresolved`, `svg.duplicateIds` | Exactly one matching ID, element count, unresolved references and duplicate IDs |
+| `audio.eventCount`, `event(k).track`, `.selected`, `.startFrame`, `.endFrame`, `.frames` | Events indexed from zero in submission order. The end frame is exclusive |
+| `mix.preClipPeak`, `mix.peakFrame`, `mix.peakChannel`, `mix.clippedFrames`, `mix.frames` | Absolute peak before clamping, its location, hard-clipped frame count and total mixed frames |
+| `wav.frames`, `wav.sampleRate`, `wav.duration`, `wav.channels`, `wav.peak`, `wav.sample(i,c)` | Decoded frames, rate, seconds, channel count, absolute peak and signed sample. Divide PCM16 by 32768. Indices start at zero |
+| `frameError(t,fps)` | Distance in seconds to the nearest frame on a uniform clock starting at zero |
+| `radialError(id,R) ≤ px(e)` | Maximum deviation from radius R about the SVG origin over a cycle |
+| `centerError(id,t,x,y) ≤ px(e)` | Distance from (x,y) at time t in seconds |
+| `separated(a,b,gap)` | Strict separation of two disks throughout a cycle. Optional gap defaults to zero |
+| `trajectoryError(id,f,i) ≤ px(e)` | Maximum distance to the pure two-coordinate function `f(i,t)` over a cycle. Omit i for `f(t)`. The final argument is time in seconds |
 
-SVG checks require a fixed unit-scale viewBox, direct circles with unique IDs, numeric coordinates and constant radii. A moving center uses uniform linear `cx` or `cy` keyframes beginning at zero, repeating indefinitely on a shared clock. The checker minimizes the squared length of the relative linear motion on each closed segment and checks its endpoints for maxima. The exact timestamp check wraps at the period. Strokes, paint and visibility are outside these geometric claims. Unsupported scene structure, transforms, scripts, missing media and HTML players yield unknown for the affected measurements.
+SVG checks require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and gaps use SVG user units. Error limits use CSS pixels after uniform scaling. Moving centers use uniform linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock. The checker finds exact extrema of squared relative distance on closed segments. Timestamp queries wrap at the period. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
 
-## Running checks
+## Motion and optimization
+
+[Projection](../examples/verification/projection.vela) compares the encoded center against a perspective formula. The checker encloses both derivatives of smooth arithmetic, small nonnegative integer powers, sine and cosine. For interval length h and acceleration bound M, it adds Mh²/8 to the larger endpoint error. It subdivides inconclusive intervals. An unresolved singularity or branch yields unknown.
+
+With `-O2` and an applicable SVG claim, the compiler tries fewer knots and shorter decimals. It verifies the original, bounds the displacement between both decoded curves at all original knots and rechecks the claims on the candidate. Convexity bounds displacement between knots. Only a smaller candidate within `--visual-error` (default 0.15 CSS px) and the declared limits is eligible. Otherwise the original is retained and its claims still apply. See `verification.optimization` for both sizes, hashes and the exact squared displacement bound.
+
+## Checking and protecting edits
 
 ```bash
-vela check examples/verification/ring.vela --manifest checks.json
 vela check examples/verification/ring.vela --param K=64 --json-errors
+vela build examples/verification/projection.vela -O2 --manifest before.json
+vela check examples/verification/projection.vela -O2 --baseline before.json
 ```
 
-The second command deliberately fails. At radius 100 the inward deviation is about 0.12045 px with 64 segments, above the 0.1 px bound. With 71 segments it is about 0.09788 px. Inspect `verification.claims` in a successful manifest or `verification` in the JSON diagnostic for a failure.
+The first command deliberately fails. At radius 100, 64 segments deviate by about 0.12045 px. With 71 and 79 segments the deviations are about 0.09788 and 0.07906 px. Run `python3 tests/bench_verification.py` after building the release CLI to reproduce the comparison and time the projection builds.
 
-`E_VERIFY` reports a counterexample. A development build records `W_VERIFY_UNKNOWN`. Both `vela check` and `vela build --release` require every declared claim to pass and report `E_VERIFY_UNKNOWN` otherwise. Use an assets export for joint SVG and WAV checks. In Python, `Compiler(source, params={"N": 24}).check()` uses the same strict checks.
+`verification.claims` records the method, source, dependency hashes, proof steps and cache hits. Only proved family and artifact results can be reused from the local build cache. Instance checks run again. A baseline forces fresh proof checks. Use `--no-cache` on builds to bypass other incremental products too. The Rust checker and local cache are trusted. Reports support replay with the source and inputs, without a separate proof assistant.
+
+A full baseline protects contracts, the audio schedule and delivered asset hashes. To allow selected changes, copy `verification.baseline`, retain `version` and `contracts`, and keep only the additional fields to protect. For example, keep `geometry` to permit paint changes, or keep selected IDs in `objects`. Both fields require the supported circle profile. Geometry ignores circle fill, stroke color and opacity. A mismatch or unavailable field raises `E_BASELINE`.
+
+`E_VERIFY` reports a counterexample. Unsupported expressions, inconclusive bounds or exhausted budgets yield `W_VERIFY_UNKNOWN` in development and `E_VERIFY_UNKNOWN` with `check`, `build --release` or a baseline. `--max-verification-steps` defaults to 2M per proof pass. The checker also caps arithmetic size, enumeration, paths and subdivision depth. Python accepts `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`.

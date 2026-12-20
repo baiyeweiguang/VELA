@@ -563,6 +563,16 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
             opts.outputs.push(p.directory.join("dep-graph.bin"))
         }
     }
+    if let Some(path) = &common.baseline {
+        let resolved = project::resolve(path)?;
+        if opts.outputs.contains(&resolved) {
+            return Err("Cannot overwrite verification baseline".into());
+        }
+        if fs::metadata(path)?.len() > 32 << 20 {
+            return Err("Verification baseline exceeds 32 MiB".into());
+        }
+        opts.baseline = Some(serde_json::from_slice(&fs::read(path)?)?);
+    }
     let text = String::from_utf8(read(io, input)?)?;
     let mut vm = Vm::new(opts);
     let result = if export.is_some() {
@@ -675,7 +685,7 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
             )
         };
         let (data, mut info) = report_result(io, &vm, result, as_json)?;
-        if vm.has_artifact_claims() {
+        if vm.needs_delivery() {
             let warnings = vm.warnings.len();
             let svg_asset = (format == "assets").then_some(svg.as_slice());
             let wav_asset = (matches!(format.as_str(), "assets" | "wav") && !data.is_empty())
@@ -686,6 +696,9 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
                 report(io, &vm, w, "warning", as_json)
             }
             meta["verification"] = vm.manifest(&svg)["verification"].take();
+            if vm.options.cache.is_some() {
+                meta["incremental"] = vm.cache_stats.clone()
+            }
         }
         extra = data;
         if format == "assets" {
