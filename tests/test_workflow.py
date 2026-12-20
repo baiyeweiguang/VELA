@@ -46,7 +46,7 @@ class ConversionTests(unittest.TestCase):
         seen = set()
         for name in (
             "README.md", "README_CN.md",
-            "docs/model-guide.md",
+            "docs/model-guide.md", "docs/verification.md", "docs/verification_CN.md",
             "docs/spec.md", "docs/spec_CN.md",
             "docs/std-3d.md", "docs/std-3d_CN.md",
             "docs/std-audio.md", "docs/std-audio_CN.md",

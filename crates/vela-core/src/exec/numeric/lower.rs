@@ -10,8 +10,9 @@ use std::{collections::HashMap, rc::Rc};
 
 type Vars = HashMap<String, (Slot, bool)>;
 
-pub(super) fn compile(f: &Rc<Closure>, argc: usize) -> Option<Plan> {
+pub(super) fn compile(f: &Rc<Closure>, argc: usize, checks: &crate::verify::State) -> Option<Plan> {
     let mut b = Builder {
+        checks,
         ops: vec![],
         depth: 1,
         states: HashMap::new(),
@@ -75,7 +76,8 @@ pub(super) fn compile(f: &Rc<Closure>, argc: usize) -> Option<Plan> {
     })
 }
 
-struct Builder {
+struct Builder<'a> {
+    checks: &'a crate::verify::State,
     ops: Vec<Op>,
     depth: usize,
     states: HashMap<String, Slot>,
@@ -118,7 +120,11 @@ fn native(receiver: &Expr, vars: &Vars, f: &Closure) -> Option<Value> {
     }
 }
 
-impl Builder {
+impl Builder<'_> {
+    // Never optimize through an unchecked parameter, return or local write.
+    fn annotated(&self, f: &Closure, at: usize) -> bool {
+        self.checks.guarded && self.checks.types.contains_key(&(f.file, at))
+    }
     fn emit(&mut self, op: Op) -> Option<Slot> {
         if self.ops.len() >= 256 {
             return None;
@@ -142,13 +148,16 @@ impl Builder {
         args: &[Slot],
         depth: usize,
     ) -> Option<(Vec<Slot>, bool)> {
-        if depth > 4 || f.is_macro || f.params.len() > 16 {
+        if self.annotated(f, f.at) || depth > 4 || f.is_macro || f.params.len() > 16 {
             return None;
         }
         self.depth = self.depth.max(depth);
         self.origins.push((f.file, f.at));
         let mut vars = Vars::new();
         for (i, param) in f.params.iter().enumerate() {
+            if self.annotated(f, param.at) {
+                return None;
+            }
             let (name, s) = match &param.kind {
                 E::Id(name) => (name.as_str(), *args.get(i)?),
                 E::Default(target, v) => {
@@ -200,6 +209,9 @@ impl Builder {
             match &stmt.kind {
                 S::Declare { mutable, bindings } => {
                     for (target, init) in bindings {
+                        if self.annotated(f, target.at) {
+                            return None;
+                        }
                         let name = ident(target)?;
                         let s = self.expr(init.as_ref()?, vars, f, depth)?;
                         if vars.insert(name.into(), (s, *mutable)).is_some() {
@@ -228,7 +240,11 @@ impl Builder {
                     } else {
                         // A helper could alias a state cell through another
                         // name. Keep all transitive writes on the slow path.
-                        if depth != 1 || self.origins.len() > 1 || !f.env.lookup(name)?.2 {
+                        if self.checks.guarded
+                            || depth != 1
+                            || self.origins.len() > 1
+                            || !f.env.lookup(name)?.2
+                        {
                             return None;
                         }
                         let left = self.read(name, vars, f, depth)?;
@@ -265,7 +281,8 @@ impl Builder {
                     else {
                         return None;
                     };
-                    if inc != "++"
+                    if self.annotated(f, target.at)
+                        || inc != "++"
                         || ident(counter)? != name
                         || op != "<"
                         || ident(test)? != name

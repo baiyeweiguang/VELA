@@ -134,6 +134,7 @@ class Parser:
 
         tree = json.loads(invoke(_core.parse_source, self.source), object_hook=resolve)
         self.version = tree["version"]
+        self.contracts = tree["contracts"]
         self.imports = [Import(d["path"], d["at"], tuple(map(tuple, d["names"]))) for d in tree["imports"]]
         self.exports = set(tree["exports"])
         for index, code in enumerate(tree["blocks"]):

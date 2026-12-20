@@ -206,7 +206,8 @@ impl Vm {
         entry.last_call = now;
         if matches!(entry.state, State::Cold) {
             entry.state = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-                lower::compile(f, args.len()).map_or(State::Ordinary, State::Ready)
+                lower::compile(f, args.len(), &self.verification)
+                    .map_or(State::Ordinary, State::Ready)
             });
         }
         let State::Ready(p) = &mut entry.state else {
@@ -255,7 +256,9 @@ impl Vm {
         {
             return None;
         }
-        let p = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || lower::compile(f, 2))?;
+        let p = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+            lower::compile(f, 2, &self.verification)
+        })?;
         if !p.writes.is_empty() || self.stack.len() + p.depth > self.limits.depth {
             return None;
         }

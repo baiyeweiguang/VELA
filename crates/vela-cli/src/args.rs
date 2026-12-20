@@ -220,6 +220,9 @@ pub struct Common {
     /// Write a JSON compiler manifest to this file, or - for stdout
     #[arg(long)]
     pub manifest: Option<PathBuf>,
+    /// Override one numeric file input (repeat for multiple inputs)
+    #[arg(long, value_name = "NAME=VALUE")]
+    param: Vec<String>,
     /// Default 200M (1M = 1,000,000 steps)
     #[arg(long,value_parser=|s:&str|budget(s,1_000_000))]
     max_steps: Option<usize>,
@@ -255,6 +258,18 @@ impl Common {
     pub fn options(&self, release: bool) -> Result<Options, String> {
         let mut opts = self.modules.options(&self.input);
         opts.node = self.node.clone();
+        opts.strict_verification = release;
+        for pair in &self.param {
+            let (name, raw) = pair.split_once('=').ok_or("Expected --param NAME=VALUE")?;
+            let value = raw
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .ok_or("Expected a finite numeric input")?;
+            if opts.params.insert(name.to_owned(), value).is_some() {
+                return Err(format!("Duplicate parameter {name}"));
+            }
+        }
         opts.numeric = !self.no_numeric;
         opts.sample_rate = self.sample_rate.parse().unwrap();
         opts.tracks = self.track.iter().map(|&t| usize::from(t)).collect();

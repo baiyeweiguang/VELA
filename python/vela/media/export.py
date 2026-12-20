@@ -90,6 +90,10 @@ def _export(media, fmt, path, *, start=0, duration=None):
     _check(media, "export_bytes", sum(len(data) for _, data in files.values()))
     details = {kind: _details(*entry) for kind, entry in files.items()}
     info = json.loads(report)
+    if media._delivery is not None:
+        checks = invoke(media._delivery.verify, media.svg if "svg" in files else None,
+                        encoded if "wav" in files else None)
+        info["diagnostics"].extend(checks)
     info.update(files=details, diagnostics=tuple(info["diagnostics"]))
     result = ExportReport(**info)
     _publish(files, details)

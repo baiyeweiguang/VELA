@@ -2,6 +2,8 @@
 //! distinct lexical modes, but all source positions and token boundaries are
 //! tracked by the same scanner.
 mod ast;
+mod contracts;
+pub use contracts::*;
 mod expression;
 mod formatting;
 mod lexer;
@@ -11,11 +13,12 @@ use crate::{Error, Result};
 pub use ast::*;
 pub use formatting::format_source;
 pub(crate) use lexer::ident as identifier_name;
+pub(crate) use lexer::word as token_word;
 pub use lexer::{check_xml, is_identifier, is_qname, is_xml_name};
 use lexer::{Closers, Piece, Role, Word};
 pub(crate) use statement::CONCAT_HINT;
 
-pub const VERSION: &str = "0.7";
+pub const VERSION: &str = "0.8";
 pub fn parse(source: &str) -> Result<Program> {
     Parser::new(source, false).program()
 }
@@ -43,6 +46,7 @@ struct Parser<'s> {
     loops: usize,
     switches: usize,
     depth: usize,
+    contracts: Contracts,
 }
 
 impl<'s> Parser<'s> {
@@ -60,6 +64,7 @@ impl<'s> Parser<'s> {
             loops: 0,
             switches: 0,
             depth: 0,
+            contracts: Contracts::default(),
         }
     }
 
@@ -126,6 +131,7 @@ impl<'s> Parser<'s> {
         };
         Ok(Program {
             version,
+            contracts: std::mem::take(&mut self.contracts),
             imports: std::mem::take(&mut self.imports),
             exports: std::mem::take(&mut self.exports),
             block,

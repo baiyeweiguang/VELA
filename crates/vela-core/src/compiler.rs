@@ -12,6 +12,7 @@ pub(crate) struct RenderTimings {
 }
 
 pub struct Vm {
+    pub(crate) verification: verify::State,
     pub(crate) render_timings: RenderTimings,
     pub render_stats: render::Stats,
     pub(crate) counts: report::Counts,
@@ -82,6 +83,7 @@ impl Vm {
         builtins::globals(&globals);
         globals.define("sampleRate", Value::Num(options.sample_rate as f64), false);
         Self {
+            verification: Default::default(),
             counts: Default::default(),
             step_refs: Default::default(),
             numeric_engine: Default::default(),
@@ -428,7 +430,8 @@ impl Vm {
         }
         let end = source.chars().count();
         self.charge(0, 0, 4 * end)?;
-        let program = syntax::parse(source)?;
+        let mut program = syntax::parse(source)?;
+        self.prepare_contracts(&mut program)?;
         self.version.clone_from(&program.version);
         self.opaque = matches!(
             program.block.code.first().map(|s| &s.kind),
@@ -443,6 +446,13 @@ impl Vm {
         }
         let library =
             !program.exports.is_empty() && program.block.code.iter().all(modules::declaration);
+        if library && self.verification.report().is_some() {
+            return Err(Error::new(
+                0,
+                "E_MODULE",
+                "Only the entry file can declare !params or !verify",
+            ));
+        }
         if self.options.svg_only {
             self.audio.analyze(&program.block);
         }
@@ -475,6 +485,7 @@ impl Vm {
         if !self.options.svg_only {
             self.mix_audio()?;
         }
+        self.verify_build(&output)?;
         self.event("document", "", end);
         Ok(output)
     }

@@ -1,9 +1,26 @@
 # VELA · Verification
 
+## Compile-time checks
+
+```vela
+!vela 0.8;
+!params (N: ℕ[3,100]=12, R: ℝ[2,10]=5) where { R < N*2; }
+const r: ℝ(0,2] = R/(2*N);
+svg {circle 0 0 $r;}
+!verify {0 < r < R;}
+!verify ideal {N ≥ 10 → r ≤ R/20;}
+```
+
+Run `vela check scene.vela --param N=24 --manifest checks.json`. Inspect `verification.claims`. Keep the requested limits intact when fixing a counterexample. `unknown` means the compiler could not establish the claim.
+
+Use `!verify` for current scalars, `audio.eventCount`, `event(i).track`, `event(i).startFrame` and `mix.preClipPeak`. Use `!verify ideal` for pure arithmetic across bounded inputs and `!verify artifact` for decoded WAV or simple SVG circles. Inside checks, `=` compares, `^` raises to a power and `∀ i:Fin(N)` covers indices 0 through N−1. Ordinary expressions keep their JS meaning.
+
+## Comparing builds
+
 Build `old.vela` and `new.vela` (teal → gold). Reuse the same `--seed`.
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 macro cue(x){
   circle $x 30 6 id=dot { animate r from=6 to=12; }
   !sound 50ms $(s=>.1*Math.sin(2*Math.PI*440*s));

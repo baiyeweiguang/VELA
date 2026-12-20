@@ -565,7 +565,11 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
     }
     let text = String::from_utf8(read(io, input)?)?;
     let mut vm = Vm::new(opts);
-    let result = vm.compile(&text);
+    let result = if export.is_some() {
+        vm.compile_for_export(&text)
+    } else {
+        vm.compile(&text)
+    };
     if vm.options.steps {
         let mut events = std::mem::take(&mut vm.events);
         if let Some(dir) = snapshot_dir {
@@ -671,6 +675,18 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
             )
         };
         let (data, mut info) = report_result(io, &vm, result, as_json)?;
+        if vm.has_artifact_claims() {
+            let warnings = vm.warnings.len();
+            let svg_asset = (format == "assets").then_some(svg.as_slice());
+            let wav_asset = (matches!(format.as_str(), "assets" | "wav") && !data.is_empty())
+                .then_some(data.as_slice());
+            let verdict = vm.verify_delivery(svg_asset, wav_asset);
+            report_result(io, &vm, verdict, as_json)?;
+            for w in &vm.warnings[warnings..] {
+                report(io, &vm, w, "warning", as_json)
+            }
+            meta["verification"] = vm.manifest(&svg)["verification"].take();
+        }
         extra = data;
         if format == "assets" {
             files.push(File::new("svg", project::append(&path, "svg"), &svg));

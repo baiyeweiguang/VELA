@@ -35,6 +35,16 @@ fn listener(function: Py<PyAny>, slot: Failure) -> Box<dyn FnMut(&Json) -> vela_
     })
 }
 
+#[pyclass(frozen)]
+struct Delivery(vela_core::DeliveryPlan);
+#[pymethods]
+impl Delivery {
+    #[pyo3(signature=(svg,wav))]
+    fn verify(&self, svg: Option<&[u8]>, wav: Option<&[u8]>) -> PyResult<Vec<String>> {
+        self.0.verify(svg, wav).map_err(native)
+    }
+}
+
 // A project compilation can be published after all its output files have
 // been written successfully. Failed compilations never commit the cache.
 #[pyclass(unsendable)]
@@ -134,6 +144,9 @@ fn run(
                 "audio_sample_count":vm.audio.sample_calls, "audio_event_count":vm.audio.events.len(), "source_bytes":vm.source_bytes,
             });
         }
+        if !full {
+            meta["verification_warnings"]=json!(vm.warnings.iter().filter(|w|w.code=="W_VERIFY_UNKNOWN").map(|w|&w.message).collect::<Vec<_>>());
+        }
         let metadata = meta.to_string();
         Python::with_gil(|py| {
             let packet = PyDict::new(py);
@@ -166,6 +179,9 @@ fn run(
                     }
                 }
                 packet.set_item("samples", samples)?;
+                if let Some(plan) = vm.delivery_plan() {
+                    packet.set_item("delivery", Py::new(py, Delivery(plan))?)?;
+                }
                 if vm.options.cache.is_some() && meta.get("error").is_none() {
                     packet.set_item("pending", Py::new(py, PendingCache(Some(vm)))?)?;
                 }
@@ -256,7 +272,7 @@ fn syntax_tree(program: syntax::Program) -> Json {
         }
         blocks.push(Json::Array(code));
     }
-    json!({"version":program.version, "imports":program.imports, "exports":program.exports, "blocks":blocks})
+    json!({"version":program.version, "imports":program.imports, "exports":program.exports, "contracts":program.contracts, "blocks":blocks})
 }
 
 #[pyfunction]

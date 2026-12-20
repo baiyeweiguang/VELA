@@ -19,6 +19,7 @@
 - **Animation** Synchronize keyframes and time-dependent functions on a [timeline](docs/spec.md#25-timelines-and-function-sampling).
 - **Audio** Schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export). Combine oscillators, envelopes, filters and reverb from [`std:audio`](docs/std-audio.md) and [share time marks with animation](examples/audio/chimes.vela).
 - **SVG compatibility** Use the full range of SVG elements and attributes and compile directly to standard SVG.
+- **Compile-time verification** Declare [input ranges and properties](docs/verification.md). Check a [family of orbits](examples/verification/geometry.vela) or catch [animation and audio errors](examples/verification/ring.vela) with a concrete counterexample.
 - **LLM support** Familiar JavaScript syntax and a small standard library keep the learning cost low. Agents can [step through a program](docs/usage.md#step-debugging-and-source-tracing) or [inspect what each macro call produces](docs/usage.md#observing-macro-calls-and-loop-iterations) in Python.
 
 ## Why VELA?
@@ -34,7 +35,7 @@ VELA builds on programming knowledge that general-purpose models already have. I
 The `branch` macro creates two branches at each fork. `spread` computes the angle from the remaining depth and `...ink` shares a line style. At depth zero, `bud` draws a flower bud at the tip.
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {
@@ -133,7 +134,7 @@ Details of the artwork and motion differ. For example, the SVG recreation of Orb
 
 Give your agent the complete [VELA skill directory](skills/vela/) and ask it to “Draw a boat bobbing on the waves in VELA. Give me the `.vela` source and the animated SVG.”
 
-Install the standalone VELA 0.7 CLI from the repository root with [stable Rust](https://rustup.rs/). It includes the standard libraries for 3D, audio and images and runs without Python.
+Install the standalone VELA 0.8 CLI from the repository root with [stable Rust](https://rustup.rs/). It includes the standard libraries for 3D, audio and images and runs without Python.
 
 ```bash
 cargo install --path crates/vela-cli --locked

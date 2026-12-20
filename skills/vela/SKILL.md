@@ -5,10 +5,10 @@ description: Write, edit, check or compile VELA (.vela) for SVG, animation, 3D a
 
 # VELA
 
-Prefer one file. Start with `!vela 0.7;` or keep the existing version when editing. Draw back to front in one `svg` root with a `viewBox`. Macros emit elements. JavaScript computes values at compile time. Insert a whole value with `$x`, `$d.x`, `$dots[i].x` or `$(x+12)`.
+Prefer one file. Start with `!vela 0.8;` or keep the existing version when editing. Draw back to front in one `svg` root with a `viewBox`. Macros emit elements. JavaScript computes values at compile time. Insert a whole value with `$x`, `$d.x`, `$dots[i].x` or `$(x+12)`.
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 const dots=[
   {id:"sun",x:24,color:"#f96"},
   {id:"sea",x:72,color:"#69e"}
@@ -39,7 +39,7 @@ Core covers everyday SVG syntax. Each reference includes a runnable example.
 | 3D scenes | [3D](references/space3d.md) |
 | Sound, effects, tracks, playback | [Audio](references/audio.md) |
 | Grouped spectral data | [MDCT](references/mdct.md) |
-| Locate elements, observe calls, compare SVG, pixels or WAV | [Verification](references/verification.md) |
+| Declare input ranges, verify properties, locate objects or compare outputs | [Verification](references/verification.md) |
 
 ## Build or check
 

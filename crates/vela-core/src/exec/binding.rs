@@ -55,6 +55,11 @@ impl Vm {
             return Ok(());
         }
         if let E::Id(name) = &pattern.kind {
+            if !assign && !self.verification.types.is_empty() {
+                if let Some(d) = self.verification.types.get(&(self.file, at)) {
+                    env.annotate(name, d.clone());
+                }
+            }
             return env.set(name, value, at, !assign);
         }
         self.charge(at, 1, 0)?;

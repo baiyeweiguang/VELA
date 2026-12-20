@@ -262,6 +262,7 @@ pub(crate) fn sampling(vm: &Vm) -> bool {
 
 fn queryable(vm: &Vm) -> bool {
     enabled(vm)
+        && !vm.verification.guarded
         && !vm.cache.active
         && !vm.in_scene()
         && vm.sample.is_none()

@@ -19,6 +19,7 @@
 - **Animation**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步动画，支持关键帧和随时间变化的函数。
 - **Audio**　用 `!sound` 编排[多轨音频](examples/audio/)，可[按轨导出 WAV](docs/usage_CN.md#音画导出)。按需导入 [`std:audio`](docs/std-audio_CN.md)，组合振荡器、包络、滤波器与混响，让[声音和动画共用时间标记](examples/audio/chimes.vela)。
 - **SVG Compatibility**　基于 SVG 生态构建，完整保留 SVG 的表达能力，可直接编译为标准 SVG。
+- **Verifiable**　用[参数域和数学命题](docs/verification_CN.md)描述约束，证明[一族旋转轨迹](examples/verification/geometry.vela)的几何性质，或在[音画作品](examples/verification/ring.vela)中定位反例。
 - **LLM Friendly**　沿用 JavaScript 的常用语法，配合精简的标准库，降低模型首次使用 VELA 的学习成本。Agent 可以[分步调试](docs/usage_CN.md#分步调试与来源追踪)，也可以用 Python [检查每次宏调用的产出](docs/usage_CN.md#观察宏调用和循环迭代)。
 
 ## 为什么需要 VELA？
@@ -34,7 +35,7 @@ VELA 遵循 AI-Native 设计理念，利用通用大模型已有的编程知识�
 下面的 `branch` 宏在每个分叉点生成两条子枝。函数 `spread` 根据递归深度计算分叉角度，`...ink` 复用线条样式。递归深度降至零时，`bud` 在枝梢绘制花苞。
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 const ink={fill:"none",stroke:"#145764","stroke-linecap":"round"};
 function spread(depth) { return 20+depth; }
 macro bud() {
@@ -133,7 +134,7 @@ svg "-120 -165 240 180" {
 
 把完整的 [VELA Skill 目录](skills/vela/) 交给 Agent，就可以直接说「用 VELA 画一艘随波起伏的小船，给我 `.vela` 源码和 SVG 动画。」
 
-在仓库根目录用 [Rust 稳定版](https://rustup.rs/) 安装独立的 VELA 0.7 命令行工具。它内置三维、音频和图像标准库，无需 Python。
+在仓库根目录用 [Rust 稳定版](https://rustup.rs/) 安装独立的 VELA 0.8 命令行工具。它内置三维、音频和图像标准库，无需 Python。
 
 ```bash
 cargo install --path crates/vela-cli --locked

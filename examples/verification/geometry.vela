@@ -1,0 +1,29 @@
+!vela 0.8;
+!params (
+  N: ℕ[3,100]=12,
+  R: ℝ[2,10]=5,
+  T: ℝ[1,20]=3s
+)
+const r: ℝ(0,2] = R/(2*N);
+function pos(i: ℕ, t: ℝ): ℝ³ {
+  const a = 2*Math.PI*(i/N+t/T);
+  return [R*Math.cos(a), R*Math.sin(a), 0];
+}
+svg "-12 -12 24 24" width=360 height=360 {
+  circle 0 0 $R fill=none stroke=#b2cecb stroke-width=.04;
+  !timeline dur=$(T+"s") samples=72 repeatCount=indefinite {
+    for (let i=0;i<N;i++) {
+      circle $(pos(i,0)[0]) $(pos(i,0)[1]) $r fill=$(i?"#146772":"#fc733f") {
+        animate cx values=$(u=>pos(i,u*T)[0]);
+        animate cy values=$(u=>pos(i,u*T)[1]);
+      }
+    }
+  }
+}
+!verify { 0 < r < R; }
+!verify ideal {
+  ∀ i : Fin(N), t ∈ [0,T], ‖pos(i,t)‖ = R;
+  ∀ i,j : Fin(N), t ∈ [0,T], i ≠ j → ‖pos(i,t) - pos(j,t)‖ > 2*r;
+  ∀ i : Fin(N), pos(i,0) = pos(i,T);
+  N ≥ 10 → r ≤ R/20;
+}
