@@ -48,6 +48,29 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             Compiler(source, params={"R": True})
 
+    def test_cached_proof_does_not_survive_a_write_through_an_import(self):
+        lib = """!vela 0.8;
+        const data=[1,2];
+        export function values(){return data;}
+        export function first(){return data[0];}"""
+        src = """!vela 0.8;
+        import {values, first} from "./data.vela";
+        const a=values();
+        svg{} !verify ideal {first()=1;}"""
+
+        def build(code):
+            vm = IncrementalCompiler(code, self.root, modules={"data.vela": lib})
+            svg = vm.compile()
+            vm.store.commit()
+            return vm.manifest(svg)["verification"]["claims"][0], vm.warnings
+
+        self.assertEqual(build(src)[0]["status"], "proved")
+        self.assertTrue(build(src)[0]["cached"])
+        claim, warnings = build(src.replace("svg{}", "a[0]=9; svg{}"))
+        self.assertIn("W_VERIFY_UNKNOWN", [w.code for w in warnings])
+        self.assertFalse(claim["cached"])
+        self.assertEqual(claim["status"], "unknown")
+
     def test_unknown_is_visible_and_strict_builds_refuse_it(self):
         src = "!vela 0.8;svg{}!verify artifact{wav.frames=1;}"
         with self.assertWarnsRegex(RuntimeWarning, "W_VERIFY_UNKNOWN"):

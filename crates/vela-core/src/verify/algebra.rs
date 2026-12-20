@@ -176,10 +176,14 @@ impl Proof<'_> {
                         Poly::symbol(name)
                     }));
                 }
-                let Definition::Const(v) = self.defs.get(name)? else {
+                let Definition::Const { value, scalar_only } = self.defs.get(name)? else {
                     return None;
                 };
-                return self.expr(v, &Bindings::new(), d);
+                let result = self.expr(value, &Bindings::new(), d)?;
+                if *scalar_only && matches!(result, Orbit(..) | Chord(..)) {
+                    return None;
+                }
+                return Some(result);
             }
             Term::Apply(op, args) => (op.as_str(), args),
             _ => return None,

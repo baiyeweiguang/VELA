@@ -9,7 +9,7 @@ fn digest(v: &impl serde::Serialize) -> String {
 fn signature(t: &Term) -> bool {
     match t {
         Term::Quantify(_, _, _, body) => signature(body),
-        Term::Apply(op, _) => op == "@defined",
+        Term::Apply(op, _) => matches!(op.as_str(), "@defined" | "@unknown"),
         _ => false,
     }
 }
@@ -37,7 +37,7 @@ use crate::{
     syntax::{Set, Term},
 };
 use std::collections::BTreeSet;
-const ABI: &str = "vela-proof-5";
+const ABI: &str = "vela-proof-6";
 #[derive(Default)]
 struct Use {
     names: BTreeSet<String>,
@@ -95,7 +95,7 @@ impl Use {
             self.defs.insert(name);
             let mut called = Self::default();
             match d {
-                ideal::Definition::Const(x) => called.term(x),
+                ideal::Definition::Const { value, .. } => called.term(value),
                 ideal::Definition::Function { locals, body, .. } => {
                     for (_, t) in locals {
                         called.term(t)

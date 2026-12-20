@@ -208,8 +208,12 @@ impl Eval<'_> {
                     return Ok(Val::Bool(s == "true"));
                 }
                 if self.scope == Scope::Ideal {
-                    if let Some(Definition::Const(x)) = self.defs.get(s) {
-                        return self.value(x, &Vars::new());
+                    if let Some(Definition::Const { value, scalar_only }) = self.defs.get(s) {
+                        let result = self.value(value, &Vars::new())?;
+                        if *scalar_only && matches!(result, Val::Vector(_)) {
+                            return Err(format!("Cannot rule out writes to array {s}"));
+                        }
+                        return Ok(result);
                     }
                 }
                 if self.scope == Scope::Instance {
@@ -396,6 +400,11 @@ impl Eval<'_> {
             (Val::Bool(x), Val::Bool(y)) => equality(op, x == y),
             (Val::Text(x), Val::Text(y)) => equality(op, x == y),
             (Val::Vector(x), Val::Vector(y)) => {
+                // JS strict equality compares references. The mathematical
+                // vector model has components but no allocation identity.
+                if matches!(op, "===" | "!==") {
+                    return Err("Cannot establish array reference identity".into());
+                }
                 let mut same = x.len() == y.len();
                 for (p, q) in x.iter().zip(y) {
                     same &= self.compare(p, "=", q)?;
@@ -961,6 +970,11 @@ impl Eval<'_> {
         Ok(false)
     }
     fn family(&mut self, claim: &Claim) -> Check<bool> {
+        if let Term::Apply(op, args) = &claim.term {
+            if let ("@unknown", [_, Term::String(reason)]) = (op.as_str(), args.as_slice()) {
+                return Err(reason.clone());
+            }
+        }
         let program = &self.vm.unwrap().verification;
         let spec = &program.spec;
         if let Some(name) = &program.shadowed {

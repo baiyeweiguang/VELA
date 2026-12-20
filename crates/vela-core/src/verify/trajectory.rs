@@ -253,10 +253,16 @@ impl Analyzer<'_> {
                     "π" => Jet::fixed(pi()),
                     "sampleRate" => Jet::fixed(point(int(self.rate))),
                     _ => {
-                        let Some(Definition::Const(x)) = self.state.definitions.get(k) else {
+                        let Some(Definition::Const { value, scalar_only }) =
+                            self.state.definitions.get(k)
+                        else {
                             return Err(format!("No pure trajectory constant {k}"));
                         };
-                        return self.value(x, &Env::new(), depth);
+                        let result = self.value(value, &Env::new(), depth)?;
+                        if *scalar_only && matches!(result, Data::Vector(_)) {
+                            return Err(format!("Cannot rule out writes to array {k}"));
+                        }
+                        return Ok(result);
                     }
                 }
             }

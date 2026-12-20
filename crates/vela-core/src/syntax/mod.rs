@@ -8,6 +8,7 @@ mod expression;
 mod formatting;
 mod lexer;
 mod statement;
+pub(crate) mod walk;
 
 use crate::{Error, Result};
 pub use ast::*;

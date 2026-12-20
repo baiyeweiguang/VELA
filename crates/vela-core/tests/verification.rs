@@ -345,3 +345,96 @@ fn instrument_bound_uses_enclosures_and_detects_an_excessive_partial() {
     check(&test, &[]).unwrap();
     fails(&test.replace(".6*Math.sin", "1.2*Math.sin"), "E_VERIFY");
 }
+
+#[test]
+fn captured_arrays_must_be_stable_across_the_parameter_family() {
+    let src = "!vela 0.8; !params(k:ℕ[0,1]=0) const a=[1,2]; \
+               function f(){return a[0];} svg{} !verify ideal { f()=1; }";
+    check(src, &[]).unwrap();
+    check(&src.replace("svg{}", "const b=[]; b.push(9); svg{}"), &[]).unwrap();
+    for mutation in [
+        "a[0]=9;",
+        "const b=a; b[0]++;",
+        "const b=[]; function edit(b){b[0]=9;} edit(a);",
+        "const b=[]; const edit=b=>b.reverse(); edit(a);",
+        "if(k>0){a.fill(9);}",
+        "function edit(b){b[0]=9;} edit(a);",
+        "const m='reverse'; a[m]();",
+    ] {
+        let err = fails(
+            &src.replace("svg{}", &format!("{mutation}svg{{}}")),
+            "E_VERIFY_UNKNOWN",
+        );
+        assert!(err.message.contains("writes to array a"), "{}", err.message);
+    }
+    // The algebra fallback must not certify an orbit from an old initializer.
+    let orbit = "!vela 0.8;const a=[Math.cos(0),Math.sin(0)]; a[0]=9; svg{} !verify ideal {‖a‖=1;}";
+    fails(orbit, "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn trajectory_cannot_reuse_a_mutated_array_initializer() {
+    let src = r#"!vela 0.8;
+const a=[1,2]; const alias=a; alias[0]=9;
+function f(t){return a;}
+const actualX=f(0)[0];
+svg "0 0 100 100" width=100 height=100 {
+  circle 1 2 1 id=dot {animate cx dur=1s repeatCount=indefinite values="1;1";}
+}
+!verify {actualX=9;}
+!verify artifact {trajectoryError("dot",f)≤px(.1);}"#;
+    for optimization in [0, 2] {
+        let mut vm = Vm::new(Options {
+            check: true,
+            optimization,
+            ..Default::default()
+        });
+        let e = vm.compile(src).unwrap_err();
+        assert_eq!(e.code, "E_VERIFY_UNKNOWN");
+        assert!(e.message.contains("writes to array a"), "{}", e.message);
+    }
+    let stable = src.replace("const alias=a; alias[0]=9;", "");
+    check(&stable.replace("actualX=9", "actualX=1"), &[]).unwrap();
+    fails(&stable.replace("[1,2]", "[9,2]"), "E_VERIFY");
+}
+
+#[test]
+fn strict_array_identity_is_not_vector_equality() {
+    let src = "!vela 0.8; function bad(n:ℕ[0,1]):ℝ[0,1] {return [n] === [n] ? 0 : 99;} \
+               svg{} !verify ideal {1=1;}";
+    for op in ["===", "!=="] {
+        let e = fails(&src.replace("===", op), "E_VERIFY_UNKNOWN");
+        assert!(e.message.contains("reference identity"), "{}", e.message);
+    }
+    fails(&src.replace("svg{}", "const v=bad(0); svg{}"), "E_DOMAIN");
+    check(
+        "!vela 0.8; function v(n){return [n,n];} function f(n){return n===0 ? 1:0;}
+           svg{} !verify ideal {v(1)=v(1); v(1)≠v(2); f(0)=1;}",
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn bounded_component_obligations_survive_proof_limits() {
+    let src = "!vela 0.8; function bad(n:ℕ[0,4097]):ℝ[0,1]{return 2;} svg{} !verify ideal{1=1;}";
+    let e = fails(src, "E_VERIFY_UNKNOWN");
+    assert!(e.message.contains("enumeration budget"));
+    fails(&src.replace("4097", "4096"), "E_VERIFY");
+    fails(&src.replace("4097]", "1]=0"), "E_VERIFY");
+    let params = (0..17)
+        .map(|i| format!("x{i}:ℝ[0,1]"))
+        .collect::<Vec<_>>()
+        .join(",");
+    fails(&src.replace("n:ℕ[0,4097]", &params), "E_VERIFY_UNKNOWN");
+    let mut vm = Vm::new(Options::default());
+    let svg = vm.compile(src).unwrap();
+    let report = vm.manifest(&svg);
+    let claim = &report["verification"]["claims"][1];
+    assert_eq!(claim["status"], "unknown");
+    assert!(claim["claim"]
+        .as_str()
+        .unwrap()
+        .contains("bad(n: ℕ[0,4097])"));
+    assert!(vm.warnings.iter().any(|w| w.code == "W_VERIFY_UNKNOWN"));
+}

@@ -58,24 +58,22 @@ const STATIC: &[&str] = &[
     "Array.from",
     "Array.isArray",
 ];
+pub(crate) const ARRAY_MUTATORS: &[&str] = &[
+    "push", "pop", "shift", "unshift", "fill", "splice", "sort", "reverse",
+];
+fn array_method_name(name: &str) -> bool {
+    ARRAY_MUTATORS.contains(&name) || ARRAY.contains(&name) || ITER.contains(&name)
+}
 const ARRAY: &[&str] = &[
-    "push",
-    "pop",
-    "shift",
-    "unshift",
-    "fill",
-    "splice",
     "join",
     "slice",
     "map",
     "filter",
     "reduce",
     "forEach",
-    "sort",
     "flat",
     "flatMap",
     "concat",
-    "reverse",
     "toReversed",
     "toSorted",
     "find",
@@ -135,7 +133,7 @@ fn method(v: &Value, key: &str) -> Option<Value> {
         },
         Num(_) => matches!(key, "toFixed" | "toString"),
         Str(_) | Units(_) => STRING.contains(&key),
-        Array(_) => ARRAY.contains(&key) || ITER.contains(&key),
+        Array(_) => array_method_name(key),
         Collection(list) => {
             if key == "size" {
                 return Some(Num(list.borrow().len() as f64));
@@ -467,7 +465,7 @@ impl Vm {
                 }
             }
             _ => match &receiver {
-                Array(_) if ARRAY.contains(&name) || ITER.contains(&name) => {
+                Array(_) if array_method_name(name) => {
                     return self.array_method(name, &receiver, &args, at)
                 }
                 Str(_) | Units(_) if STRING.contains(&name) => {

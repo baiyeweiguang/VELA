@@ -5,12 +5,24 @@ use std::collections::HashMap;
 pub type Definitions = HashMap<String, Definition>;
 #[derive(serde::Serialize, Clone)]
 pub enum Definition {
-    Const(T),
+    Const {
+        value: T,
+        scalar_only: bool,
+    },
     Function {
         params: Vec<String>,
         locals: Vec<(String, T)>,
         body: T,
     },
+}
+// The proof supplies each parameter explicitly. Calls with omitted
+// arguments still fail the arity check and never evaluate a default here.
+pub(super) fn parameter(arg: &Expr) -> &Expr {
+    if let E::Default(target, _) = &arg.kind {
+        target
+    } else {
+        arg
+    }
 }
 fn name(expr: &Expr) -> Option<String> {
     if let E::Id(s) = &expr.kind {
@@ -118,7 +130,11 @@ impl Lower<'_> {
         }
     }
     fn function(&self, at: usize, args: &[Expr], stmts: &[syntax::Stmt]) -> Option<Definition> {
-        let params = args.iter().map(name).collect::<Option<Vec<_>>>()?;
+        let params = args
+            .iter()
+            .map(parameter)
+            .map(name)
+            .collect::<Option<Vec<_>>>()?;
         let mut locals = Vec::new();
         let mut rest = stmts;
         while let Some((s, tail)) = rest.split_first() {
@@ -160,7 +176,7 @@ impl Lower<'_> {
             }
         }
         let mut checks = vec![];
-        for (arg, key) in args.iter().zip(&params) {
+        for (arg, key) in args.iter().map(parameter).zip(&params) {
             if self.types.contains_key(&(self.file, arg.at)) {
                 checks.push((key.clone(), self.guarded(arg.at, T::Name(key.clone()))));
             }
@@ -264,7 +280,13 @@ pub fn definitions(p: &Program, source: &str, file: usize, state: &super::State)
                     if let (Some(n), Some(t)) =
                         (name(target), x.as_ref().and_then(|x| lower.term(x, 0)))
                     {
-                        defs.insert(n, Definition::Const(t));
+                        defs.insert(
+                            n,
+                            Definition::Const {
+                                value: t,
+                                scalar_only: state.array_writes.may_write(file, target.at),
+                            },
+                        );
                     }
                 }
             }

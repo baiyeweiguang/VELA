@@ -367,6 +367,10 @@ impl Vm {
                 .units
                 .iter()
                 .any(|unit| !unit.program.contracts.claims.is_empty());
+        if needs_proofs {
+            self.verification
+                .analyze_writes(graph.units.iter().map(|u| &u.program));
+        }
         for i in graph.order {
             self.file = i;
             self.initializing_module = i != 0 || library;

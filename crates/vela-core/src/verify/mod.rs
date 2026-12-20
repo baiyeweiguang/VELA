@@ -10,6 +10,7 @@ mod linear;
 mod number;
 mod proof;
 mod trajectory;
+mod writes;
 use crate::{
     syntax::{Claim, Contracts, Domain, Program, Scope, StmtKind},
     Env, Error, Result, Value, Vm,
@@ -30,6 +31,7 @@ pub(crate) struct State {
     values: BTreeMap<String, Json>,
     arrays: BTreeMap<String, Vec<f64>>,
     definitions: ideal::Definitions,
+    array_writes: Rc<writes::ArrayWrites>,
     shadowed: Option<String>,
     results: Vec<Json>,
     components: Vec<Json>,

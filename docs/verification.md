@@ -46,9 +46,11 @@ The checker uses rational arithmetic and conservative enclosures. Observed numbe
 
 The pure subset includes local constants, fixed numeric vectors, indexing, named calls, arithmetic, ternaries and simple `if` branches that return a value. The checker enumerates small integer ranges, simplifies polynomial identities and bounds real expressions by intervals. On affine paths it uses exact linear elimination, retaining strict inequalities and joint `where` conditions. A candidate counterexample must satisfy the domain and replay the failure. A zero divisor, negative square root or invalid index can refute a claim even inside an apparent identity.
 
+Contract `=` compares vectors component by component. In functions, `===` and `!==` compare array references. Unresolved reference identity or possible writes to a captured top-level array yield `unknown` in proofs that depend on them.
+
 The rotation rule recognizes matching sine and cosine coordinates with a common radius and phase. For distinct equally spaced indices, the chord is at least 4R/N by concavity of sine. [Recursive branches](../examples/verification/branches.vela) uses induction on natural numbers. For a recurrence `f(0)=b`, `f(n+1)=c+a*f(n)`, the checker establishes an upper bound P/Q by checking Q positive, a nonnegative, bQ ≤ P and cQ+aP ≤ P. This proves the length bound on the recurrence alone.
 
-A library may declare `!verify ideal`. Its checks run in its own scope when imported or checked directly. In a file with an ideal block, annotated top-level scalar constants and functions with bounded scalar parameters and an annotated result also produce obligations, including unused functions. See [lens.vela](../examples/verification/lib/lens.vela) and the [harmonic amplitude bound](../examples/verification/lib/timbre.vela). Unbounded parameters require a supported rule or explicit quantification over a bounded region.
+A library may declare `!verify ideal`. Its checks run in its own scope when imported or checked directly. In a file with an ideal block, annotated top-level scalar constants and functions with bounded scalar parameters and an annotated result also produce obligations, including unused functions. Obligations that exceed enumeration or parameter limits remain in the report as `unknown`. See [lens.vela](../examples/verification/lib/lens.vela) and the [harmonic amplitude bound](../examples/verification/lib/timbre.vela). Unbounded parameters require a supported rule or explicit quantification over a bounded region.
 
 ## Measurements
 

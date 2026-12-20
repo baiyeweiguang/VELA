@@ -4,7 +4,7 @@ use super::{
     ideal::{self, Definition, Definitions},
     Claim, Domain, Program, Result, Scope, State, StmtKind, Vm,
 };
-use crate::syntax::{ExprKind, Set, Term as T};
+use crate::syntax::{Expr, ExprKind, Set, Term as T};
 use serde_json::json;
 use std::collections::HashSet;
 
@@ -49,7 +49,7 @@ fn close(def: &mut Definition, file: usize, calls: &HashSet<String>) {
     }
     let mut bound = HashSet::new();
     match def {
-        Definition::Const(x) => rename(x, file, &bound, calls),
+        Definition::Const { value, .. } => rename(value, file, &bound, calls),
         Definition::Function {
             params,
             locals,
@@ -65,31 +65,77 @@ fn close(def: &mut Definition, file: usize, calls: &HashSet<String>) {
     }
 }
 
-fn argument(domain: &Domain, key: &str) -> Option<(Set, T)> {
-    let (a, l, b, h) = domain.bounds?;
+// Eligibility is independent of the proof budget. Even if we cannot
+// enumerate a component, its signature must remain in the report and baseline.
+fn signature<'a>(
+    state: &'a State,
+    file: usize,
+    params: &'a [Expr],
+) -> Option<Vec<(&'a str, &'a Domain)>> {
+    params
+        .iter()
+        .map(|arg| {
+            let arg = ideal::parameter(arg);
+            let ExprKind::Id(key) = &arg.kind else {
+                return None;
+            };
+            let d = state.types.get(&(file, arg.at))?;
+            (d.dim() == 0 && d.bounds.is_some()).then_some((key.as_str(), d.as_ref()))
+        })
+        .collect()
+}
+
+fn argument(domain: &Domain, key: &str) -> super::Check<(Set, T)> {
+    let (a, l, b, h) = domain.bounds.ok_or("Missing parameter bounds")?;
     let id = T::Name(key.into());
     let number = |x: f64| T::Number(x.to_string());
     if domain.kind == "ℝ" {
-        return Some((
+        return Ok((
             Set::Range(Box::new(number(a)), l, Box::new(number(b)), h),
             id,
         ));
     }
-    if domain.dim() != 0 || a.abs() > 9007199254740991. || b.abs() > 9007199254740991. {
-        return None;
+    if a.abs() > 9007199254740991. || b.abs() > 9007199254740991. {
+        return Err(format!(
+            "Integer bounds for {key} exceed the safe integer range"
+        ));
     }
     let mut lo = a.ceil() + f64::from(!l && a.fract() == 0.);
     if domain.kind == "ℕ" {
         lo = lo.max(0.)
     }
     let hi = b.floor() - f64::from(!h && b.fract() == 0.);
-    if hi < lo || hi - lo > 4096. {
-        return None;
+    if hi < lo {
+        return Err(format!("Empty integer domain for {key}"));
     }
-    Some((
+    if hi - lo > 4096. {
+        return Err(format!(
+            "Integer domain for {key} exceeds the enumeration budget"
+        ));
+    }
+    Ok((
         Set::Fin(Box::new(number(hi - lo + 1.))),
         T::Apply("+".into(), vec![number(lo), id]),
     ))
+}
+
+fn obligation(name: &str, params: &[(&str, &Domain)]) -> super::Check<T> {
+    if params.len() > 16 {
+        return Err("Component proof supports at most 16 parameters".into());
+    }
+    let mut inputs = vec![];
+    let mut binders = vec![];
+    for (key, d) in params {
+        let symbol = format!("{name}.{key}");
+        let (set, x) = argument(d, &symbol)?;
+        binders.push((symbol, set));
+        inputs.push(x);
+    }
+    let mut term = T::Apply("@defined".into(), vec![T::Apply(name.into(), inputs)]);
+    for (k, set) in binders.into_iter().rev() {
+        term = T::Quantify(true, vec![k], set, Box::new(term));
+    }
+    Ok(term)
 }
 impl State {
     // Check every bounded, fully annotated component even if the current
@@ -120,30 +166,19 @@ impl State {
                     let Some(output) = self.types.get(&(file, stmt.at)) else {
                         continue;
                     };
-                    let mut inputs = vec![];
-                    let mut domains = vec![];
-                    let mut binders = vec![];
-                    for arg in params {
-                        let ExprKind::Id(key) = &arg.kind else { break };
-                        let Some(d) = self.types.get(&(file, arg.at)) else {
-                            break;
-                        };
-                        let symbol = format!("{name}.{key}");
-                        let Some((set, x)) = argument(d, &symbol) else {
-                            break;
-                        };
-                        domains.push(format!("{key}: {}", d.label()));
-                        binders.push((symbol, set));
-                        inputs.push(x);
-                    }
-                    if inputs.len() != params.len() || params.len() > 16 {
+                    let Some(args) = signature(self, file, params) else {
                         continue;
-                    }
-                    let mut term =
-                        T::Apply("@defined".into(), vec![T::Apply(name.clone(), inputs)]);
-                    for (k, set) in binders.into_iter().rev() {
-                        term = T::Quantify(true, vec![k], set, Box::new(term));
-                    }
+                    };
+                    let domains: Vec<_> = args
+                        .iter()
+                        .map(|(key, d)| format!("{key}: {}", d.label()))
+                        .collect();
+                    let term = obligation(name, &args).unwrap_or_else(|reason| {
+                        T::Apply(
+                            "@unknown".into(),
+                            vec![T::Name(name.clone()), T::String(reason)],
+                        )
+                    });
                     self.spec.claims.push(Claim {
                         at: stmt.at,
                         source: format!("{name}({}): {}", domains.join(", "), output.label()),
@@ -175,6 +210,7 @@ impl Vm {
         let state = &mut self.verification;
         state.types = std::mem::take(&mut caller.types);
         state.spec = p.contracts.clone();
+        state.array_writes = caller.array_writes.clone();
         state.shadowed = ideal::shadowed(p);
         let own = ideal::definitions(p, &self.sources[file].text, file, state);
         let mut calls: HashSet<_> = p
