@@ -158,7 +158,11 @@ pub enum FilterMode {
     Notch,
 }
 pub enum Op {
-    Callback(std::rc::Weak<super::Wave>, usize),
+    Callback(
+        std::rc::Weak<super::Wave>,
+        usize,
+        Option<Box<crate::exec::SamplePlan>>,
+    ),
     Tone(Tone, f64),
     White,
     Pink([f64; 12]),

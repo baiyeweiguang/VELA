@@ -6,6 +6,7 @@ mod expr;
 mod flow;
 mod numeric;
 pub use numeric::Numeric;
+pub(crate) use numeric::SamplePlan;
 
 use crate::syntax::{Expr, ExprKind};
 use crate::{Env, Error, Result, Value, Vm};

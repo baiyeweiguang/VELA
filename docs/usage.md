@@ -148,6 +148,8 @@ Pass a waveform directly to `!sound` or import oscillators, envelopes, filters a
 
 The compiler evaluates eligible numeric callbacks with the audio processing chain. `--no-numeric` disables callback acceleration. Dense inverse MDCT uses [RustFFT](https://docs.rs/rustfft/).
 
+For example, `gain(sine(440), s=>.3*Math.exp(-2.1*s))` evaluates the exponential at every sample. For straight-line scalar callbacks with numeric captures, the compiler can reuse one register buffer per callback for the entire sound event. Allocation estimates charge the plan and one call frame once, while execution steps still count every sample. The same logical charges apply with `--no-numeric`. If any callback in the graph could change captured state or needs a dynamic type or index check, the graph keeps ordinary per-call accounting.
+
 For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`-o` or stdin) report `W_AUDIO_OMITTED`. These builds omit mixing and skip sampling when it cannot affect the visuals. Use `check` to validate both audio and visuals. `export` requires `-o` and infers the format from the suffix unless you specify `--format assets|wav|html`.
 
 | Command | Output |

@@ -143,8 +143,11 @@ class AudioKernelTests(unittest.TestCase):
 
     def test_preflight_and_cache_hit_never_skip_limits_or_cancel(self):
         body = 'const f=s=>.1*Math.sin(440*s);!sound 1ms $f;!sound 1ms $f begin=.1;'
-        for limits in (Limits(steps=1100), Limits(allocation=28000)):
-            error = self.compare_error(body, limits)
+        # Scalar call frames are now reused. A stereo result still allocates
+        # a fresh array on every frame, including when replay is declined.
+        stereo = body.replace(".1*Math.sin(440*s)", "[.1*Math.sin(440*s),0]")
+        for src, limits in ((body, Limits(steps=1100)), (stereo, Limits(allocation=28000))):
+            error = self.compare_error(src, limits)
             self.assertEqual(error["event_index"], 1)
             self.assertGreater(error["sample_index"], 0)
         self.compare_error(body, Limits(depth=1))

@@ -362,6 +362,48 @@ class StandardAudioTests(unittest.TestCase):
         self.assertEqual(ref.audio, actual.audio)
         self.assertEqual(ref.manifest["budget_used"], actual.manifest["budget_used"])
 
+    def test_scalar_sample_workspace_is_paid_once(self):
+        # Keep the budget below the cost of even one second of ordinary
+        # call frames. Compare against interpreter output at both rates.
+        source = scene("""
+            function decay(v,k){return s=>v*Math.exp(-k*s);}
+            const f=s=>440+8*Math.sin(32*s);
+            const a=gain(sine(f),decay(.25,2.1));
+            const b=gain(sine(880),decay(.07,3.7));
+            !sound 1s $(pan(mix(a,b),s=>s-.5));
+            !sound 1s $(decay(.05,4)) begin=1s;
+        """)
+        fast = compile_media(source, limits=Limits(allocation=6*1024**2))
+        self.assertEqual(fast.audio.frames, 96000)
+        for rate in (44100, 48000):
+            short = source.replace("1s", "10ms")
+            opts = dict(audio=AudioOptions(rate))
+            direct = compile_media(short, numeric=False, **opts)
+            planned = compile_media(short, **opts)
+            self.assertEqual(planned.audio, direct.audio)
+            self.assertEqual(planned.manifest["budget_used"], direct.manifest["budget_used"])
+
+    def test_sibling_writes_and_later_events_see_current_captures(self):
+        # The pure reader appears first in the graph. A later writer must
+        # invalidate the whole event's assumption of constant captures.
+        values = self.render("""
+            let level=.1;
+            const read=s=>level, write=s=>{level+=.1;return 0;};
+            !sound $(8/sampleRate) $(mix(read,write));
+        """)
+        self.assertEqual(len(values), 8)
+        for frame, value in enumerate(values):
+            self.assertAlmostEqual(value[0], .1*(frame+1))
+        values = self.render("""
+            let level=.1;
+            const w=gain(s=>1,s=>level);
+            !sound 1ms $w;
+            level=.2;
+            !sound 1ms $w begin=1ms;
+        """)
+        self.assertAlmostEqual(values[0][0], .1)
+        self.assertAlmostEqual(values[-1][0], .2)
+
     def test_fused_controls_and_wave_callbacks(self):
         src = scene("""
             const f=s=>440+8*Math.sin(32*s);

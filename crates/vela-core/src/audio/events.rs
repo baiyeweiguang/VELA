@@ -333,14 +333,22 @@ fn sample_event(
 ) -> Result<(usize, Vec<f32>)> {
     let mut reader = match &wave {
         Value::Wave(w) if w.spectrum.is_none() => {
-            let plan = graph::Reader::new(vm, w, at)?;
-            plan.charge_event(vm, frames, at)?;
+            let mut plan = graph::Reader::new(vm, w, at)?;
+            plan.prepare_event(vm, frames, at)?;
             vm.audio.optimized_events += usize::from(vm.options.numeric);
             Some(plan)
         }
         _ => None,
     };
     let rate = vm.options.sample_rate as f64;
+    let mut scalar = if reader.is_none() && frames >= 8 {
+        crate::exec::SamplePlan::new(vm, &wave)
+    } else {
+        None
+    };
+    if let Some(plan) = &scalar {
+        vm.charge(at, 0, plan.storage())?;
+    }
     let start_calls = vm.numeric_engine.hits(&wave);
     let mut channels = 0;
     let mut pcm = if visual {
@@ -357,7 +365,11 @@ fn sample_event(
             let (values, count) = if let Some(r) = reader.as_mut() {
                 r.tick(vm, t, n, at)?
             } else {
-                let v = vm.call(wave.clone(), vec![Value::Num(t), Value::Num(n as f64)], at)?;
+                let v = if let Some(plan) = &mut scalar {
+                    plan.sample(vm, &wave, t, n, at)?
+                } else {
+                    vm.call(wave.clone(), vec![Value::Num(t), Value::Num(n as f64)], at)?
+                };
                 graph::sample(&v, at, channels)?
             };
             channels = count;
@@ -387,7 +399,8 @@ fn sample_event(
     }
     if reader.is_none()
         && frames > 2
-        && vm.numeric_engine.hits(&wave).saturating_sub(start_calls) >= frames - 2
+        && (scalar.is_some_and(|plan| plan.accelerated())
+            || vm.numeric_engine.hits(&wave).saturating_sub(start_calls) >= frames - 2)
     {
         vm.audio.optimized_events += 1;
         vm.numeric_engine.batch();

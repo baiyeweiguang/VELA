@@ -35,6 +35,8 @@ pub struct Vm {
     pub limits: Limits,
     pub steps: usize,
     pub allocated: usize,
+    // Remaining prepaid allocation for one interpreted scalar sample.
+    pub(crate) sample_scratch: usize,
     pub call_files: Vec<usize>,
     pub stack: Vec<(String, usize)>,
     pub file: usize,
@@ -113,6 +115,7 @@ impl Vm {
             initializing_module: false,
             steps: 0,
             allocated: 0,
+            sample_scratch: 0,
             output_bytes: 0,
             node_count: 0,
             random_calls: 0,
@@ -179,7 +182,9 @@ impl Vm {
             return Err(err);
         }
         self.steps = self.steps.saturating_add(steps);
-        self.allocated = self.allocated.saturating_add(size);
+        let reused = self.sample_scratch.min(size);
+        self.sample_scratch -= reused;
+        self.allocated = self.allocated.saturating_add(size - reused);
         if self.steps > self.limits.steps {
             return Err(self.exceeded(at, "steps", self.steps));
         }
