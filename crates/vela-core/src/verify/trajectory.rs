@@ -186,6 +186,13 @@ impl Data {
     }
 }
 type Env = BTreeMap<String, Data>;
+
+enum Interval {
+    Proved,
+    Witness(Json),
+    Unresolved,
+}
+
 struct Analyzer<'a> {
     state: &'a State,
     rate: usize,
@@ -344,24 +351,26 @@ impl Analyzer<'_> {
         let error = self.endpoint(&time, &p)?;
         Ok(Knot { time, p, error })
     }
-    fn interval(&mut self, a: &Knot, b: &Knot, depth: usize) -> Check<Option<Json>> {
+    fn interval(&mut self, a: &Knot, b: &Knot, depth: usize) -> Check<Interval> {
         if a.error.lo > self.limit {
-            return Ok(Some(a.witness()));
+            return Ok(Interval::Witness(a.witness()));
         }
         if b.error.lo > self.limit {
             if b.time < *self.period {
-                return Ok(Some(b.witness()));
+                return Ok(Interval::Witness(b.witness()));
             }
-            // The last knot is a left limit. Replay the reference at an actual
-            // time before the reset, or decline to report a counterexample.
-            let mut mid = self.midpoint(a, b)?;
-            for _ in 0..32 {
-                if mid.error.lo > self.limit {
-                    return Ok(Some(mid.witness()));
+            // The last knot is a left limit. Try nearby times once, then
+            // search the interior as usual if the boundary probes miss.
+            if depth == 0 {
+                let mut previous = None;
+                for _ in 0..32 {
+                    let probe = self.midpoint(previous.as_ref().unwrap_or(a), b)?;
+                    if probe.error.lo > self.limit {
+                        return Ok(Interval::Witness(probe.witness()));
+                    }
+                    previous = Some(probe);
                 }
-                mid = self.midpoint(&mid, b)?;
             }
-            return Err("Inconclusive trajectory error near the repeat boundary".into());
         }
         let range = Range {
             lo: a.time.clone(),
@@ -374,7 +383,7 @@ impl Analyzer<'_> {
                 if e <= self.limit {
                     self.max = self.max.clone().max(e);
                     self.leaves += 1;
-                    return Ok(None);
+                    return Ok(Interval::Proved);
                 }
             }
             Err(reason) if reason == "Divisor may be zero" => (),
@@ -382,15 +391,21 @@ impl Analyzer<'_> {
         }
         let mid = self.midpoint(a, b)?;
         if mid.error.lo > self.limit {
-            return Ok(Some(mid.witness()));
+            return Ok(Interval::Witness(mid.witness()));
         }
         if depth == 7 {
-            return Err("Inconclusive interpolation bound".into());
+            return Ok(Interval::Unresolved);
         }
-        if let Some(w) = self.interval(a, &mid, depth + 1)? {
-            return Ok(Some(w));
+        // An inconclusive half cannot prove the segment, but the other
+        // half may still contain a concrete counterexample.
+        let left = self.interval(a, &mid, depth + 1)?;
+        if matches!(left, Interval::Witness(_)) {
+            return Ok(left);
         }
-        self.interval(&mid, b, depth + 1)
+        match self.interval(&mid, b, depth + 1)? {
+            Interval::Proved => Ok(left),
+            other => Ok(other),
+        }
     }
 }
 struct Knot {
@@ -441,6 +456,7 @@ pub fn check(
         max: Q::zero(),
         leaves: 0,
     };
+    let mut unresolved = false;
     let mut last = None;
     for (i, p) in circle.pts.iter().enumerate() {
         let time = &circle.times[i] * period;
@@ -451,15 +467,23 @@ pub fn check(
             error,
         };
         if let Some(k) = &last {
-            if let Some(mut w) = a.interval(k, &next, 0)? {
-                w["segment"] = json!(i - 1);
-                w["object"] = json!(r.id);
-                w["limit_px"] = json!(show(epsilon));
-                w["scale"] = json!(scale.to_string());
-                return Ok((Some(w), Json::Null));
+            match a.interval(k, &next, 0)? {
+                Interval::Proved => (),
+                Interval::Unresolved => unresolved = true,
+                Interval::Witness(mut w) => {
+                    w["segment"] = json!(i - 1);
+                    w["object"] = json!(r.id);
+                    w["limit_px"] = json!(show(epsilon));
+                    w["scale"] = json!(scale.to_string());
+                    return Ok((Some(w), Json::Null));
+                }
             }
         }
         last = Some(next);
+    }
+    // Search later segments for a witness, but never certify partial bounds.
+    if unresolved {
+        return Err("Inconclusive interpolation bound".into());
     }
     let bound = a.max * scale;
     Ok((

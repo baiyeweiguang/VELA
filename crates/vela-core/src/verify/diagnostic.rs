@@ -22,7 +22,9 @@ fn category(reason: &str) -> &'static str {
         "Verification budget exceeded"
         | "Trajectory proof budget exceeded"
         | "Linear proof budget exceeded" => "step_limit",
-        "Bounds overlap at SVG time resolution" => "subdivision_depth",
+        "Bounds overlap at SVG time resolution" | "Inconclusive interpolation bound" => {
+            "subdivision_depth"
+        }
         "Bounds overlap" => "inconclusive_bounds",
         "Verification arithmetic budget exceeded"
         | "Exponent outside the proof budget"

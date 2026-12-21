@@ -190,6 +190,71 @@ fn component_witnesses_use_signed_argument_values() {
 }
 
 #[test]
+fn mixed_component_domains_are_independent_of_argument_order() {
+    for params in ["n:ℤ[-1,0],t:ℝ[0,1]", "t:ℝ[0,1],n:ℤ[-1,0]"] {
+        let src = format!(
+            "!vela 0.8;function f({params}):ℝ[-1,0]{{return n+t-t;}}
+            svg{{}} !verify ideal{{1=1;}}"
+        );
+        check(&src, &[]).unwrap();
+        let e = fails(&src.replace("n+t-t", "n+t+t"), "E_VERIFY");
+        let w = &e.details["verification"]["witness"];
+        assert_eq!(w["f.n"], 0);
+        assert_eq!(w["exact"]["f.t"], "1/4");
+        assert_eq!(w["comparison"]["actual"], "0.5");
+    }
+    // Sorting proof binders must not reorder arguments passed to the function.
+    check(
+        "!vela 0.8;function g(n:ℕ[2,3],t:ℝ(0,1),k:ℤ[-2,-1]):ℝ[0,2]{
+        return n+k+t-t;} svg{} !verify ideal{1=1;}",
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn trajectory_search_continues_after_inconclusive_bounds() {
+    let src = r#"!vela 0.8;
+function f(t){return [t+64*t*(1-t)**5*(.5-t),0];}
+svg "0 0 20 20" width=20 height=20 {
+  circle 0 0 1 id=a {animate cx dur=1s repeatCount=indefinite values="0;0";}
+}
+!verify artifact {trajectoryError("a",f)≤px(.99999999999);}"#;
+    // Boundary probes all miss the peak in the first half of the cycle.
+    for keys in ["0;0", "0;0;0;0;0"] {
+        let e = fails(&src.replace("0;0", keys), "E_VERIFY");
+        let w = &e.details["verification"]["witness"]["comparison"];
+        assert_eq!(w["time"], "1/4");
+        assert_eq!(w["lower_user_units"], "307/256");
+    }
+    let touching = src
+        .replace("t+64*t*(1-t)**5*(.5-t)", "1+t*(1-t)*(t-.6)")
+        .replace(".99999999999", "1");
+    // An unresolved bound at zero must not hide a violation in the other
+    // half, whether or not there is a keyframe at the midpoint.
+    for keys in ["0;0", "0;0;0"] {
+        let e = fails(&touching.replace("0;0", keys), "E_VERIFY");
+        assert_eq!(
+            e.details["verification"]["witness"]["comparison"]["time"],
+            "3/4"
+        );
+    }
+    // Without a witness the unresolved interval still blocks the proof.
+    let e = fails(
+        &touching.replace("1+t*(1-t)*(t-.6)", "1-t*(1-t)"),
+        "E_VERIFY_UNKNOWN",
+    );
+    assert_eq!(
+        e.details["verification"]["diagnostic"]["kind"],
+        "subdivision_depth"
+    );
+    fails(
+        &src.replace("t+64*t*(1-t)**5*(.5-t)", "t"),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
 fn repeating_motion_has_no_witness_at_the_excluded_endpoint() {
     let src = r#"!vela 0.8;
 function origin(t){return [0,0];}
