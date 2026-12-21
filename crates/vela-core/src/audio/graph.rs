@@ -111,7 +111,7 @@ impl Reader {
                         // lexical environment contains the graph itself.
                         nodes.push(Node {
                             channels: 0,
-                            op: Op::Callback(Rc::downgrade(w), index),
+                            op: Op::Callback(Rc::downgrade(w), index, None),
                             args: vec![],
                         });
                     }
@@ -137,23 +137,58 @@ impl Reader {
         })
     }
 
-    pub fn charge_event(&self, vm: &mut Vm, frames: usize, at: usize) -> Result<()> {
-        vm.charge(at, self.cost.saturating_mul(frames), 0)
+    pub fn prepare_event(&mut self, vm: &mut Vm, frames: usize, at: usize) -> Result<()> {
+        vm.charge(at, self.cost.saturating_mul(frames), 0)?;
+        // Direct reads of a wave can interleave with arbitrary user code.
+        // Only freeze captures for a complete event with no opaque siblings.
+        if frames < 8 {
+            return Ok(());
+        }
+        let mut bytes = 0usize;
+        for node in &mut self.nodes {
+            if let Op::Callback(parent, arg, slot) = &mut node.op {
+                let parent = parent
+                    .upgrade()
+                    .ok_or_else(|| sample_error(at, "Expired waveform"))?;
+                let Some(plan) = crate::exec::SamplePlan::new(vm, &parent.args[*arg]) else {
+                    for other in &mut self.nodes {
+                        if let Op::Callback(_, _, slot) = &mut other.op {
+                            *slot = None;
+                        }
+                    }
+                    return Ok(());
+                };
+                bytes = bytes.saturating_add(plan.storage());
+                // Bound plan construction as well as execution for large DAGs.
+                if bytes > vm.limits.allocation.saturating_sub(vm.allocated) {
+                    return vm.charge(at, 0, bytes);
+                }
+                *slot = Some(plan);
+            }
+        }
+        if bytes > 0 {
+            vm.charge(at, 0, bytes)?;
+        }
+        Ok(())
     }
 
     pub fn tick(&mut self, vm: &mut Vm, s: f64, n: usize, at: usize) -> Result<(Frame, usize)> {
         let rate = vm.options.sample_rate as f64;
         for (i, node) in self.nodes.iter_mut().enumerate() {
             let mut channels;
-            let frame = if let Op::Callback(parent, arg) = &node.op {
+            let frame = if let Op::Callback(parent, arg, plan) = &mut node.op {
                 let parent = parent
                     .upgrade()
                     .ok_or_else(|| sample_error(at, "Expired waveform"))?;
-                let value = vm.call(
-                    parent.args[*arg].clone(),
-                    vec![Value::Num(s), Value::Num(n as f64)],
-                    at,
-                )?;
+                let value = if let Some(plan) = plan {
+                    plan.sample(vm, &parent.args[*arg], s, n, at)?
+                } else {
+                    vm.call(
+                        parent.args[*arg].clone(),
+                        vec![Value::Num(s), Value::Num(n as f64)],
+                        at,
+                    )?
+                };
                 let result = sample(&value, at, node.channels)?;
                 channels = result.1;
                 result.0

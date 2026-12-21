@@ -148,6 +148,8 @@ vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 
 编译器可将符合条件的数值回调与音频处理链一起执行。用 `--no-numeric` 可关闭回调加速。密集 MDCT 频谱的逆变换使用 [RustFFT](https://docs.rs/rustfft/)。
 
+例如，`gain(sine(440), s=>.3*Math.exp(-2.1*s))` 会在每个采样点计算指数衰减。对只捕获数值、执行路径固定且返回标量的回调，编译器可以在一次声音事件内复用寄存器空间。分配预算只计算一次执行计划和调用帧，执行步数仍按每个采样点累计。`--no-numeric` 使用相同的逻辑计费。若处理链中的回调可能修改外部状态，或需要动态类型或索引检查，则整条处理链保留逐次调用计费。
+
 对包含[声音事件](spec_CN.md#10-声音事件)的作品，仅构建 SVG 时（指定 `-o` 或从标准输入读取）会给出 `W_AUDIO_OMITTED` 提示。这类构建跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
 
 | 命令 | 产物 |

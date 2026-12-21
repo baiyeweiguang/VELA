@@ -421,7 +421,7 @@ pub(crate) fn pcm(
         return render(vm);
     }
     let code = Code {
-        hash: frames.to_string(),
+        hash: format!("sample-plan-1:{frames}"),
         ..Code::default()
     };
     let Some(query) = Query::start(vm, "pcm", &vm.globals, code, std::slice::from_ref(wave), "")

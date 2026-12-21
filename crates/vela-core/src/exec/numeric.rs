@@ -166,6 +166,7 @@ impl Vm {
         probe: &mut Option<usize>,
     ) -> Option<Value> {
         if !self.options.numeric
+            || self.sample_scratch != 0
             || f.is_macro
             || self.options.steps
             || self.cancel.is_some()
@@ -292,5 +293,91 @@ impl Vm {
             }
         }
         Some(key.finalize().into())
+    }
+}
+
+/// One register file per scalar callback per sound event. Unlike the general
+/// closure cache this plan cannot outlive a change of the event's inputs.
+pub(crate) struct SamplePlan {
+    plan: Plan,
+    accelerated: bool,
+}
+
+impl SamplePlan {
+    /// The caller must establish that *all* callbacks in the graph qualify
+    /// before using any plan. A sibling with side effects could change a
+    /// captured parameter between two samples.
+    pub(crate) fn new(vm: &Vm, wave: &Value) -> Option<Box<Self>> {
+        let Value::Function(f) = wave else {
+            return None;
+        };
+        let mut plan = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+            lower::compile(f, 2, &vm.verification)
+        })?;
+        if plan.vector || !plan.writes.is_empty() || vm.stack.len() + plan.depth > vm.limits.depth {
+            return None;
+        }
+        for op in &mut plan.ops {
+            match op {
+                Op::Read(owner, name, indices) if indices.is_empty() => {
+                    *op = Op::Num(owner.upgrade()?.env.get(name, 0).ok()?.as_num()?);
+                }
+                // These operations have sample-dependent guards.
+                Op::Read(..) | Op::Noise(..) => return None,
+                _ => {}
+            }
+        }
+        Some(Box::new(Self {
+            plan,
+            accelerated: false,
+        }))
+    }
+
+    // Platform-independent budget for the plan header, instructions,
+    // operands and reusable binary64 registers.
+    pub(crate) fn storage(&self) -> usize {
+        256 + 96 * self.plan.ops.len()
+    }
+
+    pub(crate) fn accelerated(&self) -> bool {
+        self.accelerated
+    }
+
+    pub(crate) fn sample(
+        &mut self,
+        vm: &mut Vm,
+        wave: &Value,
+        s: f64,
+        n: usize,
+        at: usize,
+    ) -> crate::Result<Value> {
+        let args = [Value::Num(s), Value::Num(n as f64)];
+        let p = &mut self.plan;
+        // The first call checks the interpreter's depth and resource limits
+        // and pays for one full call frame. Its step cost includes the call.
+        let Some((steps, bytes)) = p.cost else {
+            let before = (vm.steps, vm.allocated);
+            let value = vm.call(wave.clone(), args.into(), at)?;
+            p.cost = Some((vm.steps - before.0, vm.allocated - before.1));
+            return Ok(value);
+        };
+        if vm.options.numeric
+            && !vm.options.steps
+            && vm.cancel.is_none()
+            && steps <= vm.limits.steps.saturating_sub(vm.steps)
+            && p.evaluate(&args).is_some()
+        {
+            vm.steps += steps;
+            vm.numeric_engine.calls += 1;
+            self.accelerated = true;
+            return Ok(Value::Num(p.values[p.out[0]]));
+        }
+        // Reference execution and exact step-boundary diagnostics use the
+        // same logical workspace. Credit is capped by the measured frame,
+        // applies only to this pure call and never crosses an event boundary.
+        vm.sample_scratch = bytes;
+        let result = vm.call(wave.clone(), args.into(), at);
+        vm.sample_scratch = 0;
+        result
     }
 }

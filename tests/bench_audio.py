@@ -14,6 +14,10 @@ from vela import AudioOptions, compile_media
 from .examples import EXAMPLES
 
 CASES = {
+    "exponential gain": """!vela 0.8;
+        import {gain,sine,mix} from "std:audio";
+        function note(f,v,k){return gain(sine(f),s=>v*Math.exp(-k*s));}
+        svg { !sound 250ms $(mix(note(220,.3,2.1),note(441,.1,3.7),note(663,.07,6))); }""",
     "noise + filter + pan": """!vela 0.7;
         import {noise,lowpass,pan} from "std:audio";
         svg { !sound 100ms $(pan(lowpass((s,n)=>.12*noise(n,7),900),.4)); }""",
