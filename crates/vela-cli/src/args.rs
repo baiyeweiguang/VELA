@@ -223,13 +223,13 @@ pub struct Common {
     /// Recheck protected fields from a previous manifest or a selective lock
     #[arg(long)]
     pub baseline: Option<PathBuf>,
-    /// Independent proof budget per verification pass (default 2M)
+    /// Optional step limit per verification pass (unlimited by default)
     #[arg(long,value_parser=|s:&str|budget(s,1_000_000))]
     max_verification_steps: Option<usize>,
     /// Override one numeric file input (repeat for multiple inputs)
     #[arg(long, value_name = "NAME=VALUE")]
     param: Vec<String>,
-    /// Default 200M (1M = 1,000,000 steps)
+    /// Optional execution step limit (unlimited by default, 1M = 1,000,000 steps)
     #[arg(long,value_parser=|s:&str|budget(s,1_000_000))]
     max_steps: Option<usize>,
     /// Default 4096M (1M = 1,048,576 bytes)

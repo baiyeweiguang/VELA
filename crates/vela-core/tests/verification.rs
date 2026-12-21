@@ -190,6 +190,71 @@ fn component_witnesses_use_signed_argument_values() {
 }
 
 #[test]
+fn mixed_component_domains_are_independent_of_argument_order() {
+    for params in ["n:ℤ[-1,0],t:ℝ[0,1]", "t:ℝ[0,1],n:ℤ[-1,0]"] {
+        let src = format!(
+            "!vela 0.8;function f({params}):ℝ[-1,0]{{return n+t-t;}}
+            svg{{}} !verify ideal{{1=1;}}"
+        );
+        check(&src, &[]).unwrap();
+        let e = fails(&src.replace("n+t-t", "n+t+t"), "E_VERIFY");
+        let w = &e.details["verification"]["witness"];
+        assert_eq!(w["f.n"], 0);
+        assert_eq!(w["exact"]["f.t"], "1/4");
+        assert_eq!(w["comparison"]["actual"], "0.5");
+    }
+    // Sorting proof binders must not reorder arguments passed to the function.
+    check(
+        "!vela 0.8;function g(n:ℕ[2,3],t:ℝ(0,1),k:ℤ[-2,-1]):ℝ[0,2]{
+        return n+k+t-t;} svg{} !verify ideal{1=1;}",
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn trajectory_search_continues_after_inconclusive_bounds() {
+    let src = r#"!vela 0.8;
+function f(t){return [t+64*t*(1-t)**5*(.5-t),0];}
+svg "0 0 20 20" width=20 height=20 {
+  circle 0 0 1 id=a {animate cx dur=1s repeatCount=indefinite values="0;0";}
+}
+!verify artifact {trajectoryError("a",f)≤px(.99999999999);}"#;
+    // Boundary probes all miss the peak in the first half of the cycle.
+    for keys in ["0;0", "0;0;0;0;0"] {
+        let e = fails(&src.replace("0;0", keys), "E_VERIFY");
+        let w = &e.details["verification"]["witness"]["comparison"];
+        assert_eq!(w["time"], "1/4");
+        assert_eq!(w["lower_user_units"], "307/256");
+    }
+    let touching = src
+        .replace("t+64*t*(1-t)**5*(.5-t)", "1+t*(1-t)*(t-.6)")
+        .replace(".99999999999", "1");
+    // An unresolved bound at zero must not hide a violation in the other
+    // half, whether or not there is a keyframe at the midpoint.
+    for keys in ["0;0", "0;0;0"] {
+        let e = fails(&touching.replace("0;0", keys), "E_VERIFY");
+        assert_eq!(
+            e.details["verification"]["witness"]["comparison"]["time"],
+            "3/4"
+        );
+    }
+    // Without a witness the unresolved interval still blocks the proof.
+    let e = fails(
+        &touching.replace("1+t*(1-t)*(t-.6)", "1-t*(1-t)"),
+        "E_VERIFY_UNKNOWN",
+    );
+    assert_eq!(
+        e.details["verification"]["diagnostic"]["kind"],
+        "subdivision_depth"
+    );
+    fails(
+        &src.replace("t+64*t*(1-t)**5*(.5-t)", "t"),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
 fn repeating_motion_has_no_witness_at_the_excluded_endpoint() {
     let src = r#"!vela 0.8;
 function origin(t){return [0,0];}
@@ -668,4 +733,164 @@ svg "0 0 100 100" width=100 height=100 {
     assert!(std::str::from_utf8(&svg).unwrap().contains("0;.1;.2;.8;1"));
     fails(&explicit.replace(".1;.2", ".1;.1"), "E_VERIFY_UNKNOWN");
     fails(&explicit.replace("dot\",.1,1", "dot\",.1,2"), "E_VERIFY");
+}
+
+#[test]
+fn independent_tracks_compare_unwrapped_angles_and_all_pivot_coordinates() {
+    let src = r#"!vela 0.8;
+svg {
+  g id=a {animateTransform transform rotate from="30 5 6" to="390 5 6" dur=1.25s repeatCount=indefinite;}
+  g id=b {animateTransform transform rotate values="390 5 6;570 5 6;750 5 6" keyTimes="0;.5;1" dur=1250ms repeatCount=indefinite;}
+}
+!verify artifact { ∀ t ∈ [0,10], ‖svg.point("a",t,52,0)-svg.point("b",t,52,0)‖ ≤ 0; }"#;
+    let r = check(src, &[]).unwrap();
+    assert!(r["claims"][0]["evidence"]["steps"].as_u64().unwrap() < 500);
+    for (old, new) in [
+        ("570 5 6;750", "750 5 6;1110"), // same endpoints modulo 360, one extra turn
+        ("570 5 6", "571 5 6"),
+        ("570 5 6", "570 5 7"),
+        ("1250ms", "1200ms"),
+        ("0;.5;1", "0;.4;1"),
+    ] {
+        let e = fails(&src.replace(old, new), "E_VERIFY");
+        assert!(!e.details["verification"]["witness"]["t"].is_null());
+    }
+}
+
+#[test]
+fn relative_motion_cancels_distinct_factorizations_over_the_entire_period() {
+    // Three non-collinear points determine the full affine transform.
+    let src = r#"!vela 0.8;
+svg {
+  g id=a {animateTransform transform rotate from="30 52 -4" to="390 52 -4" dur=1.25s repeatCount=indefinite;}
+  g transform="translate(52 -4)" {
+    g {animateTransform transform rotate from=15 to=195 dur=1.25s repeatCount=indefinite;
+      g {animateTransform transform rotate from=15 to=195 dur=1.25s repeatCount=indefinite;
+        g id=b transform="translate(-52 4)";
+      }
+    }
+  }
+}
+!verify artifact {
+  ∀ t ∈ [0,10], ‖svg.point("a",t)-svg.point("b",t)‖ ≤ 0;
+  ∀ t ∈ [0,10], ‖svg.point("a",t,1,0)-svg.point("b",t,1,0)‖ ≤ 0;
+  ∀ t ∈ [0,10], ‖svg.point("a",t,0,1)-svg.point("b",t,0,1)‖ ≤ 0;
+}"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("-52 4", "-52 4.1"), "E_VERIFY");
+    let pedal = r#"!vela 0.8;
+svg {
+  g {animateTransform transform rotate from=30 to=390 dur=1.25s repeatCount=indefinite;
+    g transform="translate(52 0)" {
+      g id=a {animateTransform transform rotate from=-30 to=-390 dur=1.25s repeatCount=indefinite;}
+    }
+  }
+  g transform="translate(0 -4)" {
+    g id=b {animateTransform transform rotate from=30 to=390 dur=1.25s repeatCount=indefinite;}
+  }
+}
+!verify artifact { ∀ t ∈ [0,10], ‖svg.point("a",t,0,-4)-svg.point("b",t,52,0)‖ ≤ 0; }"#;
+    check(pedal, &[]).unwrap();
+    // A remaining rotating vector has constant length.
+    check(&pedal.replace("t,52,0)‖ ≤ 0", "t,51,0)‖ = 1"), &[]).unwrap();
+    fails(&pedal.replace("t,52,0", "t,51,0"), "E_VERIFY");
+}
+
+#[test]
+fn piecewise_relative_motion_observes_knots_different_clocks_and_resets() {
+    let src = r#"!vela 0.8;
+svg {
+  g id=a {animateTransform transform translate values="0 0;4 0;0 0" keyTimes="0;.25;1" dur=1s repeatCount=indefinite;}
+  g id=b {animateTransform transform translate values="0 0;4 0;0 0;4 0;0 0" keyTimes="0;.125;.5;.625;1" dur=2s repeatCount=indefinite;}
+}
+!verify artifact { ∀ t ∈ [.125,4], ‖svg.point("a",t)-svg.point("b",t)‖ ≤ 0; }"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace(".625", ".65"), "E_VERIFY");
+    let reset = r#"!vela 0.8;
+svg {
+  g id=a {animateTransform transform translate from="0 0" to="10 0" dur=1s repeatCount=indefinite;}
+  g id=b {animateTransform transform translate from="0 0" to="20 0" dur=2s repeatCount=indefinite;}
+}
+!verify artifact { ∀ t ∈ [0,1], ‖svg.point("a",t)-svg.point("b",t)‖ ≤ 0; }"#;
+    let err = fails(reset, "E_VERIFY");
+    assert_eq!(err.details["verification"]["witness"]["t"], 1);
+    check(&reset.replace("[0,1]", "[0,.999]"), &[]).unwrap();
+}
+
+#[test]
+fn rotating_bounds_split_at_wrap_and_unknown_preserves_the_inconclusive_box() {
+    let src = r#"!vela 0.8;
+svg {g id=spin {animateTransform transform rotate from=0 to=360 dur=1s repeatCount=indefinite;}}
+!verify artifact { ∀ t ∈ [.999,1], svg.point("spin",t,1,0)[0] > .99; }"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("to=360", "to=180"), "E_VERIFY");
+    let uncertain = src.replace(
+        r#"[.999,1], svg.point("spin",t,1,0)[0] > .99"#,
+        r#"[0,1], ‖svg.point("spin",t,1,0)‖ ≤ 1"#,
+    );
+    let error = fails(&uncertain, "E_VERIFY_UNKNOWN");
+    let report = &error.details["verification"];
+    let d = &report["diagnostic"];
+    assert_eq!(d["kind"], "subdivision_depth");
+    assert_eq!(d["objects"], json!(["spin"]));
+    assert_eq!(d["interval"]["hi"], "1/65536");
+    assert_eq!(d["depth"], d["max_depth"]);
+    assert_eq!(d["comparison"]["right"]["lo"], "1");
+    assert_eq!(d["steps"]["claim"], report["evidence"]["steps"]);
+    assert!(d["steps"]["limit"].is_null());
+    assert!(d["motion_steps"]["bounds"].as_u64().unwrap() > 0);
+    assert!(report.get("witness").is_none());
+    assert!(error.message.contains("bounds ["));
+    // A limit reached during the final probe must not masquerade as a depth limit.
+    let limit = d["steps"]["pass"].as_u64().unwrap() as usize - 1;
+    let mut vm = Vm::new(Options {
+        check: true,
+        verification_steps: limit,
+        ..Default::default()
+    });
+    let e = vm.compile(&uncertain).unwrap_err();
+    let d = &e.details["verification"]["diagnostic"];
+    assert_eq!(d["kind"], "step_limit");
+    assert_eq!(d["steps"]["limit"], limit);
+    assert_eq!(d["comparison"]["right"]["lo"], "1");
+}
+
+#[test]
+fn moving_pivots_use_translation_in_the_correct_rotated_basis() {
+    let src = r#"!vela 0.8;
+svg {
+  g id=a {animateTransform transform rotate values="20 5 6;-80 7 4;350 2 3" dur=1s repeatCount=indefinite;}
+  g {animateTransform transform translate values="5 6;7 4;2 3" dur=1s repeatCount=indefinite;
+    g {animateTransform transform rotate values="110;10;440" dur=1s repeatCount=indefinite;
+      g transform="rotate(-90)" {
+        g id=b {animateTransform transform translate values="-5 -6;-7 -4;-2 -3" dur=1s repeatCount=indefinite;}
+      }
+    }
+  }
+}
+!verify artifact { ∀ t ∈ [0,2], ‖svg.point("a",t,34,16)-svg.point("b",t,34,16)‖ ≤ 0; }"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("-7 -4", "-7 -3"), "E_VERIFY");
+}
+
+#[test]
+fn step_limits_round_trip_and_input_checks_respect_explicit_limits() {
+    let opts = Options::default();
+    let encoded = serde_json::to_value(&opts).unwrap();
+    assert_eq!(encoded["limits"]["steps"], json!(null));
+    assert_eq!(encoded["verification_steps"], json!(null));
+    let decoded: Options = serde_json::from_value(encoded).unwrap();
+    assert_eq!(decoded.limits.steps, usize::MAX);
+    assert_eq!(decoded.verification_steps, usize::MAX);
+    let mut vm = Vm::new(Options {
+        verification_steps: 1,
+        ..Default::default()
+    });
+    let err = vm
+        .compile("!vela 0.8; !params(x:ℝ[0,1]=1) where{x>0;} svg{}")
+        .unwrap_err();
+    let report = &err.details["verification"];
+    assert_eq!(err.code, "E_VERIFY_UNKNOWN");
+    assert_eq!(report["scope"], "input");
+    assert_eq!(report["diagnostic"]["kind"], "step_limit");
 }

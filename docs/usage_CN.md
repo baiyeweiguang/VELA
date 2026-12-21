@@ -426,13 +426,15 @@ vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 
 ## 执行预算
 
+执行和验证默认只统计步数，不设步数上限。运行不受信任的程序时可指定 `--max-steps` 和 `--max-verification-steps`。未指定执行步数上限时，清单中的 `limits.steps` 为 `null`。
+
 以下限制适用于 `check`、`build` 和 `export`。超出预算时报 `E_BUDGET`。`build` 和 `export` 检查输出的总字节数，包括文件和标准输出。
 
-`--max-steps` 和 `--max-allocation` 的整数可加后缀 `M`，分别表示百万步和 MiB（1,048,576 字节）。裸整数、Python `Limits` 和 JSON 仍按步和字节计。
+`--max-steps` 和 `--max-verification-steps` 的后缀 `M` 表示百万步，`--max-allocation` 的后缀 `M` 表示 MiB（1,048,576 字节）。裸整数、Python `Limits` 和 JSON 仍按步和字节计。
 
 | 参数 | 默认上限 |
 | --- | ---: |
-| `--max-steps` | `200M`（2 亿步） |
+| `--max-steps` | 不限 |
 | `--max-modules` | 256 个依赖项，入口不计入。直接导入的本地 JavaScript 文件各计一次。同一 npm 导入路径按发起导入的 VELA 文件分别计数 |
 | `--max-module-depth` | 入口到依赖的最长路径为 64 次导入 |
 | `--max-source-bytes` | VELA 源码和直接导入的本地 JavaScript 文件合计 33,554,432 字节。相同文件只计一次 |
@@ -449,7 +451,7 @@ vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 
 超过可配置的上限时，错误的 `budget` 给出指标、触发错误时的计数、上限和对应命令行选项。例如，`{"metric":"nodes","used":101,"limit":100,"option":"--max-nodes"}` 表示第 101 个节点触发限制。计数包括本次未获准的操作，批量操作可一次超过上限多项。优化前的中间输出也受预算限制。取消、宿主栈或系统内存限制不对应某个可调计数器。
 
-清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、数组展开、排序和批量处理都计入预算。迭代器、回调和宏与主程序共用预算。三维顶点、面、遮挡候选、切分片段、动画采样和输出共用这些预算。分配预算按累计分配量估算，进程内存峰值需单独测量。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
+清单中的 `step_version` 为 2。语句、表达式、调用、参数绑定、循环、解构、集合遍历、数组展开、排序和批量处理都计入统计。迭代器、回调、宏、三维顶点、面、遮挡候选、切分片段、动画采样和输出与主程序共用计数器。分配预算按累计分配量估算，进程内存峰值需单独测量。超越函数结果可能随平台数学库略有变化。命令行可用 Ctrl+C 中断。
 
 ## XML 导入与格式化
 

@@ -128,6 +128,10 @@ fn obligation(name: &str, params: &[(&str, &Domain)]) -> super::Check<T> {
         binders.push((symbol, set));
     }
     let mut term = T::Apply("@defined".into(), vec![T::Apply(name.into(), inputs)]);
+    // These generated domains are independent and universally quantified.
+    // The affine solver binds the leading real ranges before enumerating
+    // integers. Keep the actual call arguments in source order.
+    binders.sort_by_key(|(_, set)| matches!(set, Set::Integers { .. }));
     for (k, set) in binders.into_iter().rev() {
         term = T::Quantify(true, vec![k], set, Box::new(term));
     }

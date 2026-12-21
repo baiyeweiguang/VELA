@@ -328,7 +328,7 @@ class CliTests(unittest.TestCase):
 
     def test_budget_units(self):
         for options, steps, allocation in (
-            ([], 200_000_000, 4 * 1024**3),
+            ([], None, 4 * 1024**3),
             (["--max-steps", "3M", "--max-allocation", "5M"], 3_000_000, 5 * 1024**2),
             (["--max-steps", "3000", "--max-allocation", "50000"], 3000, 50000),
         ):

@@ -10,7 +10,7 @@ BUDGET_M = {"steps": 1_000_000, "allocation": 1024**2}
 
 @dataclass(frozen=True)
 class Limits:
-    steps: int = 200 * BUDGET_M["steps"]
+    steps: int | None = None
     depth: int = 256
     array: int = 1_000_000
     string: int = 8_000_000

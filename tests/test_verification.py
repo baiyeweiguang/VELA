@@ -28,6 +28,24 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(result == 0, ok, errors.getvalue())
         return errors.getvalue()
 
+    def test_step_limits_are_opt_in_and_diagnostics_reach_the_api(self):
+        src = "!vela 0.8; svg{} !verify { ∀ i:Fin(700000), i >= 0; }"
+        vm = Compiler(src)
+        svg = vm.compile()
+        manifest = vm.manifest(svg)
+        self.assertIsNone(manifest["limits"]["steps"])
+        claim = manifest["verification"]["claims"][0]
+        self.assertEqual(claim["status"], "proved")
+        self.assertGreater(claim["evidence"]["steps"], 2_000_000)
+        self.scene.write_text(src, encoding="utf-8")
+        err = json.loads(self.run_cli("check", "--json-errors", "--max-verification-steps", "1M", ok=False))
+        info = err["verification"]["diagnostic"]
+        self.assertEqual(info["kind"], "step_limit")
+        self.assertEqual(info["steps"]["limit"], 1_000_000)
+        with self.assertRaises(VelaError) as failed:
+            Compiler(src, max_verification_steps=15).check()
+        self.assertEqual(failed.exception.details["verification"]["diagnostic"]["steps"]["limit"], 15)
+
     def test_inputs_and_incremental_ideal_changes(self):
         source = """!vela 0.8;
         !params (R:ℝ[1,10]=3)

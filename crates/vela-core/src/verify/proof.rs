@@ -37,7 +37,7 @@ use crate::{
     syntax::{Set, Term},
 };
 use std::collections::BTreeSet;
-const ABI: &str = "vela-proof-8";
+const ABI: &str = "vela-proof-10";
 #[derive(Default)]
 struct Use {
     names: BTreeSet<String>,
@@ -222,6 +222,9 @@ pub fn check(
     let mut r = cached.unwrap_or_else(|| {
         let before = *fuel;
         let mut r = evaluate::verify(vm, c, evidence, fuel);
+        if let Some(info) = r.get_mut("diagnostic") {
+            diagnostic::usage(info, vm.options.verification_steps, *fuel, before - *fuel);
+        }
         let coverage = match c.scope {
             Scope::Ideal => "parameter_family",
             Scope::Artifact => "encoded_instance",

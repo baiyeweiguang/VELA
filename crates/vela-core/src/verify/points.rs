@@ -1,10 +1,12 @@
 //! Interpret the transform chain of a named local anchor in the serialized SVG.
 //! Nothing about paint, clipping or the shape's path is inferred here.
-use super::{number::*, trajectory, Check};
+use super::{diagnostic::Trace, number::*, trajectory, Check};
 use crate::{media, Node};
 use num_traits::{One, Zero};
 use regex::Regex;
 use std::{cell::OnceCell, collections::HashMap, sync::LazyLock};
+
+mod motion;
 
 pub(super) type Point = [Range; 2];
 fn include(r: &mut Range, v: &Q) {
@@ -61,6 +63,7 @@ impl Kind {
         Ok(v)
     }
 }
+#[derive(PartialEq)]
 struct Track {
     kind: Kind,
     keys: Vec<(Q, Vec<Q>)>,
@@ -70,6 +73,38 @@ fn get<'a>(node: &'a Node, k: &str) -> &'a str {
     node.attrs.get(k).map_or("", String::as_str)
 }
 impl Track {
+    // Only the decoded verifier representation is canonicalized. Preserve the
+    // winding of each segment by subtracting one offset from the entire track.
+    fn new(kind: Kind, mut rows: Vec<(Q, Vec<Q>)>, mut period: Option<Q>) -> Self {
+        if kind == Kind::Rotate {
+            let offset = (&rows[0].1[0] / int(360)).floor() * int(360);
+            for (_, v) in &mut rows {
+                v[0] -= &offset;
+            }
+        }
+        let mut keys: Vec<(Q, Vec<Q>)> = Vec::with_capacity(rows.len());
+        for (t, v) in rows {
+            while let [.., (a, x), (b, y)] = keys.as_slice() {
+                // The slopes must agree for every component, including pivots.
+                if !x
+                    .iter()
+                    .zip(y)
+                    .zip(&v)
+                    .all(|((i, j), k)| (j - i) * (&t - b) == (k - j) * (b - a))
+                {
+                    break;
+                }
+                keys.pop();
+            }
+            keys.push((t, v));
+        }
+        if keys.len() == 2 && keys[0].1 == keys[1].1 {
+            keys.pop();
+            period = None;
+        }
+        Self { kind, keys, period }
+    }
+
     fn animated(a: &Node) -> Check<Self> {
         if a.attrs.keys().any(|k| {
             !matches!(
@@ -115,85 +150,80 @@ impl Track {
             .zip(rows)
             .map(|(t, v)| Ok((t, kind.args(v)?)))
             .collect::<Check<_>>()?;
-        Ok(Self {
-            kind,
-            keys,
-            period: Some(period),
-        })
+        Ok(Self::new(kind, keys, Some(period)))
     }
-    // Clip each linear segment to the requested time range and include
-    // both one-sided limits at repeat boundaries, without connecting them.
+
+    // At phase 1 return the left limit. A reset to phase 0 is a separate point.
+    fn row(&self, u: &Q) -> Vec<Q> {
+        let i = self.keys.partition_point(|(t, _)| t <= u) - 1;
+        let (t0, v0) = &self.keys[i];
+        if self.period.is_none() || u == t0 {
+            return v0.clone();
+        }
+        let (t1, v1) = &self.keys[i + 1];
+        let f = (u - t0) / (t1 - t0);
+        v0.iter().zip(v1).map(|(x, y)| x + (y - x) * &f).collect()
+    }
+
     fn segments(
         &self,
         time: &Range,
         fuel: &mut usize,
-        mut visit: impl FnMut(&[Q], &[Q]),
+        mut visit: impl FnMut(&[Q], &[Q]) -> Check<()>,
     ) -> Check<()> {
         let Some(d) = &self.period else {
             let v = &self.keys[0].1;
-            visit(v, v);
-            return Ok(());
+            return visit(v, v);
         };
-        let a = &time.lo / d;
-        let b = &time.hi / d;
-        let start = &a - a.floor();
-        let end = &b - b.floor();
-        let mut span = |lo: Q, hi: Q| -> Check<()> {
-            let first = self
-                .keys
-                .partition_point(|(t, _)| *t <= lo)
-                .saturating_sub(1)
-                .min(self.keys.len() - 2);
-            for pair in self.keys[first..].windows(2) {
-                let (t0, v0) = &pair[0];
-                let (t1, v1) = &pair[1];
-                if *t0 > hi {
+        phases(time, d, |lo, hi| {
+            let first = self.keys.partition_point(|(t, _)| *t <= lo);
+            let mut prev = self.row(&lo);
+            for (t, v) in &self.keys[first..] {
+                if *t >= hi {
                     break;
                 }
-                *fuel = fuel.checked_sub(5).ok_or("Verification budget exceeded")?;
-                let row = |t: &Q| {
-                    let k = (t - t0) / (t1 - t0);
-                    v0.iter()
-                        .zip(v1)
-                        .map(|(x, y)| x + (y - x) * &k)
-                        .collect::<Vec<_>>()
-                };
-                visit(&row(t0.max(&lo)), &row(t1.min(&hi)));
+                charge(fuel, 5)?;
+                visit(&prev, v)?;
+                prev.clone_from(v);
+            }
+            charge(fuel, 5)?;
+            visit(&prev, &self.row(&hi))
+        })
+    }
+    fn apply(&self, p: Point, time: &Range, fuel: &mut usize) -> Check<Point> {
+        // Transform each continuous piece before taking its hull. Merging
+        // angles across a repeat first would turn a tiny arc into a full turn.
+        let mut result: Option<Point> = None;
+        self.segments(time, fuel, |start, end| {
+            let v: Vec<_> = start
+                .iter()
+                .zip(end)
+                .map(|(a, b)| Range {
+                    lo: a.min(b).clone(),
+                    hi: a.max(b).clone(),
+                })
+                .collect();
+            let point = self.apply_piece(&p, &v)?;
+            if let Some(bounds) = &mut result {
+                for (r, x) in bounds.iter_mut().zip(point) {
+                    include(r, &x.lo);
+                    include(r, &x.hi);
+                }
+            } else {
+                result = Some(point)
             }
             Ok(())
-        };
-        if &b - &a >= Q::one() {
-            span(Q::zero(), Q::one())?
-        } else if start > end {
-            span(start, Q::one())?;
-            span(Q::zero(), end)?
-        } else {
-            span(start, end)?
-        }
-        Ok(())
-    }
-    fn at(&self, time: &Range, fuel: &mut usize) -> Check<Vec<Range>> {
-        let mut bounds: Option<Vec<Range>> = None;
-        self.segments(time, fuel, |a, b| {
-            let out = bounds.get_or_insert_with(|| a.iter().cloned().map(Range::point).collect());
-            for (r, v) in out.iter_mut().zip(a) {
-                include(r, v)
-            }
-            for (r, v) in out.iter_mut().zip(b) {
-                include(r, v)
-            }
         })?;
-        bounds.ok_or("Empty transform range".into())
+        result.ok_or("Empty transform range".into())
     }
-    fn apply(&self, [x, y]: Point, time: &Range, fuel: &mut usize) -> Check<Point> {
-        let v = self.at(time, fuel)?;
+    fn apply_piece(&self, [x, y]: &Point, v: &[Range]) -> Check<Point> {
         let (a, b) = (&v[0], &v[1]);
         Ok(match self.kind {
             Kind::Translate => [x.op("+", a)?, y.op("+", b)?],
             Kind::Scale => [x.op("*", a)?, y.op("*", b)?],
             Kind::Matrix => [
-                a.op("*", &x)?.op("+", &v[2].op("*", &y)?)?.op("+", &v[4])?,
-                b.op("*", &x)?.op("+", &v[3].op("*", &y)?)?.op("+", &v[5])?,
+                a.op("*", x)?.op("+", &v[2].op("*", y)?)?.op("+", &v[4])?,
+                b.op("*", x)?.op("+", &v[3].op("*", y)?)?.op("+", &v[5])?,
             ],
             Kind::Rotate => {
                 let (s, c) = if a.lo == a.hi && (&a.lo / int(90)).is_integer() {
@@ -220,6 +250,26 @@ impl Track {
         })
     }
 }
+fn charge(fuel: &mut usize, n: usize) -> Check<()> {
+    *fuel = fuel.checked_sub(n).ok_or("Verification budget exceeded")?;
+    Ok(())
+}
+
+fn phases(time: &Range, d: &Q, mut visit: impl FnMut(Q, Q) -> Check<()>) -> Check<()> {
+    let a = &time.lo / d;
+    let b = &time.hi / d;
+    let start = &a - a.floor();
+    let end = &b - b.floor();
+    if &b - &a >= Q::one() {
+        visit(Q::zero(), Q::one())
+    } else if start > end {
+        visit(start, Q::one())?;
+        visit(Q::zero(), end)
+    } else {
+        visit(start, end)
+    }
+}
+
 fn tracks(n: &Node, root: bool) -> Check<Vec<Track>> {
     if !(if root {
         n.name == "svg"
@@ -240,11 +290,7 @@ fn tracks(n: &Node, root: bool) -> Check<Vec<Track>> {
         let (name, rest) = s.split_once('(').ok_or("Invalid transform")?;
         let (args, tail) = rest.split_once(')').ok_or("Invalid transform")?;
         let kind = Kind::parse(name.trim_end())?;
-        list.push(Track {
-            kind,
-            keys: vec![(Q::zero(), kind.args(args)?)],
-            period: None,
-        });
+        list.push(Track::new(kind, vec![(Q::zero(), kind.args(args)?)], None));
         s = tail.trim_start();
         if let Some(next) = s.strip_prefix(',') {
             s = next.trim_start();
@@ -393,8 +439,16 @@ impl Scene {
         }
         Ok(result)
     }
-    pub(super) fn point(&self, id: &str, time: &Range, p: Point, fuel: &mut usize) -> Check<Point> {
-        transform(&self.chain(id, time, fuel)?, p, time, fuel)
+    pub(super) fn point(
+        &self,
+        id: &str,
+        time: &Range,
+        p: Point,
+        fuel: &mut usize,
+        trace: &mut Trace,
+    ) -> Check<Point> {
+        let tracks = meter(&mut trace.chain, fuel, |f| self.chain(id, time, f))?;
+        meter(&mut trace.bounds, fuel, |f| transform(&tracks, p, time, f))
     }
     pub(super) fn distance(
         &self,
@@ -402,48 +456,77 @@ impl Scene {
         b: (&str, Point),
         time: &Range,
         fuel: &mut usize,
+        trace: &mut Trace,
     ) -> Check<Range> {
-        let mut left = self.chain(a.0, time, fuel)?;
-        let mut right = self.chain(b.0, time, fuel)?;
+        let mut left = meter(&mut trace.chain, fuel, |f| self.chain(a.0, time, f))?;
+        let mut right = meter(&mut trace.chain, fuel, |f| self.chain(b.0, time, f))?;
         // A shared outer isometry cancels under the norm, even when animated.
         while let (Some(x), Some(y)) = (left.last(), right.last()) {
-            if !std::ptr::eq(*x, *y) || !matches!(x.kind, Kind::Translate | Kind::Rotate) {
+            if !matches!(x.kind, Kind::Translate | Kind::Rotate) {
+                break;
+            }
+            if !std::ptr::eq(*x, *y) && x != y {
                 break;
             }
             left.pop();
             right.pop();
         }
-        // Preserve correlation between X and Y for a moving anchor versus
-        // a fixed one. Independent coordinate bounds can include the origin
-        // even for a segment that never crosses it.
-        for (moving, p, fixed, q) in [(&left, &a.1, &right, &b.1), (&right, &b.1, &left, &a.1)] {
-            if let [translation] = moving.as_slice() {
-                if translation.kind == Kind::Translate && fixed.iter().all(|t| t.period.is_none()) {
-                    let origin = transform(fixed, q.clone(), time, fuel)?;
-                    if p.iter().chain(&origin).all(|r| r.lo == r.hi) {
-                        let offset = |row: &[Q]| {
-                            [
-                                &row[0] + &p[0].lo - &origin[0].lo,
-                                &row[1] + &p[1].lo - &origin[1].lo,
-                            ]
-                        };
-                        let mut bounds = None;
-                        translation.segments(time, fuel, |start, end| {
-                            for (_, v) in super::artifact::segment(&offset(start), &offset(end)) {
-                                include(bounds.get_or_insert_with(|| Range::point(v.clone())), &v);
-                            }
-                        })?;
-                        return bounds.ok_or("Empty translation")?.bounded()?.sqrt();
+        if let Some(distance) = meter(&mut trace.symbolic, fuel, |f| {
+            motion::distance((&left, &a.1), (&right, &b.1), time, f)
+        })? {
+            return Ok(distance);
+        }
+        meter(&mut trace.bounds, fuel, |fuel| {
+            // Preserve correlation between X and Y for a moving anchor versus
+            // a fixed one. Independent coordinate bounds can include the origin
+            // even for a segment that never crosses it.
+            for (moving, p, fixed, q) in [(&left, &a.1, &right, &b.1), (&right, &b.1, &left, &a.1)]
+            {
+                if let [translation] = moving.as_slice() {
+                    if translation.kind == Kind::Translate
+                        && fixed.iter().all(|t| t.period.is_none())
+                    {
+                        let origin = transform(fixed, q.clone(), time, fuel)?;
+                        if p.iter().chain(&origin).all(|r| r.lo == r.hi) {
+                            let offset = |row: &[Q]| {
+                                [
+                                    &row[0] + &p[0].lo - &origin[0].lo,
+                                    &row[1] + &p[1].lo - &origin[1].lo,
+                                ]
+                            };
+                            let mut bounds = None;
+                            translation.segments(time, fuel, |start, end| {
+                                for (_, v) in super::artifact::segment(&offset(start), &offset(end))
+                                {
+                                    include(
+                                        bounds.get_or_insert_with(|| Range::point(v.clone())),
+                                        &v,
+                                    );
+                                }
+                                Ok(())
+                            })?;
+                            return bounds.ok_or("Empty translation")?.bounded()?.sqrt();
+                        }
                     }
                 }
             }
-        }
-        let [x, y] = transform(&left, a.1, time, fuel)?;
-        let [u, v] = transform(&right, b.1, time, fuel)?;
-        let dx = x.op("-", &u)?.op("^", &scalar(2))?;
-        let dy = y.op("-", &v)?.op("^", &scalar(2))?;
-        dx.op("+", &dy)?.sqrt()
+            let [x, y] = transform(&left, a.1, time, fuel)?;
+            let [u, v] = transform(&right, b.1, time, fuel)?;
+            let dx = x.op("-", &u)?.op("^", &scalar(2))?;
+            let dy = y.op("-", &v)?.op("^", &scalar(2))?;
+            dx.op("+", &dy)?.sqrt()
+        })
     }
+}
+fn meter<T>(
+    count: &mut usize,
+    fuel: &mut usize,
+    work: impl FnOnce(&mut usize) -> Check<T>,
+) -> Check<T> {
+    let before = *fuel;
+    let result = work(fuel);
+    *count += before - *fuel;
+    result
 }
 fn transform(chain: &[&Track], mut p: Point, time: &Range, fuel: &mut usize) -> Check<Point> {
     for track in chain {
