@@ -14,20 +14,21 @@ const dots=[
   {id:"sea",x:72,color:"#69e"}
 ];
 macro dot(d){
-  circle $d.x 24 12 id=$d.id fill=$d.color {
-    animate r values="12;16;12" dur=2s repeatCount=indefinite;
+  circle $d.x 24 7 id=$d.id fill=$d.color {
+    animate cx values=$([d.x,(d.x+48)/2,d.x]) dur=2s repeatCount=indefinite;
   }
 }
-svg "0 0 96 48" {
+svg "0 0 96 48" width=96 height=48 {
   for(const d of dots) dot(d);
 }
+!verify artifact {∀ t ∈ [0,2), dist(@sun,@sea) > 8;}
 ```
 
-For local edits, group each object's parameters together. Use stable SVG IDs so `vela locate` can trace a single instance after edits.
+Group parameters by object. Stable IDs support `vela locate` and verification. Inside `∀ t ∈ [0,2)`, both disks use time t in seconds. Their gap must exceed 8 throughout.
 
 ## References on demand
 
-Core covers everyday SVG syntax. Each reference includes a runnable example.
+Each reference includes a runnable example.
 
 | Task | Reference |
 | --- | --- |
@@ -39,7 +40,7 @@ Core covers everyday SVG syntax. Each reference includes a runnable example.
 | 3D scenes | [3D](references/space3d.md) |
 | Sound, effects, tracks, playback | [Audio](references/audio.md) |
 | Grouped spectral data | [MDCT](references/mdct.md) |
-| Declare input ranges, verify properties, locate objects or compare outputs | [Verification](references/verification.md) |
+| `!verify`, input ranges, object lookup, output comparison | [Verification](references/verification.md) |
 
 ## Build or check
 
@@ -47,6 +48,6 @@ Core covers everyday SVG syntax. Each reference includes a runnable example.
 vela build scene.vela --strict-refs --strict-svg --json-errors
 ```
 
-This checks IDs, local references, geometry, paths and SMIL timing, then writes `build/scene.svg` and optional `build/scene.wav`. Add `-o scene.svg` for SVG alone. For validation only, use `check` with the same strict flags. `--json-errors` emits JSON Lines. `check --steps` traces execution. With the Python package, `python -m vela` runs the same CLI.
+This checks IDs, local references, geometry, paths and SMIL timing, then writes `build/scene.svg` and optional `build/scene.wav`. Add `-o scene.svg` for SVG alone. Use `check` with the same flags for validation, `check --steps` for tracing and `--json-errors` for JSON Lines. Python users can run `python -m vela`.
 
 For raw source requests, return only VELA. Otherwise include editable source, requested outputs and verification limits.

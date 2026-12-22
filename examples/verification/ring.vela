@@ -47,14 +47,14 @@ svg "-128 -128 256 256" width=256 height=256 {
 }
 
 !verify {
-  audio.eventCount = N;
-  ∀ k:Fin(N), event(k).track = (-k)%N;
-  ∀ k:Fin(N), ‖event(k).startFrame - k*T*sampleRate/N‖ ≤ 0.5;
+  audio.events.length = N;
+  ∀ k:Fin(N), audio.events[k].track = (-k)%N;
+  ∀ k:Fin(N), ‖audio.events[k].startFrame - k*T*sampleRate/N‖ ≤ 0.5;
   mix.preClipPeak ≤ 1;
 }
 !verify artifact {
-  ∀ i:Fin(N), radialError("b"+i,R) ≤ px(0.1);
-  ∀ i:Fin(N), separated("b"+i,"b"+((i+1)%N));
-  ∀ k:Fin(N), centerError("b"+((-k)%N),k*T/N,R,0) ≤ px(0.1);
+  ∀ i:Fin(N), t ∈ [0,T), |‖@("b"+i).center‖-R| ≤ px(0.1);
+  ∀ i:Fin(N), t ∈ [0,T), @("b"+i) ∩ @("b"+((i+1)%N)) = ∅;
+  ∀ k:Fin(N), ‖@("b"+((-k)%N))(k*T/N).center-[R,0]‖ ≤ px(0.1);
   ‖wav.frames - T*sampleRate‖ ≤ 0.5;
 }

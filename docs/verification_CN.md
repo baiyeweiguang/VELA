@@ -54,19 +54,36 @@ svg { circle 0 0 $r; }
 
 ## 度量
 
+在 `!verify artifact` 中，`a` 读取源码变量，`@a` 按 ID 读取最终 SVG 对象，动态 ID 写作 `@("b"+i)`。只有 `∀ t ∈ …` 建立隐式时间，单位为秒。内层 `Fin(N)` 索引保留这个时间。圆心写作 `@a.center`，坐标写作 `@a.x` 和 `@a.y`。显式指定的时间优先，例如 `@a(0).center` 和 `@a(T⁻).center`（周期结束前的左极限）。离开时间作用域后，动态观测必须指定时间。固定半径 `@a.r` 无需时间。
+
+`@a` 表示闭圆盘。相切算相交。`P ∈ @a` 包含边界，`@a ⊆ @sky` 允许内切。对整个周期使用 `[0,T)`，T 必须匹配动画周期。可以在全称量词块开头用 `let` 为独立观测值命名。以下片段假定 a 和 b 是周期为 T 的圆。
+
+```text
+!verify artifact {
+  ∀ t ∈ [0,T) {
+    let A = @a.center;
+    let B = @b.center;
+    ‖A-B‖ > @a.r+@b.r;
+    @a ∩ @b = ∅;
+  }
+}
+```
+
+原有写法仍可用，包括 `svg.point`, `radialError`, `centerError`, `separated`, `trajectoryError`, `audio.eventCount`, `event(i)`, `wav.sample(i,c)`。
+
 | 表达式 | 含义 |
 |---|---|
 | `a.length`、`a[i]` | 入口数组长度和从零编号的数值元素。单次构建最多保留 65,536 个数值用于下标读取 |
 | `svg.has(id)`、`svg.count(tag)`、`svg.unresolved`、`svg.duplicateIds` | 指定 ID 是否唯一存在、元素数量、未解析引用数量、重复 ID 数量 |
-| `audio.eventCount`、`event(k).track`、`.selected`、`.startFrame`、`.endFrame`、`.frames` | 按提交顺序从零编号的事件。结束帧不计入事件 |
+| `audio.events.length`、`audio.events[k].track`、`.selected`、`.startFrame`、`.endFrame`、`.frames` | 按提交顺序从零编号的事件。结束帧不计入事件 |
 | `mix.preClipPeak`、`mix.peakFrame`、`mix.peakChannel`、`mix.clippedFrames`、`mix.frames` | 限幅前绝对峰值、峰值位置、硬限幅帧数和混音总帧数 |
-| `wav.frames`、`wav.sampleRate`、`wav.duration`、`wav.channels`、`wav.peak`、`wav.sample(i,c)` | 解码后的帧数、采样率、秒数、声道数、绝对峰值和带符号样本值。PCM16 除以 32768，帧和声道从零编号 |
+| `wav.frames`、`wav.sampleRate`、`wav.duration`、`wav.channels`、`wav.peak`、`wav[i,c]` | 解码后的帧数、采样率、秒数、声道数、绝对峰值和带符号样本值。PCM16 除以 32768，帧和声道从零编号 |
 | `frameError(t,fps)` | t 秒到从零开始的匀速显示时钟最近一帧的秒数 |
-| `svg.point(id,t[,x,y])` | 从最终 SVG 读出 t 秒时局部点在根 SVG 用户空间的位置。默认局部原点，返回二维向量 |
-| `radialError(id,R) ≤ px(e)` | 整个周期内，圆心到原点的距离与 R 的最大偏差 |
-| `centerError(id,t,x,y) ≤ px(e)` | t 秒时圆心距 (x,y) 不超过 e |
-| `separated(a,b,gap)` | 整个周期内两个圆盘严格分离，可选的额外间距默认为零 |
-| `trajectoryError(id,f,i) ≤ px(e)` | 整个周期内圆心与纯函数 `f(i,t)` 的二维坐标之间的最大距离。省略 i 则使用 `f(t)`。最后一个参数为秒数 |
+| `@arm(t)*[x,y]` | 从最终 SVG 读出 t 秒时局部点在根 SVG 用户空间的位置。用 `[0,0]` 表示局部原点，也可以传入二维向量 P |
+| `∀ t ∈ [0,T), \|‖@a.center‖-R\| ≤ px(e)` | 整个周期内，圆心到原点的距离与 R 的最大偏差 |
+| `‖@a(t).center-[x,y]‖ ≤ px(e)` | t 秒时圆心距 (x,y) 不超过 e |
+| `∀ t ∈ [0,T), dist(@a,@b) > gap` | 整个周期内两个圆盘严格分离，额外间距为非负数 |
+| `∀ t ∈ [0,T), ‖@a.center-f(i,t)‖ ≤ px(e)` | 整个周期内圆心与纯函数 `f(i,t)` 的二维坐标之间的最大距离。省略 i 则使用 `f(t)`。最后一个参数为秒数 |
 
 绘制时可在元素内部用 `getLocalMatrix()*[x,y]` 检查到父元素的坐标，用 `getCTM()` 检查累计变换。要验证最终动画，给相关元素命名，再用同一个局部点检查导出的变换链。下例在整个周期内检查两个锚点的距离。
 
@@ -80,15 +97,15 @@ svg "0 0 100 100" {
   }
 }
 !verify artifact {
-  ∀ t ∈ [0,2], ‖svg.point("arm",t)-svg.point("pin",t,25,0)‖ ≤ .01;
+  ∀ t ∈ [0,2], ‖@arm*[0,0]-@pin*[25,0]‖ ≤ .01;
 }
 ```
 
-`svg.point` 只映射坐标，不推断圆心、路径轮廓、可见性或屏幕像素。支持嵌套组中的平移、缩放、旋转和静态 matrix，以及从零时刻无限重复的线性 `animateTransform`（`from/to` 或 `values`，可用严格递增的 `keyTimes` 和 `additive=sum`）。对同一时刻的点间距离，验证器能消去独立分组中等价的平移和旋转，在相邻关键帧间合并运动表达式。无法化简时使用保守区间包围，必要时细分。循环结束前的极限和重置后的值分别检查。反例给出具体时刻。CSS 变换、嵌套视口、`animateMotion` 等超出范围时返回未知。
+`@arm*[x,y]` 只映射坐标，不推断圆心、路径轮廓、可见性或屏幕像素。支持嵌套组中的平移、缩放、旋转和静态 matrix，以及从零时刻无限重复的线性 `animateTransform`（`from/to` 或 `values`，可用严格递增的 `keyTimes` 和 `additive=sum`）。对同一时刻的点间距离，验证器能消去独立分组中等价的平移和旋转，在相邻关键帧间合并运动表达式。无法化简时使用保守区间包围，必要时细分。循环结束前的极限和重置后的值分别检查。反例给出具体时刻。CSS 变换、嵌套视口、`animateMotion` 等超出范围时返回未知。
 
-圆心相关的检查要求固定正尺寸的视口和 viewBox，采用默认宽高比规则。根节点直接包含具有唯一 ID、数值坐标和固定半径的圆。坐标、半径和间距使用 SVG 用户单位，误差上限使用等比缩放后的 CSS 像素。圆心可使用从零开始无限重复的线性 `cx` 或 `cy` 关键帧动画。参与比较的运动圆应共享时钟。
+圆心相关的检查要求固定正尺寸的视口和 viewBox，采用默认宽高比规则。根节点直接包含具有唯一 ID、数值坐标和固定半径的圆。坐标、半径和距离默认使用 SVG 用户单位。圆心误差和圆盘间距的右侧上限或下限可写成 `px(e)`，表示等比缩放后的 CSS 像素。圆心可使用从零开始无限重复的线性 `cx` 或 `cy` 关键帧动画。参与比较的运动圆应共享时钟。
 
-每个周期覆盖 `[0,T)`，到达 `T` 时动画回到首帧。检查器逐段精确计算相对位移长度平方的上下界。若两个圆只在 `T` 的左极限相切，`separated` 仍成立。碰撞报告给出周期内实际发生碰撞的时刻。描边、填色与可见性不属于几何命题。不支持的结构、变换、脚本、缺失的媒体和 HTML 播放器会让相关度量返回未知。
+每个周期覆盖 `[0,T)`，到达 `T` 时动画回到首帧。检查器逐段精确计算相对位移长度平方的上下界。若两个圆只在 `T` 的左极限相切，`@a ∩ @b = ∅` 仍成立。碰撞报告给出周期内实际发生碰撞的时刻。描边、填色与可见性不属于几何命题。不支持的结构、变换、脚本、缺失的媒体和 HTML 播放器会让相关度量返回未知。
 
 ## 连续轨迹和优化
 

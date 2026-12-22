@@ -450,6 +450,40 @@ impl Scene {
         let tracks = meter(&mut trace.chain, fuel, |f| self.chain(id, time, f))?;
         meter(&mut trace.bounds, fuel, |f| transform(&tracks, p, time, f))
     }
+    pub(super) fn left_point(
+        &self,
+        id: &str,
+        time: &Range,
+        mut p: Point,
+        fuel: &mut usize,
+        trace: &mut Trace,
+    ) -> Check<Point> {
+        let t = time.singleton()?;
+        if t <= &Q::zero() {
+            return Err("Expected a positive time for a left limit".into());
+        }
+        let tracks = meter(&mut trace.chain, fuel, |f| self.chain(id, time, f))?;
+        meter(&mut trace.bounds, fuel, |f| {
+            for track in tracks {
+                charge(f, 5)?;
+                let phase = track.period.as_ref().map_or_else(Q::zero, |d| {
+                    let u = (t % d) / d;
+                    if u.is_zero() {
+                        Q::one()
+                    } else {
+                        u
+                    }
+                });
+                let v = track
+                    .row(&phase)
+                    .into_iter()
+                    .map(Range::point)
+                    .collect::<Vec<_>>();
+                p = track.apply_piece(&p, &v)?;
+            }
+            Ok(p)
+        })
+    }
     pub(super) fn distance(
         &self,
         a: (&str, Point),

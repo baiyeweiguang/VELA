@@ -3,7 +3,7 @@
 In 2D SVG content use `!sound [track] duration $fn [begin=time];`. Omit track for 0 or give an integer from 0 to 255. Use seconds or `ms`. In expressions, `const beat=500ms;` gives `0.5` seconds. Absolute begin defaults to the enclosing timeline's begin or zero. For shared timing, `!sound 1 $ts $fn;` uses the first and last absolute seconds of the same array as `!timeline $ts`. Use 2–2049 nonnegative, nondecreasing numbers spanning at least one sample. Omit `begin`. Intermediate marks do not restart the sound. Keep audio outside timelines with repeats, `repeatDur` or `end`. Use a loop to schedule repeated events.
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 import {sine,fade,gain,pan} from "std:audio";
 const tone=pan(fade(gain(sine(440hz),-14db),.25,.005,.1),.5);
 svg "0 0 80 40" {
@@ -13,9 +13,10 @@ svg "0 0 80 40" {
   }
   !sound 1 $ts $tone;
 }
+!verify {mix.preClipPeak ≤ .25;}
 ```
 
-The callback receives local seconds and zero-based sample index, with `s=n/sampleRate`. Mark `i` occurs at local time `ts[i]-ts[0]`. Return a finite number for mono or `[L,R]` for stereo consistently throughout one event. Keep the sum of all simultaneous voices in [−1,1] per channel.
+The callback receives local seconds and zero-based sample index, with `s=n/sampleRate`. Mark `i` occurs at local time `ts[i]-ts[0]`. Return a finite number for mono or `[L,R]` for stereo consistently throughout one event. With audio enabled, check `mix.preClipPeak ≤ 1` or set a lower limit for headroom.
 
 ## Synthesizing audio
 

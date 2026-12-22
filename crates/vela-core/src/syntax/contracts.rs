@@ -1,6 +1,7 @@
 //! Mathematical expressions are read-only. Only contract blocks use mathematical
 //! precedence, equality, powers and chained comparisons. JS parsing stays intact.
 use super::*;
+mod objects;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -62,8 +63,9 @@ fn priority(op: &str) -> u8 {
         "→" => 2,
         "∨" | "||" => 3,
         "∧" | "&&" => 4,
-        "=" | "≠" | "==" | "!=" | "===" | "!==" | "<" | "≤" | "<=" | ">" | "≥" | ">=" => 5,
-        "+" | "-" | "−" => 6,
+        "=" | "≠" | "==" | "!=" | "===" | "!==" | "<" | "≤" | "<=" | ">" | "≥" | ">=" | "∈"
+        | "⊆" => 5,
+        "+" | "-" | "−" | "∩" => 6,
         "*" | "·" | "×" | "/" | "%" => 7,
         "^" | "**" => 9,
         _ => 0,
@@ -196,7 +198,15 @@ impl Parser<'_> {
             let start = self.pos;
             let term = self.formula(1, 0)?;
             let source = self.source[start..self.pos].trim_end().to_string();
-            self.take_role(";", Role::End)?;
+            let mut body = &term;
+            while let Term::Quantify(_, _, _, inner) = body {
+                body = inner;
+            }
+            if matches!(body,Term::Apply(op,_) if op=="@all") {
+                self.accept_role(";", Role::End)?;
+            } else {
+                self.take_role(";", Role::End)?;
+            }
             let claim = Claim {
                 at,
                 source,
@@ -235,11 +245,28 @@ impl Parser<'_> {
             let rc = self.end_interval()?;
             Set::Range(Box::new(lo), lc, Box::new(hi), rc)
         };
+        let outer = self.artifact_time;
+        let clock = all && vars == ["t"] && matches!(set, Set::Range(..));
+        self.artifact_time |= clock;
+        let body = if all && self.peek()? == "{" {
+            self.observations(&vars, depth)?
+        } else {
+            self.quantified_body(all, depth)?
+        };
+        self.artifact_time = outer;
+        Ok(Term::Quantify(all, vars, set, Box::new(body)))
+    }
+    fn quantified_body(&mut self, all: bool, depth: usize) -> Result<Term> {
         self.take(",")?;
         // A comma followed by another domain continues the same quantifier.
         let w = self.peek()?;
         let next = lexer::trivia(&self.rest()[w.len()..]);
-        let body = if is_identifier(w) && (next.starts_with('∈') || next.starts_with(':')) {
+        let body = if is_identifier(w)
+            && (next
+                .strip_prefix('∈')
+                .is_some_and(|s| lexer::trivia(s).starts_with(['[', '(']))
+                || next.starts_with(':'))
+        {
             if depth >= 48 {
                 return Err(parse_error(self.at, "Quantifier nesting limit exceeded"));
             }
@@ -247,7 +274,7 @@ impl Parser<'_> {
         } else {
             self.formula(1, depth + 1)?
         };
-        Ok(Term::Quantify(all, vars, set, Box::new(body)))
+        Ok(body)
     }
     fn formula(&mut self, min: u8, depth: usize) -> Result<Term> {
         if depth >= 48 {
@@ -276,11 +303,25 @@ impl Parser<'_> {
                 self.take(")")?;
                 term
             }
-            "‖" => {
+            "∅" => {
+                self.take(w)?;
+                Apply("@empty".into(), vec![])
+            }
+            "@" => self.object_term(depth)?,
+            "[" => {
+                self.take("[")?;
+                let mut items = vec![self.formula(1, depth)?];
+                while self.accept(",")? {
+                    items.push(self.formula(1, depth)?);
+                }
+                self.take("]")?;
+                Apply("vector".into(), items)
+            }
+            "‖" | "|" => {
                 self.take(w)?;
                 let term = self.formula(1, depth)?;
                 self.take(w)?;
-                Apply("norm".into(), vec![term])
+                Apply(if w == "|" { "abs" } else { "norm" }.into(), vec![term])
             }
             "-" | "−" | "+" | "¬" | "!" => {
                 self.take(w)?;
@@ -322,7 +363,11 @@ impl Parser<'_> {
                     self.take(")")?;
                     Apply(name, args)
                 } else {
-                    Name(name)
+                    Name(if name == "audio.events.length" {
+                        "audio.eventCount".into()
+                    } else {
+                        name
+                    })
                 }
             }
         };
@@ -334,8 +379,14 @@ impl Parser<'_> {
             }
             if self.accept("[")? {
                 let key = self.formula(1, depth)?;
+                left = match &left {
+                    Name(n) if n == "wav" && self.accept(",")? => {
+                        Apply("wav.sample".into(), vec![key, self.formula(1, depth)?])
+                    }
+                    Name(n) if n == "audio.events" => Apply("event".into(), vec![key]),
+                    _ => Apply("[]".into(), vec![left, key]),
+                };
                 self.take("]")?;
-                left = Apply("[]".into(), vec![left, key]);
                 continue;
             }
             if self.accept(".")? {
@@ -356,13 +407,8 @@ impl Parser<'_> {
                 left = Chain(ops, args);
             } else {
                 self.take(op)?;
-                left = Apply(
-                    op.into(),
-                    vec![
-                        left,
-                        self.formula(prec + u8::from(!matches!(prec, 2 | 9)), depth)?,
-                    ],
-                );
+                let rhs = self.formula(prec + u8::from(!matches!(prec, 2 | 9)), depth)?;
+                left = objects::binary(op, left, rhs);
             }
         }
         Ok(left)

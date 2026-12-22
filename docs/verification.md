@@ -54,19 +54,36 @@ A library may declare `!verify ideal`. Its checks run in its own scope when impo
 
 ## Measurements
 
+In `!verify artifact`, `a` reads a source variable and `@a` selects the final SVG element by ID. Use `@("b"+i)` for a computed ID. Only `∀ t ∈ …` establishes implicit time in seconds. Nested `Fin(N)` indices preserve it. Read the center with `@a.center` and coordinates with `@a.x` and `@a.y`. Explicit times take precedence, as in `@a(0).center` and `@a(T⁻).center` (left limit). Outside this scope, specify the time for dynamic observations. A constant radius `@a.r` needs no time.
+
+`@a` is a closed disk. Touching counts as intersection. Both `P ∈ @a` and `@a ⊆ @sky` include the boundary. Use `[0,T)` for one complete cycle matching the animation period. A universal block may start with independent `let` observations. This fragment assumes circles a and b with period T.
+
+```text
+!verify artifact {
+  ∀ t ∈ [0,T) {
+    let A = @a.center;
+    let B = @b.center;
+    ‖A-B‖ > @a.r+@b.r;
+    @a ∩ @b = ∅;
+  }
+}
+```
+
+Existing checks can still use `svg.point`, `radialError`, `centerError`, `separated`, `trajectoryError`, `audio.eventCount`, `event(i)`, `wav.sample(i,c)`.
+
 | Expression | Meaning |
 |---|---|
 | `a.length`, `a[i]` | Entry array length and zero-based numeric element. Element snapshots are limited to 65,536 numbers per build |
 | `svg.has(id)`, `svg.count(tag)`, `svg.unresolved`, `svg.duplicateIds` | Exactly one matching ID, element count, unresolved references and duplicate IDs |
-| `audio.eventCount`, `event(k).track`, `.selected`, `.startFrame`, `.endFrame`, `.frames` | Events indexed from zero in submission order. The end frame is exclusive |
+| `audio.events.length`, `audio.events[k].track`, `.selected`, `.startFrame`, `.endFrame`, `.frames` | Events indexed from zero in submission order. The end frame is exclusive |
 | `mix.preClipPeak`, `mix.peakFrame`, `mix.peakChannel`, `mix.clippedFrames`, `mix.frames` | Absolute peak before clamping, its location, hard-clipped frame count and total mixed frames |
-| `wav.frames`, `wav.sampleRate`, `wav.duration`, `wav.channels`, `wav.peak`, `wav.sample(i,c)` | Decoded frames, rate, seconds, channel count, absolute peak and signed sample. Divide PCM16 by 32768. Indices start at zero |
+| `wav.frames`, `wav.sampleRate`, `wav.duration`, `wav.channels`, `wav.peak`, `wav[i,c]` | Decoded frames, rate, seconds, channel count, absolute peak and signed sample. Divide PCM16 by 32768. Indices start at zero |
 | `frameError(t,fps)` | Distance in seconds to the nearest frame on a uniform clock starting at zero |
-| `svg.point(id,t[,x,y])` | Local point in root user coordinates at t seconds, decoded from the final SVG. Returns a 2D vector and defaults to the local origin |
-| `radialError(id,R) ≤ px(e)` | Maximum deviation from radius R about the SVG origin over a cycle |
-| `centerError(id,t,x,y) ≤ px(e)` | Distance from (x,y) at time t in seconds |
-| `separated(a,b,gap)` | Strict separation of two disks throughout a cycle. Optional gap defaults to zero |
-| `trajectoryError(id,f,i) ≤ px(e)` | Maximum distance to the pure two-coordinate function `f(i,t)` over a cycle. Omit i for `f(t)`. The final argument is time in seconds |
+| `@arm(t)*[x,y]` | Local point in root user coordinates at t seconds, decoded from the final SVG. Use `[0,0]` for the local origin or pass a two-coordinate vector P |
+| `∀ t ∈ [0,T), \|‖@a.center‖-R\| ≤ px(e)` | Maximum deviation from radius R about the SVG origin over a cycle |
+| `‖@a(t).center-[x,y]‖ ≤ px(e)` | Distance from (x,y) at time t in seconds |
+| `∀ t ∈ [0,T), dist(@a,@b) > gap` | Strict separation of two disks throughout a cycle. Use a nonnegative gap |
+| `∀ t ∈ [0,T), ‖@a.center-f(i,t)‖ ≤ px(e)` | Maximum distance to the pure two-coordinate function `f(i,t)` over a cycle. Omit i for `f(t)`. The final argument is time in seconds |
 
 Inside a drawing, use `getLocalMatrix()*[x,y]` for parent coordinates or `getCTM()` for the cumulative matrix. To check the exported motion, name the elements and use the same local anchors. This example checks their separation throughout one period.
 
@@ -80,15 +97,15 @@ svg "0 0 100 100" {
   }
 }
 !verify artifact {
-  ∀ t ∈ [0,2], ‖svg.point("arm",t)-svg.point("pin",t,25,0)‖ ≤ .01;
+  ∀ t ∈ [0,2], ‖@arm*[0,0]-@pin*[25,0]‖ ≤ .01;
 }
 ```
 
-`svg.point` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations and static matrix transforms, with linear `animateTransform` repeating indefinitely from zero (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). For distances at the same time, the checker cancels equal translations and rotations across independent groups. It combines linear motion and rotations symbolically between keyframes, then falls back to conservative interval bounds with subdivision. It checks the left limit and the reset at each repeat separately. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
+`@arm*[x,y]` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations and static matrix transforms, with linear `animateTransform` repeating indefinitely from zero (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). For distances at the same time, the checker cancels equal translations and rotations across independent groups. It combines linear motion and rotations symbolically between keyframes, then falls back to conservative interval bounds with subdivision. It checks the left limit and the reset at each repeat separately. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
 
-Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and gaps use SVG user units. Error limits use CSS pixels after uniform scaling. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock.
+Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and distances default to SVG user units. For center errors and disk gaps, a right-hand bound of `px(e)` uses CSS pixels after uniform scaling. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock.
 
-Each cycle covers `[0,T)`. At `T` the animation returns to its first keyframe. The checker computes exact bounds on squared relative distance along each segment. Contact only in the left limit at `T` satisfies `separated`. A collision report gives a time within the cycle. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
+Each cycle covers `[0,T)`. At `T` the animation returns to its first keyframe. The checker computes exact bounds on squared relative distance along each segment. Contact only in the left limit at `T` satisfies `@a ∩ @b = ∅`. A collision report gives a time within the cycle. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
 
 ## Motion and optimization
 

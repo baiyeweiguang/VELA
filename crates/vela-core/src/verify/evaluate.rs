@@ -1,3 +1,4 @@
+mod geometry;
 use super::{
     artifact,
     ideal::{Definition, Definitions, JS_ADD, JS_SUB},
@@ -171,6 +172,15 @@ impl Eval<'_> {
         let t = self.value(t, local)?.range()?.clone();
         let p = match rest {
             [] => [Range::point(int(0)), Range::point(int(0))],
+            [v] => {
+                let Val::Vector(coords) = self.value(v, local)? else {
+                    return Err("Expected a local [x,y] vector".into());
+                };
+                let [x, y] = coords.as_slice() else {
+                    return Err("Expected a local [x,y] vector".into());
+                };
+                [x.range()?.clone(), y.range()?.clone()]
+            }
             [x, y] => [
                 self.value(x, local)?.range()?.clone(),
                 self.value(y, local)?.range()?.clone(),
@@ -353,6 +363,18 @@ impl Eval<'_> {
                         return Ok(result);
                     }
                 }
+                if self.scope == Scope::Artifact {
+                    if let Some(v) = self
+                        .vm
+                        .unwrap()
+                        .verification
+                        .arrays
+                        .get(s)
+                        .filter(|v| v.len() <= 4)
+                    {
+                        return Ok(Val::Vector(v.iter().copied().map(real).collect()));
+                    }
+                }
                 if self.scope == Scope::Instance {
                     let vm = self.vm.unwrap();
                     if vm.verification.arrays.contains_key(s) {
@@ -396,6 +418,16 @@ impl Eval<'_> {
             }
             Term::Quantify(all, names, set, body) => self.quantify(*all, names, set, body, local),
             Term::Chain(ops, args) => {
+                if self.scope == Scope::Artifact {
+                    if let Some(expr) = geometry::disk_relation(ops, args) {
+                        return self.value(&expr, local);
+                    }
+                    if ops.len() == 1 {
+                        if let Some(v) = self.center_bound(&args[0], &ops[0], &args[1], local)? {
+                            return Ok(Val::Bool(v));
+                        }
+                    }
+                }
                 let mut a = self.value(&args[0], local)?;
                 for (op, b) in ops.iter().zip(&args[1..]) {
                     let b = self.value(b, local)?;
@@ -417,6 +449,17 @@ impl Eval<'_> {
             }
             Term::Apply(op, args) => {
                 if self.scope == Scope::Artifact {
+                    if op == "@leftPoint" {
+                        let (id, t, p) = self.anchor(args, local)?;
+                        let point = self.evidence.points()?.left_point(
+                            &id,
+                            &t,
+                            p,
+                            self.fuel,
+                            &mut self.trace,
+                        )?;
+                        return Ok(Val::Vector(point.into_iter().map(Val::N).collect()));
+                    }
                     if op == "svg.point" {
                         let (id, t, p) = self.anchor(args, local)?;
                         let point = self.evidence.points()?.point(
@@ -526,15 +569,8 @@ impl Eval<'_> {
                 if e < &Q::zero() {
                     return Err("Negative tolerance".into());
                 }
-                let sample = self.evidence.circles()?.offset(id, time, target)?;
-                if &sample.0 * self.evidence.circles()?.scale.pow(2) > e.pow(2) {
-                    self.detail = artifact::evidence(&sample);
-                    self.detail["object"] = json!(id);
-                    self.detail["scale"] = json!(self.evidence.circles()?.scale.to_string());
-                    self.detail["limit"] = json!(show(e));
-                    return Ok(false);
-                }
-                Ok(true)
+                let sample = self.evidence.circles()?.offset(id, time, target, false)?;
+                self.compare_center(id, sample, op, e)
             }
             (Val::Radial(id, r), Val::N(e)) if matches!(op, "≤" | "<=") => {
                 let s = self.evidence.circles()?;
@@ -740,6 +776,21 @@ impl Eval<'_> {
                     _ => return Err(format!("Unsupported event field {field}")),
                 }))
             }
+            ("@pixelGap", [n]) if n.exact()? >= &Q::zero() => {
+                Ok(num(n.exact()? / &self.evidence.circles()?.scale))
+            }
+            ("@gap", [n]) if n.exact()? >= &Q::zero() => Ok(n.clone()),
+            ("@radius", [Text(id)]) if self.scope == Scope::Artifact => {
+                Ok(num(self.evidence.circles()?.get(id)?.r.clone()))
+            }
+            ("@center" | "@leftCenter", [Text(id), time]) if self.scope == Scope::Artifact => {
+                let (p, _) = self
+                    .evidence
+                    .circles()?
+                    .get(id)?
+                    .at(time.exact()?, op == "@leftCenter")?;
+                Ok(Vector(p.into_iter().map(num).collect()))
+            }
             ("centerError", [Text(id), t, x, y]) if self.scope == Scope::Artifact => Ok(Center(
                 id.clone(),
                 t.exact()?.clone(),
@@ -830,6 +881,43 @@ impl Eval<'_> {
                 "Quantified variables must be distinct and fresh (at most eight per group)".into(),
             );
         }
+        if let Term::Apply(op, items) = body {
+            if all && op == "@all" {
+                for item in items {
+                    if !self.quantify(all, names, set, item, local)?.truth()? {
+                        return Ok(Val::Bool(false));
+                    }
+                }
+                return Ok(Val::Bool(true));
+            }
+        }
+        // Prove each independent finite instance over the entire time interval.
+        // Only interchange universal binders if neither bound captures the other.
+        fn independent(t: &Term, names: &[String]) -> bool {
+            match t {
+                Term::Name(n) => !names.contains(n),
+                Term::Number(_) | Term::String(_) => true,
+                Term::Apply(_, args) => args.iter().all(|v| independent(v, names)),
+                _ => false,
+            }
+        }
+
+        if all && self.scope == Scope::Artifact && names == ["t"] {
+            if let (
+                Set::Range(lo, _, hi, _),
+                Term::Quantify(true, indices, domain @ Set::Fin(n), inner),
+            ) = (set, body)
+            {
+                if !indices.contains(&names[0])
+                    && independent(n, names)
+                    && independent(lo, indices)
+                    && independent(hi, indices)
+                {
+                    let cycle = Term::Quantify(true, names.to_vec(), set.clone(), inner.clone());
+                    return self.quantify(true, indices, domain, &cycle, local);
+                }
+            }
+        }
         let mut vars = local.clone();
         let finite = match set {
             Set::Integers { first, count } => Some((*first, *count)),
@@ -845,6 +933,19 @@ impl Eval<'_> {
                 let b = self.value(b, local)?.range()?.clone();
                 if a.hi > b.lo || a.hi == b.lo && !(*l && *r) {
                     return Err("Cannot establish a nonempty interval".into());
+                }
+                if all
+                    && self.scope == Scope::Artifact
+                    && names.len() == 1
+                    && *l
+                    && a.lo.is_zero()
+                    && a.hi.is_zero()
+                    && b.lo == b.hi
+                    && b.lo > Q::zero()
+                {
+                    if let Some(result) = self.circle_cycle(&names[0], &b.lo, *r, body, local)? {
+                        return Ok(Val::Bool(result));
+                    }
                 }
                 if all
                     && self.scope == Scope::Artifact

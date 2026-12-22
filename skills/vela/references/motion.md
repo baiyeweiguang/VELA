@@ -3,15 +3,15 @@
 Nest SVG animations inside the target. Use one vector per endpoint, e.g. `animateTransform transform rotate from=$([0,10,20]) to=$([360,10,20]) dur=2s;`. For path deformation, try `animate d values=$(t=>p.mapPoints((x,y)=>[x,y+t*x]));` inside a timeline. In expressions `2s` and `2000ms` both mean the number `2` in seconds. Write `pulse(4.8s)` or `pulse(320ms)`. Quote `"320ms"` to preserve its spelling.
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 macro pulse(seconds){
   circle 60 10 5 {
     animate opacity values="1;0.2;1" dur=$seconds repeatCount=indefinite;
   }
 }
-const ts=[0s,8.4s,12s];
+const beat=2s, ts=[0s,8.4s,12s];
 svg "0 0 120 60" {
-  pulse(2s);
+  pulse(beat);
   !timeline $ts fill=freeze {
     circle 18 30 6 fill=#168197 {
       animate r values=$([6,10,6]);
@@ -20,11 +20,12 @@ svg "0 0 120 60" {
     }
   }
 }
+!verify {6*beat = ts[2]-ts[0];}
 ```
 
 ## Share timing
 
-Inside `svg`, `!timeline` supplies defaults. Explicit animation attributes win.
+The check requires six beats per timeline. Explicit animation attributes override `!timeline` defaults.
 
 - `!timeline $ts` takes 2–2049 nondecreasing absolute seconds. First and last set start and end. Omit `begin`, `dur`, `samples` and `keyTimes`. Use `ts.map(...)` for cuts at authored times.
 - `samples=N` (default 48) calls `(t,i)` at `t=i/N` including both ends. For uneven sampling use `!timeline dur=2s keyTimes=$([0,.2,.5,1])`. Match endpoint poses for seamless loops.

@@ -47,6 +47,7 @@ struct Parser<'s> {
     loops: usize,
     switches: usize,
     depth: usize,
+    artifact_time: bool,
     contracts: Contracts,
 }
 
@@ -65,6 +66,7 @@ impl<'s> Parser<'s> {
             loops: 0,
             switches: 0,
             depth: 0,
+            artifact_time: false,
             contracts: Contracts::default(),
         }
     }

@@ -13,9 +13,13 @@ svg {circle 0 0 $r;}
 
 Run `vela check scene.vela --param N=24 --manifest checks.json`. Inspect `verification.claims`. Keep the requested limits intact when fixing a counterexample. `unknown` means the compiler could not establish the claim.
 
-Use `!verify` for current scalars, `audio.eventCount`, `event(i).track`, `event(i).startFrame` and `mix.preClipPeak`. Use `!verify ideal` for pure arithmetic across bounded inputs and `!verify artifact` for decoded WAV, SVG circles or local anchors. Inside checks, `=` compares, `^` raises to a power and `∀ i:Fin(N)` covers indices 0 through N−1. Ordinary expressions keep their JS meaning.
+- `!verify` checks current values, including `audio.events.length`, `audio.events[i].track`, `.startFrame` and `mix.preClipPeak`.
+- `!verify ideal` checks pure arithmetic across bounded inputs.
+- `!verify artifact` reads decoded samples `wav[i,c]` and exported objects `@dot` or `@("b"+i)`.
 
-`!verify artifact {∀ t ∈ [0,2], ‖svg.point("arm",t)-svg.point("pin",t,25,0)‖ ≤ .1;}` compares local anchors in root SVG units. Use seconds for repeating linear transforms. For a failing time, inspect the animation via `vela locate build/scene.svg --id drive --path 0` or seek a standalone SVG in a browser with `document.documentElement.pauseAnimations(); document.documentElement.setCurrentTime(0.075);`.
+In checks, `=` compares, `^` means power and `∀ i:Fin(N)` covers 0 through N−1. For fixed-viewport circles use `@dot.r`, `@dot.center`, `@a ∩ @b = ∅` (disjoint) or `@a ⊆ @b` (inside). Inside `∀ t ∈ [0,T)`, objects use t seconds. Override with `@dot(0).center` or `@dot(T⁻).center` (left limit).
+
+`!verify artifact {∀ t ∈ [0,2], ‖@arm*[0,0]-@pin*[25,0]‖ ≤ .1;}` compares local anchors in root SVG units. Inspect failures with `vela locate build/scene.svg --id drive --path 0` or seek a standalone SVG in a browser with `document.documentElement.pauseAnimations(); document.documentElement.setCurrentTime(0.075);`.
 
 ## Comparing builds
 
@@ -81,4 +85,4 @@ for node in trace["nodes"]:
         print(node["line"], node["calls"])
 ```
 
-Put pure component checks in the library's `!verify ideal`. Fully annotated functions on bounded scalar domains then get result checks automatically. For fixed-viewport circles use `trajectoryError("dot",pos) ≤ px(.1)` in `!verify artifact` with a pure `pos(t)` returning two coordinates and t in seconds. With `-O2` inspect `verification.optimization`. To protect earlier results, rerun with the same flags and `--baseline checks.json`.
+Library `!verify ideal` also checks annotated results on bounded scalar domains. Use `∀ t ∈ [0,T), ‖@dot.center-pos(t)‖ ≤ px(.1)` in `!verify artifact` for a pure position function over one cycle. With `-O2` inspect `verification.optimization`. To protect earlier results, rerun with the same flags and `--baseline checks.json`.

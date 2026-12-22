@@ -21,7 +21,7 @@ svg "-100 -100 200 200" width=200 height=200 {
 }
 !verify { mix.preClipPeak ≤ .25; }
 !verify artifact {
-  trajectoryError("moon",screen) ≤ px(.1);
-  separated("moon","sun",5);
+  ∀ t ∈ [0,2), ‖@moon.center-screen(t)‖ ≤ px(.1);
+  ∀ t ∈ [0,2), dist(@moon,@sun) > 5;
   wav.frames = 2*sampleRate;
 }
