@@ -5,7 +5,8 @@ Nest SVG animations inside the target. Use one vector per endpoint, e.g. `animat
 ```vela
 !vela 0.8;
 macro pulse(seconds){
-  circle 60 10 5 {
+  circle 60 10 5 id=dot {
+    animate cx values="60;80;40;60" dur=$seconds repeatCount=indefinite;
     animate opacity values="1;0.2;1" dur=$seconds repeatCount=indefinite;
   }
 }
@@ -21,14 +22,15 @@ svg "0 0 120 60" {
   }
 }
 !verify {6*beat = ts[2]-ts[0];}
+!verify artifact { @dot(0) ≈ @dot(beat⁻); @dot′(0) = @dot′(beat⁻); }
 ```
 
 ## Share timing
 
-The check requires six beats per timeline. Explicit animation attributes override `!timeline` defaults.
+Check six beats per timeline. At the loop seam compare pose and velocity (`′`) separately. Explicit animation attributes override `!timeline` defaults.
 
 - `!timeline $ts` takes 2–2049 nondecreasing absolute seconds. First and last set start and end. Omit `begin`, `dur`, `samples` and `keyTimes`. Use `ts.map(...)` for cuts at authored times.
-- `samples=N` (default 48) calls `(t,i)` at `t=i/N` including both ends. For uneven sampling use `!timeline dur=2s keyTimes=$([0,.2,.5,1])`. Match endpoint poses for seamless loops.
+- `samples=N` (default 48) calls `(t,i)` at `t=i/N` including both ends. For uneven sampling use `!timeline dur=2s keyTimes=$([0,.2,.5,1])`.
 - A `values` array with one item per explicit mark or key time inherits that schedule unless paced. Element `keyTimes` wins. Nest vectors. Path commands and point counts must match for continuous interpolation. Use `calcMode=discrete` for abrupt changes.
 - Put sound events outside repeating timelines. The audio clock uses seconds.
 

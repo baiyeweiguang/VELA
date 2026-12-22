@@ -19,6 +19,8 @@ Run `vela check scene.vela --param N=24 --manifest checks.json`. Inspect `verifi
 
 In checks, `=` compares, `^` means power and `∀ i:Fin(N)` covers 0 through N−1. For fixed-viewport circles use `@dot.r`, `@dot.center`, `@a ∩ @b = ∅` (disjoint) or `@a ⊆ @b` (inside). Inside `∀ t ∈ [0,T)`, objects use t seconds. Override with `@dot(0).center` or `@dot(T⁻).center` (left limit).
 
+For loops use `@fish(0) ≈ @fish(T⁻)` inside `!verify artifact` to compare geometry and paint across a group. Use `=` for zero tolerance or `‖@fish(0)-@fish(T⁻)‖ ≤ px(.1)` for geometry alone. Bound the velocity jump with `‖@fish′(0)-@fish′(T⁻)‖ ≤ 5` in user units per second. At knots `t` takes the right side and `t⁻` the left.
+
 `!verify artifact {∀ t ∈ [0,2], ‖@arm*[0,0]-@pin*[25,0]‖ ≤ .1;}` compares local anchors in root SVG units. Inspect failures with `vela locate build/scene.svg --id drive --path 0` or seek a standalone SVG in a browser with `document.documentElement.pauseAnimations(); document.documentElement.setCurrentTime(0.075);`.
 
 ## Comparing builds

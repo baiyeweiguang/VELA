@@ -12,6 +12,7 @@ impl Parser<'_> {
         } else {
             Term::String(self.identifier()?)
         };
+        let velocity = self.accept("′")?;
         let mut explicit = self.accept("(")?;
         let mut left = false;
         let mut time = Term::Name("t".into());
@@ -25,6 +26,12 @@ impl Parser<'_> {
         } else {
             String::new()
         };
+        if velocity && !matches!(field.as_str(), "" | "center" | "x" | "y") {
+            return Err(parse_error(
+                self.at,
+                "Use @id′(t) for shape velocity or @id′(t).center for circle velocity",
+            ));
+        }
         if field == "r" {
             return Ok(Term::Apply("@radius".into(), vec![id]));
         }
@@ -62,6 +69,10 @@ impl Parser<'_> {
             ));
         }
         let op = match (field.as_str(), left) {
+            ("", false) if velocity => "@velocity",
+            ("", true) if velocity => "@leftVelocity",
+            (_, false) if velocity => "@speedCenter",
+            (_, true) if velocity => "@leftSpeedCenter",
             ("", false) => "@disk",
             ("", true) => "@leftDisk",
             ("point", false) => "svg.point",

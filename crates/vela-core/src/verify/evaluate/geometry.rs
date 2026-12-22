@@ -55,8 +55,12 @@ impl Eval<'_> {
             return Ok(None);
         };
         let (p, q) = difference(v).map_or((v, None), |(p, q)| (p, Some(q)));
-        let left = call(p, "@leftCenter");
-        let Some([id, time]) = left.or_else(|| call(p, "@center")) else {
+        let velocity = call(p, "@speedCenter").is_some() || call(p, "@leftSpeedCenter").is_some();
+        let left = call(p, "@leftCenter").or_else(|| call(p, "@leftSpeedCenter"));
+        let Some([id, time]) = left
+            .or_else(|| call(p, "@center"))
+            .or_else(|| call(p, "@speedCenter"))
+        else {
             return Ok(None);
         };
         let id = self.circle_id(id, local)?;
@@ -70,7 +74,13 @@ impl Eval<'_> {
         if call(rhs, "px").is_none() {
             e *= &scene.scale;
         }
-        let sample = scene.offset(&id, &time, &target, left.is_some())?;
+        let sample = if velocity {
+            let (v, i) = scene.get(&id)?.velocity(&time, left.is_some())?;
+            let d = artifact::sub(&v, &target);
+            (artifact::dot(&d, &d), time, i)
+        } else {
+            scene.offset(&id, &time, &target, left.is_some())?
+        };
         self.compare_center(&id, sample, op, &e).map(Some)
     }
 
@@ -161,6 +171,35 @@ impl Eval<'_> {
             return Ok(None);
         };
         let (p, q) = difference(v).map_or((v, None), |(p, q)| (p, Some(q)));
+        // Center velocity is constant on each right-open linear segment.
+        // A closed period adds the reset value, already checked at zero.
+        if let Some([id, t]) = call(v, "@speedCenter") {
+            if radial.is_some() {
+                return Err("Unsupported radial velocity expression".into());
+            }
+            let id = self.moving_id(id, t, name, end, local)?;
+            let scene = self.evidence.circles()?;
+            let circle = scene.get(&id)?;
+            let mut e = self.value(rhs, local)?.exact()?.clone();
+            if call(rhs, "px").is_none() {
+                e *= &scene.scale
+            }
+            self.charge(32 * circle.times.len())?;
+            for u in circle
+                .times
+                .iter()
+                .take(circle.times.len().saturating_sub(1).max(1))
+            {
+                let t = u * end;
+                let (v, i) = circle.velocity(&t, false)?;
+                if !self.compare_center(&id, (artifact::dot(&v, &v), t.clone(), i), op, &e)? {
+                    self.witness[name] = json!(show(&t));
+                    self.detail["velocity"] = json!(v.each_ref().map(show));
+                    return Ok(Some(false));
+                }
+            }
+            return Ok(Some(true));
+        }
         let Some((id, t)) = center(p) else {
             return Ok(None);
         };
@@ -300,5 +339,91 @@ pub(super) fn disk_relation(ops: &[String], terms: &[Term]) -> Option<Term> {
             Some(compare(distance(q, a.clone()), "≤", s))
         }
         _ => None,
+    }
+}
+
+fn object(t: &Term) -> Option<(&Term, &Term, bool, bool)> {
+    let left_speed = call(t, "@leftVelocity");
+    if let Some([id, time]) = left_speed.or_else(|| call(t, "@velocity")) {
+        return Some((id, time, left_speed.is_some(), true));
+    }
+    let left = call(t, "@leftDisk");
+    let [id, time] = left.or_else(|| call(t, "@disk"))? else {
+        return None;
+    };
+    Some((id, time, left.is_some(), false))
+}
+
+impl Eval<'_> {
+    pub(super) fn object_comparison(
+        &mut self,
+        lhs: &Term,
+        op: &str,
+        rhs: &Term,
+        local: &Vars,
+    ) -> Check<Option<bool>> {
+        use super::super::points::state::{Instant, Limit};
+        let (a, b, limit) = match op {
+            "=" | "==" | "≈" => (
+                lhs,
+                rhs,
+                if op == "≈" {
+                    Limit::Approx
+                } else {
+                    Limit::Exact
+                },
+            ),
+            "≤" | "<=" => {
+                let Some([v]) = call(lhs, "norm") else {
+                    return Ok(None);
+                };
+                let Some((a, b)) = difference(v) else {
+                    return Ok(None);
+                };
+                if object(a).is_none() || object(b).is_none() {
+                    return Ok(None);
+                }
+                (
+                    a,
+                    b,
+                    Limit::Geometry(
+                        self.value(rhs, local)?.exact()?.clone(),
+                        call(rhs, "px").is_some(),
+                    ),
+                )
+            }
+            _ => return Ok(None),
+        };
+        let (Some((a, t, left, velocity)), Some((b, u, right, other_velocity))) =
+            (object(a), object(b))
+        else {
+            return Ok(None);
+        };
+        if velocity != other_velocity {
+            return Err("Compare two positions or two velocities".into());
+        }
+        if velocity && matches!(limit, Limit::Approx) {
+            return Err("Give an explicit velocity tolerance with ‖@id′(0)-@id′(T⁻)‖ ≤ e".into());
+        }
+        let id = self.circle_id(a, local)?;
+        if id != self.circle_id(b, local)? {
+            return Err("Compare two states of the same SVG object".into());
+        }
+        let times = [
+            Instant(self.value(t, local)?.exact()?.clone(), left),
+            Instant(self.value(u, local)?.exact()?.clone(), right),
+        ];
+        let (result, summary) = self
+            .evidence
+            .points()?
+            .compare_states(&id, times, limit, velocity, self.fuel)?;
+        if self.state_checks.len() < 64 {
+            self.state_checks.push(summary);
+        }
+        if let Some(reason) = result {
+            self.detail = reason;
+            return Ok(Some(false));
+        }
+        Ok(Some(true))
     }
 }

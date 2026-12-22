@@ -3,7 +3,7 @@
 use crate::{Error, Result};
 
 #[derive(Debug, Clone)]
-pub(super) struct Command {
+pub(crate) struct Command {
     pub op: u8,
     pub relative: bool,
     pub args: [f64; 7],
@@ -32,7 +32,7 @@ pub(super) fn coordinates(op: u8) -> &'static [&'static str] {
     }
 }
 
-pub(super) struct Commands<'a> {
+pub(crate) struct Commands<'a> {
     data: &'a str,
     at: usize,
     offset: usize,
@@ -166,6 +166,14 @@ impl<'a> Commands<'a> {
     }
 
     pub fn next(&mut self) -> Result<Option<Command>> {
+        self.next_with(|_| {})
+    }
+
+    // Verification consumes the original decimal slices, before f64 rounding.
+    pub(crate) fn next_with(
+        &mut self,
+        mut coordinate: impl FnMut(&'a str),
+    ) -> Result<Option<Command>> {
         let Some(byte) = self.peek() else {
             return Ok(None);
         };
@@ -193,6 +201,7 @@ impl<'a> Commands<'a> {
                 self.space();
             }
             fresh = false;
+            let start = self.offset;
             if name.ends_with("flag") {
                 // Arc flags consume a single digit, including packed forms.
                 let Some(digit @ (b'0' | b'1')) = self.peek() else {
@@ -203,6 +212,7 @@ impl<'a> Commands<'a> {
             } else {
                 args[i] = self.number(name)?;
             }
+            coordinate(&self.data[start..self.offset]);
             self.space();
         }
         self.op = match op {

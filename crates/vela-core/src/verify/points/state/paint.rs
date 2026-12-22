@@ -1,0 +1,148 @@
+use super::*;
+type Color = [Q; 4];
+
+fn color(s: &str) -> Check<Color> {
+    let name = s.trim().to_ascii_lowercase();
+    let h = match name.as_str() {
+        "none" | "transparent" => "00000000",
+        "black" => "000",
+        "white" => "fff",
+        "red" => "f00",
+        "green" => "008000",
+        "blue" => "00f",
+        "yellow" => "ff0",
+        "lime" => "0f0",
+        "cyan" | "aqua" => "0ff",
+        "magenta" | "fuchsia" => "f0f",
+        "gray" | "grey" => "808080",
+        "orange" => "ffa500",
+        "purple" => "800080",
+        v => v.strip_prefix('#').ok_or("Unsupported animated paint")?,
+    };
+    if !matches!(h.len(), 3 | 4 | 6 | 8) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Unsupported color".into());
+    }
+    let len = if h.len() <= 4 { 1 } else { 2 };
+    let mut out = std::array::from_fn(|_| Q::one());
+    for (i, c) in h.as_bytes().chunks(len).enumerate() {
+        let byte = u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap();
+        out[i] = int(byte) / int(if len == 1 { 15 } else { 255 });
+    }
+    Ok(out)
+}
+
+fn rgba(s: &Sample, alpha: &Q) -> Check<Color> {
+    let mut c = color(s.0)?;
+    if !s.2.is_zero() {
+        let end = color(s.1)?;
+        if c[3] != end[3] || s.0 == "none" || s.1 == "none" {
+            return Err("Unsupported paint interpolation".into());
+        }
+        for (x, y) in c.iter_mut().zip(end) {
+            *x += (y - &*x) * &s.2;
+        }
+    }
+    c[3] *= alpha;
+    let a = c[3].clone();
+    for v in &mut c[..3] {
+        *v *= &a
+    }
+    Ok(c)
+}
+
+#[derive(Clone)]
+pub(super) struct Paint<'a> {
+    colors: [Sample<'a>; 2],
+    alpha: [Q; 2],
+    opacity: Q,
+    width: Q,
+}
+impl Default for Paint<'_> {
+    fn default() -> Self {
+        Self {
+            colors: [Sample::constant("black"), Sample::constant("none")],
+            alpha: [Q::one(), Q::one()],
+            opacity: Q::one(),
+            width: Q::one(),
+        }
+    }
+}
+impl<'a> Paint<'a> {
+    pub fn update(&mut self, f: &Frame<'a>, i: usize) -> Check<()> {
+        let alpha =
+            |k: &str| -> Check<Q> { Ok(f.value(k, i, "1").scalar()?.clamp(Q::zero(), Q::one())) };
+        self.opacity *= alpha("opacity")?;
+        for (j, (c, a)) in [("fill", "fill-opacity"), ("stroke", "stroke-opacity")]
+            .into_iter()
+            .enumerate()
+        {
+            if f.active(c, i) {
+                self.colors[j] = f.value(c, i, if j == 0 { "black" } else { "none" })
+            }
+            if f.active(a, i) {
+                self.alpha[j] = alpha(a)?
+            }
+        }
+        if f.active("stroke-width", i) {
+            self.width = f.value("stroke-width", i, "1").scalar()?
+        }
+        Ok(())
+    }
+    pub fn hidden(&self) -> bool {
+        self.opacity.is_zero()
+    }
+    pub fn invisible(&self, line: bool) -> bool {
+        (0..2).all(|j| {
+            let s = &self.colors[j];
+            (j == 0 && line)
+                || (j == 1 && self.width.is_zero())
+                || self.alpha[j].is_zero()
+                || (s.0 == s.1 && matches!(s.0, "none" | "transparent"))
+                || (s.0.starts_with('#') && rgba(s, &self.alpha[j]).is_ok_and(|c| c[3].is_zero()))
+        })
+    }
+    pub fn compare(&self, b: &Self, ctx: &mut Comparison, chain: &Chain, line: bool) -> Check<()> {
+        for j in usize::from(line)..2 {
+            let key = ["fill", "stroke"][j];
+            let a = &self.colors[j];
+            let z = &b.colors[j];
+            let aa = &self.alpha[j] * &self.opacity;
+            let ab = &b.alpha[j] * &b.opacity;
+            if a.0.starts_with("url(") || z.0.starts_with("url(") {
+                if a != z || a.0 != a.1 || aa != ab {
+                    return Err("Changing paint server".into());
+                }
+                ctx.static_gradient(a.0)?;
+            } else {
+                if a != z || aa != ab {
+                    let x = rgba(a, &aa)?;
+                    let y = rgba(z, &ab)?;
+                    let (index, delta) = x
+                        .iter()
+                        .zip(&y)
+                        .enumerate()
+                        .map(|(k, (a, b))| (k, (a - b).abs()))
+                        .max_by(|a, b| a.1.cmp(&b.1))
+                        .unwrap();
+                    if delta > ctx.color_limit {
+                        ctx.fail(key, &delta, &ctx.color_limit.clone(), "channel");
+                        if let Some(info) = &mut ctx.failure {
+                            info["channel"] = json!(["r", "g", "b", "alpha"][index]);
+                            info["values"] = json!([show(&x[index]), show(&y[index])]);
+                        }
+                        break;
+                    }
+                }
+                if a.0 == "none" && z.0 == "none" {
+                    continue;
+                }
+            }
+            if j == 1 {
+                let widths = chain.widths([&self.width, &b.width])?;
+                let d = (&widths[0] - &widths[1]).abs();
+                ctx.length("stroke-width", &d);
+            }
+        }
+        Ok(())
+    }
+}

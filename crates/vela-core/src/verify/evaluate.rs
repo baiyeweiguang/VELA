@@ -138,6 +138,7 @@ struct Eval<'a> {
     detail: Json,
     witness: Json,
     bounds: Vec<Json>,
+    state_checks: Vec<Json>,
     used_algebra: bool,
     observed_peak: bool,
     induction: Option<Json>,
@@ -423,6 +424,11 @@ impl Eval<'_> {
                         return self.value(&expr, local);
                     }
                     if ops.len() == 1 {
+                        if let Some(v) =
+                            self.object_comparison(&args[0], &ops[0], &args[1], local)?
+                        {
+                            return Ok(Val::Bool(v));
+                        }
                         if let Some(v) = self.center_bound(&args[0], &ops[0], &args[1], local)? {
                             return Ok(Val::Bool(v));
                         }
@@ -782,6 +788,16 @@ impl Eval<'_> {
             ("@gap", [n]) if n.exact()? >= &Q::zero() => Ok(n.clone()),
             ("@radius", [Text(id)]) if self.scope == Scope::Artifact => {
                 Ok(num(self.evidence.circles()?.get(id)?.r.clone()))
+            }
+            ("@speedCenter" | "@leftSpeedCenter", [Text(id), time])
+                if self.scope == Scope::Artifact =>
+            {
+                let (v, _) = self
+                    .evidence
+                    .circles()?
+                    .get(id)?
+                    .velocity(time.exact()?, op == "@leftSpeedCenter")?;
+                Ok(Vector(v.into_iter().map(num).collect()))
             }
             ("@center" | "@leftCenter", [Text(id), time]) if self.scope == Scope::Artifact => {
                 let (p, _) = self
@@ -1386,6 +1402,7 @@ pub(super) fn require(
         globals: bindings(inputs, rate),
         fuel,
         bounds: vec![],
+        state_checks: vec![],
         used_algebra: false,
         observed_peak: false,
         induction: None,
@@ -1426,6 +1443,7 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
         globals,
         fuel,
         bounds: vec![],
+        state_checks: vec![],
         used_algebra: false,
         observed_peak: false,
         induction: None,
@@ -1448,6 +1466,9 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
     let mut r = json!({"claim":claim.source,"scope":claim.scope,"method":match claim.scope{
         Scope::Ideal=>"rational_enclosure",Scope::Artifact=>"decoded_media",_=>"instance"
     }});
+    if !eval.state_checks.is_empty() {
+        r["state_checks"] = json!(eval.state_checks);
+    }
     if !eval.bounds.is_empty() {
         r["trajectory_bounds"] = json!(eval.bounds)
     }

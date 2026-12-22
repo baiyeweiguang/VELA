@@ -98,6 +98,8 @@ svg "0 0 100 100" {
 }
 !verify artifact {
   ∀ t ∈ [0,2], ‖@arm*[0,0]-@pin*[25,0]‖ ≤ .01;
+  @drive(0) ≈ @drive(2⁻);
+  @drive′(0) = @drive′(2⁻);
 }
 ```
 
@@ -106,6 +108,44 @@ svg "0 0 100 100" {
 Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and distances default to SVG user units. For center errors and disk gaps, a right-hand bound of `px(e)` uses CSS pixels after uniform scaling. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock.
 
 Each cycle covers `[0,T)`. At `T` the animation returns to its first keyframe. The checker computes exact bounds on squared relative distance along each segment. Contact only in the left limit at `T` satisfies `@a ∩ @b = ∅`. A collision report gives a time within the cycle. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
+
+## Loop seams
+
+The example compares the same group at the start and just before replay with `@drive(0) ≈ @drive(2⁻)`. Reading `@drive(2)` would see the reset frame. Each track uses its own clock for the left limit. If no element has ID `svg`, `@svg` selects the scene root.
+
+| Claim | What it checks |
+|---|---|
+| `@a(0) ≈ @a(T⁻)` | Maximum corresponding point displacement and stroke width change each at most 0.15, and each premultiplied RGBA channel change at most 1/255 |
+| `@a(0) = @a(T⁻)` | The same comparison with zero tolerance. Whole turns are equivalent |
+| `‖@a(0)-@a(T⁻)‖ ≤ e` | Geometry alone, including transparent shapes, in root SVG user units |
+
+The length unit for `≈` is CSS px with fixed width and height, otherwise root SVG user units. Explicit `px(e)` requires a fixed viewport. Optimization settings leave these limits unchanged. The report records times, units and tolerances in `state_checks`. On failure, `witness.comparison` identifies the first proven violation. Its difference can be smaller than the global maximum.
+
+The checker reads the exported SVG, following ancestor transforms and descendants across basic shapes, corresponding path segments, local `use` and user-space `clipPath`. It handles linear attribute keyframes and linear transforms repeating indefinitely from zero. For quadratic and cubic Béziers, the control polygon bounds the displacement. Subdivision can expose an actual violating point. Appearance compares fill and stroke per shape with inherited styling and opacity, skipping shapes fully transparent at both times. Clip boundaries count as geometry. Occlusion and raster compositing are outside the proof. Unsupported effects, changing arcs or inconclusive bounds yield `unknown`.
+
+This compares two instants only. Intermediate motion, velocity and audio continuity require separate checks.
+
+### Velocity continuity
+
+Use `@drive′(0) = @drive′(2⁻)` to require matching velocity vectors at every corresponding geometric point. To allow a difference, write `‖@drive′(0)-@drive′(2⁻)‖ ≤ 5`. Bare bounds use root SVG units per second. With a fixed viewport, `px(5)` means five CSS pixels per second. Velocity has no default tolerance, so `≈` is unsupported. Check position and velocity separately. The rotating group above passes both checks after a full turn at constant angular speed.
+
+Use the prime character `′` (U+2032). At a knot, `@a′(t)` takes the right velocity and `@a′(t⁻)` takes the left velocity. The checker differentiates the exported SVG segment by segment, dividing coordinate changes by the actual segment duration, preserving rotation winding and applying the product rule through ancestor transforms. Bézier velocities hold the path parameter fixed. Checks include transparent geometry and exclude rates of change of paint, opacity and audio. Discrete tracks, nonlinear easing and inconclusive bounds yield `unknown`.
+
+In this reversal the endpoint positions agree, but velocities of +100 and −100 units per second differ by 200. Lower the last bound to 199 for a counterexample. For circles meeting the center measurement requirements above, `@piston′.center` also supports a speed bound over one full period, checked on every segment.
+
+```vela
+!vela 0.8;
+svg "0 0 120 40" width=120 height=40 {
+  circle 10 20 5 id=piston {
+    animate cx values="10;110;10" dur=2s repeatCount=indefinite;
+  }
+}
+!verify artifact {
+  @piston(0) = @piston(2⁻);
+  ∀ t ∈ [0,2), ‖@piston′.center‖ ≤ 100;
+  ‖@piston′(0)-@piston′(2⁻)‖ ≤ 200;
+}
+```
 
 ## Motion and optimization
 

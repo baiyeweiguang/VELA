@@ -208,6 +208,17 @@ impl Circle {
         });
         Ok(self.sample(&u))
     }
+    pub(super) fn velocity(&self, t: &Q, left: bool) -> Check<(Point, usize)> {
+        let (_, mut i) = self.at(t, left)?;
+        let Some(period) = &self.duration else {
+            return Ok(([Q::zero(), Q::zero()], 0));
+        };
+        if left && i > 0 && (&self.times[i] * period == t % period || i == self.times.len() - 1) {
+            i -= 1;
+        }
+        let dt = (&self.times[i + 1] - &self.times[i]) * period;
+        Ok((sub(&self.pts[i + 1], &self.pts[i]).map(|v| v / &dt), i))
+    }
     pub(super) fn sample(&self, u: &Q) -> (Point, usize) {
         let i = self.times.partition_point(|t| t <= u).saturating_sub(1);
         if i + 1 == self.pts.len() || self.times[i] == *u {
@@ -363,10 +374,10 @@ pub(super) fn segment(p: &Point, end: &Point) -> [(Q, Q); 3] {
         (Q::one(), dot(end, end)),
     ]
 }
-fn dot(a: &Point, b: &Point) -> Q {
+pub(super) fn dot(a: &Point, b: &Point) -> Q {
     &a[0] * &b[0] + &a[1] * &b[1]
 }
-fn sub(a: &Point, b: &Point) -> Point {
+pub(super) fn sub(a: &Point, b: &Point) -> Point {
     [&a[0] - &b[0], &a[1] - &b[1]]
 }
 pub type Sample = (Q, Q, usize);

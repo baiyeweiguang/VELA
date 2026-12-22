@@ -894,3 +894,273 @@ fn step_limits_round_trip_and_input_checks_respect_explicit_limits() {
     assert_eq!(report["scope"], "input");
     assert_eq!(report["diagnostic"]["kind"], "step_limit");
 }
+
+#[test]
+fn object_states_decode_nested_clocks_and_whole_turns() {
+    let src = r#"!vela 0.8;
+    const T=4;
+    svg "0 0 100 100" {
+      g {
+        animateTransform transform rotate from=28 to=388 dur=4s repeatCount=indefinite;
+        g id=fish {
+          path "M1 0 L2 0" { animate d values="M1 0 L2 0;M1 0 L3 1;M1 0 L2 0" dur=2s repeatCount=indefinite; }
+          circle 3 4 1;
+        }
+      }
+    }
+    !verify artifact { @fish(0) ≈ @fish(T⁻); @fish(0) = @fish(T⁻); @svg(0) = @svg(T⁻); }"#;
+    check(src, &[]).unwrap();
+    check(&format_source(src, true).unwrap(), &[]).unwrap();
+    let err = fails(&src.replace("@fish(T⁻)", "@fish(2⁻)"), "E_VERIFY");
+    let c = &err.details["verification"]["witness"]["comparison"];
+    assert_eq!(c["object"], "fish");
+    assert_eq!(c["times"], json!(["0", "2⁻"]));
+    assert_eq!(c["unit"], "user units");
+}
+
+#[test]
+fn state_displacement_proves_curves_and_finds_interior_witnesses() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" width=200 height=200 {
+      g id=a transform="scale(2)" {
+        path "M0 0 Q5 0 10 0" {
+           animate d values="M0 0 Q5 0 10 0;M0 0 Q5 .075 10 0" dur=1s repeatCount=indefinite;
+        }
+      }
+    }
+    !verify artifact {
+      @a(0) ≈ @a(1⁻);
+      ‖@a(0)-@a(1⁻)‖ ≤ px(.15);
+      ‖@a(0)-@a(1⁻)‖ ≤ .075;
+      @a(0) = @a(1);
+    }"#;
+    check(src, &[]).unwrap();
+    let error = fails(&src.replace("5 .075", "5 .08"), "E_VERIFY");
+    let c = &error.details["verification"]["witness"]["comparison"];
+    assert_eq!(c["segment"], 2);
+    assert_eq!(c["difference"], "0.16");
+    assert_eq!(c["unit"], "CSS px");
+    fails(&src.replace("≈", "="), "E_VERIFY");
+    fails(
+        &src.replace(" width=200 height=200", ""),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn state_appearance_respects_alpha_and_geometry_is_separate() {
+    let src = r##"!vela 0.8;
+    svg "0 0 100 100" {
+        g id=a {
+            circle 0 0 5 {animate fill values="red;#fe0000" dur=1s repeatCount=indefinite;}
+            g opacity=0 { circle 4 4 2 {animate cx values="4;40" dur=1s repeatCount=indefinite;} }
+        }
+    }
+    !verify artifact { @a(0) ≈ @a(1⁻); }"##;
+    check(src, &[]).unwrap();
+    check(&src.replace("#fe0000", "#ff0000").replace('≈', "="), &[]).unwrap();
+    fails(&src.replace("#fe0000", "blue"), "E_VERIFY");
+    fails(&src.replace("opacity=0", "opacity=1"), "E_VERIFY");
+    fails(
+        &src.replace("fill values=\"red;#fe0000\"", "opacity values=\"1;.95\""),
+        "E_VERIFY",
+    );
+    let geometry = src.replace("@a(0) ≈ @a(1⁻)", "‖@a(0)-@a(1⁻)‖ ≤ 0");
+    check(
+        &geometry.replace("#fe0000", "blue").replace("4;40", "4;4"),
+        &[],
+    )
+    .unwrap();
+    fails(&geometry, "E_VERIFY");
+}
+
+#[test]
+fn state_checks_follow_use_and_clipping_references() {
+    let src = r##"!vela 0.8;
+    svg "0 0 20 20" {
+        defs {
+            clipPath id=window { rect 0 0 10 10 {animate width values="10;11;10" dur=1s repeatCount=indefinite;} }
+            g id=shape {circle 1 2 3 {animate r values="3;4;3" dur=1s repeatCount=indefinite;}}
+        }
+        g id=art clip-path="url(#window)" { use href="#shape"; }
+    }
+    !verify artifact {@art(0) ≈ @art(1⁻);}"##;
+    check(src, &[]).unwrap();
+    fails(&src.replace("11;10", "11;12"), "E_VERIFY");
+    fails(&src.replace("4;3", "4;5"), "E_VERIFY");
+}
+
+#[test]
+fn state_interpolation_begins_and_resets_on_the_correct_side() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" {
+      circle 0 0 4 id=dot {animate cx values="1;5;9" keyTimes="0;.25;1" begin=1s dur=2s;}
+    }
+    !verify artifact {
+        @dot(0) = @dot(1⁻);
+        @dot(0) = @dot(3);
+        ‖@dot(1)-@dot(1.5)‖ ≤ 4;
+        ‖@dot(0)-@dot(3⁻)‖ ≤ 9;
+    }"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("≤ 4", "≤ 3.99"), "E_VERIFY");
+    fails(&src.replace("≤ 9", "≤ 8.99"), "E_VERIFY");
+}
+
+#[test]
+fn state_unsupported_effects_do_not_prove_by_sampling() {
+    let src = r##"!vela 0.8;
+    svg "0 0 20 20" {
+      defs {filter id=blur {feGaussianBlur stdDeviation=2;}}
+      circle 0 0 2 id=a filter="url(#blur)";
+    }
+    !verify artifact {@a(0) ≈ @a(1⁻);}"##;
+    fails(src, "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn state_bounds_follow_geometry_under_the_viewport_and_report_units() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" width=300 height=200 {
+      g id=art {
+        ellipse 2 3 4 1 {animate rx values="4;4.075" dur=1s repeatCount=indefinite;}
+        line 0 0 1 1 stroke=red {animate stroke-width values="1;1.075" dur=1s repeatCount=indefinite;}
+        polygon "0,0 1,2 3,4" {animate points values="0,0 1,2 3,4;0,0 1,2 3.075,4" dur=1s repeatCount=indefinite;}
+      }
+    }
+    !verify artifact {@art(0) ≈ @art(1⁻);}"#;
+    let r = check(src, &[]).unwrap();
+    assert_eq!(r["claims"][0]["state_checks"][0]["unit"], "CSS px");
+    for value in ["3.075", "4.075", "1.075"] {
+        fails(&src.replace(value, "9"), "E_VERIFY");
+    }
+}
+
+#[test]
+fn one_sided_velocity_distinguishes_a_reversal_and_a_reset() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" width=200 height=200 {
+        circle 0 0 2 id=piston {animate cx values="0;100;0" dur=2s repeatCount=indefinite;}
+    }
+    !verify artifact {
+        @piston(0) = @piston(2⁻);
+        @piston′(1⁻).center = [100,0];
+        @piston′(1).x = -100;
+        @piston′(0) = @piston′(2);
+        ‖@piston′(0)-@piston′(2⁻)‖ ≤ 200;
+        ‖@piston′(0).center-@piston′(2⁻).center‖ ≤ px(400);
+        ∀ t ∈ [0,2], ‖@piston′.center‖ ≤ 100;
+    }"#;
+    for compact in [false, true] {
+        check(&format_source(src, compact).unwrap(), &[]).unwrap();
+    }
+    let e = fails(&src.replace("≤ 200", "≤ px(399.99)"), "E_VERIFY");
+    let c = &e.details["verification"]["witness"]["comparison"];
+    assert_eq!(c["unit"], "CSS px/s");
+    assert_eq!(c["difference"], "400");
+    fails(&src.replace("px(400)", "px(399.9)"), "E_VERIFY");
+    fails(&src.replace("≤ 100", "≤ 99"), "E_VERIFY");
+    fails(
+        &src.replace("@piston′(0) =", "@piston′(0) ≈"),
+        "E_VERIFY_UNKNOWN",
+    );
+    fails(
+        &src.replace("@piston′(0) =", "@piston(0) ="),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn velocity_uses_key_times_seconds_and_independent_clocks() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" width=100 height=100 {
+        circle 0 0 1 id=a {animate cx values="0;30;0" keyTimes="0;.25;1" dur=2000ms repeatCount=indefinite;}
+    }
+    !verify artifact {
+        @a′(.5⁻).x=60; @a′(.5).x=-20;
+        ‖@a′(.5⁻)-@a′(.5)‖ ≤ 80;
+        ∀ t ∈ [0,2), ‖@a′.center‖ ≤ 60;
+    }"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("≤ 80", "≤ 79.9"), "E_VERIFY");
+    fails(&src.replace("≤ 60", "≤ 59.9"), "E_VERIFY");
+    let timed = r#"!vela 0.8;
+    svg "0 0 100 100" {
+        g id=pin {
+            animateTransform transform translate values="0 0;2 0;0 0" dur=1s repeatCount=indefinite;
+            circle 0 0 2 {animate cx values="0;10" begin=1s dur=1s fill=freeze;}
+        }
+    }
+    !verify artifact {
+        ‖@pin′(0)-@pin′(2⁻)‖ ≤ 2;
+        ‖@pin′(1)-@pin′(1⁻)‖ ≤ 18;
+        @pin′(2) = @pin′(0);
+    }"#;
+    check(timed, &[]).unwrap();
+    fails(&timed.replace("≤ 2", "≤ 1.99"), "E_VERIFY");
+    fails(&timed.replace("≤ 18", "≤ 17.99"), "E_VERIFY");
+}
+
+#[test]
+fn velocity_differentiates_rotating_frames_and_moving_pivots() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" {
+        g id=arm {
+            animateTransform transform rotate from=0 to=360 dur=2s repeatCount=indefinite;
+            path "M0 0 L10 0";
+        }
+        g id=pin {
+            animateTransform transform rotate values="180 0 0;180 1 0;180 0 0" dur=2s repeatCount=indefinite;
+            circle 0 0 1;
+        }
+    }
+    !verify artifact {
+        @arm′(0) = @arm′(2⁻);
+        ‖@arm′(0)-@arm′(1)‖ ≤ 62.84;
+        ‖@pin′(0)-@pin′(2⁻)‖ ≤ 4;
+    }"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("62.84", "62.83"), "E_VERIFY");
+    fails(&src.replace("≤ 4", "≤ 3.99"), "E_VERIFY");
+}
+
+#[test]
+fn velocity_differentiates_scale_times_deformation_and_shared_rotation() {
+    let src = r#"!vela 0.8;
+    svg "0 0 50 50" {
+        g id=arm {
+            animateTransform transform scale values="1;2" dur=1s repeatCount=indefinite;
+            path "M0 0 L1 0" {animate d values="M0 0 L1 0;M0 0 L4 0" dur=1s repeatCount=indefinite;}
+        }
+        g id=wheel {
+            animateTransform transform rotate values="0;360" dur=1s repeatCount=indefinite;
+            path "M0 0 L1 0" {animate d values="M0 0 L1 0;M0 0 L2 0" dur=1s repeatCount=indefinite;}
+        }
+    }
+    !verify artifact {
+        ‖@arm′(0)-@arm′(1⁻)‖ ≤ 6;
+        ‖@wheel′(0)-@wheel′(1⁻)‖ ≤ 6.29;
+    }"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("≤ 6;", "≤ 5.99;"), "E_VERIFY");
+    fails(&src.replace("6.29", "6.28"), "E_VERIFY");
+}
+
+#[test]
+fn velocity_checks_bezier_interiors_and_local_instances() {
+    let src = r##"!vela 0.8;
+    svg "0 0 50 50" {
+        defs {
+            path "M0 0 Q1 0 2 0" id=fin {
+                animate d values="M0 0 Q1 0 2 0;M0 0 Q1 4 2 0;M0 0 Q1 0 2 0" dur=2s repeatCount=indefinite;
+            }
+        }
+        use id=fish href="#fin" transform="scale(2)";
+    }
+    !verify artifact {
+        @fish(0) = @fish(2⁻);
+        ‖@fish′(0)-@fish′(2⁻)‖ ≤ 8;
+    }"##;
+    check(src, &[]).unwrap();
+    fails(&src.replace("≤ 8", "≤ 7.99"), "E_VERIFY");
+}

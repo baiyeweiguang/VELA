@@ -84,6 +84,26 @@ class ArtifactObjects(unittest.TestCase):
             with self.subTest(prefix=prefix), self.assertRaisesRegex(VelaError, "Specify @id"):
                 Compiler(SCENE + "!verify artifact {" + prefix + "@a.x=20;}").check()
 
+    def test_velocity_is_independent_of_position_continuity(self):
+        self.check("""
+            @a′(0) = @a′(T⁻);
+            @a′(0).center = [20,0];
+            ∀ t ∈ [0,T), ‖@a′.center‖ ≤ px(40);
+        """)
+        self.failure("@a(0) ≈ @a(T⁻);")
+        self.failure("∀ t ∈ [0,T), ‖@a′.center‖ ≤ px(39);")
+
+    def test_loop_seam_after_optimization(self):
+        scene = SCENE.replace('values="20;60"', 'values="20;60;20"')
+        self.check("""
+            @a(0) ≈ @a(T⁻);
+            ‖@a′(0)-@a′(T⁻)‖ ≤ 80;
+        """, scene)
+        with self.assertRaises(VelaError) as error:
+            Compiler(scene + "!verify artifact {‖@a′(0)-@a′(T⁻)‖ ≤ 79;}", optimization=2).check()
+        self.assertEqual(error.exception.code, "E_VERIFY")
+        self.assertIn("velocity", str(error.exception))
+
     def test_local_anchor(self):
         self.check("""
             @arm(2⁻)*P = [11,0];

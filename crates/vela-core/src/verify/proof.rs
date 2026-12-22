@@ -37,7 +37,7 @@ use crate::{
     syntax::{Set, Term},
 };
 use std::collections::BTreeSet;
-const ABI: &str = "vela-proof-11";
+const ABI: &str = "vela-proof-13";
 #[derive(Default)]
 struct Use {
     names: BTreeSet<String>,
@@ -61,6 +61,10 @@ impl Use {
                     op.as_str(),
                     "@disk"
                         | "@leftDisk"
+                        | "@velocity"
+                        | "@leftVelocity"
+                        | "@speedCenter"
+                        | "@leftSpeedCenter"
                         | "@center"
                         | "@leftCenter"
                         | "@radius"
