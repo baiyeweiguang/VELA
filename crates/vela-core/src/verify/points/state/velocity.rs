@@ -38,6 +38,21 @@ impl Step {
                 Kind::Matrix => args[j]
                     .op("*", &speed[0])?
                     .op("+", &args[j + 2].op("*", &speed[1])?),
+                Kind::SkewX | Kind::SkewY => {
+                    let axis = usize::from(self.track.kind == Kind::SkewY);
+                    if j != axis {
+                        return Ok(speed[j].clone());
+                    }
+                    let k = tangent(&args[0])?;
+                    // d tan(θ)/dt = θ′ (1 + tan²(θ)), with θ in radians.
+                    let dk = d(0)
+                        .op("*", &trajectory::pi())?
+                        .op("/", &scalar(180))?
+                        .op("*", &scalar(1).op("+", &k.op("^", &scalar(2))?)?)?;
+                    speed[j]
+                        .op("+", &k.op("*", &speed[1 - j])?)?
+                        .op("+", &dk.op("*", &p[1 - j])?)
+                }
                 Kind::Rotate => unreachable!(),
             }
         };

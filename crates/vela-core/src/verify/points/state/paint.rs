@@ -1,4 +1,5 @@
 use super::*;
+mod dash;
 type Color = [Q; 4];
 
 fn color(s: &str) -> Check<Color> {
@@ -56,6 +57,7 @@ pub(super) struct Paint<'a> {
     alpha: [Q; 2],
     opacity: Q,
     width: Q,
+    dash: dash::Dash<'a>,
 }
 impl Default for Paint<'_> {
     fn default() -> Self {
@@ -64,6 +66,7 @@ impl Default for Paint<'_> {
             alpha: [Q::one(), Q::one()],
             opacity: Q::one(),
             width: Q::one(),
+            dash: Default::default(),
         }
     }
 }
@@ -83,6 +86,7 @@ impl<'a> Paint<'a> {
                 self.alpha[j] = alpha(a)?
             }
         }
+        self.dash.update(f, i);
         if f.active("stroke-width", i) {
             self.width = f.value("stroke-width", i, "1").scalar()?
         }
@@ -138,9 +142,13 @@ impl<'a> Paint<'a> {
                 }
             }
             if j == 1 {
-                let widths = chain.widths([&self.width, &b.width])?;
-                let d = (&widths[0] - &widths[1]).abs();
-                ctx.length("stroke-width", &d);
+                if self.width.is_zero() && b.width.is_zero() || aa.is_zero() && ab.is_zero() {
+                    continue;
+                }
+                self.dash.compare(&b.dash, ctx)?;
+                if ctx.failure.is_none() {
+                    chain.compare_widths([&self.width, &b.width], ctx)?;
+                }
             }
         }
         Ok(())

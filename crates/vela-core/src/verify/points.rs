@@ -39,6 +39,8 @@ fn numbers(text: &str) -> Check<Vec<Q>> {
 enum Kind {
     Translate,
     Rotate,
+    SkewX,
+    SkewY,
     Scale,
     Matrix,
 }
@@ -47,6 +49,8 @@ impl Kind {
         match name {
             "translate" => Ok(Self::Translate),
             "rotate" => Ok(Self::Rotate),
+            "skewX" => Ok(Self::SkewX),
+            "skewY" => Ok(Self::SkewY),
             "scale" => Ok(Self::Scale),
             "matrix" => Ok(Self::Matrix),
             _ => Err(format!("Unsupported transform {name}")),
@@ -57,6 +61,7 @@ impl Kind {
         match (self, v.len()) {
             (Self::Translate, 1) => v.push(Q::zero()),
             (Self::Scale, 1) => v.push(v[0].clone()),
+            (Self::SkewX | Self::SkewY, 1) => (),
             (Self::Rotate, 1) => v.extend([Q::zero(), Q::zero()]),
             (Self::Translate | Self::Scale, 2) | (Self::Rotate, 3) | (Self::Matrix, 6) => (),
             _ => return Err("Invalid transform arity".into()),
@@ -64,6 +69,46 @@ impl Kind {
         Ok(v)
     }
 }
+// Tangent is monotone between successive poles. Reduce the whole interval
+// by one multiple of 180 degrees so a crossing cannot disappear at a wrap.
+fn skew_angle(angle: &Q) -> Check<Q> {
+    let reduced = angle - ((angle + int(90)) / int(180)).floor() * int(180);
+    if reduced == int(-90) {
+        return Err("Skew angle at a tangent pole".into());
+    }
+    Ok(reduced)
+}
+fn tangent(angle: &Range) -> Check<Range> {
+    fn endpoint(deg: Q) -> Check<Range> {
+        if deg.is_zero() {
+            return Ok(scalar(0));
+        }
+        if deg == int(45) {
+            return Ok(scalar(1));
+        }
+        if deg == int(-45) {
+            return Ok(scalar(-1));
+        }
+        let radians = Range::point(deg)
+            .op("*", &trajectory::pi())?
+            .op("/", &scalar(180))?;
+        let (s, c) = trajectory::sincos(&radians)?;
+        s.op("/", &c)
+    }
+    let lo = skew_angle(&angle.lo)?;
+    let hi = &lo + (&angle.hi - &angle.lo);
+    if hi >= int(90) {
+        return Err("Skew interval crosses a tangent pole".into());
+    }
+    if lo == hi {
+        return endpoint(lo);
+    }
+    Ok(Range {
+        lo: endpoint(lo)?.lo,
+        hi: endpoint(hi)?.hi,
+    })
+}
+
 #[derive(PartialEq)]
 struct Track {
     kind: Kind,
@@ -218,8 +263,17 @@ impl Track {
         result.ok_or("Empty transform range".into())
     }
     fn apply_piece(&self, [x, y]: &Point, v: &[Range]) -> Check<Point> {
+        if matches!(self.kind, Kind::SkewX | Kind::SkewY) {
+            let k = tangent(&v[0])?;
+            return Ok(if self.kind == Kind::SkewX {
+                [x.op("+", &k.op("*", y)?)?, y.clone()]
+            } else {
+                [x.clone(), y.op("+", &k.op("*", x)?)?]
+            });
+        }
         let (a, b) = (&v[0], &v[1]);
         Ok(match self.kind {
+            Kind::SkewX | Kind::SkewY => unreachable!(),
             Kind::Translate => [x.op("+", a)?, y.op("+", b)?],
             Kind::Scale => [x.op("*", a)?, y.op("*", b)?],
             Kind::Matrix => [
@@ -328,7 +382,9 @@ fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
                         | "fill"
                         | "stroke"
                         | "opacity"
+                        | "stroke-width"
                         | "stroke-dashoffset"
+                        | "stroke-dasharray"
                 ) =>
             {
                 ()

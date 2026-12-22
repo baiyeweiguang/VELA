@@ -135,7 +135,7 @@ impl<'a> Frame<'a> {
         velocity: bool,
         fuel: &mut usize,
     ) -> Check<Self> {
-        if node.attrs.keys().any(|k| {
+        if let Some(key) = node.attrs.keys().find(|k| {
             matches!(
                 k.as_str(),
                 "filter"
@@ -151,7 +151,7 @@ impl<'a> Frame<'a> {
                     | "transform-box"
             )
         }) {
-            return Err(format!("Unsupported appearance on {}", node.name));
+            return Err(format!("Unsupported {key} on {}", node.name));
         }
         let mut values = BTreeMap::new();
         for a in &node.children {
@@ -169,7 +169,7 @@ impl<'a> Frame<'a> {
                 "points" => matches!(node.name.as_str(), "polygon" | "polyline"),
                 "d" => node.name == "path",
                 "fill" | "stroke" | "fill-opacity" | "stroke-opacity" | "opacity"
-                | "stroke-width" => true,
+                | "stroke-width" | "stroke-dasharray" | "stroke-dashoffset" => true,
                 _ => false,
             };
             if a.name != "animate" || !supported {
@@ -211,7 +211,14 @@ impl<'a> Frame<'a> {
         self.values.keys().all(|k| {
             matches!(
                 *k,
-                "opacity" | "fill" | "stroke" | "fill-opacity" | "stroke-opacity" | "stroke-width"
+                "opacity"
+                    | "fill"
+                    | "stroke"
+                    | "fill-opacity"
+                    | "stroke-opacity"
+                    | "stroke-width"
+                    | "stroke-dasharray"
+                    | "stroke-dashoffset"
             ) || self.value(k, 0, "") == self.value(k, 1, "")
         })
     }

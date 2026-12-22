@@ -1268,3 +1268,135 @@ fn explicit_radius_times_are_checked() {
     )
     .unwrap();
 }
+
+#[test]
+fn skew_anchors_cover_both_axes_and_reject_poles() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" {
+      g id=x transform="skewX(45)" {circle 0 0 1;}
+      g id=y {
+        animateTransform transform skewY values="0;45;0" dur=2s repeatCount=indefinite;
+        circle 0 0 1;
+      }
+    }
+    !verify artifact {
+      @x(0)*[2,3] = [5,3];
+      @y(1)*[2,3] = [2,5];
+      ∀ t ∈ [0,2], ‖@y*[2,0]-@x*[2,0]‖ ≤ 2;
+      @y(0) = @y(2⁻);
+    }"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("≤ 2", "≤ 1.99"), "E_VERIFY");
+    fails(&src.replace("skewX(45)", "skewX(90)"), "E_VERIFY_UNKNOWN");
+    fails(
+        &src.replace("0;45;0", "90;45;90")
+            .replace("∀ t ∈ [0,2], ‖@y*[2,0]-@x*[2,0]‖ ≤ 2;", ""),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn skew_seam_uses_tangent_and_its_derivative() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" {
+      g id=a {
+        animateTransform transform skewX values="45;0;45" dur=2s repeatCount=indefinite;
+        path "M0 0 L0 1";
+      }
+    }
+    !verify artifact {@a(0) = @a(2⁻); ‖@a′(0)-@a′(2⁻)‖ ≤ 3.142;}"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("3.142", "3.141"), "E_VERIFY");
+    fails(&src.replace("45;0;45", "45;0;0"), "E_VERIFY");
+    check(&src.replace("skewX", "skewY").replace("L0 1", "L1 0"), &[]).unwrap();
+}
+
+#[test]
+fn dash_phase_is_periodic_and_inherits_from_groups() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" {
+      g id=jelly stroke=red stroke-dasharray="1 9" {
+        path "M0 0 L0 100" {
+          animate stroke-dashoffset from=0 to=-120 dur=12s repeatCount=indefinite;
+        }
+      }
+    }
+    !verify artifact {@svg(0) ≈ @svg(12⁻); @jelly(0) = @jelly(12⁻);}"#;
+    check(src, &[]).unwrap();
+    check(&src.replace("1 9", "1,9,1,9").replace("-120", "10"), &[]).unwrap();
+    check(&src.replace("1 9", "1 2 3"), &[]).unwrap();
+    fails(
+        &src.replace("1 9", "1 2 3").replace("-120", "6"),
+        "E_VERIFY",
+    );
+    let e = fails(&src.replace("-120", "-119"), "E_VERIFY");
+    let w = &e.details["verification"]["witness"]["comparison"];
+    assert_eq!(w["attribute"], "stroke-dashoffset");
+    assert_eq!(w["period"], "10");
+    assert_eq!(w["difference"], "1");
+    check(&src.replace("1 9", "0 0").replace("-120", "-119"), &[]).unwrap();
+    check(&src.replace("1 9", "none").replace("-120", "-119"), &[]).unwrap();
+}
+
+#[test]
+fn dash_interpolation_preserves_on_off_pairs_and_compares_interior_samples() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" {
+      line 0 0 100 0 stroke=blue id=l {
+        animate stroke-dasharray values="1 9;3 7;1 9" dur=4s repeatCount=indefinite;
+        animate stroke-dashoffset values="0;40" dur=4s repeatCount=indefinite;
+      }
+    }
+    !verify artifact {@l(0) ≈ @l(4⁻); @l(1) = @l(3);}"#;
+    check(src, &[]).unwrap();
+    let e = fails(&src.replace("@l(3)", "@l(2)"), "E_VERIFY");
+    assert_eq!(
+        e.details["verification"]["witness"]["comparison"]["attribute"],
+        "stroke-dasharray"
+    );
+    fails(&src.replace("0;40", "0;41"), "E_VERIFY");
+    check(
+        &src.replace("0;40", "0;41")
+            .replace("@l(0) ≈ @l(4⁻); @l(1) = @l(3);", "‖@l(0)-@l(4⁻)‖ ≤ 0;"),
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn state_unknown_locates_blocked_branch_and_suggests_independent_ids() {
+    let src = r##"!vela 0.8;
+    svg "0 0 20 20" {
+      defs {filter id=blur {feGaussianBlur stdDeviation=2;}}
+      g id=bad filter="url(#blur)" {circle 0 0 1 id=inside;}
+      g id=clear {rect 0 0 4 5;}
+    }
+    !verify artifact {@svg(0) ≈ @svg(1⁻);}"##;
+    let e = fails(src, "E_VERIFY_UNKNOWN");
+    let d = &e.details["verification"]["diagnostic"];
+    assert!(d["blocked_element"].as_str().unwrap().contains("#bad"));
+    assert_eq!(d["local_objects"], json!(["clear"]));
+    assert!(e.message.contains("@clear"));
+    check(&src.replace("@svg", "@clear"), &[]).unwrap();
+}
+
+#[test]
+fn near_equal_nonuniform_strokes_survive_rounding_under_skew() {
+    let src = r#"!vela 0.8;
+    svg "0 0 120 60" width=120 height=60 {
+      g transform="skewX(-22)" {
+        g id=tentacle {
+          animateTransform transform scale values="1.01 .98;1.2 1;1.01000000001 .98" dur=12s repeatCount=indefinite;
+          path "M0 0 Q2 20 9 44" stroke=red fill=none stroke-width=2 {
+            animate stroke-dasharray values="1 9;1 9" dur=12s repeatCount=indefinite;
+            animate stroke-dashoffset from=0 to=-120 dur=12s repeatCount=indefinite;
+          }
+        }
+      }
+    }
+    !verify artifact {@svg(0) ≈ @svg(12⁻);}"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("-120", "-119"), "E_VERIFY");
+    fails(&src.replace("1.01000000001", "1.5"), "E_VERIFY");
+    fails(&src.replace("1 9;1 9", "1 9;1 8"), "E_VERIFY");
+}

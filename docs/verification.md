@@ -103,7 +103,7 @@ svg "0 0 100 100" {
 }
 ```
 
-`@arm*[x,y]` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations and static matrix transforms, with linear `animateTransform` repeating indefinitely from zero (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). For distances at the same time, the checker cancels equal translations and rotations across independent groups. It combines linear motion and rotations symbolically between keyframes, then falls back to conservative interval bounds with subdivision. It checks the left limit and the reset at each repeat separately. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
+`@arm*[x,y]` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations, skews (`skewX`, `skewY`) and static matrix transforms, with linear `animateTransform` repeating indefinitely from zero (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). For distances at the same time, the checker cancels equal translations and rotations across independent groups. It combines linear motion and rotations symbolically between keyframes, then falls back to conservative interval bounds with subdivision. It checks the left limit and the reset at each repeat separately. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
 
 Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and distances default to SVG user units. For center errors and disk gaps, `px(e)` on either side of a comparison uses CSS pixels after uniform scaling. Put arithmetic inside `px(…)`. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock.
 
@@ -124,6 +124,27 @@ The length unit for `≈` is CSS px with fixed width and height, otherwise root 
 The checker reads the exported SVG, following ancestor transforms and descendants across basic shapes, corresponding path segments, local `use` and user-space `clipPath`. It handles linear attribute keyframes and linear transforms repeating indefinitely from zero. For quadratic and cubic Béziers, the control polygon bounds the displacement. Subdivision can expose an actual violating point. Appearance compares fill and stroke per shape with inherited styling and opacity, skipping shapes fully transparent at both times. Clip boundaries count as geometry. Occlusion and raster compositing are outside the proof. Unsupported effects, changing arcs or inconclusive bounds yield `unknown`.
 
 This compares two instants only. Intermediate motion, velocity and audio continuity require separate checks.
+
+### Skew and dashed strokes
+
+Static and linearly animated `skewX` and `skewY` use the tangent of the angle for coordinates and its derivative for velocity. Angles at odd multiples of 90° and intervals crossing those poles yield `unknown`. For nonuniform scaling or skew, the checker bounds stroke width changes over all directions. An upper bound alone cannot refute a claim.
+
+Appearance checks read inherited and local `stroke-dasharray` and `stroke-dashoffset` with numeric or `px` linear keyframes. Odd lists are doubled and repeating dash-gap pairs reduce to the fundamental pattern. An all-zero list or `none` gives a solid stroke. Both `≈` and `=` require the normalized pattern and phase to match. The offset below advances by 12 periods. Changing it to −119 produces a phase difference of 1. Geometry and velocity claims omit dash appearance.
+
+```vela
+!vela 0.8;
+svg "0 0 120 60" width=120 height=60 {
+  g id=silk {
+    animateTransform transform skewX values="-22;-19;-22" dur=12s repeatCount=indefinite;
+    path "M30 10 Q60 55 110 20" fill=none stroke=teal stroke-dasharray="1 9" {
+      animate stroke-dashoffset from=0 to=-120 dur=12s repeatCount=indefinite;
+    }
+  }
+}
+!verify artifact { @svg(0) ≈ @svg(12⁻); }
+```
+
+When a node blocks a subtree proof, `diagnostic.blocked_element` identifies its location. Where available, `diagnostic.local_objects` lists up to three IDs in other branches for separate checks. They are candidates only. A local proof leaves the original claim `unknown`.
 
 ### Velocity continuity
 

@@ -450,10 +450,14 @@ impl Eval<'_> {
             Instant(self.value(t, local)?.exact()?.clone(), left),
             Instant(self.value(u, local)?.exact()?.clone(), right),
         ];
-        let (result, summary) = self
-            .evidence
-            .points()?
-            .compare_states(&id, times, limit, velocity, self.fuel)?;
+        let (result, summary) = self.evidence.points()?.compare_states(
+            &id,
+            times,
+            limit,
+            velocity,
+            self.fuel,
+            &mut self.trace,
+        )?;
         if self.state_checks.len() < 64 {
             self.state_checks.push(summary);
         }

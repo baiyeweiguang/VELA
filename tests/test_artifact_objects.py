@@ -104,6 +104,22 @@ class ArtifactObjects(unittest.TestCase):
         self.assertEqual(error.exception.code, "E_VERIFY")
         self.assertIn("velocity", str(error.exception))
 
+    def test_skew_and_periodic_dashes_in_delivered_scene(self):
+        self.check("""
+            @svg(0) ≈ @svg(12⁻);
+            @silk(0) = @silk(12⁻);
+        """, """!vela 0.8;
+        svg "0 0 120 60" width=120 height=60 {
+          !timeline dur=12s samples=12 repeatCount=indefinite {
+            g id=silk transform=$(t=>"skewY("+(12+4*t*(1-t))+")") {
+              path "M1 2L80 2" stroke=blue {
+                animate stroke-dasharray values="1 9;1 9";
+                animate stroke-dashoffset from=0 to=-120;
+              }
+            }
+          }
+        }""")
+
     def test_local_anchor(self):
         self.check("""
             @arm(2⁻)*P = [11,0];

@@ -40,7 +40,7 @@ impl Chain {
     fn push(&mut self, node: &Node, times: &[Instant; 2], fuel: &mut usize) -> Check<()> {
         for track in read_tracks(node, node.name == "svg", true)? {
             charge(fuel, track.keys.len() * 4)?;
-            let samples = times.each_ref().map(|t| {
+            let sample = |t: &Instant| -> Check<(Vec<Q>, Vec<Q>)> {
                 let phase = track
                     .period
                     .as_ref()
@@ -49,14 +49,18 @@ impl Chain {
                 if track.kind == Kind::Rotate {
                     v[0] = &v[0] - (&v[0] / int(360)).floor() * int(360)
                 }
+                if matches!(track.kind, Kind::SkewX | Kind::SkewY) {
+                    v[0] = skew_angle(&v[0])?;
+                }
                 let rate = if self.velocity {
                     track.slope(&phase, t.1)
                 } else {
                     vec![]
                 };
-                (v, rate)
-            });
-            let [(a, da), (b, db)] = samples;
+                Ok((v, rate))
+            };
+            let (a, da) = sample(&times[0])?;
+            let (b, db) = sample(&times[1])?;
             self.steps.push(Step {
                 track,
                 rows: [a, b],
@@ -73,21 +77,72 @@ impl Chain {
             .iter()
             .all(|s| s.rows[0] == s.rows[1] && s.rates[0] == s.rates[1])
     }
-    fn widths(&self, w: [&Q; 2]) -> Check<[Q; 2]> {
+    fn compare_widths(&self, w: [&Q; 2], ctx: &mut Comparison) -> Check<()> {
         if self.same() && w[0] == w[1] {
-            return Ok([Q::zero(), Q::zero()]);
+            return Ok(());
         }
-        let mut out = [w[0].clone(), w[1].clone()];
-        for s in &self.steps {
-            for (n, r) in out.iter_mut().zip(&s.rows) {
-                match s.track.kind {
+        let mut widths = [w[0].clone(), w[1].clone()];
+        for step in &self.steps {
+            for (n, r) in widths.iter_mut().zip(&step.rows) {
+                match step.track.kind {
                     Kind::Rotate | Kind::Translate => (),
                     Kind::Scale if r[0].abs() == r[1].abs() => *n *= r[0].abs(),
-                    _ => return Err("Cannot bound stroke under a nonuniform transform".into()),
+                    _ => return self.bound_widths(w, ctx),
                 }
             }
         }
-        Ok(out)
+        ctx.length("stroke-width", &(&widths[0] - &widths[1]).abs());
+        Ok(())
+    }
+
+    // For nonuniform transforms bound the change for every unit direction.
+    // Propagate ||Ax-By|| ≤ ||A|| ||x-y|| + ||A-B|| ||y||. An upper
+    // bound exceeding tolerance is inconclusive, never a counterexample.
+    fn bound_widths(&self, w: [&Q; 2], ctx: &mut Comparison) -> Check<()> {
+        let mut delta = (w[0] - w[1]).abs();
+        let mut radius = w[1].abs();
+        for step in self.steps.iter().rev() {
+            charge(ctx.fuel, 4)?;
+            let [x, y] = &step.rows;
+            let (a, b, d) = match step.track.kind {
+                Kind::Translate => continue,
+                Kind::Rotate => {
+                    let angle = (&x[0] - &y[0]).abs();
+                    let short = (&int(360) - &angle).min(angle);
+                    (Q::one(), Q::one(), short * trajectory::pi().hi / int(180))
+                }
+                Kind::Scale => (
+                    x[0].abs().max(x[1].abs()),
+                    y[0].abs().max(y[1].abs()),
+                    (&x[0] - &y[0]).abs().max((&x[1] - &y[1]).abs()),
+                ),
+                Kind::Matrix => {
+                    let n: Q = x[..4].iter().map(Signed::abs).sum();
+                    (n.clone(), n, Q::zero())
+                }
+                Kind::SkewX | Kind::SkewY => {
+                    let u = tangent(&Range::point(x[0].clone()))?;
+                    let v = tangent(&Range::point(y[0].clone()))?;
+                    let d = if x == y {
+                        Q::zero()
+                    } else {
+                        u.op("-", &v)?.abs().hi
+                    };
+                    (Q::one() + u.abs().hi, Q::one() + v.abs().hi, d)
+                }
+            };
+            delta = a * delta + d * &radius;
+            radius *= b;
+            Range {
+                lo: Q::zero(),
+                hi: radius.clone().max(delta.clone()),
+            }
+            .bounded()?;
+        }
+        if delta * &ctx.scale > ctx.limit {
+            return Err("Inconclusive stroke width under a nonuniform transform".into());
+        }
+        Ok(())
     }
     fn delta(&self, a: &shape::Motion, b: &shape::Motion, fuel: &mut usize) -> Check<Point> {
         charge(
@@ -147,6 +202,7 @@ struct Comparison<'a> {
     velocity: bool,
     color_limit: Q,
     path: String,
+    route: Vec<usize>,
     failure: Option<Value>,
     clipped: usize,
 }
@@ -163,6 +219,7 @@ impl Scene {
         limit: Limit,
         velocity: bool,
         fuel: &mut usize,
+        trace: &mut Trace,
     ) -> Check<(Option<Value>, Value)> {
         if times
             .iter()
@@ -239,6 +296,7 @@ impl Scene {
             appearance,
             color_limit,
             path: String::new(),
+            route: vec![],
             failure: None,
             clipped: 0,
         };
@@ -259,11 +317,20 @@ impl Scene {
             if n.name != "g" && !(i == 0 && n.name == "svg") {
                 return Err("Unsupported ancestor".into());
             }
-            if ctx.enter(n, &mut chain, &mut paint)?.is_none() {
+            if ctx
+                .enter(n, &mut chain, &mut paint)
+                .inspect_err(|_| {
+                    trace.blocked_element = Some(format!("ancestor {}[{}]", n.name, i));
+                })?
+                .is_none()
+            {
                 return Ok((None, ctx.summary(id)));
             }
         }
-        ctx.visit(index, &mut chain, paint, 0)?;
+        ctx.visit(index, &mut chain, paint, 0).inspect_err(|_| {
+            trace.blocked_element = Some(ctx.path.clone());
+            trace.local_objects = ctx.local_targets();
+        })?;
         if let Some(v) = &mut ctx.failure {
             v["object"] = json!(id);
             v["times"] = json!(ctx.times.each_ref().map(|t| format!(
@@ -277,6 +344,48 @@ impl Scene {
     }
 }
 impl<'a> Comparison<'a> {
+    // The traversal stack is retained on failure. Only suggest named
+    // branches outside that route, never descendants of a blocked transform.
+    fn local_targets(&self) -> Vec<String> {
+        let mut targets = vec![];
+        let mut budget = 256usize;
+        for pair in self.route.windows(2).rev() {
+            let parent = &self.scene.elements[pair[0]];
+            if !matches!(parent.node.name.as_str(), "g" | "svg") {
+                continue;
+            }
+            let mut pending = parent
+                .children
+                .iter()
+                .take(budget)
+                .copied()
+                .rev()
+                .collect::<Vec<_>>();
+            while let Some(i) = pending.pop() {
+                if budget == 0 || targets.len() == 3 {
+                    return targets;
+                }
+                budget -= 1;
+                if i == pair[1] {
+                    continue;
+                }
+                let e = &self.scene.elements[i];
+                match e.node.name.as_str() {
+                    "g" | "path" | "rect" | "line" | "circle" | "ellipse" | "polygon"
+                    | "polyline" | "use" => (),
+                    _ => continue,
+                }
+                if let Some(id) = e.node.attrs.get("id") {
+                    if id.len() <= 128 {
+                        targets.push(id.clone());
+                        continue;
+                    }
+                }
+                pending.extend(e.children.iter().take(budget).copied().rev());
+            }
+        }
+        targets
+    }
     fn summary(&self, id: &str) -> Value {
         let mut report = json!({
             "object":id,
@@ -373,6 +482,7 @@ impl<'a> Comparison<'a> {
         let n = &e.node;
         let len = chain.steps.len();
         let prefix = self.path.len();
+        self.route.push(index);
         self.path.push_str(&format!("/{}[{}]", n.name, index));
         if let Some(id) = n.attrs.get("id") {
             self.path.push_str(&format!("#{id}"))
@@ -434,19 +544,17 @@ impl<'a> Comparison<'a> {
                     let line = n.name == "line";
                     let check_paint = self.appearance && self.clipped == 0;
                     let hidden = check_paint && paint.iter().all(|p| p.invisible(line));
-                    if check_paint && !hidden {
-                        paint[0].compare(&paint[1], self, chain, line)?
-                    }
-                    if !hidden
-                        && self.failure.is_none()
-                        && (!chain.same() || !frame.same_geometry())
-                    {
+                    if !hidden && (!chain.same() || !frame.same_geometry()) {
                         self.shape(&frame, chain)?
+                    }
+                    if check_paint && !hidden && self.failure.is_none() {
+                        paint[0].compare(&paint[1], self, chain, line)?
                     }
                 }
                 _ => return Err(format!("Unsupported SVG state on {}", n.name)),
             }
         }
+        self.route.pop();
         self.path.truncate(prefix);
         chain.steps.truncate(len);
         Ok(())
