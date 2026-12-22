@@ -24,6 +24,50 @@ fn center(t: &Term) -> Option<(&Term, &Term)> {
 fn bound(t: &Term, name: &str) -> bool {
     matches!(t,Term::Name(n) if n==name)
 }
+// Orient a geometry comparison independently for each link in a chain.
+pub(super) fn ordered<'a>(a: &'a Term, op: &'a str, b: &'a Term) -> (&'a Term, &'a str, &'a Term) {
+    let measure = |t: &Term| matches!(t, Term::Apply(name, _) if matches!(name.as_str(), "norm" | "dist" | "abs"));
+    if !measure(a) && measure(b) {
+        let reverse = match op {
+            "<" => ">",
+            ">" => "<",
+            "≤" | "<=" => "≥",
+            "≥" | ">=" => "≤",
+            "=" | "==" | "===" | "≠" | "!=" | "!==" => op,
+            _ => return (a, op, b),
+        };
+        return (b, reverse, a);
+    }
+    (a, op, b)
+}
+
+// ‖p-q‖ = ‖q-p‖. Prefer the center observed at the quantified time.
+fn norm_terms<'a>(v: &'a Term, clock: Option<&str>) -> (&'a Term, Option<&'a Term>) {
+    let Some((a, b)) = difference(v) else {
+        return (v, None);
+    };
+    let preferred = |t: &Term| match clock {
+        Some(name) => center(t).is_some_and(|(_, time)| bound(time, name)),
+        None => {
+            matches!(t, Term::Apply(op, _) if matches!(op.as_str(), "@center" | "@leftCenter" | "@speedCenter" | "@leftSpeedCenter"))
+        }
+    };
+    if !preferred(a) && preferred(b) {
+        (b, Some(a))
+    } else {
+        (a, Some(b))
+    }
+}
+
+impl Val {
+    fn length(&self) -> Check<(Q, bool)> {
+        match self {
+            Val::Pixels(v) => Ok((v.singleton()?.clone(), true)),
+            _ => Ok((self.exact()?.clone(), false)),
+        }
+    }
+}
+
 fn coordinates(v: Val) -> Check<artifact::Point> {
     if let Val::Vector(v) = v {
         if let [x, y] = v.as_slice() {
@@ -54,7 +98,7 @@ impl Eval<'_> {
         let Some([v]) = call(lhs, "norm") else {
             return Ok(None);
         };
-        let (p, q) = difference(v).map_or((v, None), |(p, q)| (p, Some(q)));
+        let (p, q) = norm_terms(v, None);
         let velocity = call(p, "@speedCenter").is_some() || call(p, "@leftSpeedCenter").is_some();
         let left = call(p, "@leftCenter").or_else(|| call(p, "@leftSpeedCenter"));
         let Some([id, time]) = left
@@ -69,9 +113,9 @@ impl Eval<'_> {
             Some(t) => coordinates(self.value(t, local)?)?,
             None => [Q::zero(), Q::zero()],
         };
-        let mut e = self.value(rhs, local)?.exact()?.clone();
+        let (mut e, pixels) = self.value(rhs, local)?.length()?;
         let scene = self.evidence.circles()?;
-        if call(rhs, "px").is_none() {
+        if !pixels {
             e *= &scene.scale;
         }
         let sample = if velocity {
@@ -152,13 +196,27 @@ impl Eval<'_> {
         let Term::Chain(ops, terms) = body else {
             return Ok(None);
         };
-        if let Some(expr) = disk_relation(ops, terms) {
+        for (op, terms) in ops.iter().zip(terms.windows(2)) {
+            let pair = ordered(&terms[0], op, &terms[1]);
+            let result = self.cycle_bound(name, end, closed, pair, local)?;
+            if result != Some(true) {
+                return Ok(result);
+            }
+        }
+        Ok(Some(true))
+    }
+
+    fn cycle_bound(
+        &mut self,
+        name: &str,
+        end: &Q,
+        closed: bool,
+        (lhs, op, rhs): (&Term, &str, &Term),
+        local: &Vars,
+    ) -> Check<Option<bool>> {
+        if let Some(expr) = disk_relation(lhs, op, rhs) {
             return self.circle_cycle(name, end, closed, &expr, local);
         }
-        let [lhs, rhs] = terms.as_slice() else {
-            return Ok(None);
-        };
-        let op = ops[0].as_str();
         let (length, radial) = if let Some([error]) = call(lhs, "abs") {
             let Some((length, r)) = difference(error) else {
                 return Ok(None);
@@ -170,7 +228,7 @@ impl Eval<'_> {
         let Some([v]) = call(length, "norm") else {
             return Ok(None);
         };
-        let (p, q) = difference(v).map_or((v, None), |(p, q)| (p, Some(q)));
+        let (p, q) = norm_terms(v, Some(name));
         // Center velocity is constant on each right-open linear segment.
         // A closed period adds the reset value, already checked at zero.
         if let Some([id, t]) = call(v, "@speedCenter") {
@@ -180,8 +238,8 @@ impl Eval<'_> {
             let id = self.moving_id(id, t, name, end, local)?;
             let scene = self.evidence.circles()?;
             let circle = scene.get(&id)?;
-            let mut e = self.value(rhs, local)?.exact()?.clone();
-            if call(rhs, "px").is_none() {
+            let (mut e, pixels) = self.value(rhs, local)?.length()?;
+            if !pixels {
                 e *= &scene.scale
             }
             self.charge(32 * circle.times.len())?;
@@ -205,8 +263,7 @@ impl Eval<'_> {
         };
         let id = self.moving_id(id, t, name, end, local)?;
         let scene = self.evidence.circles()?;
-        let limit = self.value(rhs, local)?.exact()?.clone();
-        let pixels = call(rhs, "px").is_some();
+        let (limit, pixels) = self.value(rhs, local)?.length()?;
         let epsilon = if pixels {
             limit.clone()
         } else {
@@ -283,8 +340,7 @@ impl Eval<'_> {
 
 // Closed disks, so touching counts as intersection. Reduce both instantaneous
 // and whole-cycle predicates to the same distance comparisons.
-pub(super) fn disk_relation(ops: &[String], terms: &[Term]) -> Option<Term> {
-    let [a, b] = terms else { return None };
+pub(super) fn disk_relation(a: &Term, op: &str, b: &Term) -> Option<Term> {
     let apply = |name: &str, args| Term::Apply(name.into(), args);
     let disk = |t: &Term| {
         let left = call(t, "@leftDisk");
@@ -309,24 +365,11 @@ pub(super) fn disk_relation(ops: &[String], terms: &[Term]) -> Option<Term> {
         let (q, s) = disk(y)?;
         let mut limit = apply("+", vec![r, s]);
         if let Some(g) = gap {
-            limit = apply(
-                "+",
-                vec![
-                    limit,
-                    apply(
-                        if call(g, "px").is_some() {
-                            "@pixelGap"
-                        } else {
-                            "@gap"
-                        },
-                        vec![g.clone()],
-                    ),
-                ],
-            );
+            limit = apply("+", vec![limit, apply("@gap", vec![g.clone()])]);
         }
         Some(compare(distance(p, q), ">", limit))
     };
-    match ops[0].as_str() {
+    match op {
         "=" | "==" if call(b, "@empty").is_some() => apart(call(a, "∩")?, None),
         ">" => apart(call(a, "dist")?, Some(b)),
         "⊆" => {
@@ -383,14 +426,8 @@ impl Eval<'_> {
                 if object(a).is_none() || object(b).is_none() {
                     return Ok(None);
                 }
-                (
-                    a,
-                    b,
-                    Limit::Geometry(
-                        self.value(rhs, local)?.exact()?.clone(),
-                        call(rhs, "px").is_some(),
-                    ),
-                )
+                let (limit, pixels) = self.value(rhs, local)?.length()?;
+                (a, b, Limit::Geometry(limit, pixels))
             }
             _ => return Ok(None),
         };

@@ -33,7 +33,12 @@ impl Parser<'_> {
             ));
         }
         if field == "r" {
-            return Ok(Term::Apply("@radius".into(), vec![id]));
+            let mut args = vec![id];
+            if explicit {
+                args.push(time);
+            }
+            let op = if left { "@leftRadius" } else { "@radius" };
+            return Ok(Term::Apply(op.into(), args));
         }
         if !matches!(field.as_str(), "" | "center" | "point" | "x" | "y") {
             return Err(parse_error(
@@ -93,12 +98,12 @@ impl Parser<'_> {
 
     // Local aliases bind one observation. Expand once before proof hashing,
     // with no nested binders or chained expansion that could capture names.
-    pub(super) fn observations(&mut self, vars: &[String], depth: usize) -> Result<Term> {
+    pub(super) fn observations(&mut self, depth: usize) -> Result<Term> {
         self.take_role("{", Role::Open)?;
         let mut aliases = BTreeMap::new();
         while self.accept("let")? {
             let name = self.identifier()?;
-            if vars.contains(&name) || aliases.contains_key(&name) {
+            if self.quantified_names.contains(&name) || aliases.contains_key(&name) {
                 return Err(parse_error(self.at, "Expected a fresh observation name"));
             }
             self.take("=")?;

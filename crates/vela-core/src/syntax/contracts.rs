@@ -245,15 +245,18 @@ impl Parser<'_> {
             let rc = self.end_interval()?;
             Set::Range(Box::new(lo), lc, Box::new(hi), rc)
         };
+        let outer_names = self.quantified_names.len();
+        self.quantified_names.extend(vars.iter().cloned());
         let outer = self.artifact_time;
         let clock = all && vars == ["t"] && matches!(set, Set::Range(..));
         self.artifact_time |= clock;
         let body = if all && self.peek()? == "{" {
-            self.observations(&vars, depth)?
+            self.observations(depth)?
         } else {
             self.quantified_body(all, depth)?
         };
         self.artifact_time = outer;
+        self.quantified_names.truncate(outer_names);
         Ok(Term::Quantify(all, vars, set, Box::new(body)))
     }
     fn quantified_body(&mut self, all: bool, depth: usize) -> Result<Term> {

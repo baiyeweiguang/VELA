@@ -37,7 +37,7 @@ use crate::{
     syntax::{Set, Term},
 };
 use std::collections::BTreeSet;
-const ABI: &str = "vela-proof-13";
+const ABI: &str = "vela-proof-14";
 #[derive(Default)]
 struct Use {
     names: BTreeSet<String>,
@@ -55,7 +55,12 @@ impl Use {
             }
             Term::Apply(op, args) => {
                 if matches!(op.as_str(), "-" | "−") {
-                    self.trajectory |= matches!(args.as_slice(), [Term::Apply(p,_),Term::Apply(f,_)] if p=="@center" && !f.starts_with('@') && f!="vector");
+                    if let [Term::Apply(a, _), Term::Apply(b, _)] = args.as_slice() {
+                        let trajectory = |p: &str, f: &str| {
+                            p == "@center" && !f.starts_with('@') && f != "vector"
+                        };
+                        self.trajectory |= trajectory(a, b) || trajectory(b, a);
+                    }
                 }
                 self.svg |= matches!(
                     op.as_str(),
@@ -68,6 +73,7 @@ impl Use {
                         | "@center"
                         | "@leftCenter"
                         | "@radius"
+                        | "@leftRadius"
                         | "@leftPoint"
                         | "svg.point"
                         | "centerError"

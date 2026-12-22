@@ -54,9 +54,9 @@ A library may declare `!verify ideal`. Its checks run in its own scope when impo
 
 ## Measurements
 
-In `!verify artifact`, `a` reads a source variable and `@a` selects the final SVG element by ID. Use `@("b"+i)` for a computed ID. Only `∀ t ∈ …` establishes implicit time in seconds. Nested `Fin(N)` indices preserve it. Read the center with `@a.center` and coordinates with `@a.x` and `@a.y`. Explicit times take precedence, as in `@a(0).center` and `@a(T⁻).center` (left limit). Outside this scope, specify the time for dynamic observations. A constant radius `@a.r` needs no time.
+In `!verify artifact`, `a` reads a source variable and `@a` selects the final SVG element by ID. Use `@("b"+i)` for a computed ID. Only `∀ t ∈ …` establishes implicit time in seconds. Nested `Fin(N)` indices preserve it. Read the center with `@a.center` and coordinates with `@a.x` and `@a.y`. Explicit times take precedence, as in `@a(0).center` and `@a(T⁻).center` (left limit). Outside this scope, specify the time for dynamic observations. A constant radius `@a.r` needs no time. An explicit time in `@a(t).r` must still be valid.
 
-`@a` is a closed disk. Touching counts as intersection. Both `P ∈ @a` and `@a ⊆ @sky` include the boundary. Use `[0,T)` for one complete cycle matching the animation period. A universal block may start with independent `let` observations. This fragment assumes circles a and b with period T.
+`@a` is a closed disk. Touching counts as intersection. Both `P ∈ @a` and `@a ⊆ @sky` include the boundary. Use `[0,T)` for one complete cycle matching the animation period. A universal block may start with independent `let` observations whose names do not shadow enclosing quantifiers. This fragment assumes circles a and b with period T.
 
 ```text
 !verify artifact {
@@ -105,7 +105,7 @@ svg "0 0 100 100" {
 
 `@arm*[x,y]` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations and static matrix transforms, with linear `animateTransform` repeating indefinitely from zero (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). For distances at the same time, the checker cancels equal translations and rotations across independent groups. It combines linear motion and rotations symbolically between keyframes, then falls back to conservative interval bounds with subdivision. It checks the left limit and the reset at each repeat separately. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
 
-Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and distances default to SVG user units. For center errors and disk gaps, a right-hand bound of `px(e)` uses CSS pixels after uniform scaling. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock.
+Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and distances default to SVG user units. For center errors and disk gaps, `px(e)` on either side of a comparison uses CSS pixels after uniform scaling. Put arithmetic inside `px(…)`. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock.
 
 Each cycle covers `[0,T)`. At `T` the animation returns to its first keyframe. The checker computes exact bounds on squared relative distance along each segment. Contact only in the left limit at `T` satisfies `@a ∩ @b = ∅`. A collision report gives a time within the cycle. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
 

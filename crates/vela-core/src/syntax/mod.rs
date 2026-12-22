@@ -47,6 +47,7 @@ struct Parser<'s> {
     loops: usize,
     switches: usize,
     depth: usize,
+    quantified_names: Vec<String>,
     artifact_time: bool,
     contracts: Contracts,
 }
@@ -66,6 +67,7 @@ impl<'s> Parser<'s> {
             loops: 0,
             switches: 0,
             depth: 0,
+            quantified_names: vec![],
             artifact_time: false,
             contracts: Contracts::default(),
         }

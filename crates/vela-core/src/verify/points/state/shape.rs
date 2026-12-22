@@ -216,11 +216,13 @@ impl Comparison<'_> {
             let r = if f.node.name == "circle" {
                 Motion::read(f, i, "r", "r")?
             } else {
+                // An omitted axis follows the other axis (including its rate)
+                // until its own animation becomes active, and again after removal.
                 Motion::read(
                     f,
                     i,
-                    if f.has("rx") { "rx" } else { "ry" },
-                    if f.has("ry") { "ry" } else { "rx" },
+                    if f.active("rx", i) { "rx" } else { "ry" },
+                    if f.active("ry", i) { "ry" } else { "rx" },
                 )?
             };
             radii.push(r);

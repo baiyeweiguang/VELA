@@ -54,6 +54,7 @@ impl<'a> Evidence<'a> {
 #[derive(Clone, Debug)]
 enum Val {
     N(Range),
+    Pixels(Range),
     Linear(Aff),
     Bool(bool),
     Text(String),
@@ -419,24 +420,31 @@ impl Eval<'_> {
             }
             Term::Quantify(all, names, set, body) => self.quantify(*all, names, set, body, local),
             Term::Chain(ops, args) => {
-                if self.scope == Scope::Artifact {
-                    if let Some(expr) = geometry::disk_relation(ops, args) {
-                        return self.value(&expr, local);
-                    }
-                    if ops.len() == 1 {
-                        if let Some(v) =
-                            self.object_comparison(&args[0], &ops[0], &args[1], local)?
-                        {
-                            return Ok(Val::Bool(v));
+                let mut previous = None;
+                for (op, pair) in ops.iter().zip(args.windows(2)) {
+                    if self.scope == Scope::Artifact {
+                        let (lhs, cmp, rhs) = geometry::ordered(&pair[0], op, &pair[1]);
+                        let result = if let Some(expr) = geometry::disk_relation(lhs, cmp, rhs) {
+                            Some(self.value(&expr, local)?.truth()?)
+                        } else if let Some(v) = self.object_comparison(lhs, cmp, rhs, local)? {
+                            Some(v)
+                        } else {
+                            self.center_bound(lhs, cmp, rhs, local)?
+                        };
+                        match result {
+                            Some(false) => return Ok(Val::Bool(false)),
+                            Some(true) => {
+                                previous = None;
+                                continue;
+                            }
+                            None => (),
                         }
-                        if let Some(v) = self.center_bound(&args[0], &ops[0], &args[1], local)? {
-                            return Ok(Val::Bool(v));
-                        }
                     }
-                }
-                let mut a = self.value(&args[0], local)?;
-                for (op, b) in ops.iter().zip(&args[1..]) {
-                    let b = self.value(b, local)?;
+                    let a = match previous {
+                        Some(value) => value,
+                        None => self.value(&pair[0], local)?,
+                    };
+                    let b = self.value(&pair[1], local)?;
                     let verdict = self.compare(&a, op, &b);
                     if self.trace.span.is_some() && !matches!(verdict, Ok(true)) {
                         if let (Val::N(x), Val::N(y)) = (&a, &b) {
@@ -449,7 +457,7 @@ impl Eval<'_> {
                         }
                         return Ok(Val::Bool(false));
                     }
-                    a = b;
+                    previous = Some(b);
                 }
                 Ok(Val::Bool(true))
             }
@@ -551,7 +559,7 @@ impl Eval<'_> {
                 .as_mut()
                 .ok_or("No affine context")?
                 .compare(&a.affine()?, op, &b.affine()?, self.fuel),
-            (Val::Reference(r), Val::N(e)) if matches!(op, "≤" | "<=") => {
+            (Val::Reference(r), Val::N(e) | Val::Pixels(e)) if matches!(op, "≤" | "<=") => {
                 let scene = self.evidence.circles()?;
                 let (w, proof) = super::trajectory::check(
                     self.vm.unwrap(),
@@ -570,7 +578,9 @@ impl Eval<'_> {
                 }
                 Ok(true)
             }
-            (Val::Center(id, time, target), Val::N(e)) if matches!(op, "≤" | "<=") => {
+            (Val::Center(id, time, target), Val::N(e) | Val::Pixels(e))
+                if matches!(op, "≤" | "<=") =>
+            {
                 let e = e.singleton()?;
                 if e < &Q::zero() {
                     return Err("Negative tolerance".into());
@@ -578,7 +588,7 @@ impl Eval<'_> {
                 let sample = self.evidence.circles()?.offset(id, time, target, false)?;
                 self.compare_center(id, sample, op, e)
             }
-            (Val::Radial(id, r), Val::N(e)) if matches!(op, "≤" | "<=") => {
+            (Val::Radial(id, r), Val::N(e) | Val::Pixels(e)) if matches!(op, "≤" | "<=") => {
                 let s = self.evidence.circles()?;
                 self.charge(64 * s.segments(id)?)?;
                 let range = s.distances(id, None)?;
@@ -706,6 +716,8 @@ impl Eval<'_> {
                 .get(i.index()?)
                 .cloned()
                 .ok_or_else(|| "Vector index outside range".into()),
+            // Keep CSS pixels distinct until a geometry operation knows the viewport.
+            ("px", [N(n)]) if self.scope == Scope::Artifact => Ok(Pixels(n.clone())),
             ("px" | "s" | "hz", [N(_)]) => Ok(args[0].clone()),
             ("ms", [N(a)]) => Ok(N(a.op("/", &Range::point(int(1000)))?)),
             ("min" | "max", [N(a), N(b)]) => {
@@ -782,11 +794,22 @@ impl Eval<'_> {
                     _ => return Err(format!("Unsupported event field {field}")),
                 }))
             }
-            ("@pixelGap", [n]) if n.exact()? >= &Q::zero() => {
-                Ok(num(n.exact()? / &self.evidence.circles()?.scale))
+            ("@gap", [Pixels(n)]) if n.singleton()? >= &Q::zero() => {
+                Ok(num(n.singleton()? / &self.evidence.circles()?.scale))
             }
             ("@gap", [n]) if n.exact()? >= &Q::zero() => Ok(n.clone()),
-            ("@radius", [Text(id)]) if self.scope == Scope::Artifact => {
+            ("@radius" | "@leftRadius", [Text(id), times @ ..])
+                if self.scope == Scope::Artifact =>
+            {
+                // The radius is constant, so an entire valid time interval is sufficient.
+                if let [time] = times {
+                    let start = &time.range()?.lo;
+                    if start < &Q::zero() || (op == "@leftRadius" && start.is_zero()) {
+                        return Err(
+                            "Expected a nonnegative timestamp and a positive left limit".into()
+                        );
+                    }
+                }
                 Ok(num(self.evidence.circles()?.get(id)?.r.clone()))
             }
             ("@speedCenter" | "@leftSpeedCenter", [Text(id), time])
@@ -852,6 +875,9 @@ impl Eval<'_> {
             }
             ("+" | "-" | "−" | "*" | "×" | "·" | "/" | "%" | "^" | "**", [N(a), N(b)]) => {
                 Ok(N(a.op(op, b)?))
+            }
+            _ if args.iter().any(|v| matches!(v, Pixels(_))) => {
+                Err("Use px(...) as a geometry bound and put arithmetic inside px(...)".into())
             }
             _ => {
                 if self.scope == Scope::Ideal {
@@ -950,6 +976,16 @@ impl Eval<'_> {
                 if a.hi > b.lo || a.hi == b.lo && !(*l && *r) {
                     return Err("Cannot establish a nonempty interval".into());
                 }
+                // Keep t in scope for time-independent bounds such as @a(t).r.
+                for name in names {
+                    vars.insert(
+                        name.clone(),
+                        Val::N(Range {
+                            lo: a.lo.clone(),
+                            hi: b.hi.clone(),
+                        }),
+                    );
+                }
                 if all
                     && self.scope == Scope::Artifact
                     && names.len() == 1
@@ -959,7 +995,7 @@ impl Eval<'_> {
                     && b.lo == b.hi
                     && b.lo > Q::zero()
                 {
-                    if let Some(result) = self.circle_cycle(&names[0], &b.lo, *r, body, local)? {
+                    if let Some(result) = self.circle_cycle(&names[0], &b.lo, *r, body, &vars)? {
                         return Ok(Val::Bool(result));
                     }
                 }
@@ -983,15 +1019,6 @@ impl Eval<'_> {
                         self.trace.span = None;
                     }
                     return result;
-                }
-                for name in names {
-                    vars.insert(
-                        name.clone(),
-                        Val::N(Range {
-                            lo: a.lo.clone(),
-                            hi: b.hi.clone(),
-                        }),
-                    );
                 }
                 None
             }

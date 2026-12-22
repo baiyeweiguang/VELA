@@ -1164,3 +1164,107 @@ fn velocity_checks_bezier_interiors_and_local_instances() {
     check(src, &[]).unwrap();
     fails(&src.replace("≤ 8", "≤ 7.99"), "E_VERIFY");
 }
+
+fn artifact_case(claim: &str) -> String {
+    format!(
+        r#"!vela 0.8;
+    svg "0 0 100 100" width=200 height=200 {{
+        circle 20 50 2 id=a {{animate cx values="20;60" dur=2s repeatCount=indefinite;}}
+        circle 50 50 3 id=b;
+    }}
+    !verify artifact {{ {claim}; }}"#
+    )
+}
+
+#[test]
+fn pixel_bounds_survive_reordering_and_chains() {
+    for claim in [
+        "‖[20.4,50]-@a(0).center‖ ≤ px(.5)",
+        "px(.5) ≥ ‖@a(0).center-[20.4,50]‖",
+        "0 ≤ ‖@a(0).center-[20.4,50]‖ ≤ px(.5)",
+        "px(.5) ≥ ‖[20.4,50]-@a(0).center‖ ≥ 0",
+        "‖[20.4,0]-@a′(2⁻).center‖ ≤ px(.5)",
+        "∀ t ∈ [0,2), 0 ≤ ‖[20,50]-@a.center‖ ≤ px(79)",
+        "∀ t ∈ [0,2), px(79) ≥ ‖@a(0).center-@a.center‖",
+        "px(79) ≥ ‖@a(0)-@a(2⁻)‖",
+    ] {
+        fails(&artifact_case(claim), "E_VERIFY");
+        let equal = claim
+            .replace("px(.5)", "px(.8)")
+            .replace("px(79)", "px(80)");
+        check(&artifact_case(&equal), &[]).unwrap();
+    }
+    check(&artifact_case("px(49) < dist(@a(0),@b(0))"), &[]).unwrap();
+    check(&artifact_case("‖[20.4,50]-@a(0).center‖ ≤ px(.5+.3)"), &[]).unwrap();
+    fails(&artifact_case("px(50) < dist(@a(0),@b(0))"), "E_VERIFY");
+    for claim in [
+        "‖@a(0).center-[20.4,50]‖ ≤ px(.5)+0",
+        "∀ t ∈ [0,2), ‖@a.center-[20,50]‖ ≤ px(50)+0",
+        "‖@a(0)-@a(2⁻)‖ ≤ px(50)+0",
+    ] {
+        fails(&artifact_case(claim), "E_VERIFY_UNKNOWN");
+    }
+}
+
+#[test]
+fn observations_cannot_shadow_outer_quantifiers() {
+    for prefix in [
+        "∀ t ∈ [0,2), ∀ i:Fin(1)",
+        "∀ t ∈ [0,2), i:Fin(1)",
+        "∀ t:Fin(1), i:Fin(1)",
+    ] {
+        let claim = format!("{prefix} {{ let t = @a(0).x; @a(t).x = 20; }}");
+        fails(&artifact_case(&claim), "E_PARSE");
+    }
+    fails(
+        &artifact_case("∀ t ∈ [0,2), ∀ i:Fin(1) { let t = @a(0).x; @a.x = 20; }"),
+        "E_PARSE",
+    );
+    check(
+        &artifact_case("∀ i:Fin(1), i=0; ∀ t ∈ [0,2) { let i = @a.center; ‖i-[20,50]‖ ≤ 40; }"),
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn ellipse_auto_radius_follows_the_active_axis_at_each_instant() {
+    for (auto, base) in [("rx", "ry"), ("ry", "rx")] {
+        let src = format!(
+            r#"!vela 0.8;svg "0 0 100 100" {{
+            ellipse cx=30 cy=30 {base}=10 id=a {{
+                animate {auto} values="5;0" dur=1s begin=1s;
+            }}
+        }} !verify artifact {{ @a(0) = @a(2⁻); }}"#
+        );
+        fails(&src, "E_VERIFY");
+        check(&src.replace("5;0", "5;10"), &[]).unwrap();
+        check(&src.replace("2⁻", "2"), &[]).unwrap();
+        let velocity = src
+            .replace("5;0", "15;20")
+            .replace(
+                "id=a {",
+                &format!("id=a {{ animate {base} values=\"10;20\" dur=2s;"),
+            )
+            .replace("@a(", "@a′(");
+        check(&velocity, &[]).unwrap();
+        fails(&velocity.replace("15;20", "15;15"), "E_VERIFY");
+    }
+}
+
+#[test]
+fn explicit_radius_times_are_checked() {
+    for time in ["noSuchTime", "0⁻", "-1", "1/0"] {
+        fails(
+            &artifact_case(&format!("@a({time}).r=2")),
+            "E_VERIFY_UNKNOWN",
+        );
+    }
+    check(
+        &artifact_case(
+            "@a.r=@a(0).r=@a(2⁻).r; ∀ t ∈ [0,2) { @a(t).r=2; ‖@a.center-@b.center‖ ≤ 10*@b(t).r; }",
+        ),
+        &[],
+    )
+    .unwrap();
+}
