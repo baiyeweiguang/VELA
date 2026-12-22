@@ -1,84 +1,112 @@
 # VELA · Verification
 
-## Compile-time checks
+## Scope
+
+| Form | Evidence |
+|---|---|
+| `!verify { … }` | Current bindings, structure, schedule and selected mix |
+| `!verify ideal { … }` | Pure expressions across admissible inputs or bounded library arguments |
+| `!verify artifact { … }` | Decoded SVG or PCM16 WAV of this build |
+
+### Inputs and operators
+
+One optional `!params` after imports. Defaults and [CLI](cli.md) overrides must satisfy domains (`ℕ` includes 0, `ℤ`, `ℝ`) and `where`.
 
 ```vela
 !vela 0.8;
 !params (N: ℕ[3,100]=12, R: ℝ[2,10]=5) where { R < N*2; }
 const r: ℝ(0,2] = R/(2*N);
-svg {circle 0 0 $r;}
-!verify {0 < r < R;}
-!verify ideal {N ≥ 10 → r ≤ R/20;}
+svg { circle 0 0 $r; }
+!verify { 0 < r < R; }
+!verify ideal { N ≥ 10 → r ≤ R/20; }
 ```
 
-Run `vela check scene.vela --param N=24 --manifest checks.json`. Inspect `verification.claims`. Keep the requested limits intact when fixing a counterexample. `unknown` means the compiler could not establish the claim.
+Symbols include `= ≠ < ≤ > ≥ ∧ ∨ ¬ → ↔ π ‖v‖`. In claims `^` takes integer powers 0–32 and `%` gives nonnegative residues for positive integer moduli.
 
-Use `!verify` for current scalars, `audio.eventCount`, `event(i).track`, `event(i).startFrame` and `mix.preClipPeak`. Use `!verify ideal` for pure arithmetic across bounded inputs and `!verify artifact` for decoded WAV, SVG circles or local anchors. Inside checks, `=` compares, `^` raises to a power and `∀ i:Fin(N)` covers indices 0 through N−1. Ordinary expressions keep their JS meaning.
-
-`!verify artifact {∀ t ∈ [0,2], ‖svg.point("arm",t)-svg.point("pin",t,25,0)‖ ≤ .1;}` compares local anchors in root SVG units. Use seconds for repeating linear transforms. For a failing time, inspect the animation via `vela locate build/scene.svg --id drive --path 0` or seek a standalone SVG in a browser with `document.documentElement.pauseAnimations(); document.documentElement.setCurrentTime(0.075);`.
-
-## Comparing builds
-
-Build `old.vela` and `new.vela` (teal → gold). Reuse the same `--seed`.
+## Quantifiers
 
 ```vela
 !vela 0.8;
-macro cue(x){
-  circle $x 30 6 id=dot { animate r from=6 to=12; }
-  !sound 50ms $(s=>.1*Math.sin(2*Math.PI*440*s));
-}
-svg "0 0 80 60" {
-  rect 0 0 80 10 fill=teal;
-  !timeline begin=1s dur=200ms { cue(40); }
+const a=[3,5,8], N=a.length;
+svg {}
+!verify {
+  ∀ i,j:Fin(N), i ≠ j → a[i] ≠ a[j];
+  ∃ i:Fin(N), a[i] > 0;
 }
 ```
 
-## Locate
+`Fin(N)` spans 0 through N−1. Use a comma for one claim. A `∀` block takes braces directly and may start with independent `let` bindings to `@` observations.
 
-`vela locate build/new.svg --id dot` traces fields, calls and loops. For `fill=$dots[0].color`, read `fields.fill.path` to find `dots[0].color`. For dynamic indices, inspect loops and arguments. Standalone builds need `-o new.svg --manifest new.json` for lookup.
+### Moving disks
 
-Without a map, search source or observe macros.
-
-```python
-from pathlib import Path
-from vela import Compiler
-
-calls = []
-vm = Compiler(Path("new.vela").read_text(encoding="utf-8"), observe={"cue": calls.append})
-svg = vm.compile()
-cue, = calls
-dot, = cue.nodes
-assert float(dot.attributes["cx"]) == cue.args["x"]
-assert dot.children[0].attributes["begin"] == "1s"
-sound, = cue.sounds
-assert sound.start_frame == sound.sample_rate
+```vela
+!vela 0.8;
+const T=2;
+svg "0 0 100 60" width=100 height=60 {
+  circle 20 30 5 id=a {
+    animate cx values="20;50;20" dur=$T repeatCount=indefinite;
+  }
+  circle 80 30 5 id=b;
+}
+!verify artifact {
+  ∀ t ∈ [0,T), dist(@a,@b) > 8;
+  ∀ t ∈ [0,T) {
+    let A = @a.center;
+    ‖A-[20,30]‖ ≤ 30;
+    @a ∩ @b = ∅;
+  }
+}
 ```
 
-## Compare
+Only `∀ t ∈ …` supplies implicit seconds. Explicit `@a(0)` overrides t. `@("b"+i)` computes an ID. `@svg` selects the root unless shadowed.
 
-```python
-from pathlib import Path
-from xml.etree.ElementTree import fromstring
-from vela.tools.svg_diff import compare_svg
-from vela.tools.pcm_diff import compare_audio
+Fixed-viewport circles expose `.center .x .y .r`. Touching counts as intersection. `P ∈ @a` and `@a ⊆ @b` include boundaries. For a pure position function, `∀ t ∈ [0,T), ‖@a.center-pos(t)‖ ≤ px(.1);`
 
-a, b = (Path(f"build/{name}.svg").read_bytes() for name in ("old", "new"))
-change, = compare_svg(fromstring(a), fromstring(b))["changes"]
-assert change["attributes"] == {"fill": {"before": "teal", "after": "gold"}}
-assert compare_audio(Path("build/old.wav"), Path("build/new.wav"))["equal"]
+## Anchors and loop seams
+
+```vela
+!vela 0.8;
+svg "0 0 80 80" width=80 height=80 {
+  g id=drive {
+    animateTransform transform rotate from="0 40 40" to="360 40 40" dur=2s repeatCount=indefinite;
+    g id=arm { line 40 40 70 40 stroke=teal; }
+    g id=pin transform="translate(70 40)" { circle 0 0 3; }
+  }
+}
+!verify artifact {
+  ∀ t ∈ [0,2), ‖@arm*[70,40]-@pin*[0,0]‖ ≤ .01;
+  @drive(0) ≈ @drive(2⁻);
+  @drive′(0) = @drive′(2⁻);
+}
 ```
 
-With `vela-svg[render]` and Chromium use seconds and (x, y, width, height) regions.
+`@id*[x,y]` maps a local anchor to root coordinates. At knots `T⁻` reads the left limit, `T` the right side.
 
-```python
-from vela.preview import compare_frames, inspect_frames
+| Quantity | Bounds |
+|---|---|
+| Geometry and paint | `=` exact, `≈` allows 0.15 displacement and stroke width change each, 1/255 per premultiplied RGBA channel. Normalized dash pattern and phase must match |
+| Geometry only | `‖@a(0)-@a(T⁻)‖ ≤ px(.1);` |
+| Velocity | `=` or `‖@a′(0)-@a′(T⁻)‖ ≤ 5;` in root units/s. No `≈` |
 
-frames = compare_frames(a, b, [0, 1, 1.1], size=(80, 60), region=(0, 10, 80, 50))
-assert frames["samples_equal"], frames["frames"]
-png, trace = inspect_frames(vm, svg, [1.1], region=(40, 30, 1, 1))
-for node in trace["nodes"]:
-    if node["affected_pixels"]:
-        print(node["line"], node["calls"])
+`≈` uses CSS px for fixed width and height, otherwise root units. Explicit `px(e)` requires a fixed viewport. [Inspection](inspection.md) shows composited frames.
+
+## Structure and audio
+
+```vela
+!vela 0.8;
+svg {
+  circle 8 8 4 id=dot;
+  !sound 1 50ms $(s=>.1*Math.sin(2*Math.PI*440*s));
+}
+!verify { svg.has("dot"); audio.events[0].track = 1; mix.preClipPeak ≤ .9; }
+!verify artifact { wav.frames > 0; wav[0,0] = 0; }
 ```
 
-Put pure component checks in the library's `!verify ideal`. Fully annotated functions on bounded scalar domains then get result checks automatically. For fixed-viewport circles use `trajectoryError("dot",pos) ≤ px(.1)` in `!verify artifact` with a pure `pos(t)` returning two coordinates and t in seconds. With `-O2` inspect `verification.optimization`. To protect earlier results, rerun with the same flags and `--baseline checks.json`.
+- `svg` · `count(tag) unresolved duplicateIds`
+- `audio.events` · `length`, indexed `selected startFrame endFrame frames` (end exclusive)
+- `mix` · `peakFrame peakChannel clippedFrames frames`
+- `wav` · `sampleRate duration channels peak`, signed PCM16 at zero-based frame and channel
+
+## Manifest · `verification.claims`
+
+`proved`, `counterexample` (`E_VERIFY`) or `unknown` (fails check, release and baseline checks). `diagnostic.blocked_element` may identify the obstacle. `local_objects` suggests subtrees for narrower claims.

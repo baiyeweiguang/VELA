@@ -1,20 +1,30 @@
 # VELA · Spectral audio
 
-Import `mdct` from `"std:audio"` for grouped spectra. It snapshots the spectra immediately and caches the inverse transform on first use. Reuse the returned mono function with `!sound` or call it with local seconds.
+`mdct(data)` snapshots spectra and caches the inverse transform on first use. Its mono [wave](audio.md) accepts local seconds.
+
+## Array layout
+
+| Record | Layout | Meaning |
+|---|---|---|
+| Data | `[[rate,H,Q],...groups]` | Positive integers for Hz, hop samples and quantization limit |
+| Group | `[start,gainDb,frames,bands]` | Frame offset, base gain and optional bands (default empty) |
+| Frame | `[offsetDb,...runs]` | Main spectrum gain offset. `[0]` leaves all bins zero |
+| Run | `[k,...q]` | Consecutive signed integers −Q to Q from bin k. Disjoint runs in [0,H) |
+| Band | `[lo,hi,...points]` | Fill zero bins in [lo,hi) between first and last points. Disjoint bands |
+| Point | `[frame,dB]` | Group-relative frame, gain relative to gainDb only. ≥ 1 point, strictly increasing frames |
+
+Indices are nonnegative safe integers, gains finite. Frame i spans one hop each side of `(start+i)*H/rate` seconds. Bin k centers at `(k+.5)*rate/(2*H)` Hz. Coefficient `10**((gainDb+offsetDb)/20)*q*Math.abs(q)/(Q*Q)`.
+
+## Example · Two frames at bin 27
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 import {mdct} from "std:audio";
-const data=[[16000,512,9],[1,-16,[[0,[27,9]],[-6,[27,-9]]]]];
+const frames=[[0,[27,9]],[-6,[27,-9]]];
+const data=[[16000,512,9],[1,-16,frames]];
 const tone=mdct(data);
 svg "0 0 80 40" {
   circle 40 20 8 fill=#168197;
   !sound 96ms $tone;
 }
 ```
-
-- Data is `[[rate,H,Q],...groups]`. Source rate in Hz, hop H in samples, and quantization limit Q are positive integers.
-- A group is `[startFrame,gainDb,frames]` with optional fourth field `bands`. Frame i is centered at `(startFrame+i)*H/rate` seconds. The window spans one hop each side.
-- A frame is `[offsetDb,...runs]`. Run `[k,...q]` gives consecutive signed integer coefficients from bin k, each with `|q|≤Q`. Keep runs nonoverlapping within bins 0 through H−1. Bin k is centered at `(k+.5)*rate/(2*H)` Hz.
-- The coefficient for `q` is `10**((gainDb+offsetDb)/20)*q*Math.abs(q)/(Q*Q)`. Use `[0]` for a frame with no main spectrum.
-- Each noise band `[lo,hi,...points]` fills zero bins in [lo,hi) between its first and last group-relative `[frame,dB]` points. Include at least one point, with strictly increasing frames. Band gain is relative to `gainDb` alone. Keep bands disjoint, gains finite and indices nonnegative safe integers.

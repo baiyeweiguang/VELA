@@ -26,7 +26,7 @@ def ring(cli, folder, k):
     else:
         result.check_returncode()
         claims = json.loads((folder / "report.json").read_text(encoding="utf-8"))["verification"]["claims"]
-        claim = next(c for c in claims if "radialError" in c["claim"])
+        claim = next(c for c in claims if "max_observed_radial_error_px_approx" in c)
         assert claim["status"] == "proved"
     return {"segments": k, "result": claim["status"], "deviation_px": claim["max_observed_radial_error_px_approx"]}
 

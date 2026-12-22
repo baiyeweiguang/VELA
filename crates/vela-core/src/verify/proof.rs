@@ -37,11 +37,12 @@ use crate::{
     syntax::{Set, Term},
 };
 use std::collections::BTreeSet;
-const ABI: &str = "vela-proof-10";
+const ABI: &str = "vela-proof-15";
 #[derive(Default)]
 struct Use {
     names: BTreeSet<String>,
     defs: BTreeSet<String>,
+    trajectory: bool,
     svg: bool,
     wav: bool,
 }
@@ -53,9 +54,32 @@ impl Use {
                 self.names.insert(k.clone());
             }
             Term::Apply(op, args) => {
+                if matches!(op.as_str(), "-" | "−") {
+                    if let [Term::Apply(a, _), Term::Apply(b, _)] = args.as_slice() {
+                        let trajectory = |p: &str, f: &str| {
+                            p == "@center" && !f.starts_with('@') && f != "vector"
+                        };
+                        self.trajectory |= trajectory(a, b) || trajectory(b, a);
+                    }
+                }
                 self.svg |= matches!(
                     op.as_str(),
-                    "svg.point" | "centerError" | "separated" | "radialError" | "trajectoryError"
+                    "@disk"
+                        | "@leftDisk"
+                        | "@velocity"
+                        | "@leftVelocity"
+                        | "@speedCenter"
+                        | "@leftSpeedCenter"
+                        | "@center"
+                        | "@leftCenter"
+                        | "@radius"
+                        | "@leftRadius"
+                        | "@leftPoint"
+                        | "svg.point"
+                        | "centerError"
+                        | "separated"
+                        | "radialError"
+                        | "trajectoryError"
                 );
                 self.wav |= op.starts_with("wav.");
                 self.names.insert(op.clone());
@@ -118,7 +142,7 @@ pub fn references_function(c: &Claim) -> bool {
     }
     let mut u = Use::default();
     u.term(&c.term);
-    u.names.contains("trajectoryError")
+    u.names.contains("trajectoryError") || u.trajectory
 }
 pub fn depends_on_svg(c: &Claim) -> bool {
     let mut u = Use::default();

@@ -134,9 +134,9 @@ class VerificationTests(unittest.TestCase):
         result = vm.manifest(vm.check())["verification"]["claims"]
         self.assertEqual([c["status"] for c in result], ["proved"] * 8)
         for change, params, expected in (
-            (source, {"K": 64}, "radialError"),
+            (source, {"K": 64}, "|‖"),
             (source.replace("i=(N-k)%N", "i=k"), {"N": 4}, "track"),
-            (source.replace("i/N+t/T", "i/N-t/T"), {"N": 4}, "centerError"),
+            (source.replace("i/N+t/T", "i/N-t/T"), {"N": 4}, "(k*T/N).center"),
         ):
             with self.assertRaises(VelaError) as err:
                 Compiler(change, params=params).check()

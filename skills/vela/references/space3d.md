@@ -1,34 +1,27 @@
 # VELA · 3D
 
-Place `!space3d` at the root SVG child level, optionally inside a timeline. Put objects that must occlude each other in the same block. Separate blocks draw in document order. Spaces cannot nest.
+## Syntax
 
-Read additional references only for the features you need.
-
-| Task | Read |
-| --- | --- |
-| Use a Three.js mesh | [Interop](interop.md#meshes-and-pcm) |
-| Build meshes, follow curves or project points with `std:3d` | [Modeling](modeling.md) |
-| Use multiple lights, materials, shadows, contours or hidden line styles | [Shading and line drawing](shading.md) |
-| Attach SVG artwork to a plane or mesh, or clip an overlay to visible faces | [Surfaces and clips](surfaces.md) |
-
-```vela
-!vela 0.7;
-const V=[[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]];
-const F=[[0,1,3],[1,2,3],[2,0,3],[0,2,1]];
-svg "0 0 240 180" {
-  !space3d eye="4 3 8" light="1 2 3" ambient=.3 orbit=360 dur=6s samples=36 {
-    mesh $V $F fill=#168197 stroke=#13465c;
-  }
-}
+```text
+!space3d [<fields>] { <configuration> <geometry> }
 ```
 
-Coordinates are unitless, right-handed, Y up. Set camera (eye, target, up, near, far), lens (mode, fx, fy, cx, cy), light (light, ambient) and orbit (orbit in degrees, dur, samples or keyTimes, repeatCount) on the block. Timing alone gives zero rotation. Spread shared options with `!space3d ...view { ... }`. Each group can also use a directive before geometry. Never configure the same group twice.
+Root SVG child, optionally in a timeline. One space shares occlusion. Separate spaces paint in order without nesting. Unitless right-handed XYZ, Y up.
 
-- Optional `!camera ex ey ez tx ty tz;` defaults to eye (0,0,10) looking at the origin. Keep the eye distinct from the target and the up vector off the view axis.
-- Optional `!intrinsic fx fy cx cy;` defaults to centered perspective with 60° vertical field of view. Insert `ortho` before the fields for orthographic projection. Later blocks inherit camera and intrinsics. Use `!camera;` and `!intrinsic;` to reset.
-- `!light` takes a nonzero direction toward the light and shades hex fills by face winding. `!orbit` rotates the camera around the target in degrees. Both are local to one block.
+## Configuration
 
-Use these 3D fields, supplying all geometry values.
+Set each group once via fields, `!space3d ...view { … }` or directives before geometry.
+
+| Block fields | Directive example | Meaning |
+|---|---|---|
+| `eye target up near far` | `!camera 0 0 10 0 0 0;` | Default view. Distinct eye and target, up off view axis |
+| `mode fx fy cx cy` | `!intrinsic ortho 20 20 100 90;` | Scale and principal point. Omit `ortho` for perspective. Default centered, 60° vertical field of view |
+| `light ambient` or `lights` | `!light 1 2 3;` | Nonzero direction toward source. Hex fills shaded by winding |
+| `orbit dur samples keyTimes repeatCount` | `!orbit angle=360 dur=6s;` | Degrees around target. Timing fields alone imply 0°. Standalone `!orbit` defaults to 360° every 8 s |
+
+Later blocks inherit camera and intrinsics. `!camera;` and `!intrinsic;` reset them. Light and orbit are local.
+
+## Positional fields
 
 ```text
 line x1 y1 z1 x2 y2 z2
@@ -40,8 +33,47 @@ polyline/polygon points
 mesh vertices faces
 ```
 
-Use XYZ triples and faces of at least three distinct zero-based indices. Do not repeat the first index. Triangulate concave or nonplanar faces. Choose `mode=solid` for filled faces, `mode=hidden` for visible edges only, or `mode=wireframe` for edges without occluding faces. Occluders are opaque. Group related parts in a 3D `g` with a shared `transform` such as `"translate(1 0 0) rotateY(30)"`.
+Supply all geometry fields. XYZ points, ≥ 3 distinct zero-based indices per face, no repeated endpoint. Triangulate concave or nonplanar faces.
 
-For motion use `!orbit` or an outer `!timeline`. Sample a transform, camera eye/target, intrinsics or light direction with `(t,i)`. For instance, `!camera eye=$(t=>[2*t,1,8]);` moves the eye along X. Keep mesh topology fixed.
+```text
+g transform="translate(1 0 0) rotateY(30)" { mesh $V $F mode=hidden; }
+```
 
-For a 2D label, `camera.project([x,y,z],degrees)` projects world coordinates into the root SVG. The optional angle is relative to the current camera. The result is `[u,v,sx,depth,sy,inView]` or `null` outside the depth range. Check for null before destructuring. `inView` tests the frustum only. For a local point use `camera.project(getCTM()*[x,y,z])`.
+`solid` fills opaque faces, `hidden` draws visible edges, `wireframe` draws all edges.
+
+## Motion and projection
+
+[Timeline](motion.md) and orbit callbacks `(t,i)` animate transforms, eye/target, intrinsics and light direction with fixed topology. Example `!camera eye=$(t=>[2*t,1,8]);`
+
+`camera.project(point,degrees=0)` maps world XYZ to root `[u,v,sx,depth,sy,inView]` at a relative angle. Returns `null` outside depth range. `inView` excludes occlusion tests.
+
+Inside a space, `getCTM()*[x,y,z]` maps local to world. Outside, draw a 2D marker using the last camera.
+
+```vela
+!vela 0.8;
+svg "0 0 120 80" {
+  !space3d { line 0 0 0 1 0 0 stroke=teal; }
+  const p=camera.project([1,0,0]);
+  if(p?.[5]) circle $p[0] $p[1] 3;
+}
+```
+
+## Example · Orbit
+
+```vela
+!vela 0.8;
+const V=[[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]];
+const F=[[0,1,3],[1,2,3],[2,0,3],[0,2,1]];
+svg "0 0 240 180" {
+  !space3d eye="4 3 8" light="1 2 3" ambient=.3 orbit=360 dur=6s samples=36 {
+    mesh $V $F fill=#168197 stroke=#13465c;
+  }
+}
+```
+
+## Related pages
+
+- [Modeling](modeling.md) · solids, profiles, curves, projection
+- [Shading](shading.md) · lights, materials, shadows, contours
+- [Surfaces](surfaces.md) · artwork, UV mapping, clips
+- [Interop](interop.md#meshes-and-pcm) · Three.js meshes

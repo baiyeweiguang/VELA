@@ -194,6 +194,31 @@ fn read_circle(n: &Node) -> Check<Circle> {
     })
 }
 impl Circle {
+    pub(super) fn at(&self, t: &Q, left: bool) -> Check<(Point, usize)> {
+        if t.is_negative() || (left && t.is_zero()) {
+            return Err("Expected a nonnegative timestamp and a positive left limit".into());
+        }
+        let u = self.duration.as_ref().map_or_else(Q::zero, |period| {
+            let u = (t % period) / period;
+            if left && u.is_zero() {
+                Q::one()
+            } else {
+                u
+            }
+        });
+        Ok(self.sample(&u))
+    }
+    pub(super) fn velocity(&self, t: &Q, left: bool) -> Check<(Point, usize)> {
+        let (_, mut i) = self.at(t, left)?;
+        let Some(period) = &self.duration else {
+            return Ok(([Q::zero(), Q::zero()], 0));
+        };
+        if left && i > 0 && (&self.times[i] * period == t % period || i == self.times.len() - 1) {
+            i -= 1;
+        }
+        let dt = (&self.times[i + 1] - &self.times[i]) * period;
+        Ok((sub(&self.pts[i + 1], &self.pts[i]).map(|v| v / &dt), i))
+    }
     pub(super) fn sample(&self, u: &Q) -> (Point, usize) {
         let i = self.times.partition_point(|t| t <= u).saturating_sub(1);
         if i + 1 == self.pts.len() || self.times[i] == *u {
@@ -261,20 +286,15 @@ impl Scene {
     }
     // Repeating SMIL uses a half-open period. Calculate the segment and
     // interpolation fraction without converting a timestamp to a float.
-    pub fn offset(&self, id: &str, t: &Q, target: &Point) -> Check<Sample> {
-        if t.is_negative() {
-            return Err("Expected a nonnegative timestamp".into());
-        }
-        let c = self.get(id)?;
-        let (p, segment) = c.sample(
-            &c.duration
-                .as_ref()
-                .map_or_else(Q::zero, |period| (t % period) / period),
-        );
+    pub fn offset(&self, id: &str, t: &Q, target: &Point, left: bool) -> Check<Sample> {
+        let (p, segment) = self.get(id)?.at(t, left)?;
         let diff = sub(&p, target);
         Ok((dot(&diff, &diff), t.clone(), segment))
     }
     pub fn distances(&self, id: &str, other: Option<&str>) -> Check<Extrema> {
+        self.relative(id, other, &[Q::zero(), Q::zero()])
+    }
+    pub(super) fn relative(&self, id: &str, other: Option<&str>, target: &Point) -> Check<Extrema> {
         let a = self.get(id)?;
         let b = other.map(|id| self.get(id)).transpose()?;
         let mut n = a.pts.len();
@@ -292,7 +312,7 @@ impl Scene {
             if let Some(b) = b {
                 sub(p, &b.pts[i % b.pts.len()])
             } else {
-                p.clone()
+                sub(p, target)
             }
         };
         let origin = delta(0);
@@ -354,10 +374,10 @@ pub(super) fn segment(p: &Point, end: &Point) -> [(Q, Q); 3] {
         (Q::one(), dot(end, end)),
     ]
 }
-fn dot(a: &Point, b: &Point) -> Q {
+pub(super) fn dot(a: &Point, b: &Point) -> Q {
     &a[0] * &b[0] + &a[1] * &b[1]
 }
-fn sub(a: &Point, b: &Point) -> Point {
+pub(super) fn sub(a: &Point, b: &Point) -> Point {
     [&a[0] - &b[0], &a[1] - &b[1]]
 }
 pub type Sample = (Q, Q, usize);
@@ -414,15 +434,34 @@ impl Extrema {
             Ok(None)
         }
     }
+    // Compare squared distances exactly. For strict inequalities the only
+    // equality may occur at the excluded left limit of the next cycle.
+    pub(super) fn violation(&self, op: &str, d: &Q) -> Check<Option<Sample>> {
+        if d.is_negative() {
+            return match op {
+                ">" | "≥" | ">=" => Ok(None),
+                "<" | "≤" | "<=" | "=" | "==" => Ok(self.witness(&self.min, &int(-1))),
+                _ => Err("Unsupported distance comparison".into()),
+            };
+        }
+        let q = d.pow(2);
+        let sample = match op {
+            ">" if self.min.0 <= q => &self.min,
+            "≥" | ">=" if self.min.0 < q => &self.min,
+            "<" if self.max.0 >= q => &self.max,
+            "≤" | "<=" if self.max.0 > q => &self.max,
+            "=" | "==" if self.min.0 != q => &self.min,
+            "=" | "==" if self.max.0 != q => &self.max,
+            ">" | "≥" | ">=" | "<" | "≤" | "<=" | "=" | "==" => return Ok(None),
+            _ => return Err("Unsupported distance comparison".into()),
+        };
+        Ok(self.witness(sample, &q))
+    }
     pub fn collision(&self, gap: &Q) -> Check<Option<Sample>> {
         if gap.is_negative() {
             return Err("Expected a nonnegative gap".into());
         }
-        let threshold = (&self.radii + gap).pow(2);
-        if self.min.0 > threshold {
-            return Ok(None);
-        }
-        Ok(self.witness(&self.min, &threshold))
+        self.violation(">", &(&self.radii + gap))
     }
 }
 pub fn evidence((q, t, i): &Sample) -> serde_json::Value {

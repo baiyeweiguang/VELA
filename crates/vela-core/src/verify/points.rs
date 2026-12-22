@@ -7,6 +7,7 @@ use regex::Regex;
 use std::{cell::OnceCell, collections::HashMap, sync::LazyLock};
 
 mod motion;
+pub(super) mod state;
 
 pub(super) type Point = [Range; 2];
 fn include(r: &mut Range, v: &Q) {
@@ -38,6 +39,8 @@ fn numbers(text: &str) -> Check<Vec<Q>> {
 enum Kind {
     Translate,
     Rotate,
+    SkewX,
+    SkewY,
     Scale,
     Matrix,
 }
@@ -46,6 +49,8 @@ impl Kind {
         match name {
             "translate" => Ok(Self::Translate),
             "rotate" => Ok(Self::Rotate),
+            "skewX" => Ok(Self::SkewX),
+            "skewY" => Ok(Self::SkewY),
             "scale" => Ok(Self::Scale),
             "matrix" => Ok(Self::Matrix),
             _ => Err(format!("Unsupported transform {name}")),
@@ -56,6 +61,7 @@ impl Kind {
         match (self, v.len()) {
             (Self::Translate, 1) => v.push(Q::zero()),
             (Self::Scale, 1) => v.push(v[0].clone()),
+            (Self::SkewX | Self::SkewY, 1) => (),
             (Self::Rotate, 1) => v.extend([Q::zero(), Q::zero()]),
             (Self::Translate | Self::Scale, 2) | (Self::Rotate, 3) | (Self::Matrix, 6) => (),
             _ => return Err("Invalid transform arity".into()),
@@ -63,6 +69,46 @@ impl Kind {
         Ok(v)
     }
 }
+// Tangent is monotone between successive poles. Reduce the whole interval
+// by one multiple of 180 degrees so a crossing cannot disappear at a wrap.
+fn skew_angle(angle: &Q) -> Check<Q> {
+    let reduced = angle - ((angle + int(90)) / int(180)).floor() * int(180);
+    if reduced == int(-90) {
+        return Err("Skew angle at a tangent pole".into());
+    }
+    Ok(reduced)
+}
+fn tangent(angle: &Range) -> Check<Range> {
+    fn endpoint(deg: Q) -> Check<Range> {
+        if deg.is_zero() {
+            return Ok(scalar(0));
+        }
+        if deg == int(45) {
+            return Ok(scalar(1));
+        }
+        if deg == int(-45) {
+            return Ok(scalar(-1));
+        }
+        let radians = Range::point(deg)
+            .op("*", &trajectory::pi())?
+            .op("/", &scalar(180))?;
+        let (s, c) = trajectory::sincos(&radians)?;
+        s.op("/", &c)
+    }
+    let lo = skew_angle(&angle.lo)?;
+    let hi = &lo + (&angle.hi - &angle.lo);
+    if hi >= int(90) {
+        return Err("Skew interval crosses a tangent pole".into());
+    }
+    if lo == hi {
+        return endpoint(lo);
+    }
+    Ok(Range {
+        lo: endpoint(lo)?.lo,
+        hi: endpoint(hi)?.hi,
+    })
+}
+
 #[derive(PartialEq)]
 struct Track {
     kind: Kind,
@@ -217,8 +263,17 @@ impl Track {
         result.ok_or("Empty transform range".into())
     }
     fn apply_piece(&self, [x, y]: &Point, v: &[Range]) -> Check<Point> {
+        if matches!(self.kind, Kind::SkewX | Kind::SkewY) {
+            let k = tangent(&v[0])?;
+            return Ok(if self.kind == Kind::SkewX {
+                [x.op("+", &k.op("*", y)?)?, y.clone()]
+            } else {
+                [x.clone(), y.op("+", &k.op("*", x)?)?]
+            });
+        }
         let (a, b) = (&v[0], &v[1]);
         Ok(match self.kind {
+            Kind::SkewX | Kind::SkewY => unreachable!(),
             Kind::Translate => [x.op("+", a)?, y.op("+", b)?],
             Kind::Scale => [x.op("*", a)?, y.op("*", b)?],
             Kind::Matrix => [
@@ -271,7 +326,12 @@ fn phases(time: &Range, d: &Q, mut visit: impl FnMut(Q, Q) -> Check<()>) -> Chec
 }
 
 fn tracks(n: &Node, root: bool) -> Check<Vec<Track>> {
-    if !(if root {
+    read_tracks(n, root, false)
+}
+fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
+    if !(if state && matches!(n.name.as_str(), "clipPath" | "use") {
+        true
+    } else if root {
         n.name == "svg"
     } else {
         matches!(
@@ -310,6 +370,7 @@ fn tracks(n: &Node, root: bool) -> Check<Vec<Track>> {
                 }
                 list.push(Track::animated(a)?);
             }
+            "animate" if state => (),
             "animate"
                 if matches!(
                     get(a, "attributeName"),
@@ -321,7 +382,9 @@ fn tracks(n: &Node, root: bool) -> Check<Vec<Track>> {
                         | "fill"
                         | "stroke"
                         | "opacity"
+                        | "stroke-width"
                         | "stroke-dashoffset"
+                        | "stroke-dasharray"
                 ) =>
             {
                 ()
@@ -341,6 +404,7 @@ fn tracks(n: &Node, root: bool) -> Check<Vec<Track>> {
 struct Element {
     node: Node,
     parent: Option<usize>,
+    children: Vec<usize>,
     tracks: OnceCell<Check<Vec<Track>>>,
 }
 #[derive(Default)]
@@ -358,7 +422,7 @@ impl Scene {
             return Err("Expected an isolated SVG".into());
         }
         let mut scene = Self::default();
-        let mut stack = vec![(roots.pop().unwrap(), None)];
+        let mut stack = vec![(roots.pop().unwrap(), None::<usize>)];
         let mut seen = std::collections::HashSet::new();
         while let Some((mut n, parent)) = stack.pop() {
             if !n.is_element() {
@@ -405,11 +469,18 @@ impl Scene {
                     stack.push((child, Some(i)))
                 }
             }
+            if let Some(parent_index) = parent {
+                scene.elements[parent_index].children.push(i);
+            }
             scene.elements.push(Element {
+                children: vec![],
                 node: n,
                 parent,
                 tracks: OnceCell::new(),
             });
+        }
+        for e in &mut scene.elements {
+            e.children.reverse();
         }
         Ok(scene)
     }
@@ -449,6 +520,40 @@ impl Scene {
     ) -> Check<Point> {
         let tracks = meter(&mut trace.chain, fuel, |f| self.chain(id, time, f))?;
         meter(&mut trace.bounds, fuel, |f| transform(&tracks, p, time, f))
+    }
+    pub(super) fn left_point(
+        &self,
+        id: &str,
+        time: &Range,
+        mut p: Point,
+        fuel: &mut usize,
+        trace: &mut Trace,
+    ) -> Check<Point> {
+        let t = time.singleton()?;
+        if t <= &Q::zero() {
+            return Err("Expected a positive time for a left limit".into());
+        }
+        let tracks = meter(&mut trace.chain, fuel, |f| self.chain(id, time, f))?;
+        meter(&mut trace.bounds, fuel, |f| {
+            for track in tracks {
+                charge(f, 5)?;
+                let phase = track.period.as_ref().map_or_else(Q::zero, |d| {
+                    let u = (t % d) / d;
+                    if u.is_zero() {
+                        Q::one()
+                    } else {
+                        u
+                    }
+                });
+                let v = track
+                    .row(&phase)
+                    .into_iter()
+                    .map(Range::point)
+                    .collect::<Vec<_>>();
+                p = track.apply_piece(&p, &v)?;
+            }
+            Ok(p)
+        })
     }
     pub(super) fn distance(
         &self,

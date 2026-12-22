@@ -12,6 +12,8 @@ pub(super) struct Trace {
     pub span: Option<(Range, usize)>,
     pub comparison: Option<(Range, String, Range)>,
     pub objects: Vec<String>,
+    pub blocked_element: Option<String>,
+    pub local_objects: Vec<String>,
     pub chain: usize,
     pub symbolic: usize,
     pub bounds: usize,
@@ -69,6 +71,12 @@ impl Trace {
         if !self.objects.is_empty() {
             info["objects"] = json!(self.objects);
         }
+        if let Some(element) = &self.blocked_element {
+            info["blocked_element"] = json!(element);
+            if !self.local_objects.is_empty() {
+                info["local_objects"] = json!(self.local_objects)
+            }
+        }
         if let Some((span, depth)) = &self.span {
             info["interval"] = enclosure(span);
             info["depth"] = json!(depth);
@@ -102,6 +110,26 @@ pub(super) fn summary(d: &Json) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
+    }
+    if let Some(element) = d["blocked_element"].as_str() {
+        msg.push_str(&format!("\n  blocked at {element}"));
+        if let Some(ids) = d["local_objects"].as_array() {
+            let targets = ids
+                .iter()
+                .filter_map(Json::as_str)
+                .map(|id| {
+                    if crate::syntax::is_identifier(id) {
+                        format!("@{id}")
+                    } else {
+                        format!("@({})", json!(id))
+                    }
+                })
+                .collect::<Vec<_>>();
+            msg.push_str(&format!(
+                "\n  candidate subtrees for separate checks: {} (whole claim still unknown)",
+                targets.join(", ")
+            ));
+        }
     }
     if let Some(t) = d["interval"]["display"].as_str() {
         msg.push_str(&format!(

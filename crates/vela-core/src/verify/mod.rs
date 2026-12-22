@@ -157,6 +157,7 @@ pub struct DeliveryPlan {
     strict: bool,
     inputs: BTreeMap<String, f64>,
     values: BTreeMap<String, Json>,
+    arrays: BTreeMap<String, Vec<f64>>,
     claims: Vec<Claim>,
 }
 impl DeliveryPlan {
@@ -174,6 +175,7 @@ impl DeliveryPlan {
         vm.verification.base.clone_from(&self.base);
         vm.verification.inputs.clone_from(&self.inputs);
         vm.verification.values.clone_from(&self.values);
+        vm.verification.arrays.clone_from(&self.arrays);
         vm.verification.spec.claims.clone_from(&self.claims);
         vm.verify_delivery(svg, wav)?;
         Ok(vm
@@ -206,6 +208,7 @@ impl Vm {
             strict: self.options.check || self.options.strict_verification,
             inputs: self.verification.inputs.clone(),
             values: self.verification.values.clone(),
+            arrays: self.verification.arrays.clone(),
             claims: self
                 .verification
                 .spec

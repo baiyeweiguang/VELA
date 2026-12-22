@@ -5,7 +5,24 @@ description: Write, edit, check or compile VELA (.vela) for SVG, animation, 3D a
 
 # VELA
 
-Prefer one file. Start with `!vela 0.8;` or keep the existing version when editing. Draw back to front in one `svg` root with a `viewBox`. Macros emit elements. JavaScript computes values at compile time. Insert a whole value with `$x`, `$d.x`, `$dots[i].x` or `$(x+12)`.
+VELA is a visual programming language that turns compact, editable code into layered vector illustrations, animated 2D and 3D scenes and synchronized sound, with compile-time checks for motion, geometry and audio. VELA is SVG Pro Plus; all visual expressions within the SVG+JavaScript ecosystem can be implemented even better in VELA.
+
+## Synopsis
+
+```text
+!vela 0.8;
+svg [<viewBox>] { <elements> }
+```
+
+Syntax uses `<placeholders>`, uppercase CLI arguments, `[optional parts]` and `...` for repetition.
+
+```text
+circle $(x+12) 24 $d.r id=sun fill=red;
+```
+
+`$` inserts compile-time values. Bare attributes are literal. Stable IDs support `@sun` and source lookup.
+
+## Example
 
 ```vela
 !vela 0.8;
@@ -14,39 +31,47 @@ const dots=[
   {id:"sea",x:72,color:"#69e"}
 ];
 macro dot(d){
-  circle $d.x 24 12 id=$d.id fill=$d.color {
-    animate r values="12;16;12" dur=2s repeatCount=indefinite;
+  circle $d.x 24 7 id=$d.id fill=$d.color {
+    animate cx values=$([d.x,(d.x+48)/2,d.x]) dur=2s repeatCount=indefinite;
   }
 }
-svg "0 0 96 48" {
+svg "0 0 96 48" width=96 height=48 {
   for(const d of dots) dot(d);
 }
+!verify artifact {∀ t ∈ [0,2), dist(@sun,@sea) > 8;}
 ```
 
-For local edits, group each object's parameters together. Use stable SVG IDs so `vela locate` can trace a single instance after edits.
+The gap holds between keyframes too. Verification also covers poses (`≈`), velocities (`′`) and audio peaks.
 
-## References on demand
+## Commands
 
-Core covers everyday SVG syntax. Each reference includes a runnable example.
+```text
+vela check [OPTIONS] [INPUT]
+vela build [OPTIONS] [INPUT]
+```
 
-| Task | Reference |
-| --- | --- |
-| SVG syntax, text, JavaScript, macros | [Core](references/core.md) |
-| Multi-file projects | [Modules](references/modules.md) |
-| Embed images, call Node.js or npm | [Interop](references/interop.md) |
-| Keyframes, timelines, sampled transforms | [Motion](references/motion.md) |
-| Paths and matrices | [Geometry](references/geometry.md) |
-| 3D scenes | [3D](references/space3d.md) |
-| Sound, effects, tracks, playback | [Audio](references/audio.md) |
-| Grouped spectral data | [MDCT](references/mdct.md) |
-| Declare input ranges, verify properties, locate objects or compare outputs | [Verification](references/verification.md) |
+`INPUT` defaults to stdin. File builds write SVG and optional WAV under `build/`.
 
-## Build or check
+### Example · `orbit.vela`
 
 ```sh
-vela build scene.vela --strict-refs --strict-svg --json-errors
+vela build orbit.vela --strict-refs --strict-svg --json-errors
 ```
 
-This checks IDs, local references, geometry, paths and SMIL timing, then writes `build/scene.svg` and optional `build/scene.wav`. Add `-o scene.svg` for SVG alone. For validation only, use `check` with the same strict flags. `--json-errors` emits JSON Lines. `check --steps` traces execution. With the Python package, `python -m vela` runs the same CLI.
+## Reference
+
+| Topic | Page |
+|---|---|
+| Elements, text, values, macros, JavaScript | [Core](references/core.md) |
+| Imports and libraries | [Modules](references/modules.md) |
+| Images, Node.js, npm, typed arrays | [Interop](references/interop.md) |
+| Keyframes, timelines, callbacks | [Motion](references/motion.md) |
+| Paths and matrices | [Geometry](references/geometry.md) |
+| Cameras, meshes, materials, surfaces | [3D](references/space3d.md) |
+| Sound, tracks, DSP | [Audio](references/audio.md) |
+| Spectral data | [MDCT](references/mdct.md) |
+| `!params` ranges, `!verify` symbols, local anchors under nested transforms (`@arm*[x,y]`) | [Verification](references/verification.md) |
+| Build, export, flags | [CLI](references/cli.md) |
+| PNG previews, browser-rendered pixel diffs, source lookup, SVG and PCM | [Inspection](references/inspection.md) |
 
 For raw source requests, return only VELA. Otherwise include editable source, requested outputs and verification limits.

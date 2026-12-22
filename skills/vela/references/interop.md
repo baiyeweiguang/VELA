@@ -1,11 +1,15 @@
 # VELA · Images and JavaScript
 
-## Embed an image
+## Image data
 
-Set `embed=true` to embed PNG, JPEG or WebP without Node. A string keeps the link.
+String `href` links a file. `read(path)` embeds PNG, JPEG or WebP as `Bytes` (`.byteLength`) in `image` or `feImage` without Node.
+
+`./` and `../` resolve beside the reader, within the entry directory or `--module-root <DIR>` (required for stdin). `--no-imports` blocks reads and JS imports.
+
+### Example · Set `embed=true` to read the file
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 import {read} from "std:image";
 const embed=false;
 svg "0 0 160 90" {
@@ -13,26 +17,37 @@ svg "0 0 160 90" {
 }
 ```
 
-`read` returns `Bytes` with `.byteLength` for `image` or `feImage`. Paths start with `./` or `../`, relative to the file containing `read`. Stay within the entry directory or `--module-root` (required for stdin). `--no-imports` blocks reads and JS imports.
+## Node imports
 
-## Call JavaScript
+```text
+vela check --node <ABSOLUTE_NODE_PATH> <INPUT>
+import { <function> } from "<module>";
+```
 
-Use `--node /absolute/path/to/node` only with trusted code. Even `check` can run unsandboxed modules. Supply Node (24 recommended) and dependencies.
+Trusted modules only. Even `check` runs unsandboxed code. Supply Node (24 recommended) and dependencies.
 
-Import named functions with `import {mean} from "npm:d3-array";` and call `mean([4,8])`. For default exports or callbacks use a wrapper like `photo.mjs`.
+```text
+import {read} from "std:image";
+import {mean} from "npm:d3-array";
+import {thumbnail} from "./photo.mjs";
+const x=mean([4,8]);
+svg { image $x 0 160 90 href=$(thumbnail(read("./img.png"))); }
+```
+
+### Example · `photo.mjs`
 
 ```js
 import sharp from "sharp";
 export const thumbnail = data => sharp(data).resize(160,90).png().toBuffer();
 ```
 
-Add `import {thumbnail} from "./photo.mjs";` and use `href=$(thumbnail(read("./img.png")))`. VELA awaits promises. A returned `Buffer` or `Uint8Array` becomes `Bytes`.
-
-Each call copies arguments across processes. With an imported `double`, `xs.map(double)` sends `(value,index,xs)` for every element. Move the loop into JS with `export const doubleAll = xs => xs.map(double);` and call `doubleAll(xs)` once in VELA.
+VELA awaits promises. `Bytes` enters Node as Buffer. Buffer or Uint8Array returns as `Bytes`. `xs.map(double)` copies value, index and array across processes for every call. `export const doubleAll = xs => xs.map(double);` batches the work.
 
 ## Meshes and PCM
 
-JS typed arrays are read-only in VELA. Use `Array.from(a)` to edit a copy.
+Typed arrays are read-only. `Array.from(a)` makes an editable copy.
 
-- For `mesh ...geometry`, return `{vertices:g.attributes.position.array, faces:g.index.array}` from indexed Three.js geometry. Use finite floats for XYZ and UV, unsigned indices for triangles, edge pairs and face groups.
-- Return the whole PCM buffer from JS once. Passing a JS function to `!sound` calls Node per sample. Import [`sample`](audio.md) from `std:audio` and use `sample(pcm,rate)` for mono floats or `sample(pcm,rate,2)` for interleaved stereo (L,R).
+| Source | VELA use |
+|---|---|
+| Indexed Three.js geometry `g` | Return `{vertices:g.attributes.position.array, faces:g.index.array}` for `mesh ...geometry`. Finite floats for XYZ and UV, unsigned indices for triangles, edges and groups |
+| PCM float buffer | [Audio](audio.md) `sample(pcm,rate)` for mono, `sample(pcm,rate,2)` for interleaved L,R. A whole buffer avoids a Node call per sample |
