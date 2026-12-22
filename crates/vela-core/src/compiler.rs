@@ -22,6 +22,7 @@ pub struct Vm {
     pub bridge: Option<crate::javascript::Bridge>,
     pub js_modules: Vec<Json>,
     pub image_resources: Vec<Json>,
+    pub audio_resources: Vec<Json>,
     pub via: Vec<Option<(usize, usize)>>,
     pub source_bytes: usize,
     pub module_depth: usize,
@@ -93,6 +94,7 @@ impl Vm {
             bridge: None,
             js_modules: vec![],
             image_resources: vec![],
+            audio_resources: vec![],
             via: vec![None],
             source_bytes: 0,
             module_depth: 0,
@@ -363,7 +365,7 @@ impl Vm {
             }
             "getCTM" | "getLocalMatrix" => self.transform_query(name, args, at),
             n if n.starts_with("js.") => self.js_call(n, args, at),
-            "read" => self.read_image(args, at),
+            "image.read" => self.read_image(args, at),
             _ if audio::EXPORTS.contains(&name) || matches!(receiver, Value::Wave(_)) => {
                 audio::invoke(self, name, args, receiver, at)
             }

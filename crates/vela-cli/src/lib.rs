@@ -5,6 +5,7 @@ mod optimize;
 pub use optimize::optimize;
 mod project;
 mod token_count;
+mod video;
 use args::{Cli, Command, Common, Input};
 use clap::Parser;
 use serde_json::{json, Value as Json};
@@ -257,6 +258,7 @@ enum Target {
     Export {
         output: PathBuf,
         format: Option<String>,
+        fps: Option<u16>,
         start: f64,
         duration: Option<f64>,
     },
@@ -295,6 +297,7 @@ fn command(io: &mut Io, command: Command) -> Result<()> {
             common,
             output,
             format,
+            fps,
             start,
             duration,
         } => build(
@@ -303,6 +306,7 @@ fn command(io: &mut Io, command: Command) -> Result<()> {
             Target::Export {
                 output,
                 format,
+                fps,
                 start,
                 duration,
             },
@@ -488,13 +492,14 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
                     opts.cache = Some(p.directory.clone())
                 }
                 output_paths.push(p.mapping.clone());
-                export = Some((p.prefix.clone(), "assets".to_owned(), 0.0, None));
+                export = Some((p.prefix.clone(), "assets".to_owned(), 0.0, None, None));
                 project = Some(p)
             }
         }
         Target::Export {
             output,
             format,
+            fps,
             start,
             duration,
         } => {
@@ -509,15 +514,18 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
                     .to_string_lossy()
                     .to_ascii_lowercase()
             });
-            if !explicit && !matches!(format.as_str(), "html" | "wav") {
-                return Err("Use a .wav or .html extension or specify --format".into());
+            if !explicit && !matches!(format.as_str(), "html" | "wav" | "mp4") {
+                return Err("Use a .wav, .html or .mp4 extension or specify --format".into());
             }
             if format == "assets" && (start != 0.0 || duration.is_some()) {
                 return Err(
                     "The assets format exports the entire work. Omit --start and --duration".into(),
                 );
             }
-            export = Some((output, format, start, duration));
+            if fps.is_some() && format != "mp4" {
+                return Err("--fps is only supported for MP4".into());
+            }
+            export = Some((output, format, start, duration, fps));
         }
     }
     if let Some((path, fmt, ..)) = &export {
@@ -663,12 +671,23 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
     if let Some(path) = svg_path {
         files.push(File::new("svg", path, &svg));
     }
-    if let Some((path, format, start, duration)) = export {
-        if format == "html" && vm.nodes.iter().any(|n| n.name == "!raw-svg") {
-            return report_result(io,&vm,Err(Error::new(0,"E_EXPORT_UNSUPPORTED","The HTML player does not support unstructured SVG or external stylesheets. Export the original assets instead")),as_json);
+    if let Some((path, format, start, duration, fps)) = export {
+        if matches!(format.as_str(), "html" | "mp4")
+            && vm.nodes.iter().any(|n| n.name == "!raw-svg")
+        {
+            return report_result(io,&vm,Err(Error::new(0,"E_EXPORT_UNSUPPORTED","Synchronized playback does not support unstructured SVG or external stylesheets. Export the original assets instead")),as_json);
         }
         meta["timing"] = media::timing(&vm.nodes);
-        let result = if project.is_some() && vm.options.cache.is_some() {
+        let result = if format == "mp4" {
+            video::render(
+                &vm,
+                &svg,
+                &meta["timing"],
+                start,
+                duration,
+                fps.unwrap_or(30),
+            )
+        } else if project.is_some() && vm.options.cache.is_some() {
             let r = media::encode_assets(&mut vm, &svg, &meta["timing"]);
             meta["incremental"] = vm.cache_stats.clone();
             r
@@ -708,7 +727,11 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
             }
         } else {
             files.push(File::new(
-                if format == "wav" { "wav" } else { "html" },
+                match format.as_str() {
+                    "wav" => "wav",
+                    "mp4" => "mp4",
+                    _ => "html",
+                },
                 path,
                 &extra,
             ));

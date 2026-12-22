@@ -112,7 +112,7 @@ fn effects(vm: &Vm) -> [usize; 4] {
         vm.audio.events.len(),
         vm.warnings.len(),
         vm.js_modules.len(),
-        vm.image_resources.len(),
+        vm.image_resources.len() + vm.audio_resources.len(),
     ]
 }
 impl Meter {

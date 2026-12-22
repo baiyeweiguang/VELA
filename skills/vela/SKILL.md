@@ -48,6 +48,7 @@ The gap holds between keyframes too. Verification also covers poses (`≈`), vel
 ```text
 vela check [OPTIONS] [INPUT]
 vela build [OPTIONS] [INPUT]
+vela export [OPTIONS] -o <FILE.wav|html|mp4> [INPUT]
 ```
 
 `INPUT` defaults to stdin. File builds write SVG and optional WAV under `build/`.
@@ -68,7 +69,7 @@ vela build orbit.vela --strict-refs --strict-svg --json-errors
 | Keyframes, timelines, callbacks | [Motion](references/motion.md) |
 | Paths and matrices | [Geometry](references/geometry.md) |
 | Cameras, meshes, materials, surfaces | [3D](references/space3d.md) |
-| Sound, tracks, DSP | [Audio](references/audio.md) |
+| Sound, WAV input, tracks, DSP | [Audio](references/audio.md) |
 | Spectral data | [MDCT](references/mdct.md) |
 | `!params` ranges, `!verify` symbols, local anchors under nested transforms (`@arm*[x,y]`) | [Verification](references/verification.md) |
 | Build, export, flags | [CLI](references/cli.md) |

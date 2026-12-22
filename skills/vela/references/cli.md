@@ -15,8 +15,14 @@ vela <COMMAND> --help
 |---|---|
 | `check` | Validate work or library including audio. `--steps` traces execution |
 | `build` | SVG and optional WAV under `build/`. `-o <SVG>` writes SVG alone and may skip audio. `-o -` for stdout (stdin default) |
-| `export` | `-o <FILE.wav>`, `-o <FILE.html>` or `--format assets -o <DIR>` for separate assets with scripts, interaction or external files. `--duration <SECONDS>` bounds playback |
+| `export` | `-o <FILE.wav>`, `-o <FILE.html>`, `-o <FILE.mp4> [--fps <N>]` or `--format assets -o <DIR>` for separate assets with scripts, interaction or external files. `--duration <SECONDS>` bounds playback |
 | `locate` | [Trace an SVG element](inspection.md) |
+
+MP4 needs the `video` extra and Chromium. Integer fps 1–240, default 30. Set `--duration` for loops, unknown duration or silent stills.
+
+```sh
+vela export orbit.vela -o orbit.mp4 --duration 2 --fps 30
+```
 
 ## Common options
 
@@ -30,7 +36,7 @@ vela <COMMAND> --help
 | `--baseline <FILE>` | Read a previous manifest and recheck protected results with matching settings |
 | `--max-verification-steps <N>` | Bound verification work |
 | `-O0`, `-O1`, `-O2` | Original, compact, adaptive interpolation. See `verification.optimization` at level 2 |
-| `--sample-rate <HZ>` | 44100, 48000 (default), 96000 |
+| `--sample-rate <HZ>` | 44100, 48000 (default) |
 | `--track <ID>` | Select a track, repeatable |
 | `--clip <MODE>` | `error` (default) or `hard` |
 | `--module-root <DIR>`, `--no-imports`, `--node <PATH>` | [File access and trusted JS](interop.md) |

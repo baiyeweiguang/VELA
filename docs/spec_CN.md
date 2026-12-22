@@ -585,7 +585,7 @@ svg $([0,0,160,100]) {
 | `thisArg`、将宏用作回调 | 回调通过参数或闭包访问数据。生成节点时在视觉块中使用 `for...of` 调用宏 |
 | 正则表达式 | `split`、`replace`、`replaceAll` 按字面字符串匹配 |
 | `try/catch`、`throw`、`async/await` | 无对应语法。VELA 自动等待[导入的 JavaScript 函数](#114-javascript-函数)返回的 Promise。编译诊断由调用方处理 |
-| `Date`、`eval`、浏览器文档树、文件和网络接口 | VELA 无对应全局对象。`std:image` 可读取项目图片，可信 JavaScript 模块可使用 Node.js 接口 |
+| `Date`、`eval`、浏览器文档树、文件和网络接口 | VELA 无对应全局对象。`std:image` 可读取项目图片，`std:audio` 可读取 WAV 录音，可信 JavaScript 模块可使用 Node.js 接口 |
 
 ## 9 三维空间
 
@@ -1022,7 +1022,7 @@ svg "0 0 100 40" {
 ```
 
 - `import` 紧接版本声明，先于其他顶层语句。导入文件模块或 npm 包时，花括号内至少有一个名称。具名列表允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
-- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](std-3d_CN.md)的 `box` 绑定为 `cuboid`。`import {sine} from "std:audio";` 导入[音频标准库](std-audio_CN.md)的正弦振荡器。`import {read} from "std:image";` 导入[图片读取函数](#113-图片字节)。其他以 `std:` 开头的名称报错。标准模块均允许空列表，导入时不查找文件。
+- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](std-3d_CN.md)的 `box` 绑定为 `cuboid`。`import {sine} from "std:audio";` 导入[音频标准库](std-audio_CN.md)的正弦振荡器。`import {read} from "std:image";` 导入[图片读取函数](#113-图片字节)。`import {read as sound} from "std:audio";` 导入 [WAV 读取函数](std-audio_CN.md#导入配音)。其他以 `std:` 开头的名称报错。标准模块均允许空列表，导入时不查找文件。
 - `from` 后的裸标识符指定同目录的模块。`from lights` 等价于 `from "./lights.vela"`。编译器按发起导入的文件所在目录解析，不读取同名变量，也不搜索其他目录。两种写法指向同一文件时只初始化一次。
 - 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela`、`.js`、`.mjs` 或 `.cjs` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
 - 带引号的 `npmModule` 指定包名或包导出的子路径，如 `"npm:d3-array"` 或 `"npm:@scope/pkg/tools"`。不能带版本号或 URL，也不能用这种写法导入 Node 内置模块。[JavaScript 导入](#114-javascript-函数)只绑定函数。

@@ -182,9 +182,19 @@ impl<'a> Clip<'a> {
                 ));
             }
         } else {
-            end=length.ok_or_else(||export_error("Specify duration to export an animation with infinite or unknown length to HTML"))?;
+            end = length.ok_or_else(|| {
+                export_error(format!(
+                    "Specify duration to export an animation with infinite or unknown length to {}",
+                    format.to_ascii_uppercase()
+                ))
+            })?;
             valid(end, "end")?;
             if end == 0.0 && frames == 0 && visual["kind"] == "static" {
+                if format == "mp4" {
+                    return Err(export_error(
+                        "Specify --duration to export a static image to MP4",
+                    ));
+                }
                 return Ok(clip);
             }
         }
@@ -289,6 +299,55 @@ pub fn wav(pcm: &[u8], rate: usize) -> Result<Vec<u8>> {
         ));
     }
     wave(pcm, pcm.len() / 8, rate, &Limits::default(), 0, None)
+}
+
+/// Prepare a seekable, self-contained movie without launching a browser in the core.
+/// Source times are shared with WAV and HTML. One frame per instant in [start,end).
+pub fn prepare_video(
+    vm: &crate::Vm,
+    svg: &[u8],
+    visual: &Json,
+    start: f64,
+    duration: Option<f64>,
+    fps: u16,
+) -> Result<(Vec<u8>, Json)> {
+    if !(1..=240).contains(&fps) {
+        return Err(export_error("Expected 1 to 240 frames per second"));
+    }
+    let (width, height) = player::validate(svg)?;
+    let rate = vm.options.sample_rate;
+    let clip = Clip::select(
+        &vm.audio.pcm,
+        rate,
+        visual,
+        &vm.limits,
+        "mp4",
+        start,
+        duration,
+    )?;
+    let length = clip.duration.unwrap();
+    let frames = if clip.rate.is_some() {
+        (clip.frames as u128 * fps as u128).div_ceil(rate as u128)
+    } else {
+        (seconds(length) * BigInt::from(fps))
+            .ceil()
+            .to_integer()
+            .to_u128()
+            .unwrap_or(u128::MAX)
+    };
+    if frames == 0 || frames > 72000 || start as f32 == (start + 1. / fps as f64) as f32 {
+        return Err(export_error("Use a shorter MP4 interval (at most 72000 frames) and a start within SVG clock precision"));
+    }
+    let wav = if clip.rate.is_some() {
+        wave(clip.pcm, clip.frames, rate, &vm.limits, 0, None)?
+    } else {
+        vec![]
+    };
+    let info = json!({"format":"mp4","files":{},"start":start,"duration":length,"requested_duration":duration,
+        "audio_frames":clip.frames,"sample_rate":clip.rate,"diagnostics":clip.diagnostics,
+        "fps":fps,"video_frames":frames as usize,"width":width,"height":height,
+        "encoded_width":width.next_multiple_of(2),"encoded_height":height.next_multiple_of(2)});
+    Ok((wav, info))
 }
 
 /// Return WAV or HTML bytes and the export report. In assets mode the

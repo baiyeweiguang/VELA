@@ -162,6 +162,7 @@ impl Vm {
                     Err(type_error(at, "Bytes support only the byteLength property"))
                 }
             }
+            Wave(w) => return Ok(w.sample_property(key).map(Num).unwrap_or_default()),
             Typed(buf) if key == "byteLength" => return Ok(Num(buf.data.len() as f64)),
             Null | Undefined => {
                 return Err(type_error(

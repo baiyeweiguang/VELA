@@ -4,7 +4,7 @@
 
 [波形参数与状态](#波形参数与状态) · [信号源与单位](#信号源与单位) · [包络与组合](#包络与组合) · [滤波与效果](#滤波与效果) · [MDCT 波形](#mdct-波形)
 
-通过[具名导入](spec_CN.md#111-导入和导出)使用 `std:audio` 构造和处理波形。将波形传给 [`!sound`](spec_CN.md#10-声音事件)，指定声轨、开始时间和持续时间。导出 WAV 或 HTML，详见[音画导出](usage_CN.md#音画导出)。
+通过[具名导入](spec_CN.md#111-导入和导出)使用 `std:audio` 构造和处理波形。将波形传给 [`!sound`](spec_CN.md#10-声音事件)，指定声轨、开始时间和持续时间。导出 WAV、HTML 或 MP4，详见[音画导出](usage_CN.md#音画导出)。
 
 下面的三个圆按顺序放大并发声。横坐标决定左右声像，音符的时间标记同时控制半径变化和声音起止。
 
@@ -24,6 +24,19 @@ svg "0 0 160 40" {
   }
 }
 ```
+
+## 导入配音
+
+`std:audio` 的 `read(path)` 将已有 WAV 录音读为可调用的 `sample` 波形。[项目图片的路径规则](std-image_CN.md)同样适用。录音或文字转语音由外部工具完成。
+
+```text
+!vela 0.8;
+import {read,gain} from "std:audio";
+const line=read("./voice.wav");
+svg { !sound 3 $line.duration $(gain(line,-3db)) begin=1s; }
+```
+
+支持单声道和双声道 RIFF/WAVE，编码为 8、16、24、32 位整数 PCM 或有限值 IEEE float32。编译器解码为 float32，按输出采样率线性插值，越界时返回静音。`sample` 和 `read` 的结果均提供 `.sampleRate`、`.channels`、`.frames` 和 `.duration`（秒）。单份录音受导出字节数和音频帧数预算约束。替换录音后，依赖它的采样缓存自动失效。清单的 `audio_files` 记录文件摘要和音频参数。
 
 ## 波形参数与状态
 

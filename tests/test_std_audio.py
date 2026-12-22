@@ -11,7 +11,7 @@ from .test_audio import BACKENDS, noise, samples
 from .test_modules import HEADER
 
 NAMES = (
-    "sine", "saw", "square", "triangle", "noise", "white", "pink", "sample", "mdct",
+    "sine", "saw", "square", "triangle", "noise", "white", "pink", "sample", "read", "mdct",
     "fade", "envelope", "gain", "mix", "pan", "stereo",
     "lowpass", "highpass", "bandpass", "notch", "delay", "reverb",
 )

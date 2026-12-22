@@ -29,7 +29,7 @@ With `o200k_base`, the Model Guide takes 993 tokens excluding its final newline.
 - **Compile-time computation** Generate geometry and keyframes with variables, functions, loops, branches and recursion.
 - **Structural reuse** Share styles with attribute spreads, parameterize shapes with macros and import functions, components and sounds from [modules](docs/spec.md#11-modules).
 - **3D graphics** Build meshes and curves with [`std:3d`](docs/std-3d.md). Set up cameras, materials, lights, shadows, outlines and [vector textures](docs/spec.md#98-mesh-textures).
-- **Animation and audio** Drive keyframes and functions from a [timeline](docs/spec.md#25-timelines-and-function-sampling). Synthesize sounds with [`std:audio`](docs/std-audio.md), schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track](docs/usage.md#media-export).
+- **Animation and audio** Drive keyframes and functions from a [timeline](docs/spec.md#25-timelines-and-function-sampling). Synthesize sounds with [`std:audio`](docs/std-audio.md), schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track or render MP4](docs/usage.md#media-export).
 - **Compile-time verification** Use [`!verify`](docs/verification.md) for the current build, `!verify ideal` for a family of inputs and `!verify artifact` for the encoded SVG or WAV.
 
 ## A recursive tree
@@ -198,6 +198,6 @@ To reproduce Sunset over West Lake, pass `--projection-digits 2`. For Summit and
 | [Compile-time verification](docs/verification.md) | Input domains, supported proofs, counterexamples and [protecting edits](docs/verification.md#checking-and-protecting-edits) |
 | [Compiler manual](docs/usage.md) | Installation, CLI, Python API, diagnostics, debugging, import, optimization and [tests](docs/usage.md#testing-and-reproduction) |
 | [`std:3d`](docs/std-3d.md) | Meshes, curves, surfaces, projection and [3D rendering](docs/std-3d.md#rendering) |
-| [`std:audio`](docs/std-audio.md) | Oscillators, envelopes, mixing, effects, PCM and MDCT |
+| [`std:audio`](docs/std-audio.md) | Oscillators, envelopes, mixing, effects, [WAV input](docs/std-audio.md#recorded-voice), PCM and MDCT |
 | [`std:image`](docs/std-image.md) | Embed PNG, JPEG or WebP in SVG without Node.js |
 | [JavaScript interop](docs/interop.md) | Call trusted local JavaScript and npm functions at compile time with `--node` |

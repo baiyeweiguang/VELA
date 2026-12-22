@@ -6,6 +6,7 @@ mod events;
 mod graph;
 mod mdct;
 mod mix;
+mod wav;
 
 use crate::{Error, Options, Result, Value, Vm};
 pub(crate) use dsp::noise;
@@ -19,7 +20,7 @@ use std::rc::{Rc, Weak};
 pub const EXPORTS: &[&str] = &[
     "sine", "saw", "square", "triangle", "white", "pink", "noise", "fade", "envelope", "gain",
     "mix", "pan", "stereo", "lowpass", "highpass", "bandpass", "notch", "delay", "reverb",
-    "sample", "mdct",
+    "sample", "read", "mdct",
 ];
 
 #[derive(Debug)]
@@ -318,6 +319,7 @@ pub fn invoke(
     at: usize,
 ) -> Result<Value> {
     match name {
+        "read" => vm.read_wav(args, at),
         "wave" => {
             if let Value::Wave(w) = receiver {
                 if let Some(spectrum) = &w.spectrum {

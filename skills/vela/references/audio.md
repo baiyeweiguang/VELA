@@ -31,8 +31,17 @@ Named imports return waves except `noise` (one sample). Frequency, duty, gain, p
 | `pan(w,p)`, `stereo(left,right)` | Mono position −1 to 1 (left to right), or pair two mono waves |
 | `lowpass(w,f,q=.707)`, `highpass(w,f,q=.707)`, `bandpass(w,f,q=1)`, `notch(w,f,q=1)` | 0 < f < sampleRate/2, Q from .001 to 1000 |
 | `delay(w,time,feedback=0,mix=.5)`, `reverb(w,decay=1.5,mix=.25)` | Seconds, wet fraction 0–1. Echoes end at the event boundary |
+| `read(path)` | Project-local mono/stereo WAV (PCM 8/16/24/32 or float32) |
 | `sample(data,rate=sampleRate)` | Interpolated mono or stereo pairs. `sample(pcm,rate,2)` for [interleaved floats](interop.md#meshes-and-pcm) |
 | `mdct(data)` | [Grouped spectra](mdct.md) |
+
+Both `read` and `sample` expose `.duration` in seconds, `.sampleRate`, `.frames` and `.channels`.
+
+```text
+import {read,gain} from "std:audio";
+const line=read("./voice.wav");
+svg { !sound 3 $line.duration $(gain(line,-3db)) begin=1s; }
+```
 
 A swept cutoff with `lowpass(saw(110),envelope([[0,3000],[.2,500]]))` falls over 200 ms.
 
@@ -40,7 +49,7 @@ Build waves once. Events reset DSP state. Shared nodes like w in `stereo(w,w)` r
 
 ## Example · Synchronized pulse
 
-`mix.preClipPeak` measures peak before clipping. [Export](cli.md) supports WAV and HTML playback.
+`mix.preClipPeak` measures peak before clipping. [Export](cli.md) supports WAV, HTML and MP4.
 
 ```vela
 !vela 0.8;

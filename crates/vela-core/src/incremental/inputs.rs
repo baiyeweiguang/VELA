@@ -172,7 +172,7 @@ impl Visitor<'_> {
                 }
             }
             Value::Native(n) => {
-                if n.starts_with("js.") || matches!(n.as_str(), "read" | "mdct") {
+                if n.starts_with("js.") || matches!(n.as_str(), "read" | "image.read" | "mdct") {
                     return None;
                 }
                 self.tag(7);

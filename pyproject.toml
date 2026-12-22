@@ -14,6 +14,7 @@ dependencies = []
 vela = "vela.__main__:main"
 
 [project.optional-dependencies]
+video = ["playwright", "imageio-ffmpeg"]
 render = ["Pillow", "playwright"]
 optimize = ["tiktoken==0.14.0", "tokenizers==0.23.3"]
 

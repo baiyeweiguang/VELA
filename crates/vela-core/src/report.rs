@@ -279,6 +279,9 @@ impl Vm {
         if !self.js_modules.is_empty() {
             out["javascript"] = json!(self.js_modules)
         }
+        if !self.audio_resources.is_empty() {
+            out["audio_files"] = json!(self.audio_resources)
+        }
         if !self.image_resources.is_empty() {
             out["images"] = json!(self.image_resources)
         }

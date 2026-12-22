@@ -100,6 +100,13 @@ impl Graph {
                             format!("{spec} does not export {name}"),
                         ));
                     }
+                    // Both standard modules export read. Keep their native identities
+                    // distinct even when the caller aliases or passes them as values.
+                    let name = if spec == "std:image" {
+                        format!("image.{name}")
+                    } else {
+                        name
+                    };
                     self.units[file].builtins.push((alias, Value::Native(name)))
                 }
                 continue;

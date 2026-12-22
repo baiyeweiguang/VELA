@@ -13,7 +13,9 @@ fn unsupported(feature: impl std::fmt::Display) -> Error {
     Error::new(
         0,
         "E_EXPORT_UNSUPPORTED",
-        format!("The HTML player does not support {feature}. Export the original assets instead"),
+        format!(
+            "Synchronized playback does not support {feature}. Export the original assets instead"
+        ),
     )
 }
 fn seekable(value: &str) -> bool {

@@ -15,7 +15,7 @@ Imports follow the header. File imports need a name. Static, read-only bindings,
 |---|---|
 | `from lights` | `from "./lights.vela"` beside importer |
 | `from "../lib/night-sky.vela"` | Quoted path for directories or hyphens |
-| `from "std:audio"` | [Waveform builders](audio.md) |
+| `from "std:audio"` | [Synthesis and WAV input](audio.md) |
 | `from "./photo.mjs"`, `from "npm:d3-array"` | [Node](interop.md) |
 
 ## Example · Two files
