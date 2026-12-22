@@ -5,7 +5,24 @@ description: Write, edit, check or compile VELA (.vela) for SVG, animation, 3D a
 
 # VELA
 
-Prefer one file. Start with `!vela 0.8;` or keep the existing version when editing. Draw back to front in one `svg` root with a `viewBox`. Macros emit elements. JavaScript computes values at compile time. Insert a whole value with `$x`, `$d.x`, `$dots[i].x` or `$(x+12)`.
+VELA is a visual programming language that turns compact, editable code into layered vector illustrations, animated 2D and 3D scenes and synchronized sound, with compile-time checks for motion, geometry and audio. VELA is SVG Pro Plus; all visual expressions within the SVG+JavaScript ecosystem can be implemented even better in VELA.
+
+## Synopsis
+
+```text
+!vela 0.8;
+svg [<viewBox>] { <elements> }
+```
+
+Syntax uses `<placeholders>`, uppercase CLI arguments, `[optional parts]` and `...` for repetition.
+
+```text
+circle $(x+12) 24 $d.r id=sun fill=red;
+```
+
+`$` inserts compile-time values. Bare attributes are literal. Stable IDs support `@sun` and source lookup.
+
+## Example
 
 ```vela
 !vela 0.8;
@@ -24,30 +41,37 @@ svg "0 0 96 48" width=96 height=48 {
 !verify artifact {∀ t ∈ [0,2), dist(@sun,@sea) > 8;}
 ```
 
-Group parameters by object. Stable IDs support `vela locate` and verification. Inside `∀ t ∈ [0,2)`, both disks use time t in seconds. Their gap must exceed 8 throughout.
+The gap holds between keyframes too. Verification also covers poses (`≈`), velocities (`′`) and audio peaks.
 
-## References on demand
+## Commands
 
-Each reference includes a runnable example.
-
-| Task | Reference |
-| --- | --- |
-| SVG syntax, text, JavaScript, macros | [Core](references/core.md) |
-| Multi-file projects | [Modules](references/modules.md) |
-| Embed images, call Node.js or npm | [Interop](references/interop.md) |
-| Keyframes, timelines, sampled transforms | [Motion](references/motion.md) |
-| Paths and matrices | [Geometry](references/geometry.md) |
-| 3D scenes | [3D](references/space3d.md) |
-| Sound, effects, tracks, playback | [Audio](references/audio.md) |
-| Grouped spectral data | [MDCT](references/mdct.md) |
-| `!verify`, input ranges, object lookup, output comparison | [Verification](references/verification.md) |
-
-## Build or check
-
-```sh
-vela build scene.vela --strict-refs --strict-svg --json-errors
+```text
+vela check [OPTIONS] [INPUT]
+vela build [OPTIONS] [INPUT]
 ```
 
-This checks IDs, local references, geometry, paths and SMIL timing, then writes `build/scene.svg` and optional `build/scene.wav`. Add `-o scene.svg` for SVG alone. Use `check` with the same flags for validation, `check --steps` for tracing and `--json-errors` for JSON Lines. Python users can run `python -m vela`.
+`INPUT` defaults to stdin. File builds write SVG and optional WAV under `build/`.
+
+### Example · `orbit.vela`
+
+```sh
+vela build orbit.vela --strict-refs --strict-svg --json-errors
+```
+
+## Reference
+
+| Topic | Page |
+|---|---|
+| Elements, text, values, macros, JavaScript | [Core](references/core.md) |
+| Imports and libraries | [Modules](references/modules.md) |
+| Images, Node.js, npm, typed arrays | [Interop](references/interop.md) |
+| Keyframes, timelines, callbacks | [Motion](references/motion.md) |
+| Paths and matrices | [Geometry](references/geometry.md) |
+| Cameras, meshes, materials, surfaces | [3D](references/space3d.md) |
+| Sound, tracks, DSP | [Audio](references/audio.md) |
+| Spectral data | [MDCT](references/mdct.md) |
+| `!params`, input ranges, `!verify`, symbols | [Verification](references/verification.md) |
+| Build, export, flags | [CLI](references/cli.md) |
+| PNG previews, frame diffs, source lookup, SVG and PCM | [Inspection](references/inspection.md) |
 
 For raw source requests, return only VELA. Otherwise include editable source, requested outputs and verification limits.

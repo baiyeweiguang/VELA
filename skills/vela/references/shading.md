@@ -1,9 +1,38 @@
-# VELA · Lighting, shadows and line drawing
+# VELA · Lighting and line drawing
 
-Lighting and line styles work on manual meshes without importing any module. Hex colors only. Use a single `light` or a `lights` array, optionally a function returning the array per frame. A point light uses `{type:"point",position:[2,4,3],color:"#ffd289",intensity:1,decay:0}`. A shadow needs a directional or point light, a caster and a filled plane such as a rect.
+## Lights
+
+[3D](space3d.md) uses hex colors. No imports needed. Choose `light="1 2 3" ambient=.3` (direction toward source) or `lights=$lamps` (array or per-frame callback).
+
+```text
+const lamps=[
+  {type:"ambient",intensity:.3},
+  {type:"point",position:[2,4,3],color:"#ffd289",intensity:1,decay:0}
+];
+```
+
+## Materials and shadows
+
+- `material=$({fill:"#322",emissive:"#f90"})` or `materials=$finishes` with one color or record per face. `groups` indexes finishes from zero per face.
+- Directional or point lights pair `castShadow=true` with `receiveShadow=true` on a filled plane.
+
+## Edges
+
+`solid` and `hidden` meshes accept `contours="border crease"`.
+
+| Selector | Edges |
+|---|---|
+| `silhouette` | Open boundaries and edges whose adjacent faces project to the same side |
+| `border` | Open boundaries |
+| `crease` | Face angle reaches `creaseAngle` (0–180°, default 30°), excluding coplanar edges |
+| `material` | Different adjacent `groups` indices |
+
+`hiddenStyle=$({stroke:"#789","stroke-dasharray":[3,2]})` also draws occluded edges.
+
+## Example · Two finishes and a shadow
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 import {box} from "std:3d";
 const finishes=["#156774",{fill:"#bc4b25",specular:.35,shininess:24}];
 const lamps=[{type:"ambient",intensity:.3},{type:"directional",direction:[2,4,3]}];
@@ -15,5 +44,3 @@ svg "0 0 240 160" {
   }
 }
 ```
-
-Use `material=$({fill:"#322",emissive:"#f90"})` for one material. For multiple materials, use one per face or supply `groups`, one zero-based material index per face. With solid or hidden meshes, combine `silhouette`, `border`, `crease` (default 30°, set `creaseAngle`) and `material` in `contours`. To draw occluded edges too, add `hiddenStyle=$({stroke:"#789","stroke-dasharray":[3,2]})`.

@@ -1,9 +1,54 @@
 # VELA · Modeling with `std:3d`
 
-Import only the functions you use from `std:3d` after the version header. Spread the result into a [`mesh`](space3d.md) inside `!space3d`. Set style and transform per instance.
+## Mesh builders
+
+Named imports from `"std:3d"` return geometry for [3D](space3d.md). `mesh ...shape` keeps `vertices`, `faces` and optional `edges` suppressing triangulation diagonals. Manual edges join neighboring face indices. Styles and transforms are per instance.
+
+### Centered solids · Y up
+
+```text
+box(w=1,h=w,d=w)          icosahedron(edge=2)
+cylinder(r=1,h=1,n=24)    cone(r=1,h=1,n=24)
+sphere(r=1,n=24,m=12)     torus(R=1,r=.25,n=36,m=16)
+```
+
+Positive lengths, R > r. Integer segments ≤ 4096, n ≥ 3 around Y. Sphere m ≥ 2 pole to pole, torus m ≥ 3 around tube.
+
+### Profiles and grids
+
+| Signature | Geometry |
+|---|---|
+| `extrude(profile,depth)` | Z=0 to depth. XY ring or rings (Y up), SVG path string or Path2D (Y flipped, close with Z). Even-odd holes. Rings cannot touch or cross |
+| `lathe(profile,n=32)` | Revolve `[[radius,y],...]` around Y. Zero radius caps an end |
+| `loft(rings)` | Connect XYZ rings of equal size ≥ 3. Match start and winding. Omit repeated endpoints |
+| `sweep(radius,path,n=16)`, `sweep(xyRing,path)` | Follow XYZ polyline or curve. Repeat first polyline point to close. Loft and sweep leave open ends uncapped |
+| `surface(fn,nu,nv,options)` | Sample `(u,v)=>[x,y,z]` on [0,1]². Optional `{closedU:true}` or `{closedV:true}` wraps that axis, omitting its last sample. ≥ 3 segments wrapped, ≥ 1 otherwise. No coincident neighbors |
+
+## Curves
 
 ```vela
-!vela 0.7;
+!vela 0.8;
+import {bezier,sweep} from "std:3d";
+const arc=bezier([[-2,0,0],[0,3,0],[2,0,0]]);
+svg "0 0 160 100" {
+  !space3d { mesh ...(sweep(.15,arc.getSpacedPoints(12))) fill=#168197; }
+}
+```
+
+`bezier(points)` takes 3 or 4 XYZ controls. `catmullRom(points,closed=false)` interpolates ≥ 2 points (≥ 3 closed), adjacent points distinct.
+
+`getLength()` gives total length. `getSpacedPoints(n)` divides it into n intervals. `getPointAt(t)`, `getTangentAt(t)` and `getFrameAt(t)` use arc fraction t in [0,1]. `transform=$(t=>arc.getFrameAt(t))` aligns +Z to the tangent.
+
+## Vector math and projection
+
+`dot(a,b) cross(a,b) normalize(v)` use XYZ arrays, v nonzero.
+
+`project(view,point)` works independently of `!space3d`. Same camera fields and nullable result as [3D projection](space3d.md#motion-and-projection). Outside SVG add `viewBox` or all four intrinsics.
+
+## Example · Reusable posts
+
+```vela
+!vela 0.8;
 import {box,lathe} from "std:3d";
 const post=lathe([[0,-1],[.4,-1],[.2,-.7],[.2,1],[0,1]],16);
 svg "0 0 320 200" {
@@ -15,25 +60,3 @@ svg "0 0 320 200" {
   }
 }
 ```
-
-## Choose a shape
-
-Builders return `{vertices,faces}` with optional `edges`. Spread the whole object to keep triangulation diagonals out of strokes. Manual `edges` are pairs of neighboring indices on faces. Lengths are positive. Use integer segment counts up to 4096 and modest grids for animation.
-
-- Centered solids, Y up. `box(w=1,h=w,d=w)`, `sphere(r=1,n=24,m=12)`, `cylinder(r=1,h=1,n=24)`, `cone(r=1,h=1,n=24)`, `torus(R=1,r=.25,n=36,m=16)`, `icosahedron(edge=2)`. Use `R>r`. `n≥3` around Y. Sphere `m≥2` pole to pole, torus `m≥3` around the tube.
-- `extrude(profile,depth)` fills from Z=0 to depth. Use an XY ring or array of rings (Y up), or an SVG path string or Path2D (Y flipped, close each subpath with Z). Nested rings give holes by even-odd fill. Avoid crossings and touching.
-- `lathe([[radius,y],...],n=32)` revolves around Y. Use radius zero at an end to cap it.
-- `loft(rings)` connects consecutive XYZ rings with equal point counts ≥3. Match starting points and winding. Omit repeated endpoints.
-- `sweep(radius,path,n=16)` or `sweep(xyRing,path)` follows an XYZ polyline. Repeat the first path point to close. Loft and sweep leave open ends uncapped.
-- `surface((u,v)=>[x,y,z],nu,nv)` samples [0,1]². A fourth argument like `{closedU:true}` or `{closedV:true}` wraps that axis, omitting its last sample. Use ≥3 segments per wrapped axis, ≥1 otherwise. Avoid coincident adjacent points.
-
-## Compute without drawing
-
-Use `dot(a,b)`, `cross(a,b)`, `normalize(v)` on XYZ arrays. Never normalize zero.
-
-`project(view,point)` uses an explicit camera, independent of `!space3d`. Set any of `eye,target,up,near,far,mode,fx,fy,cx,cy,viewBox`. Outside SVG supply a viewBox or all four intrinsics. As with `camera.project`, check for null before reading `[u,v,sx,depth,sy,inView]`. A point in view can still be occluded.
-
-## Follow a curve
-
-- `bezier(points)` takes three or four XYZ control points. `catmullRom(points, closed=false)` passes through its points. Supply at least two distinct neighboring points, three for a loop. Both curves work as the second argument of `sweep`. For a lighter mesh pass `curve.getSpacedPoints(12)` to sweep for 12 segments.
-- `curve.getLength()` is total length. Use an arc length fraction in [0,1] for `getPointAt(t)`, `getTangentAt(t)` or `getFrameAt(t)`. The frame is a transform matrix with local +Z along the tangent. Use `transform=$(t=>curve.getFrameAt(t))` with a timeline.

@@ -1,9 +1,22 @@
-# VELA · 3D surfaces and clips
+# VELA · Surfaces and clips
 
-Use `plane` or a UV mesh to attach SVG artwork to geometry. Use `clipId` to restrict a separate canvas-space overlay to a visible surface.
+## Forms
+
+```text
+plane <x> <y> <z> <width> <height> [<fields>] { <artwork> }
+mesh $<vertices> $<faces> uv=$<coords> [<fields>] { <artwork> }
+```
+
+[3D](space3d.md) artwork uses solid opaque faces, no nested spaces. Plane origin is lower left in XYZ. Artwork and UV start at top left.
+
+- `viewBox` defaults to `0 0 width height` for planes and `0 0 1 1` for UV meshes.
+- `uv` requires artwork, one `[u,v]` in [0,1]² per vertex and nondegenerate UV triangles.
+- `clipId=panel` creates `clip-path="url(#panel)"` for the visible surface. The overlay keeps root coordinates. The plane still draws.
+
+## Example · Surface and overlay
 
 ```vela
-!vela 0.7;
+!vela 0.8;
 svg "0 0 200 150" {
   !space3d {
     plane -3 -2 0 6 4 viewBox="0 0 120 80" fill=#168197 clipId=panel {
@@ -14,7 +27,3 @@ svg "0 0 200 150" {
   path "M0 75H200" stroke=#ffa433 stroke-width=3 clip-path="url(#panel)";
 }
 ```
-
-The plane's XYZ origin is its lower left. Its 2D content starts at the upper left of the viewBox and grows downward. In `mesh $V $F uv=$UV { ... }` use one `[u,v]` per vertex, both in [0,1], with the origin at top left. Set `viewBox` to the artwork bounds. The default is `0 0 1 1` for a UV mesh and `0 0 width height` for a plane. Use solid, opaque faces and nondegenerate UV triangles. Pair UV data with a 2D child block. No nested 3D space.
-
-`clipId=panel` creates a clip path in root coordinates. Give it a unique ID without `#`. The original surface still draws. A clipped overlay keeps its own coordinates as visibility changes.
