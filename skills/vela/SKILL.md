@@ -70,8 +70,8 @@ vela build orbit.vela --strict-refs --strict-svg --json-errors
 | Cameras, meshes, materials, surfaces | [3D](references/space3d.md) |
 | Sound, tracks, DSP | [Audio](references/audio.md) |
 | Spectral data | [MDCT](references/mdct.md) |
-| `!params`, input ranges, `!verify`, symbols | [Verification](references/verification.md) |
+| `!params` ranges, `!verify` symbols, local anchors under nested transforms (`@arm*[x,y]`) | [Verification](references/verification.md) |
 | Build, export, flags | [CLI](references/cli.md) |
-| PNG previews, frame diffs, source lookup, SVG and PCM | [Inspection](references/inspection.md) |
+| PNG previews, browser-rendered pixel diffs, source lookup, SVG and PCM | [Inspection](references/inspection.md) |
 
 For raw source requests, return only VELA. Otherwise include editable source, requested outputs and verification limits.
