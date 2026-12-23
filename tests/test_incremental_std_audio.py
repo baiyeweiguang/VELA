@@ -51,3 +51,29 @@ class AudioBuildTests(unittest.TestCase):
             with TemporaryDirectory() as root:
                 for _ in range(2):
                     self.assertEqual(self.check(root, body), 0)
+
+    def test_reuse_within_and_between_builds(self):
+        src = HEAD + """
+        const w=lowpass(white(23),900);
+        svg {
+            !sound 10ms $(gain(w,.1));
+            !sound 8ms $(gain(w,.1)) begin=.02;
+            !sound 6ms $(gain(w,.2)) begin=.04;
+        }"""
+        with TemporaryDirectory() as root:
+            def render(program, hits):
+                ref = Compiler(program, numeric=False)
+                build = IncrementalCompiler(program, root)
+                svg = build.compile()
+                self.assertEqual(ref.compile(), svg)
+                self.assertEqual(ref.audio, build.audio)
+                self.assertEqual((ref.steps, ref.allocated), (build.steps, build.allocated))
+                build.store.commit()
+                self.assertEqual(build.store.stats["pcm_hits"], hits)
+                return build.manifest(svg)
+
+            cold = render(src, 0)["wave_reuse"]
+            self.assertEqual((cold["events"], cold["complete_hits"], cold["subgraph_hits"]), (3, 1, 1))
+            self.assertNotIn("wave_reuse", render(src, 3))
+            edited = render(src.replace(".2))", ".3))"), 2)["wave_reuse"]
+            self.assertEqual((edited["events"], edited["subgraph_hits"]), (1, 0))

@@ -4,7 +4,7 @@
 
 ## 安装与首次构建
 
-独立命令行工具无需 Python。在仓库根目录使用 [Rust 稳定版和 Cargo](https://rustup.rs/) 安装。
+独立命令行工具仅在导出 MP4 时需要 Python。在仓库根目录使用 [Rust 稳定版和 Cargo](https://rustup.rs/) 安装。
 
 ```bash
 cargo install --path crates/vela-cli --locked
@@ -134,7 +134,7 @@ vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 
 编译器重新读取入口和所有直接、间接依赖的 VELA 文件，检查语法、导出名、循环依赖和目录边界。`from music` 与 `from "./music.vela"` 指向同一份依赖。仅修改库文件时，清单的 `source_sha256` 保持不变，`project_sha256` 随之变化。链接失败时保留上一次成功的产物和缓存。
 
-每次构建都会重新调用 JavaScript 和 `std:image.read`。增量编译会跳过可能省略这些调用的缓存项。若返回数据相同，下游计算仍可复用。
+每次构建都会重新调用 JavaScript、`std:audio.read` 和 `std:image.read`。增量编译会跳过可能省略这些调用的缓存项。若返回数据相同，下游计算仍可复用。
 
 复用以计算结果为单位。库中的函数和宏按本次源码重新绑定，编译器检查它们使用的变量和传入的参数。上游修改后若计算结果相同，下游仍可命中。具有副作用或依赖共享对象身份的初始化表达式会重新执行。只改铃身颜色时可以复用声音，修改共享音符表时画面和声音都会按新节奏更新。
 
@@ -148,20 +148,25 @@ vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 
 编译器可将符合条件的数值回调与音频处理链一起执行。用 `--no-numeric` 可关闭回调加速。密集 MDCT 频谱的逆变换使用 [RustFFT](https://docs.rs/rustfft/)。
 
+一次编译内，多个 `!sound` 事件可复用结果确定的 `std:audio` 波形，短事件还可截取长事件的前缀。例如，`gain(w,.2)` 和 `pan(w,.6)` 可共享 `w` 的采样结果，即使两个事件的声轨、起点不同，或分别构造了相同的波形。中间采样保留双精度。事件顺序、回调副作用、逻辑采样数和预算计费保持不变。`--no-numeric` 可关闭这项复用。
+
 例如，`gain(sine(440), s=>.3*Math.exp(-2.1*s))` 会在每个采样点计算指数衰减。对只捕获数值、执行路径固定且返回标量的回调，编译器可以在一次声音事件内复用寄存器空间。分配预算只计算一次执行计划和调用帧，执行步数仍按每个采样点累计。`--no-numeric` 使用相同的逻辑计费。若处理链中的回调可能修改外部状态，或需要动态类型或索引检查，则整条处理链保留逐次调用计费。
 
-对包含[声音事件](spec_CN.md#10-声音事件)的作品，仅构建 SVG 时（指定 `-o` 或从标准输入读取）会给出 `W_AUDIO_OMITTED` 提示。这类构建跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html`。
+对包含[声音事件](spec_CN.md#10-声音事件)的作品，仅构建 SVG 时（指定 `-o` 或从标准输入读取）会给出 `W_AUDIO_OMITTED` 提示。这类构建跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html|mp4`。
 
 | 命令 | 产物 |
 | --- | --- |
 | `vela export examples/beats.vela --format assets -o build/beats` | 完整的 `build/beats.svg` 和双声道 PCM16 `build/beats.wav`。无声时只写 SVG |
+| `vela export examples/beats.vela --duration 4 --fps 30 -o beats.mp4` | H.264 视频，有声时附带双声道 AAC |
 | `vela export examples/beats.vela -o beats.wav` | 单独的 WAV，默认到最后一段声音结束。无声作品须用 `--duration` 指定静音长度 |
 | `vela export examples/beats.vela -O1 -o beats.html` | 自包含的离线播放器。默认到画面和声音中较晚的结束时间，无限或未知时长需指定 `--duration` |
 | `vela export examples/audio/chimes.vela -O1 -o build/chimes.html` | 用 `std:audio` 合成铃声，让声音和动画共用时间标记 |
 | `vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | 暮色山行，14 秒 |
 | `vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | 湖心晚照，24 秒 |
 
-- `--start` 与 `--duration` 仅用于 WAV 和 HTML，单位为秒。起点默认为 0。音频按原时间轴上的两个端点取整，超出区间的部分裁去，不足时补静音。完整资产始终从 0 开始，保留开头的静音。
+导出 MP4 前运行 `python -m pip install ".[video]"` 和 `python -m playwright install chromium`。命令行工具通过 Python（可用 `VELA_PYTHON` 指定解释器）调用 Playwright Chromium 及 PATH 或 imageio-ffmpeg 中的 FFmpeg。声音合成、[配音导入](std-audio_CN.md#导入配音)与混音均在 Rust 中完成。资源访问限制与 HTML 播放器相同。视频按 SVG 视口大小在终点前的 `start+i/fps` 时刻取帧，奇数宽高补齐为偶数。帧率取 1–240 的整数，默认 30，最多 72,000 帧。无限、时长未知或无声静态作品需指定 `--duration`。末帧可能比音频长不到一帧。清单记录原始尺寸、编码尺寸和帧数。产物验证仅覆盖 SVG 和 WAV。
+
+- `--start` 与 `--duration` 用于 WAV、HTML 和 MP4，单位为秒。起点默认为 0。音频按原时间轴上的两个端点取整，超出区间的部分裁去，不足时补静音。完整资产始终从 0 开始，保留开头的静音。
 - `--track ID` 只混合指定声轨（0–255），可重复指定，默认混合全部。各轨保留相同的起点和总时长。`viaduct.vela` 的 0 轨是轮轨声，1 轨是汽笛声。
 - `--sample-rate` 取 `48000`（默认）或 `44100`，源码用 `sampleRate` 读取。`--clip error`（默认）在最终峰值超过 1 时报错，`--clip hard` 将波形截到 `[-1,1]`。编译器默认加速纯数值波形并复用重复采样结果。
 - 播放器支持暂停、跳转、重播、静音、音量和循环。有声音时，播放器根据浏览器提供的音频输出时间戳定位 SMIL 和 CSS 动画。浏览器不支持输出时间戳时，使用音频上下文时钟。HTML 不支持脚本、超链接、交互事件、外部资源、`foreignObject` 和 `!raw-svg`，这些作品可用 `--format assets` 导出。
@@ -406,8 +411,10 @@ vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 | --- | --- |
 | `source_sha256`、`output_sha256`、`output_bytes` | 源码和 SVG 的摘要、SVG 字节数 |
 | `sources`、`project_sha256` | 按首次读取顺序列出 VELA 文件。项目摘要还包含已读取的图片和直接导入的本地 JavaScript 文件。`source_sha256` 只覆盖入口 |
+| `audio_files` | `std:audio.read` 读取的项目 WAV 文件，包含摘要、大小、采样率、声道数和帧数 |
 | `images`、`javascript` | 按需记录 `std:image` 读取的图片及其摘要、大小、格式、尺寸，以及直接导入的 JavaScript 模块。项目摘要无法跟踪 Node 的所有依赖和外部读写 |
 | `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数。仅编译画面时，`skipped_events` 记录跳过的事件数，`sample_calls` 为实际采样数，未采样事件的声道数和未混音的峰值为 `null` |
+| `wave_reuse` | 分析原生波形复用时出现。`events` 为分析的事件数，`complete_hits` 为完整事件命中数（也计入 `audio.cache_hits`），`subgraph_hits` 为中间信号命中数。`reused_frames` 按命中累加帧数，可能重叠。`peak_buffer_bytes` 只统计中间采样缓冲区峰值，每次编译上限为 2 MiB |
 | `strict_svg` | 是否启用全局 SVG 语义检查 |
 | `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
 | `budget_used` | 累计步数、估算分配字节数、节点计数、最终 SVG 字节数和声音事件、采样、混音帧数 |

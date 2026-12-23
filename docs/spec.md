@@ -585,7 +585,7 @@ The preceding sections define the syntax and built-ins available at compile time
 | `thisArg`, macros as callbacks | Pass data through arguments or closures. To emit nodes, call a macro from a `for...of` loop in a visual block. |
 | Regular expressions | `split`, `replace` and `replaceAll` match literal strings. |
 | `try/catch`, `throw`, `async/await` | No equivalent syntax. VELA waits for promises returned by [imported JavaScript functions](#114-javascript-functions). The caller handles compiler diagnostics. |
-| `Date`, `eval`, the DOM, file and network APIs | No such globals in VELA. `std:image` can read project images. Trusted JavaScript modules have Node.js APIs. |
+| `Date`, `eval`, the DOM, file and network APIs | No such globals in VELA. `std:image` can read project images and `std:audio` can read WAV recordings. Trusted JavaScript modules have Node.js APIs. |
 
 ## 9 3D space
 
@@ -1022,7 +1022,7 @@ svg "0 0 100 40" {
 ```
 
 - `import` statements immediately follow the version declaration and precede other top-level statements. File and npm imports need at least one name in braces. Named lists allow a trailing comma. `as` gives a local alias. Without it, the exported name is used. Other statements can still use `as` and `from` as identifiers.
-- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](std-3d.md) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](std-audio.md). `import {read} from "std:image";` imports the [image reader](#113-image-bytes). Other names starting with `std:` are errors. Standard modules allow empty lists and use no file lookup at import.
+- A standard module name `stdModule` must use single or double quotes without escapes. `import {box as cuboid} from "std:3d";` binds `box` from the [3D modeling library](std-3d.md) as `cuboid`. `import {sine} from "std:audio";` imports the sine oscillator from the [audio library](std-audio.md). `import {read} from "std:image";` imports the [image reader](#113-image-bytes). `import {read as sound} from "std:audio";` imports the [WAV reader](std-audio.md#recorded-voice). Other names starting with `std:` are errors. Standard modules allow empty lists and use no file lookup at import.
 - A bare identifier after `from` names a module in the same directory. `from lights` means `from "./lights.vela"`. The compiler resolves it relative to the importing file without reading a variable of that name or searching other directories. Both forms share a single initialization when they resolve to the same file.
 - For imports across directories, filenames with hyphens or names matching reserved words, use quoted relative paths such as `from "../lib/lights.vela"` or `from "./night-sky.vela"`. A `modulePath` uses single or double quotes with no escapes, begins with `./` or `../`, ends with `.vela`, `.js`, `.mjs` or `.cjs` and uses `/` as its directory separator. The host restricts access to the allowed project scope.
 - A quoted `npmModule` names a package or exported subpath, e.g. `"npm:d3-array"` or `"npm:@scope/pkg/tools"`. Omit package versions and URLs. Node built-ins cannot be imported this way. [JavaScript imports](#114-javascript-functions) bind functions only.

@@ -220,3 +220,223 @@ fn a_long_lived_gallery_of_closures_does_not_starve_later_waveforms() {
     assert_eq!(vm.audio.optimized_events, 1);
     assert!(vm.numeric_engine.calls() >= 238);
 }
+
+fn reuse_program(body: &str) -> String {
+    format!(
+        r#"!vela 0.8;
+    import {{mix,pan,stereo,sine,white,lowpass,highpass,gain,sample,envelope,delay,fade,reverb}} from "std:audio";
+    svg {{ {body} }}"#
+    )
+}
+
+// Compare per-event bits as well as the delivered mix. Clipping, track selection
+// and the float32 conversion must not hide mistakes in an intermediate buffer.
+fn compare_graphs(body: &str, rate: usize) -> Vm {
+    let run = |numeric| {
+        let mut vm = Vm::new(Options {
+            numeric,
+            sample_rate: rate,
+            seed: Some(17),
+            ..Options::default()
+        });
+        let svg = vm.compile(&reuse_program(body)).unwrap();
+        (vm, svg)
+    };
+    let (a, svg) = run(false);
+    let (b, fast) = run(true);
+    assert_eq!(svg, fast);
+    assert_eq!(a.audio.pcm, b.audio.pcm);
+    assert_eq!(a.steps, b.steps);
+    assert_eq!(a.allocated, b.allocated);
+    assert_eq!(a.audio.sample_calls, b.audio.sample_calls);
+    assert_eq!(a.audio.events.len(), b.audio.events.len());
+    for (left, right) in a.audio.events.iter().zip(&b.audio.events) {
+        assert_eq!(
+            (left.start, left.track, left.channels),
+            (right.start, right.track, right.channels)
+        );
+        assert!(left
+            .pcm
+            .iter()
+            .map(|x| x.to_bits())
+            .eq(right.pcm.iter().map(|x| x.to_bits())));
+    }
+    assert_eq!(a.audio.reuse_stats.events, 0);
+    b
+}
+
+#[test]
+fn complete_and_structural_hits_use_longest_successful_prefix() {
+    for rate in [44100, 48000] {
+        let vm = compare_graphs(
+            r#"
+        const instrument=f=>gain(stereo(sine(f),delay(white(7),.002,.1,.25)),.1);
+        const w=instrument(440);
+        !sound 1 4ms $w;
+        !sound 2 8ms $w begin=2ms;
+        !sound 3 5ms $(instrument(440));
+        !sound 3 8ms $w begin=1ms;
+        !sound 3 5ms $(instrument(441));
+        "#,
+            rate,
+        );
+        assert_eq!(vm.audio.reuse_stats.complete_hits, 2);
+        assert_eq!(vm.audio.cache_hits, 2);
+        assert_eq!(
+            vm.audio.events[2].pcm,
+            vm.audio.events[1].pcm[..vm.audio.events[2].pcm.len()]
+        );
+    }
+}
+
+#[test]
+fn reused_subgraph_preserves_precision_and_shared_children() {
+    let vm = compare_graphs(
+        r#"
+        const x=sine(230);
+        const dry=mix(x,gain(sine(351),.1));
+        !sound 8ms $(pan(gain(dry,.01),-.5));
+        !sound 6ms $(pan(gain(dry,.03),.6));
+        !sound 5ms $(gain(mix(x,dry),.02));
+        !sound 4ms $(gain(lowpass(dry,1200),.04));
+        const src=mix(sample([1]),sample([1e-10]));
+        !sound 5ms $(gain(src,.01)) begin=.02;
+        !sound 4ms $(gain(mix(src,sample([-1])),1e8)) begin=.03;
+    "#,
+        48000,
+    );
+    assert!(vm.audio.reuse_stats.subgraph_hits >= 4);
+    assert!(vm.audio.events.last().unwrap().pcm[0] > 0.009);
+}
+
+#[test]
+fn reuse_resets_dsp_and_leaves_direct_readers_independent() {
+    let vm = compare_graphs(
+        r#"
+        const source=()=>reverb(lowpass(stereo(white(3),sine(330)),1200),.1,.4);
+        const w=source(), first=w(0);
+        !sound 80ms $(gain(w,.12));
+        !sound 63ms $(gain(source(),.08)) begin=10ms;
+        !sound 48ms $(gain(highpass(w,500),.06));
+        const next=w(1/sampleRate,1);
+        circle $(next[0]) 1 1;
+    "#,
+        48000,
+    );
+    assert!(vm.audio.reuse_stats.subgraph_hits >= 2);
+    assert_eq!(vm.audio.events[1].channels, Some(2));
+}
+
+#[test]
+fn native_reuse_does_not_freeze_callbacks_or_reorder_writes() {
+    let vm = compare_graphs(
+        r#"
+        let i=0;
+        const src=mix(sine(100),sine(550));
+        const level=()=>{ i++;return .01*(i%3)+Math.random()*.01; };
+        const w=gain(src,level);
+        !sound 4ms $w;
+        !sound 4ms $w begin=.1;
+        circle $i 0 1;
+    "#,
+        48000,
+    );
+    assert_eq!(vm.audio.reuse_stats.complete_hits, 0);
+    assert_eq!(vm.audio.reuse_stats.subgraph_hits, 1);
+    assert_ne!(vm.audio.events[0].pcm, vm.audio.events[1].pcm);
+}
+
+#[test]
+fn recipe_keys_distinguish_data_bits_edges_and_rate() {
+    let vm = compare_graphs(
+        r#"
+        !sound 4ms $(sample([0,.2],24000));
+        !sound 4ms $(sample([-0,.2],24000));
+        !sound 4ms $(sample([0,.2],48000));
+        !sound 4ms $(sample([0,.3],24000));
+        !sound 4ms $(sample([[0,0],[.2,.2]],24000));
+        !sound 4ms $(stereo(sample([.1]),sample([.2])));
+        !sound 4ms $(stereo(sample([.2]),sample([.1])));
+        !sound 4ms $(gain(sine(440),envelope([[0,.1],[.02,0]])));
+        !sound 4ms $(gain(sine(440),envelope([[0,.1],[.03,0]])));
+    "#,
+        48000,
+    );
+    assert_eq!(vm.audio.reuse_stats.complete_hits, 0);
+}
+
+#[test]
+fn failed_or_cancelled_reads_report_original_context() {
+    let src = reuse_program(
+        r#"
+        const w=mix(white(2),sine(110));
+        !sound 5ms $(gain(w,.1));
+        !sound 5ms $(pan(w,s=>s>.003?2:0)) begin=.1;
+    "#,
+    );
+    let run = |numeric, cancel| {
+        let mut vm = Vm::new(Options {
+            numeric,
+            ..Options::default()
+        });
+        if cancel {
+            vm.cancel = Some(Box::new(|| Ok(false)));
+        }
+        let e = vm.compile(&src).unwrap_err();
+        assert_eq!(e.code, "E_AUDIO_SAMPLE");
+        assert_eq!(e.details["event_index"], 1);
+        assert_eq!(e.details["global_frame"], 4945);
+        assert_eq!(
+            vm.audio.reuse_stats.subgraph_hits,
+            usize::from(numeric && !cancel)
+        );
+        (e.at, e.details, vm.steps, vm.allocated)
+    };
+    assert_eq!(run(false, false), run(true, false));
+    assert_eq!(run(false, true), run(true, true));
+}
+
+#[test]
+fn bounded_reuse_survives_many_distinct_inputs_and_longer_requests() {
+    let vm = compare_graphs(
+        r#"
+        const w=mix(sine(220),sine(330));
+        !sound 4ms $(gain(w,.01));
+        !sound 8ms $(gain(w,.02));
+        !sound 7ms $(gain(w,.03));
+        for(let i=0;i<48;i++) {
+            const k=lowpass(white(i),500+i);
+            !sound 150ms $(gain(k,.01)) begin=$(i*.05+.1);
+            !sound 140ms $(gain(k,.02)) begin=$(i*.05+.1);
+        }
+        !sound 4ms $(gain(w,.01)) begin=3;
+    "#,
+        48000,
+    );
+    assert_eq!(vm.audio.reuse_stats.complete_hits, 1);
+    assert_eq!(vm.audio.reuse_stats.subgraph_hits, 49);
+    assert!(vm.audio.reuse_stats.peak_buffer_bytes <= 2 << 20);
+}
+
+#[test]
+fn graph_cache_charges_the_original_schedule_before_a_hit() {
+    let src = reuse_program(
+        r#"
+        const w=gain(mix(sine(440),white(23)),.1);
+        !sound 10ms $w;
+        !sound 10ms $w begin=.03;
+    "#,
+    );
+    let run = |numeric| {
+        let mut vm = Vm::new(Options {
+            numeric,
+            ..Options::default()
+        });
+        vm.limits.steps = 6000;
+        let err = vm.compile(&src).unwrap_err();
+        assert_eq!(err.code, "E_BUDGET");
+        assert_eq!(err.details["event_index"], 1);
+        (err.details, vm.steps, vm.allocated)
+    };
+    assert_eq!(run(false), run(true));
+}

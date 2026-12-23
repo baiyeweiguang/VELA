@@ -4,7 +4,7 @@
 
 [Waveform parameters and state](#waveform-parameters-and-state) · [Sources and units](#sources-and-units) · [Envelopes and composition](#envelopes-and-composition) · [Filters and effects](#filters-and-effects) · [MDCT waveforms](#mdct-waveforms)
 
-Use [named imports](spec.md#111-imports-and-exports) from `std:audio` to construct and process waveforms. Pass a waveform to [`!sound`](spec.md#10-sound-events) to set its track, start time and duration. For WAV and HTML output, see [Media export](usage.md#media-export).
+Use [named imports](spec.md#111-imports-and-exports) from `std:audio` to construct and process waveforms. Pass a waveform to [`!sound`](spec.md#10-sound-events) to set its track, start time and duration. For WAV, HTML and MP4 output, see [Media export](usage.md#media-export).
 
 The three circles below expand and sound in sequence. Horizontal position controls stereo panning. Each note's time markers control both the radius change and the sound's start and end.
 
@@ -24,6 +24,19 @@ svg "0 0 160 40" {
   }
 }
 ```
+
+## Recorded voice
+
+`read(path)` from `std:audio` loads an existing WAV recording as a callable `sample` waveform. Relative file access follows the [project image rules](std-image.md). Generate speech or record the line separately.
+
+```text
+!vela 0.8;
+import {read,gain} from "std:audio";
+const line=read("./voice.wav");
+svg { !sound 3 $line.duration $(gain(line,-3db)) begin=1s; }
+```
+
+Use mono or stereo RIFF/WAVE with PCM 8, 16, 24 or 32 bits or finite IEEE float32. The compiler decodes to float32, interpolates linearly at the output rate and returns silence outside the source. Both `sample` and `read` expose `.sampleRate`, `.channels`, `.frames` and `.duration` (seconds). Each recording must fit the export byte and audio frame limits. A changed recording invalidates dependent samples. The manifest lists file hashes and dimensions under `audio_files`.
 
 ## Waveform parameters and state
 

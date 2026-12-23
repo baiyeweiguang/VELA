@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 pub(super) struct Reader {
-    nodes: Vec<Node>,
-    slots: Vec<Frame>,
+    pub(super) nodes: Vec<Node>,
+    pub(super) slots: Vec<Frame>,
     channels: Vec<usize>,
     cost: usize,
     next: usize,
@@ -85,7 +85,12 @@ fn storage(w: &Wave, rate: f64) -> usize {
 }
 
 impl Reader {
-    pub fn new(vm: &mut Vm, wave: &Rc<Wave>, at: usize) -> Result<Self> {
+    pub fn new(
+        vm: &mut Vm,
+        wave: &Rc<Wave>,
+        at: usize,
+        mut recipes: Option<&mut Vec<super::reuse::Recipe>>,
+    ) -> Result<Self> {
         let mut slots = HashMap::new();
         let mut stack = vec![(wave, Vec::new())];
         let mut nodes = Vec::new();
@@ -109,6 +114,9 @@ impl Reader {
                         args.push(Argument::Source(nodes.len()));
                         // A direct-read cache must not retain a closure whose
                         // lexical environment contains the graph itself.
+                        if let Some(keys) = &mut recipes {
+                            keys.push(super::reuse::Recipe::default());
+                        }
                         nodes.push(Node {
                             channels: 0,
                             op: Op::Callback(Rc::downgrade(w), index, None),
@@ -122,6 +130,9 @@ impl Reader {
             vm.charge(at, 1 + args.len(), storage(w, rate))?;
             cost += 1 + args.len();
             slots.insert(w.id, nodes.len());
+            if let Some(keys) = &mut recipes {
+                keys.push(super::reuse::Recipe::new(w, &args, keys));
+            }
             nodes.push(Node {
                 channels: w.channels,
                 op: make_op(w, rate),
@@ -203,7 +214,7 @@ impl Reader {
                 };
                 channels = match node.op {
                     Op::Pan | Op::Stereo => 2,
-                    Op::Sample(_) => node.channels,
+                    Op::Sample(_) | Op::Replay(_) => node.channels,
                     _ => 1,
                 };
                 let kinds = match node.op {
@@ -236,7 +247,9 @@ impl Reader {
             self.slots[i] = frame;
         }
         self.next = n.saturating_add(1);
-        Ok((*self.slots.last().unwrap(), *self.channels.last().unwrap()))
+        // Reuse can shrink the schedule without reallocating its scratch arrays.
+        let last = self.nodes.len() - 1;
+        Ok((self.slots[last], self.channels[last]))
     }
 }
 
@@ -306,7 +319,7 @@ pub fn read(vm: &mut Vm, w: &Rc<Wave>, args: Vec<Value>, at: usize) -> Result<Va
                     .readers
                     .retain(|_, (owner, _)| owner.strong_count() != 0);
             }
-            Reader::new(vm, w, at)?
+            Reader::new(vm, w, at, None)?
         }
     };
     vm.charge(at, reader.cost, 0)?;

@@ -29,7 +29,7 @@
 - **编译期计算**　用变量、函数、循环、条件分支和递归生成几何数据与动画关键帧。
 - **结构复用**　用属性展开共享样式，用参数化宏定义图形，通过[模块](docs/spec_CN.md#11-模块)跨文件复用函数、组件和音色。
 - **三维图形**　用 [`std:3d`](docs/std-3d_CN.md) 构建网格和曲线，设置相机、材质、光源、阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。
-- **动画与音频**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步关键帧和随时间变化的函数。用 [`std:audio`](docs/std-audio_CN.md) 合成声音，通过 `!sound` 编排[多轨音频](examples/audio/)，支持[按轨导出 WAV](docs/usage_CN.md#音画导出)。
+- **动画与音频**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步关键帧和随时间变化的函数。用 [`std:audio`](docs/std-audio_CN.md) 合成声音，通过 `!sound` 编排[多轨音频](examples/audio/)，支持[按轨导出 WAV 或生成 MP4](docs/usage_CN.md#音画导出)。
 - **编译期验证**　用 [`!verify`](docs/verification_CN.md) 检查当前构建，用 `!verify ideal` 验证整个参数域上的性质，用 `!verify artifact` 检查编码后的 SVG 或 WAV。
 
 ## 递归生成分形树
@@ -198,6 +198,6 @@ vela check examples/verification/ring.vela --param K=71
 | [编译期验证](docs/verification_CN.md) | 参数域、证明范围、反例和[编辑保护](docs/verification_CN.md#检查和编辑保护) |
 | [编译器使用说明](docs/usage_CN.md) | 安装、CLI、Python 接口、诊断、调试、导入、优化与[测试](docs/usage_CN.md#测试与复现) |
 | [`std:3d`](docs/std-3d_CN.md) | 网格、曲线、曲面、投影与[三维渲染](docs/std-3d_CN.md#三维渲染) |
-| [`std:audio`](docs/std-audio_CN.md) | 振荡器、包络、混音、效果器、PCM 和 MDCT |
+| [`std:audio`](docs/std-audio_CN.md) | 振荡器、包络、混音、效果器、[WAV 读取](docs/std-audio_CN.md#导入配音)、PCM 和 MDCT |
 | [`std:image`](docs/std-image_CN.md) | 将 PNG、JPEG 或 WebP 嵌入 SVG，无需 Node.js |
 | [JavaScript 互操作](docs/interop_CN.md) | 用 `--node` 在编译期调用可信的本地 JavaScript 和 npm 函数 |

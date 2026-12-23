@@ -4,7 +4,7 @@
 
 ## Installation and first build
 
-The standalone CLI runs without Python. From the repository root, install it with [stable Rust and Cargo](https://rustup.rs/).
+The standalone CLI needs Python only for optional MP4 export. From the repository root, install it with [stable Rust and Cargo](https://rustup.rs/).
 
 ```bash
 cargo install --path crates/vela-cli --locked
@@ -134,7 +134,7 @@ vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 
 The compiler rereads the entry and all direct and transitive VELA dependencies. It checks syntax, exports, cycles and directory boundaries. `from music` and `from "./music.vela"` identify one dependency. Changing only a library updates `project_sha256` while preserving `source_sha256` in the manifest. A link failure preserves the last successful outputs and cache.
 
-Calls to JavaScript and `std:image.read` run again on each build. Incremental compilation skips reuse that could hide these calls. Downstream computations can still reuse results for unchanged data.
+Calls to JavaScript, `std:audio.read` and `std:image.read` run again on each build. Incremental compilation skips reuse that could hide these calls. Downstream computations can still reuse results for unchanged data.
 
 Reuse operates on individual results. Library functions and macros are rebound to the current source, with captured values and arguments checked. Equal upstream results can still yield downstream hits. Initializers with side effects or shared object identity run again. Editing a bell’s color allows audio reuse. Editing the shared score updates both motion and sound.
 
@@ -148,20 +148,25 @@ Pass a waveform directly to `!sound` or import oscillators, envelopes, filters a
 
 The compiler evaluates eligible numeric callbacks with the audio processing chain. `--no-numeric` disables callback acceleration. Dense inverse MDCT uses [RustFFT](https://docs.rs/rustfft/).
 
+Within a build, two `!sound` events can reuse the same deterministic `std:audio` waveform, including a shorter prefix. For example, `gain(w,.2)` and `pan(w,.6)` can share the samples of `w` even when the events start on different tracks or construct equivalent waveforms separately. Intermediate samples retain float64 precision. Reuse preserves event order, callback effects and logical sample and budget counts. `--no-numeric` disables this reuse.
+
 For example, `gain(sine(440), s=>.3*Math.exp(-2.1*s))` evaluates the exponential at every sample. For straight-line scalar callbacks with numeric captures, the compiler can reuse one register buffer per callback for the entire sound event. Allocation estimates charge the plan and one call frame once, while execution steps still count every sample. The same logical charges apply with `--no-numeric`. If any callback in the graph could change captured state or needs a dynamic type or index check, the graph keeps ordinary per-call accounting.
 
-For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`-o` or stdin) report `W_AUDIO_OMITTED`. These builds omit mixing and skip sampling when it cannot affect the visuals. Use `check` to validate both audio and visuals. `export` requires `-o` and infers the format from the suffix unless you specify `--format assets|wav|html`.
+For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`-o` or stdin) report `W_AUDIO_OMITTED`. These builds omit mixing and skip sampling when it cannot affect the visuals. Use `check` to validate both audio and visuals. `export` requires `-o` and infers the format from the suffix unless you specify `--format assets|wav|html|mp4`.
 
 | Command | Output |
 | --- | --- |
 | `vela export examples/beats.vela --format assets -o build/beats` | Full `build/beats.svg` and stereo PCM16 `build/beats.wav`. Silent works produce SVG only. |
+| `vela export examples/beats.vela --duration 4 --fps 30 -o beats.mp4` | H.264 with stereo AAC when sound is present. |
 | `vela export examples/beats.vela -o beats.wav` | A WAV ending at the last sound by default. Silent works require `--duration` to set the length of silence. |
 | `vela export examples/beats.vela -O1 -o beats.html` | A self-contained offline player ending at the later of the visual and audio end times. Specify `--duration` for infinite or unknown durations. |
 | `vela export examples/audio/chimes.vela -O1 -o build/chimes.html` | Chimes synthesized with `std:audio` and synchronized to motion with shared time marks. |
 | `vela export examples/audio/viaduct.vela -O1 --duration 14 -o build/viaduct.html` | Twilight Viaduct, 14 seconds. |
 | `vela export examples/audio/west-lake.vela -O1 --duration 24 --projection-digits 2 --max-steps 2000M --max-allocation 30000M -o build/west-lake.html` | Sunset over West Lake, 24 seconds |
 
-- `--start` and `--duration` apply to WAV and HTML only, in seconds. Start defaults to 0. The compiler rounds both endpoints on the original audio timeline, trimming or padding with silence. Full assets always start at 0 and preserve leading silence.
+For MP4, install `python -m pip install ".[video]"` and run `python -m playwright install chromium`. The CLI launches Python (`VELA_PYTHON` can select an interpreter), Playwright Chromium and FFmpeg from PATH or imageio-ffmpeg. Audio synthesis and mixing, including [recorded voice](std-audio.md#recorded-voice), run in Rust. The renderer applies the HTML player's resource restrictions. Video frames use the SVG viewport at `start+i/fps` before the end, padding odd dimensions to even pixels. Choose 1–240 integer fps (default 30), up to 72,000 frames. Set `--duration` for infinite, unknown or silent static scenes. The final video frame may extend past the audio by less than one frame. The manifest reports input and encoded dimensions and frame counts. Artifact claims cover SVG and WAV only.
+
+- `--start` and `--duration` apply to WAV, HTML and MP4, in seconds. Start defaults to 0. The compiler rounds both endpoints on the original audio timeline, trimming or padding with silence. Full assets always start at 0 and preserve leading silence.
 - Repeat `--track ID` to mix selected tracks (0–255). All tracks are included by default. Individual tracks keep the common origin and total duration. In `viaduct.vela`, track 0 is the sound of wheels on rails and track 1 is the whistle.
 - `--sample-rate` accepts `48000` (default) or `44100`. Read it as `sampleRate` in source. `--clip error` (default) rejects final peaks above 1. `--clip hard` clamps to `[-1,1]`. The compiler accelerates pure numeric waveforms and reuses repeated samples by default.
 - The player supports pause, seek, replay, mute, volume and looping. With audio, it positions SMIL and CSS animations using the browser’s audio output timestamps, falling back to the audio context clock. HTML excludes scripts, hyperlinks, interactive events, external resources, `foreignObject` and `!raw-svg`. Use `--format assets` for such works.
@@ -406,8 +411,10 @@ When compiling VELA source, use `--manifest FILE` with `check`, `build` or `expo
 | --- | --- |
 | `source_sha256`, `output_sha256`, `output_bytes` | Source and SVG hashes and SVG size in bytes |
 | `sources`, `project_sha256` | VELA files in first-read order. The project hash also covers images read and directly imported local JavaScript. `source_sha256` covers only the entry. |
+| `audio_files` | Project WAV files read by `std:audio.read`, with hashes, sizes, sample rates, channels and frame counts. |
 | `images`, `javascript` | Files read by `std:image` with hashes, sizes, formats and dimensions, and direct JavaScript imports. Present when used. The project hash cannot track arbitrary Node dependencies or I/O. |
 | `audio` | Sample rate, channel count, `tracks`, `selected_tracks` (`null` for all), event origins and timing, peak, PCM byte count and hash. `optimized_events` and `cache_hits` count optimizations and reuse. For visual-only builds, `skipped_events` counts skipped events and `sample_calls` counts actual samples. Unsampled channel counts and unmixed peaks are `null`. |
+| `wave_reuse` | Present when the compiler examines native waveforms for reuse. `events` counts examined events. `complete_hits` counts whole events (also in `audio.cache_hits`), `subgraph_hits` counts intermediate signals. `reused_frames` sums frames across hits, which may overlap. `peak_buffer_bytes` covers only intermediate samples, capped at 2 MiB per build. |
 | `strict_svg` | Whether global SVG semantic checks are on |
 | `timing`, `export` | For `export`, visual duration class, selected range, actual duration, output hashes and trimming or silence padding |
 | `budget_used` | Steps, estimated allocation bytes, nodes, final SVG bytes, sound events, samples and mixed frames |

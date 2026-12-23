@@ -1,6 +1,6 @@
 //! Schedule events on one global integer grid. Audio callback time remains
 //! local to each event, even for absolute time marks and delayed starts.
-use super::{graph, AudioEvent};
+use super::{graph, reuse, AudioEvent};
 use crate::{syntax::Field, Env, Error, Result, Value, Vm};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
@@ -331,11 +331,24 @@ fn sample_event(
     frames: usize,
     visual: bool,
 ) -> Result<(usize, Vec<f32>)> {
+    let mut reuse = reuse::Plan::default();
     let mut reader = match &wave {
         Value::Wave(w) if w.spectrum.is_none() => {
-            let mut plan = graph::Reader::new(vm, w, at)?;
+            // A very short event costs less to render than to fingerprint.
+            let enabled = !visual && vm.options.numeric && vm.cancel.is_none() && frames >= 32;
+            let mut recipes = Vec::new();
+            let mut plan = graph::Reader::new(vm, w, at, enabled.then_some(&mut recipes))?;
             plan.prepare_event(vm, frames, at)?;
             vm.audio.optimized_events += usize::from(vm.options.numeric);
+            // Charge and validate the original schedule, even for a complete hit.
+            if enabled {
+                if let Some(index) = reuse.prepare(&mut vm.audio, &mut plan.nodes, recipes, frames)
+                {
+                    let event = &vm.audio.events[index];
+                    let channels = event.channels.unwrap();
+                    return Ok((channels, event.pcm[..frames * channels].to_vec()));
+                }
+            }
             Some(plan)
         }
         _ => None,
@@ -351,11 +364,7 @@ fn sample_event(
     }
     let start_calls = vm.numeric_engine.hits(&wave);
     let mut channels = 0;
-    let mut pcm = if visual {
-        vec![]
-    } else {
-        Vec::with_capacity(frames)
-    };
+    let mut pcm = Vec::new();
     for n in 0..frames {
         if n % 256 == 0 && vm.cancel.is_some() {
             vm.charge(at, 0, 0)?;
@@ -363,7 +372,9 @@ fn sample_event(
         let t = n as f64 / rate;
         let sample = (|| {
             let (values, count) = if let Some(r) = reader.as_mut() {
-                r.tick(vm, t, n, at)?
+                let sample = r.tick(vm, t, n, at)?;
+                reuse.record(&r.slots);
+                sample
             } else {
                 let v = if let Some(plan) = &mut scalar {
                     plan.sample(vm, &wave, t, n, at)?
@@ -372,6 +383,9 @@ fn sample_event(
                 };
                 graph::sample(&v, at, channels)?
             };
+            if n == 0 && !visual {
+                pcm.reserve_exact(frames * count);
+            }
             channels = count;
             for (c, &x) in values[..count].iter().enumerate() {
                 let rounded = x as f32;
@@ -404,6 +418,9 @@ fn sample_event(
     {
         vm.audio.optimized_events += 1;
         vm.numeric_engine.batch();
+    }
+    if let Some(reader) = reader {
+        reuse.commit(&mut vm.audio, &reader.nodes);
     }
     Ok((channels, pcm))
 }

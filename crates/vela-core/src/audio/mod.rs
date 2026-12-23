@@ -6,6 +6,8 @@ mod events;
 mod graph;
 mod mdct;
 mod mix;
+mod reuse;
+mod wav;
 
 use crate::{Error, Options, Result, Value, Vm};
 pub(crate) use dsp::noise;
@@ -19,7 +21,7 @@ use std::rc::{Rc, Weak};
 pub const EXPORTS: &[&str] = &[
     "sine", "saw", "square", "triangle", "white", "pink", "noise", "fade", "envelope", "gain",
     "mix", "pan", "stereo", "lowpass", "highpass", "bandpass", "notch", "delay", "reverb",
-    "sample", "mdct",
+    "sample", "read", "mdct",
 ];
 
 #[derive(Debug)]
@@ -33,6 +35,7 @@ pub struct Wave {
     spectrum: Option<mdct::Spectrum>,
     id: usize,
     fingerprint: std::cell::OnceCell<String>,
+    recipe: std::cell::OnceCell<Option<reuse::Key>>,
 }
 
 #[derive(Serialize, Debug)]
@@ -61,6 +64,8 @@ pub struct Audio {
     pub clipped_frames: usize,
     pub optimized_events: usize,
     pub cache_hits: usize,
+    reuse: reuse::Cache,
+    pub(crate) reuse_stats: reuse::Stats,
     repeated: HashMap<[u8; 32], events::Repeated>,
     next_id: usize,
     readers: HashMap<usize, (Weak<Wave>, graph::Reader)>,
@@ -75,6 +80,7 @@ impl Audio {
         self.readers = HashMap::new();
         self.active = HashSet::new();
         self.repeated = HashMap::new();
+        self.reuse = reuse::Cache::default();
         self.analysis = effects::Analysis::default();
     }
 
@@ -307,6 +313,7 @@ fn construct(
         spectrum: None,
         id,
         fingerprint: Default::default(),
+        recipe: Default::default(),
     })
 }
 
@@ -318,6 +325,7 @@ pub fn invoke(
     at: usize,
 ) -> Result<Value> {
     match name {
+        "read" => vm.read_wav(args, at),
         "wave" => {
             if let Value::Wave(w) = receiver {
                 if let Some(spectrum) = &w.spectrum {
@@ -372,6 +380,7 @@ pub fn invoke(
                     spectrum: Some(spectrum),
                     id,
                     fingerprint: Default::default(),
+                    recipe: Default::default(),
                 }
             } else {
                 let op = *EXPORTS
@@ -392,7 +401,11 @@ impl Wave {
         if self.spectrum.is_some() {
             return None;
         }
-        let fingerprint = self.fingerprint.get_or_init(|| {
+        Some((self.fingerprint().clone(), self.args.clone()))
+    }
+
+    fn fingerprint(&self) -> &String {
+        self.fingerprint.get_or_init(|| {
             let mut key = Sha256::new();
             key.update(self.op.as_bytes());
             key.update([0, self.channels as u8]);
@@ -412,8 +425,7 @@ impl Wave {
                 None => {}
             }
             format!("{:x}", key.finalize())
-        });
-        Some((fingerprint.clone(), self.args.clone()))
+        })
     }
 }
 

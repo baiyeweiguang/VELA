@@ -22,7 +22,7 @@ jobs:
           python-version: "3.12"
       - name: Build VELA and install Pillow, Playwright and Chromium
         run: |
-          python -m pip install ".[render]"
+          python -m pip install ".[render,video]"
           python -m playwright install --with-deps --no-shell chromium
           # The preview tests and renderer both look up chromium on PATH.
           python - <<'PY'
@@ -48,6 +48,7 @@ jobs:
               "tests.test_svg_reuse.ReuseTests.test_context_paint_pixels",
               "tests.test_preview.PreviewTests",
               "tests.test_media_export.PlaybackTests",
+              "tests.test_voice_video.VideoRenderTests",
               "tests.test_uvmesh.UVRender",
               "tests.test_refinement.Refinement.test_midframes_in_browser",
               "tests.test_visible_clip.VisibleClip.test_render_tracks_moving_occluder",

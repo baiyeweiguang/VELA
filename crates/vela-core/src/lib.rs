@@ -12,6 +12,7 @@ pub mod model;
 mod modules;
 pub mod render;
 mod report;
+mod resource;
 pub mod space3d;
 pub mod svg;
 pub mod syntax;

@@ -39,14 +39,17 @@ pub enum Command {
         #[arg(long)]
         stats: bool,
     },
-    /// Export WAV, HTML or a set of media files
+    /// Export WAV, HTML, MP4 or a set of media files
     Export {
         #[command(flatten)]
         common: Common,
         #[arg(short, long)]
         output: PathBuf,
-        #[arg(long,value_parser=["wav","html","assets"])]
+        #[arg(long,value_parser=["wav","html","assets","mp4"])]
         format: Option<String>,
+        /// MP4 frame rate, 1–240 (default 30)
+        #[arg(long,value_parser=clap::value_parser!(u16).range(1..=240))]
+        fps: Option<u16>,
         /// Start time in the source work, in seconds
         #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
         start: f64,
