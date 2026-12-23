@@ -398,6 +398,9 @@ impl Vm {
         out["random_calls"] = json!(self.random_calls);
         out["random_algorithm"] = "splitmix64-v1".into();
         out["audio"] = self.audio.summary(&self.options);
+        if self.audio.reuse_stats.events > 0 {
+            out["wave_reuse"] = json!(self.audio.reuse_stats);
+        }
         for e in &self.audio.events {
             let item = &mut out["audio"]["events"][e.index];
             item.as_object_mut().unwrap().extend(

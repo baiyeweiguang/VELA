@@ -148,6 +148,8 @@ Pass a waveform directly to `!sound` or import oscillators, envelopes, filters a
 
 The compiler evaluates eligible numeric callbacks with the audio processing chain. `--no-numeric` disables callback acceleration. Dense inverse MDCT uses [RustFFT](https://docs.rs/rustfft/).
 
+Within a build, two `!sound` events can reuse the same deterministic `std:audio` waveform, including a shorter prefix. For example, `gain(w,.2)` and `pan(w,.6)` can share the samples of `w` even when the events start on different tracks or construct equivalent waveforms separately. Intermediate samples retain float64 precision. Reuse preserves event order, callback effects and logical sample and budget counts. `--no-numeric` disables this reuse.
+
 For example, `gain(sine(440), s=>.3*Math.exp(-2.1*s))` evaluates the exponential at every sample. For straight-line scalar callbacks with numeric captures, the compiler can reuse one register buffer per callback for the entire sound event. Allocation estimates charge the plan and one call frame once, while execution steps still count every sample. The same logical charges apply with `--no-numeric`. If any callback in the graph could change captured state or needs a dynamic type or index check, the graph keeps ordinary per-call accounting.
 
 For works containing [sound events](spec.md#10-sound-events), SVG-only builds (`-o` or stdin) report `W_AUDIO_OMITTED`. These builds omit mixing and skip sampling when it cannot affect the visuals. Use `check` to validate both audio and visuals. `export` requires `-o` and infers the format from the suffix unless you specify `--format assets|wav|html|mp4`.
@@ -412,6 +414,7 @@ When compiling VELA source, use `--manifest FILE` with `check`, `build` or `expo
 | `audio_files` | Project WAV files read by `std:audio.read`, with hashes, sizes, sample rates, channels and frame counts. |
 | `images`, `javascript` | Files read by `std:image` with hashes, sizes, formats and dimensions, and direct JavaScript imports. Present when used. The project hash cannot track arbitrary Node dependencies or I/O. |
 | `audio` | Sample rate, channel count, `tracks`, `selected_tracks` (`null` for all), event origins and timing, peak, PCM byte count and hash. `optimized_events` and `cache_hits` count optimizations and reuse. For visual-only builds, `skipped_events` counts skipped events and `sample_calls` counts actual samples. Unsampled channel counts and unmixed peaks are `null`. |
+| `wave_reuse` | Present when the compiler examines native waveforms for reuse. `events` counts examined events. `complete_hits` counts whole events (also in `audio.cache_hits`), `subgraph_hits` counts intermediate signals. `reused_frames` sums frames across hits, which may overlap. `peak_buffer_bytes` covers only intermediate samples, capped at 2 MiB per build. |
 | `strict_svg` | Whether global SVG semantic checks are on |
 | `timing`, `export` | For `export`, visual duration class, selected range, actual duration, output hashes and trimming or silence padding |
 | `budget_used` | Steps, estimated allocation bytes, nodes, final SVG bytes, sound events, samples and mixed frames |

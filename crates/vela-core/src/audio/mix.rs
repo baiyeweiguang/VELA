@@ -171,6 +171,8 @@ impl Vm {
         if self.options.svg_only && !self.options.steps {
             return Ok(());
         }
+        // The mixer only uses committed event PCM.
+        self.audio.reuse = Default::default();
         let events = std::mem::take(&mut self.audio.events);
         let result = render(self, &events);
         self.audio.events = events;

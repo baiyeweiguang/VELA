@@ -148,6 +148,8 @@ vela build examples/modules/main.vela -O1 --stats --manifest chimes.json
 
 编译器可将符合条件的数值回调与音频处理链一起执行。用 `--no-numeric` 可关闭回调加速。密集 MDCT 频谱的逆变换使用 [RustFFT](https://docs.rs/rustfft/)。
 
+一次编译内，多个 `!sound` 事件可复用结果确定的 `std:audio` 波形，短事件还可截取长事件的前缀。例如，`gain(w,.2)` 和 `pan(w,.6)` 可共享 `w` 的采样结果，即使两个事件的声轨、起点不同，或分别构造了相同的波形。中间采样保留双精度。事件顺序、回调副作用、逻辑采样数和预算计费保持不变。`--no-numeric` 可关闭这项复用。
+
 例如，`gain(sine(440), s=>.3*Math.exp(-2.1*s))` 会在每个采样点计算指数衰减。对只捕获数值、执行路径固定且返回标量的回调，编译器可以在一次声音事件内复用寄存器空间。分配预算只计算一次执行计划和调用帧，执行步数仍按每个采样点累计。`--no-numeric` 使用相同的逻辑计费。若处理链中的回调可能修改外部状态，或需要动态类型或索引检查，则整条处理链保留逐次调用计费。
 
 对包含[声音事件](spec_CN.md#10-声音事件)的作品，仅构建 SVG 时（指定 `-o` 或从标准输入读取）会给出 `W_AUDIO_OMITTED` 提示。这类构建跳过与画面无关且可安全省略的声音采样，不做混音。用 `check` 检查完整音画。`export` 必须指定 `-o`，由后缀推断格式，也可显式指定 `--format assets|wav|html|mp4`。
@@ -412,6 +414,7 @@ vela check --steps stars.vela --seed 42 --snapshot-dir snapshots
 | `audio_files` | `std:audio.read` 读取的项目 WAV 文件，包含摘要、大小、采样率、声道数和帧数 |
 | `images`、`javascript` | 按需记录 `std:image` 读取的图片及其摘要、大小、格式、尺寸，以及直接导入的 JavaScript 模块。项目摘要无法跟踪 Node 的所有依赖和外部读写 |
 | `audio` | 采样率、声道数、使用的声轨 `tracks`、选中的声轨 `selected_tracks`（`null` 为全部）、事件来源与时序、混音峰值、PCM 字节数和摘要。`optimized_events` 与 `cache_hits` 记录优化和复用次数。仅编译画面时，`skipped_events` 记录跳过的事件数，`sample_calls` 为实际采样数，未采样事件的声道数和未混音的峰值为 `null` |
+| `wave_reuse` | 分析原生波形复用时出现。`events` 为分析的事件数，`complete_hits` 为完整事件命中数（也计入 `audio.cache_hits`），`subgraph_hits` 为中间信号命中数。`reused_frames` 按命中累加帧数，可能重叠。`peak_buffer_bytes` 只统计中间采样缓冲区峰值，每次编译上限为 2 MiB |
 | `strict_svg` | 是否启用全局 SVG 语义检查 |
 | `timing`、`export` | `export` 命令记录画面时长类别、选段、实际时长、输出文件摘要与裁剪或补静音信息 |
 | `budget_used` | 累计步数、估算分配字节数、节点计数、最终 SVG 字节数和声音事件、采样、混音帧数 |

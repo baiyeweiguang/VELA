@@ -167,6 +167,7 @@ pub enum Op {
     White,
     Pink([f64; 12]),
     Sample(Samples),
+    Replay(Rc<super::reuse::Buffer>),
     Envelope(Rc<Vec<Frame>>, usize),
     Gain,
     Fade,
@@ -248,6 +249,7 @@ impl Node {
                 let sum = rows.iter().fold(0., |a, b| a + b);
                 [(sum + noise(13 + 2 * n as u64, seed)) / 13.; 2]
             }
+            Op::Replay(samples) => samples.frame(n),
             Op::Sample(source) => source.sample(n, s, rate, p(0)),
             Op::Envelope(data, i) => {
                 if data[*i][0] > s {
