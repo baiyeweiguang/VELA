@@ -240,6 +240,34 @@ class VisualCLI(unittest.TestCase):
         self.assertNotIn("offset", msg)
         self.assertNotIn("proof_key", msg)
 
+    def test_failed_speed_shows_an_actual_pair_in_root_coordinates(self):
+        src = scene("""
+          g id=drive {
+            animateTransform transform translate values="0 0;2.999 0;6 0" dur=2s repeatCount=indefinite;
+            rect 1 2 3 4;
+          }
+        """, "@drive′(0) = @drive′(2⁻);")
+        data = self.check(src, ok=False)["verification"]["witness"]["comparison"]
+        self.assertEqual(data["values"][0][0]["lo"], "2999/1000")
+        self.assertEqual(data["error"]["hi"], "1/500")
+        with redirect_stderr(StringIO()) as out:
+            self.assertEqual(main(["check", str(self.scene)]), 1)
+        for expected in ("velocity [2.999, 0] vs [3.001, 0]", "local [1, 2]", "Δ 0.002", "limit 0"):
+            self.assertIn(expected, out.getvalue())
+        self.assertNotIn("2999/1000", out.getvalue())
+
+    def test_visible_and_composited_frames_round_trip(self):
+        src = scene("""
+            rect 0 0 100 60 id=background;
+            rect 0 0 20 20 id=cover { animate x values="0;60;0" dur=2s repeatCount=indefinite; }
+        """, "∀ t ∈ [0,2) { let A = @background.visible; [15,50] ∈ A; } svg(0) ≈ svg(2⁻);")
+        self.check(format_source(src, compact=True))
+        altered = src.replace("0;60;0", "0;60;20").replace("id=cover", "id=cover fill=red")
+        comparison = self.check(altered, ok=False)["verification"]["witness"]["comparison"]
+        self.assertEqual(comparison["attribute"], "composite")
+        self.assertEqual(comparison["times"], ["0", "2⁻"])
+        self.assertIn("#cover", comparison["sources"])
+
     def test_only_the_failing_condition_is_printed(self):
         src = scene("rect 1 1 3 3 id=a; rect 2 2 3 3 id=b;", """∀ t ∈ [0,1) {
             let box = @a;
@@ -272,6 +300,21 @@ class PelicanRegression(unittest.TestCase):
         self.assertTrue(all(c["status"] == "proved" for c in report))
         self.assertIn("∀ t ∈ [0,loop), @watch.painted ⊆ svg.viewport", [c["claim"] for c in report])
         self.assertEqual(report[-1]["claim"].count(";"), 4)
+
+    def test_painted_cap_under_pompom_and_visible_bell(self):
+        bell = self.tandem.split("!verify artifact")[0]
+        claim = "!verify artifact { ∀ t ∈ [0,loop), [900,448] ∈ @bell.visible; }"
+        Compiler(bell + claim).check()
+        with self.assertRaises(VelaError) as error:
+            Compiler(bell.rsplit("}", 1)[0] + "rect 892 438 24 24 id=cover; }" + claim).check()
+        self.assertEqual(error.exception.code, "E_VERIFY")
+        cap = self.source.split("!verify artifact")[0]
+        # The red pompom hides the upper crown. Both points lie inside the hat.
+        Compiler(cap + """!verify artifact {
+            [1145,362] ∈ @cap(0).visible;
+            [1132,357] ∈ @cap(0).painted;
+            [1132,357] ∉ @cap(0).visible;
+        }""").check()
 
     def test_tandem_gradient_hat_stroke_can_leave_the_frame(self):
         scene = self.tandem.split("!verify artifact")[0]

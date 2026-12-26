@@ -318,6 +318,36 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(normal["status"], "sampled")
         self.assertLess(normal["coverage"]["seam_sample"][0], 1)
         self.assertIn("loop-jump", {r["kind"] for r in bad["risks"]})
+        seam = bad["coverage"]["seam"]
+        self.assertEqual(seam["evidence"], "sampled")
+        self.assertEqual(seam["times"], bad["coverage"]["seam_sample"])
+        self.assertGreater(seam["excess"]["mean_delta"], normal["coverage"]["seam"]["excess"]["mean_delta"])
+        self.assertEqual(seam["max_delta"], 255)
+        self.assertEqual(seam["reset"]["changed_pixels"], 0)
+        self.assertEqual(bad["coverage"]["screenshots"], len(bad["times"]))
+
+    def test_composite_evidence_preserves_the_contract_verdict(self):
+        src = """!vela 0.8;
+        svg "0 0 120 80" width=120 height=80 {
+          rect 5 5 30 30 fill=red {
+            animate x from=5 to=70 dur=1s repeatCount=indefinite;
+          }
+        }
+        !verify artifact {svg(0) = svg(1⁻);}
+        """
+        for body, code in [(src, "E_VERIFY"),
+                           (src.replace("rect 5 5 30 30", "rect 5 5 30 30 stroke=black"), "E_VERIFY_UNKNOWN")]:
+            err, manifest = self.check_visual(body, save=True, ok=False)
+            self.assertEqual(err["code"], code)
+            evidence = manifest["visual"]
+            self.assertEqual(evidence["selection"], "composite")
+            self.assertEqual(evidence["evidence"], "sampled")
+            self.assertEqual(evidence["claim_status"], err["verification"]["status"])
+            self.assertEqual(len(evidence["times"]), 2)
+            self.assertGreater(evidence["times"][-1], .99)
+            self.assertLess(evidence["times"][-1], 1)
+            self.assertGreater(evidence["difference"]["changed_pixels"], 100)
+            self.assertEqual(evidence["difference"]["max_delta"], 255)
 
     def test_witness_crop_only_in_explicit_visual_file(self):
         src = """!vela 0.8;

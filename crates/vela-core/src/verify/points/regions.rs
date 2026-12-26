@@ -28,6 +28,9 @@ struct Part {
     // Compound paths preserve their winding, independently of group unions.
     compound: usize,
     uncertain_paint: bool,
+    // A filled contour still certifies its interior when its stroke is only
+    // bounded. Never infer opacity outside that contour from a pen bound.
+    filled_path: bool,
     support: OnceCell<Option<support::Hull>>,
 }
 
@@ -116,6 +119,7 @@ impl Part {
             boundary: true,
             compound: 1,
             uncertain_paint: false,
+            filled_path: false,
             support: OnceCell::new(),
         }
     }
@@ -246,6 +250,14 @@ impl Part {
             && (!self.fixed() || !a.fixed())
         {
             return Ok(self.winding_number(&a.points[0], fuel)? != 0);
+        }
+        if self.outer && a.points.len() == 1 && a.radius.is_zero() && !a.outer {
+            if self.distance(a, fuel)?.lo > int(0) {
+                return Ok(false);
+            }
+            if self.filled_path && self.winding_number(&a.points[0], fuel)? != 0 {
+                return Ok(true);
+            }
         }
         if self.outer {
             return Err("Containment needs an exact target region".into());

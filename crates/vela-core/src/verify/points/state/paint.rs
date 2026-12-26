@@ -54,7 +54,7 @@ fn rgba(s: &Sample, alpha: &Q) -> Check<Color> {
 }
 
 #[derive(Clone)]
-pub(super) struct Paint<'a> {
+pub(in crate::verify::points) struct Paint<'a> {
     colors: [Sample<'a>; 2],
     alpha: [Q; 2],
     opacity: Q,
@@ -94,6 +94,19 @@ impl<'a> Paint<'a> {
         }
         Ok(())
     }
+    // Frame composition applies group opacity once to the combined children.
+    pub(in crate::verify::points) fn layer_opacity(&mut self) -> Q {
+        std::mem::replace(&mut self.opacity, Q::one())
+    }
+    pub(in crate::verify::points) fn solid_fill(&self) -> Check<Color> {
+        if !self.width.is_zero()
+            && !self.alpha[1].is_zero()
+            && !rgba(&self.colors[1], &self.alpha[1])?[3].is_zero()
+        {
+            return Err("Composited frame requires unstroked fills".into());
+        }
+        rgba(&self.colors[0], &self.alpha[0])
+    }
     pub fn hidden(&self) -> bool {
         self.opacity.is_zero()
     }
@@ -107,7 +120,13 @@ impl<'a> Paint<'a> {
                 || (s.0.starts_with('#') && rgba(s, &self.alpha[j]).is_ok_and(|c| c[3].is_zero()))
         })
     }
-    pub fn compare(&self, b: &Self, ctx: &mut Comparison, chain: &Chain, line: bool) -> Check<()> {
+    pub(super) fn compare(
+        &self,
+        b: &Self,
+        ctx: &mut Comparison,
+        chain: &Chain,
+        line: bool,
+    ) -> Check<()> {
         for j in usize::from(line)..2 {
             let key = ["fill", "stroke"][j];
             let a = &self.colors[j];

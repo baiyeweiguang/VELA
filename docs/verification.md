@@ -139,15 +139,24 @@ svg "0 0 100 60" {
 |---|---|
 | `@tow.start`, `@tow.end`, `@tow(2⁻).end` | Root coordinates of a line, polyline or single open path. Linear repeating morphs require corresponding commands, including relative flags. Closed or compound paths give `unknown` |
 | `@a`, `@a.painted` | Shape geometry or supported fill and stroke before clipping and occlusion. Groups and local `use` instances combine their children. Open contours denote the trace, closed contours include the interior |
+| `@a.visible` | Paint contributing inside the viewport after user-space clips and later opaque layers. A translucent overlay preserves the underlying contribution |
 | `svg.viewport` | Root rectangle including letterboxing for fixed `xMidYMid meet`. A viewBox alone gives the design rectangle. `px(e)` requires fixed dimensions |
 | `P ∈ A`, `P ∉ A`, `A ⊆ B`, `A ⊂ B`, `B ⊇ A`, `B ⊃ A` | Point membership and inclusion. The strict forms exclude equality |
 | `A ∩ B`, `A ∪ B`, `A ∖ B`, `Aᶜ` | Intersection, union, difference and complement in the plane. `svg.viewport ∖ A` restricts the complement to the frame |
-| `dist(A,B)` | Minimum distance between two points, a point and a shape, or nonempty shapes, including unions. Touching gives zero |
+| `dist(A,B)` | Infimum distance between nonempty regions or points. Removing a shared boundary can leave a zero gap. Boolean differences require fixed rectilinear contours |
 | `area(A ∩ B)` | Area in squared user units. Two regions can meet along an edge even if this is zero |
 
 The [cycling pelican](../tests/fixtures/verification/saltwind.vela) checks that the scarf stays in frame, the bill clears the passenger’s cap and the wing stays on the handlebar throughout the loop. These checks refer to the exported shapes, including motion between keyframes.
 
 In [A Little Farther](../tests/fixtures/verification/tandem.vela), `∀ t ∈ [0,loop), @watch.painted ⊆ svg.viewport;` includes the captain’s gradient hat and its stroke. Local static `linearGradient` and `radialGradient` paints can inherit stops by local `href`. Stops with positive alpha throughout cover the shape. A fully transparent gradient contributes nothing. With mixed transparency the whole shape is an outer bound, sufficient to prove it stays inside the viewport. That bound alone cannot prove contact or overflow. Animated gradients and unresolved references yield `unknown`.
+
+The passenger’s hat shows how to check occlusion. The red pompom covers part of the hat. A group inherits its ancestors’ clips. Group opacity applies after its children are composed, so siblings inside a translucent group can still hide each other. A fully opaque gradient can hide earlier objects. A gradient crossing the opacity threshold gives only a bound. Masks, filters and unsupported clipping units can yield `unknown`.
+
+```text
+[1132,357] ∈ @cap(0).painted;
+[1132,357] ∉ @cap(0).visible;
+[1145,362] ∈ @cap(0).visible;
+```
 
 The checker follows lines, quadratic and cubic Béziers (`Q T C S`), multiple subpaths and linear repeating morphs with matching commands and relative flags. It subdivides control hulls to bound separation and uses nonzero winding for supported point membership. Stroke and affine transform bounds can prove containment or clearance. Overlapping outer bounds alone never establish contact. For distance or contact at the same time, common translations and rotations can cancel. For a rotating anchor tracked by a linear segment, a second derivative bound limits the deviation between knots.
 
@@ -161,9 +170,11 @@ vela check --visual [--manifest <FILE>] [INPUT]
 
 The optional `render` extra and Chromium enable one offline browser session. `VELA_PYTHON` selects the interpreter. No explicit claim is needed. The checker samples up to 16 times from animation starts, keyframe neighborhoods, period boundaries and gaps, within the first hour. It compares text boxes, probes potential coverage by hiding text and checks for disappearances, sudden jumps, flashes and likely loop discontinuities. Layout is measured at the reported viewport. Temporal pixel differences use premultiplied color and alpha at up to 960 pixels on the long side. A near-end seek is a sample, distinct from `T⁻`.
 
+For loops, `visual.coverage.seam` compares the near-end frame with the start. `reset` compares the period boundary with the start. `excess` subtracts the larger adjacent motion per pixel and floors at zero. Each reports the changed pixel count, bounding box and mean and maximum of the largest absolute channel change per pixel (0–255) at `comparison_size`. These use the same captures as the jump detector.
+
 Stderr summarizes up to three risks. `--json-errors` emits JSON lines. The separate `visual` record contains actual `times`, `requested_times`, `coverage`, browser version, truncation and candidate sources. `sampled` means no risk was flagged at the sampled times. `risk` invites review. Neither changes a contract verdict. Hit testing and hidden repaints cannot uniquely attribute translucent layers. Missing rendering support raises `E_RENDER` on a successful check. Ordinary `check` requires no browser.
 
-With `--visual --manifest <FILE>`, a failed SVG claim that identifies objects selects one diagnostic pose instead of a general scan. `visual.selection` distinguishes a witness time from a probe, interval midpoint or context frame. `claim_status` preserves the verdict. `boxes` and an optional base64 `crop_png` locate visible objects. A renderer failure here gives `visual.status = "unavailable"`. The original check still fails. Crops are saved only in a manifest file, never on stderr or with `--manifest -`.
+With `--visual --manifest <FILE>`, a failed `svg(t)` frame comparison records two actual seek times and a full-resolution `visual.difference`. A failed SVG object claim that identifies objects selects one diagnostic pose instead of a general scan. `visual.selection` distinguishes a witness time from a probe, interval midpoint or context frame. `claim_status` preserves the verdict. `boxes` and an optional base64 `crop_png` locate visible objects. A renderer failure here gives `visual.status = "unavailable"`. The original check still fails. Crops are saved only in a manifest file, never on stderr or with `--manifest -`.
 
 ## Loop seams
 
@@ -180,6 +191,24 @@ The length unit for `≈` is CSS px with fixed width and height, otherwise root 
 The checker reads the exported SVG, following ancestor transforms and descendants across basic shapes, corresponding path segments, local `use` and user-space `clipPath`. It handles linear attribute keyframes and linear transforms repeating indefinitely from zero. For quadratic and cubic Béziers, the control polygon bounds the displacement. Subdivision can expose an actual violating point. Appearance compares fill and stroke per shape with inherited styling and opacity, skipping shapes fully transparent at both times. Clip boundaries count as geometry. Occlusion and raster compositing are outside the proof. Unsupported effects, changing arcs or inconclusive bounds yield `unknown`.
 
 This compares two instants only. Intermediate motion, velocity and audio continuity require separate checks.
+
+### Composited viewport
+
+`svg(0) = svg(T⁻)` checks exact final premultiplied RGBA throughout the viewport. `≈` allows 1/255 per channel. `@svg` compares corresponding objects. In this loop a different rectangle takes the same place on screen.
+
+```vela
+!vela 0.8;
+svg "0 0 180 90" {
+  g id=road {
+    animateTransform transform translate from="0 0" to="-180 0" dur=1s repeatCount=indefinite;
+    rect 50 30 40 40 fill=red;
+    rect 230 30 40 40 fill=red;
+  }
+}
+!verify artifact { svg(0) = svg(1⁻); }
+```
+
+Changing `230` to `290` gives a witness with coordinates, channel, both values and source layers. The checker first looks for identical animation inputs or identical visible layers after culling. Otherwise it partitions fixed axis-aligned solid fills at both times and evaluates source-over with exact arithmetic on each cell, edge and vertex. Group opacity applies once. This vector model excludes raster antialiasing. Unresolved curves, gradients, strokes and effects can return `unknown`. Chromium samples remain separate.
 
 ### Skew and dashed strokes
 
@@ -247,5 +276,7 @@ A full baseline protects contracts, the audio schedule and delivered asset hashe
 `E_VERIFY` reports a counterexample. Unsupported expressions, inconclusive bounds or exhausted budgets yield `W_VERIFY_UNKNOWN` in development and `E_VERIFY_UNKNOWN` with `check`, `build --release` or a baseline. Verification has no default step limit. An explicit `--max-verification-steps` applies independently to input validation, instance and family proofs together, optimization trials, and delivery checks. Input validation must succeed before execution. The checker also caps arithmetic size, enumeration, paths and subdivision depth. Python accepts `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`.
 
 For SVG object failures the terminal shows the relevant condition, time or interval and object locations where available. `--json-errors` retains the whole `claim` and, for a block, the failing `condition` with its source. Only counterexamples provide a `witness`.
+
+For a position or velocity mismatch, `comparison.values` gives both root vectors at corresponding local points. A curve includes its segment and parameter. `comparison.error` bounds the magnitude of the difference. For example, `velocity [2.999, 0] vs [3.001, 0] user units/s · local [1, 2] · Δ 0.002 (limit 0)` disproves exact equality. When the enclosure crosses the tolerance, `diagnostic.kind = "numeric_precision"` preserves both intervals and leaves the result open.
 
 For `unknown`, `diagnostic` includes the cause, step counts and optional limit. Continuous checks can add an unresolved interval, depth, motion costs and comparison bounds. Each enclosure has exact rational `lo` and `hi` endpoints and an outward-rounded `display`. If available, `diagnostic.sample` gives the most restrictive bound among the probed instants for the comparison. It does not establish an extremum or a violation.

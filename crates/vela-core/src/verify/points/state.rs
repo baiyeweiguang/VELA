@@ -4,7 +4,7 @@ use super::*;
 use num_traits::Signed;
 use serde_json::{json, Value};
 pub(super) mod paint;
-mod sample;
+pub(super) mod sample;
 pub(super) mod shape;
 mod velocity;
 use paint::Paint;
@@ -17,7 +17,7 @@ pub(in crate::verify) enum Limit {
 }
 pub(in crate::verify) struct Instant(pub Q, pub bool);
 impl Instant {
-    fn phase(&self, t: &Q, d: &Q) -> Q {
+    pub(super) fn phase(&self, t: &Q, d: &Q) -> Q {
         let u = (t % d) / d;
         if self.1 && u.is_zero() {
             Q::one()
@@ -92,6 +92,9 @@ impl Chain {
             }
         }
         ctx.length("stroke-width", &(&widths[0] - &widths[1]).abs());
+        if let Some(failure) = &mut ctx.failure {
+            failure["values"] = json!(widths.map(|v| show(&(v * &ctx.scale))));
+        }
         Ok(())
     }
 
@@ -169,25 +172,25 @@ impl Chain {
                     }
             })
             .count();
-        let apply = |a: &shape::Motion, i: usize| -> Check<Point> {
-            let mut p = a.position.clone().map(Range::point);
-            let mut speed = a.rate.clone().map(Range::point);
-            for step in self.steps[start..].iter().rev() {
-                let args = step.rows[i]
-                    .iter()
-                    .cloned()
-                    .map(Range::point)
-                    .collect::<Vec<_>>();
-                let mapped = step.track.apply_piece(&p, &args)?;
-                if self.velocity {
-                    speed = step.derivative(i, &p, &speed, &mapped, &args)?
-                }
-                p = mapped;
-            }
-            Ok(if self.velocity { speed } else { p })
-        };
-        let (x, y) = (apply(a, 0)?, apply(b, 1)?);
+        let (x, y) = (self.map_point(a, 0, start)?, self.map_point(b, 1, start)?);
         Ok([x[0].op("-", &y[0])?, x[1].op("-", &y[1])?])
+    }
+    fn map_point(&self, a: &shape::Motion, i: usize, start: usize) -> Check<Point> {
+        let mut p = a.position.clone().map(Range::point);
+        let mut speed = a.rate.clone().map(Range::point);
+        for step in self.steps[start..].iter().rev() {
+            let args = step.rows[i]
+                .iter()
+                .cloned()
+                .map(Range::point)
+                .collect::<Vec<_>>();
+            let mapped = step.track.apply_piece(&p, &args)?;
+            if self.velocity {
+                speed = step.derivative(i, &p, &speed, &mapped, &args)?
+            }
+            p = mapped;
+        }
+        Ok(if self.velocity { speed } else { p })
     }
 }
 
@@ -204,6 +207,8 @@ struct Comparison<'a> {
     path: String,
     route: Vec<usize>,
     failure: Option<Value>,
+    measurement: Option<Value>,
+    parameter: Option<Q>,
     clipped: usize,
 }
 impl Scene {
@@ -293,6 +298,8 @@ impl Scene {
             path: String::new(),
             route: vec![],
             failure: None,
+            measurement: None,
+            parameter: None,
             clipped: 0,
         };
         let mut ancestors = vec![];
@@ -323,6 +330,7 @@ impl Scene {
             }
         }
         ctx.visit(index, &mut chain, paint, 0).inspect_err(|_| {
+            trace.state = ctx.measurement.take();
             trace.blocked_element = Some(ctx.path.clone());
             trace.local_objects = ctx.local_targets();
         })?;

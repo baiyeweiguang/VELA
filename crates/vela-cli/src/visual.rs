@@ -99,6 +99,16 @@ pub(super) fn summary(io: &mut Io, report: &Json, json: bool) -> std::io::Result
         report["times"].as_array().unwrap().len(),
         report["risk_count"]
     )?;
+    let seam = &report["coverage"]["seam"];
+    if !seam.is_null() {
+        writeln!(
+            io.errors,
+            "  sampled seam · mean Δ {:.3}/255 · excess {:.3} · reset {:.3}",
+            seam["mean_delta"].as_f64().unwrap_or_default(),
+            seam["excess"]["mean_delta"].as_f64().unwrap_or_default(),
+            seam["reset"]["mean_delta"].as_f64().unwrap_or_default()
+        )?;
+    }
     for risk in risks {
         let source = &risk["object"]["source"];
         if let Some(file) = source["file"].as_str() {
@@ -170,6 +180,17 @@ pub(super) fn local_failure(err: &Error, file: &str) -> Option<String> {
             msg.push_str(&format!(":{}", src["line"]));
         }
     }
+    if let Some(pair) = c["display"].as_str() {
+        msg.push_str(&format!("\n  {pair}"));
+    } else if let (Some(a), Some(b), Some(op)) = (
+        c["left"]["display"].as_str(),
+        c["right"]["display"].as_str(),
+        c["operator"].as_str(),
+    ) {
+        msg.push_str(&format!(" · bounds {a} {op} {b}"));
+    } else if let Some([a, b]) = c["values"].as_array().map(Vec::as_slice) {
+        msg.push_str(&format!(" · {} vs {}", fmt(a), fmt(b)));
+    }
     if let Some(reason) = report["reason"].as_str() {
         msg.push_str(&format!(" · {reason}"));
         if let Some(t) = d["sample"]["time"].as_str() {
@@ -184,11 +205,15 @@ pub(super) fn local_failure(err: &Error, file: &str) -> Option<String> {
         if let Some(hint) = d["hint"].as_str() {
             msg.push_str(&format!("\n  {hint}"));
         }
-    } else if let Some(attr) = c["attribute"].as_str().filter(|_| {
-        ["difference", "limit", "unit"]
-            .iter()
-            .all(|k| !c[*k].is_null())
-    }) {
+    } else if let Some(attr) = c["attribute"]
+        .as_str()
+        .filter(|_| c["display"].is_null())
+        .filter(|_| {
+            ["difference", "limit", "unit"]
+                .iter()
+                .all(|k| !c[*k].is_null())
+        })
+    {
         msg.push_str(&format!(
             " · {attr} {} exceeds {} {}",
             fmt(&c["difference"]),
@@ -204,6 +229,9 @@ pub(super) fn local_failure(err: &Error, file: &str) -> Option<String> {
             fmt(&c["left"]),
             fmt(&c["right"])
         ));
+        if let Some(unit) = c["unit"].as_str() {
+            msg.push_str(&format!(" {unit}"))
+        }
     }
     if let Some(claim) = report["condition"]["text"]
         .as_str()

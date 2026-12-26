@@ -9,6 +9,13 @@ fn call<'a>(t: &'a Term, name: &str) -> Option<&'a [Term]> {
         _ => None,
     }
 }
+fn frame(t: &Term) -> Option<(&Term, bool)> {
+    let left = call(t, "@leftFrame");
+    let [time] = left.or_else(|| call(t, "@frame"))? else {
+        return None;
+    };
+    Some((time, left.is_some()))
+}
 fn difference(t: &Term) -> Option<(&Term, &Term)> {
     let [a, b] = call(t, "-").or_else(|| call(t, "−"))? else {
         return None;
@@ -478,6 +485,30 @@ impl Eval<'_> {
             }
             _ => return Ok(None),
         };
+        if let (Some((t, left)), Some((u, right))) = (frame(a), frame(b)) {
+            if self.scope != Scope::Artifact || matches!(limit, Limit::Geometry(..)) {
+                return Err("Compare composited frames with = or ≈ in an artifact claim".into());
+            }
+            let times = [
+                Instant(self.value(t, local)?.exact()?.clone(), left),
+                Instant(self.value(u, local)?.exact()?.clone(), right),
+            ];
+            self.trace.object("svg");
+            let (result, summary) = self.evidence.points()?.compare_frames(
+                times,
+                matches!(limit, Limit::Approx),
+                self.fuel,
+                &mut self.trace,
+            )?;
+            if self.state_checks.len() < 64 {
+                self.state_checks.push(summary);
+            }
+            if let Some(reason) = result {
+                self.detail = reason;
+                return Ok(Some(false));
+            }
+            return Ok(Some(true));
+        }
         let (Some((a, t, left, velocity)), Some((b, u, right, other_velocity))) =
             (object(a), object(b))
         else {

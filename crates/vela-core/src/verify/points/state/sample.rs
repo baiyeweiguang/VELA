@@ -124,7 +124,7 @@ fn sample<'a>(
     )))
 }
 
-pub(super) struct Frame<'a> {
+pub(in crate::verify::points) struct Frame<'a> {
     pub node: &'a Node,
     values: BTreeMap<&'a str, [Option<Sample<'a>>; 2]>,
 }
@@ -194,7 +194,7 @@ impl<'a> Frame<'a> {
         }
         Ok(Self { node, values })
     }
-    pub fn value(&self, key: &str, i: usize, default: &'a str) -> Sample<'a> {
+    pub(super) fn value(&self, key: &str, i: usize, default: &'a str) -> Sample<'a> {
         self.values
             .get(key)
             .and_then(|pair| pair[i].clone())
@@ -210,6 +210,9 @@ impl<'a> Frame<'a> {
     }
     pub fn num(&self, key: &str, i: usize, rate: bool) -> Check<Q> {
         self.value(key, i, "0").component(rate)
+    }
+    pub fn unchanged(&self) -> bool {
+        self.values.values().all(|[a, b]| a == b)
     }
     pub fn same_geometry(&self) -> bool {
         self.values.keys().all(|k| {

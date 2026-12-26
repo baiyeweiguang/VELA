@@ -371,7 +371,16 @@ impl Parser<'_> {
                     name.push('.');
                     name.push_str(&self.identifier()?);
                 }
-                if self.accept("(")? {
+                if self.artifact_math && name == "svg" && self.accept("(")? {
+                    let time = self.formula(1, depth)?;
+                    let op = if self.accept("⁻")? {
+                        "@leftFrame"
+                    } else {
+                        "@frame"
+                    };
+                    self.take(")")?;
+                    Apply(op.into(), vec![time])
+                } else if self.accept("(")? {
                     let mut args = vec![];
                     if self.peek()? != ")" {
                         loop {

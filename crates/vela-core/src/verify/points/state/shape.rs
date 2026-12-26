@@ -164,30 +164,95 @@ fn midpoint(a: &Point, b: &Point) -> Check<Point> {
     Ok([mid(0)?, mid(1)?])
 }
 impl Comparison<'_> {
+    // Only replay a point if it blocked the proof. The proof cancels common
+    // transforms. For authors the two values must use the full root frame.
+    fn explain_point(&mut self, chain: &Chain, points: &[Motion; 2], segment: Option<usize>) {
+        let Some(measurement) = self.failure.as_mut().or(self.measurement.as_mut()) else {
+            return;
+        };
+        let mut pair = vec![];
+        let mut vectors = vec![];
+        for (i, p) in points.iter().enumerate() {
+            let Ok(pos) = chain.map_point(p, i, 0) else {
+                return;
+            };
+            let scaled = pos.map(|r| Range {
+                lo: r.lo * &self.scale,
+                hi: r.hi * &self.scale,
+            });
+            let [x, y] = scaled.each_ref().map(crate::verify::diagnostic::compact);
+            vectors.push(format!("[{x}, {y}]"));
+            pair.push(scaled.each_ref().map(crate::verify::diagnostic::enclosure));
+        }
+        let local = points.each_ref().map(|p| p.position.each_ref().map(show));
+        let at = |i: usize| format!("[{}, {}]", local[i][0], local[i][1]);
+        let which = if local[0] == local[1] {
+            at(0)
+        } else {
+            format!("{} → {}", at(0), at(1))
+        };
+        let attribute = if self.velocity {
+            "velocity"
+        } else {
+            "position"
+        };
+        measurement["display"] = json!(format!(
+            "{attribute} {} vs {} {} · local {which} · Δ {} (limit {})",
+            vectors[0],
+            vectors[1],
+            self.unit,
+            measurement["error"]["display"].as_str().unwrap(),
+            show(&self.limit)
+        ));
+        measurement["values"] = json!(pair);
+        measurement["local_points"] = json!(local);
+        measurement["times"] = json!(self.times.each_ref().map(|t| format!(
+            "{}{}",
+            show(&t.0),
+            if t.1 { "⁻" } else { "" }
+        )));
+        if let Some(i) = segment {
+            measurement["segment"] = json!(i + 1);
+        }
+        if let Some(u) = &self.parameter {
+            measurement["parameter"] = json!(show(u));
+        }
+    }
     fn test_point(&mut self, v: &Point) -> Check<bool> {
         let d = squared(v)?;
         let q = (&self.limit / &self.scale).pow(2);
+        if d.hi <= q {
+            return Ok(true);
+        }
+        let attribute = if self.velocity {
+            "velocity"
+        } else {
+            "geometry"
+        };
+        let error = d.sqrt()?.op("*", &Range::point(self.scale.clone()))?;
+        let bounds = crate::verify::diagnostic::enclosure(&error);
         if d.lo > q {
-            self.fail(
-                if self.velocity {
-                    "velocity"
-                } else {
-                    "geometry"
-                },
-                &(d.sqrt()?.lo * &self.scale),
-                &self.limit.clone(),
-                self.unit,
-            );
+            self.fail(attribute, &error.lo, &self.limit.clone(), self.unit);
+            if let Some(f) = &mut self.failure {
+                f["error"] = bounds;
+            }
             return Ok(false);
         }
-        if d.hi > q {
-            return Err("Geometry bounds overlap tolerance".into());
-        }
-        Ok(true)
+        self.measurement = Some(
+            json!({"attribute":attribute,"unit":self.unit,"limit":show(&self.limit),"error":bounds}),
+        );
+        Err("Geometry bounds overlap tolerance".into())
     }
-    fn curve(&mut self, v: &[Point], depth: usize) -> Check<()> {
+    fn curve(&mut self, v: &[Point], depth: usize, start: u32, end: u32) -> Check<()> {
         charge(self.fuel, 4 * v.len())?;
-        if !self.test_point(&v[0])? || !self.test_point(v.last().unwrap())? || v.len() <= 2 {
+        for (point, u) in [(&v[0], start), (v.last().unwrap(), end)] {
+            let result = self.test_point(point);
+            if !matches!(result, Ok(true)) {
+                self.parameter = Some(int(u) / int(1 << 16));
+                return result.map(|_| ());
+            }
+        }
+        if v.len() <= 2 {
             return Ok(());
         }
         let limit = (&self.limit / &self.scale).pow(2);
@@ -211,9 +276,10 @@ impl Comparison<'_> {
                 .collect::<Check<_>>()?;
         }
         r.reverse();
-        self.curve(&l, depth + 1)?;
+        let mid = (start + end) / 2;
+        self.curve(&l, depth + 1, start, mid)?;
         if self.failure.is_none() {
-            self.curve(&r, depth + 1)?
+            self.curve(&r, depth + 1, mid, end)?
         }
         Ok(())
     }
@@ -246,8 +312,10 @@ impl Comparison<'_> {
                     p[i].rate[j] += int(sign) * &radii[i].rate[j];
                 }
                 let v = chain.delta(&p[0], &p[1], self.fuel)?;
-                if !self.test_point(&v)? {
-                    return Ok(());
+                let result = self.test_point(&v);
+                if !matches!(result, Ok(true)) {
+                    self.explain_point(chain, &[p[0].clone(), p[1].clone()], None);
+                    return result.map(|_| ());
                 }
                 if sign == 1 {
                     cols.push([v[0].op("-", &d[0])?, v[1].op("-", &d[1])?]);
@@ -336,25 +404,41 @@ impl Comparison<'_> {
             return Ok(());
         }
         for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
-            let delta = x
-                .iter()
-                .zip(y)
-                .enumerate()
-                .map(|(k, (u, v))| {
-                    let motion = |position: &XY, side: usize| Motion {
-                        position: position.clone(),
-                        rate: rates
-                            .as_ref()
-                            .map_or_else(|| [Q::zero(), Q::zero()], |r| r[side][i][k].clone()),
-                    };
-                    chain.delta(&motion(u, 0), &motion(v, 1), self.fuel)
-                })
+            let point = |k: usize, side: usize| Motion {
+                position: if side == 0 {
+                    x[k].clone()
+                } else {
+                    y[k].clone()
+                },
+                rate: rates
+                    .as_ref()
+                    .map_or_else(|| [Q::zero(), Q::zero()], |r| r[side][i][k].clone()),
+            };
+            let delta = (0..x.len())
+                .map(|k| chain.delta(&point(k, 0), &point(k, 1), self.fuel))
                 .collect::<Check<Vec<_>>>()?;
-            self.curve(&delta, 0)?;
-            if let Some(info) = &mut self.failure {
-                info["segment"] = json!(i + 1);
-                break;
+            let result = self.curve(&delta, 0, 0, 1 << 16);
+            if let Some(u) = self.parameter.clone() {
+                // Reconstruct the corresponding point on the original curve,
+                // not an off-curve control point.
+                let pair = [0, 1].map(|side| {
+                    let mut row = (0..x.len()).map(|k| point(k, side)).collect::<Vec<_>>();
+                    let lerp =
+                        |a: &XY, b: &XY| std::array::from_fn(|j| &a[j] + (&b[j] - &a[j]) * &u);
+                    for n in (1..row.len()).rev() {
+                        for j in 0..n {
+                            row[j] = Motion {
+                                position: lerp(&row[j].position, &row[j + 1].position),
+                                rate: lerp(&row[j].rate, &row[j + 1].rate),
+                            };
+                        }
+                    }
+                    row.remove(0)
+                });
+                self.explain_point(chain, &pair, Some(i));
+                return result;
             }
+            result?;
         }
         Ok(())
     }

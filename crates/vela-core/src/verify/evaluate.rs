@@ -140,7 +140,7 @@ impl Val {
                     .to_i64()
                     .map_or_else(|| r.describe().into(), Json::from)
             }
-            Self::N(r) => r.describe().into(),
+            Self::N(r) | Self::Pixels(r) => r.describe().into(),
             Self::Bool(v) => json!(v),
             Self::Text(v) => json!(v),
             Self::Event(i) => json!(i),
@@ -177,7 +177,7 @@ fn uses_point(t: &Term) -> bool {
         Term::Apply(op, xs) => {
             matches!(
                 op.as_str(),
-                "svg.point" | "@start" | "@end" | "@disk" | "@painted"
+                "svg.point" | "@start" | "@end" | "@disk" | "@painted" | "@visible"
             ) || xs.iter().any(uses_point)
         }
         Term::Chain(_, xs) => xs.iter().any(uses_point),
@@ -552,22 +552,32 @@ impl Eval<'_> {
                     };
                     let b = self.value(&pair[1], local)?;
                     let length = |t: &Term| matches!(t,Term::Apply(k,_) if k=="dist"||k=="norm");
-                    let verdict = match (&a, &b) {
+                    // Report the very operands used by the comparison, including
+                    // the viewport conversion for mixed user-space and px terms.
+                    let pixels = match (&a, &b) {
                         (Val::N(x), Val::Pixels(y))
                             if self.scope == Scope::Artifact && length(&pair[0]) =>
                         {
-                            x.op("*", &Range::point(self.evidence.points()?.scale()?))?
-                                .compare(op, y)
+                            Some((
+                                x.op("*", &Range::point(self.evidence.points()?.scale()?))?,
+                                y.clone(),
+                            ))
                         }
                         (Val::Pixels(x), Val::N(y))
                             if self.scope == Scope::Artifact && length(&pair[1]) =>
                         {
-                            x.compare(
-                                op,
-                                &y.op("*", &Range::point(self.evidence.points()?.scale()?))?,
-                            )
+                            Some((
+                                x.clone(),
+                                y.op("*", &Range::point(self.evidence.points()?.scale()?))?,
+                            ))
                         }
-                        _ => self.compare(&a, op, &b),
+                        _ => None,
+                    };
+                    let verdict = if let Some((x, y)) = &pixels {
+                        self.detail = Json::Null;
+                        x.compare(op, y)
+                    } else {
+                        self.compare(&a, op, &b)
                     };
                     if self.trace.probing.is_some() && ops.len() == 1 {
                         if let Val::N(v) = &a {
@@ -582,13 +592,19 @@ impl Eval<'_> {
                             }
                         }
                     }
-                    if self.trace.span.is_some() && !matches!(verdict, Ok(true)) {
-                        if let (Val::N(x), Val::N(y)) = (&a, &b) {
+                    if (self.trace.span.is_some() || verdict.is_err())
+                        && !matches!(verdict, Ok(true))
+                    {
+                        if let Some((x, y)) = &pixels {
+                            self.trace.comparison = Some((x.clone(), op.clone(), y.clone()));
+                        } else if let (Val::N(x), Val::N(y)) = (&a, &b) {
                             self.trace.comparison = Some((x.clone(), op.clone(), y.clone()));
                         }
                     }
                     if !verdict? {
-                        if self.detail.is_null() {
+                        if let Some((x, y)) = pixels {
+                            self.detail = json!({"left":x.describe(),"operator":op,"right":y.describe(),"unit":"px"});
+                        } else if self.detail.is_null() {
                             self.detail = json!({"left":a.json(),"operator":op,"right":b.json()})
                         }
                         return Ok(Val::Bool(false));
@@ -810,6 +826,16 @@ impl Eval<'_> {
         };
         match (op, args) {
             ("@empty", []) if self.scope == Scope::Artifact => Ok(Set(Region::empty())),
+            ("@visible" | "@leftVisible", [Text(id), time]) if self.scope == Scope::Artifact => {
+                self.trace.object(id);
+                Ok(Set(self.evidence.points()?.visible(
+                    id,
+                    time.range()?,
+                    op == "@leftVisible",
+                    self.fuel,
+                    &mut self.trace,
+                )?))
+            }
             ("@disk" | "@leftDisk" | "@painted" | "@leftPainted", [Text(id), time])
                 if self.scope == Scope::Artifact =>
             {
@@ -1112,6 +1138,11 @@ impl Eval<'_> {
             if all && op == "@all" {
                 for (index, item) in items.iter().enumerate() {
                     self.trace.condition = Some(index);
+                    self.trace.state = None;
+                    self.trace.visible = false;
+                    self.trace.blocked_element = None;
+                    self.trace.comparison = None;
+                    self.trace.sampled = None;
                     self.trace.objects.clear();
                     if !self.quantify(all, names, set, item, local)?.truth()? {
                         return Ok(Val::Bool(false));

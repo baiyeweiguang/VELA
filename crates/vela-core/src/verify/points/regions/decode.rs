@@ -3,6 +3,7 @@
 use super::*;
 use crate::verify::artifact::coord;
 use observations::axis;
+mod layers;
 
 fn rectangle(x: Range, y: Range, w: Range, h: Range, r: Q) -> Check<Part> {
     let pad = Range::point(r.clone());
@@ -77,6 +78,19 @@ impl Query<'_> {
         result.ok_or_else(|| "Missing SVG coordinate".into())
     }
 
+    fn parts(&self, e: &Element, fuel: &mut usize) -> Check<Vec<Part>> {
+        Ok(
+            if matches!(e.node.name.as_str(), "path" | "polyline" | "polygon") {
+                e.contours
+                    .get_or_init(|| Contours::read(&e.node, fuel))
+                    .as_ref()
+                    .map_err(Clone::clone)?
+                    .parts(self, fuel)?
+            } else {
+                vec![self.shape(&e.node, fuel)?]
+            },
+        )
+    }
     fn shape(&self, n: &Node, fuel: &mut usize) -> Check<Part> {
         let mut value = |k| self.axis(n, k, fuel);
         let positive = |v: Range| {
@@ -151,9 +165,43 @@ impl Query<'_> {
     }
 }
 
+// No enclosed area exists if the entire control polygon is collinear.
+fn unfilled(p: &Part, n: &Node) -> bool {
+    if !matches!(n.name.as_str(), "path" | "polygon" | "polyline") || p.compound > 1 {
+        return false;
+    }
+    if p.points.len() < 3 {
+        return true;
+    }
+    if p.points.iter().flatten().any(|v| v.lo != v.hi) {
+        return false;
+    }
+    let point = |q: &Point| q.each_ref().map(|v| v.lo.clone());
+    let a = point(&p.points[0]);
+    let Some(b) = p.points.iter().map(point).find(|b| *b != a) else {
+        return true;
+    };
+    p.points.iter().all(|q| cross(&a, &b, &point(q)).is_zero())
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum PaintKind {
+    Painted,
+    Visible,
+    Opaque,
+}
+
 impl Scene {
-    fn paint(&self, p: &mut Part, n: &Node, path: &[&Element], fuel: &mut usize) -> Check<bool> {
+    fn paint(
+        &self,
+        p: &mut Part,
+        n: &Node,
+        path: &[&Element],
+        kind: PaintKind,
+        fuel: &mut usize,
+    ) -> Check<bool> {
         use gradient::Coverage::{self, Empty, Full, Partial};
+        let opaque = kind == PaintKind::Opaque;
         let style = |k: &str, default: &str| {
             path.iter()
                 .rev()
@@ -176,6 +224,9 @@ impl Scene {
             .iter()
             .any(|k| n.attrs.contains_key(*k))
                 || n.children.iter().any(|a| {
+                    if kind != PaintKind::Painted && get(a, "attributeName") == "opacity" {
+                        return false;
+                    }
                     matches!(
                         get(a, "attributeName"),
                         "fill"
@@ -194,11 +245,12 @@ impl Scene {
                 return Err("Unsupported paint effect or animation".into());
             }
             if get(n, "display") == "none"
-                || n.attrs
-                    .get("opacity")
-                    .map(|v| coord(v))
-                    .transpose()?
-                    .is_some_and(|v| v <= int(0))
+                || kind == PaintKind::Painted
+                    && n.attrs
+                        .get("opacity")
+                        .map(|v| coord(v))
+                        .transpose()?
+                        .is_some_and(|v| v <= int(0))
             {
                 return Ok(false);
             }
@@ -212,16 +264,27 @@ impl Scene {
             return Err("Unsupported visibility".into());
         }
         let mut painted = |key: &str, default: &str| -> Check<Coverage> {
-            if coord(&style(&format!("{key}-opacity"), "1"))? <= int(0) {
+            let alpha = coord(&style(&format!("{key}-opacity"), "1"))?;
+            if alpha <= int(0) || opaque && alpha < int(1) {
                 return Ok(Empty);
             }
             let value = style(key, default);
             if value.trim_start().starts_with("url(") {
+                // An arbitrary local pattern may have holes. Its support is
+                // still bounded by the painted shape, even when it tiles.
+                if kind != PaintKind::Painted
+                    && self
+                        .ids
+                        .get(reference(&value)?)
+                        .is_some_and(|&i| self.elements[i].node.name == "pattern")
+                {
+                    return Ok(Partial);
+                }
                 let gradient = self.static_gradient(&value, fuel)?;
                 // Bounding-box units need two nonzero extents. A stroke
                 // alone does not give a horizontal line a geometric height.
                 if gradient.object_box
-                    && gradient.coverage == Full
+                    && gradient.coverage(opaque) == Full
                     && matches!(n.name.as_str(), "line" | "path" | "polyline" | "polygon")
                     && (0..2).any(|i| {
                         p.points[1..]
@@ -231,15 +294,16 @@ impl Scene {
                 {
                     return Ok(Partial);
                 }
-                return Ok(gradient.coverage);
+                return Ok(gradient.coverage(opaque));
             }
-            Ok(if state::paint::color(&value)?[3].is_zero() {
+            let alpha = &state::paint::color(&value)?[3];
+            Ok(if alpha.is_zero() || opaque && *alpha < int(1) {
                 Empty
             } else {
                 Full
             })
         };
-        let interior = if n.name == "line" {
+        let interior = if n.name == "line" || unfilled(p, n) {
             Empty
         } else {
             painted("fill", "black")?
@@ -254,6 +318,9 @@ impl Scene {
         if stroke.is_negative() {
             return Err("Negative stroke width".into());
         }
+        p.filled_path = interior == Full
+            && p.compound == 1
+            && matches!(n.name.as_str(), "polygon" | "polyline" | "path");
         let closed = p.closed;
         if fill {
             p.closed = true
@@ -358,13 +425,15 @@ impl Scene {
     }
 }
 impl Query<'_> {
-    fn map(&self, p: &mut Part, path: &[&Element], fuel: &mut usize) -> Check<()> {
+    fn map(&self, p: &mut Part, path: &[&Element], fuel: &mut usize) -> Check<bool> {
         for e in path.iter().rev() {
             let n = &e.node;
             let tracks = e
                 .tracks
                 .get_or_init(|| {
-                    if n.name == "use" {
+                    if n.name == "clipPath" {
+                        read_tracks(n, false, true)
+                    } else if n.name == "use" {
                         if n.children.iter().any(|a| a.name != "animateTransform") {
                             return Err("Unsupported animated instance".into());
                         }
@@ -396,10 +465,16 @@ impl Query<'_> {
                     };
                     entry.insert(Transform { args, trig });
                 }
-                cache[&key].apply(tr, p)?;
+                let transform = &cache[&key];
+                if self.painted && transform.singular(tr.kind)? {
+                    // A non-invertible SVG transform disables painting, even
+                    // though a geometric anchor can still have coordinates.
+                    return Ok(false);
+                }
+                transform.apply(tr, p)?;
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -408,6 +483,24 @@ struct Transform {
     trig: Option<(Range, Range)>,
 }
 impl Transform {
+    fn singular(&self, kind: Kind) -> Check<bool> {
+        let v = &self.args;
+        match kind {
+            Kind::Scale => {
+                for r in v {
+                    if r.lo <= int(0) && r.hi >= int(0) {
+                        if r.lo == r.hi {
+                            return Ok(true);
+                        }
+                        return Err("Bounds overlap".into());
+                    }
+                }
+                Ok(false)
+            }
+            Kind::Matrix => Ok(&v[0].lo * &v[3].lo == &v[1].lo * &v[2].lo),
+            _ => Ok(false),
+        }
+    }
     fn apply(&self, tr: &Track, part: &mut Part) -> Check<()> {
         let v = &self.args;
         // A non-similarity maps a disk to an ellipse. Propagate the row
@@ -607,15 +700,7 @@ impl Scene {
                     stack.push((*reference, depth + 1))
                 }
                 _ => {
-                    let local = if matches!(e.node.name.as_str(), "path" | "polyline" | "polygon") {
-                        e.contours
-                            .get_or_init(|| Contours::read(&e.node, fuel))
-                            .as_ref()
-                            .map_err(Clone::clone)?
-                            .parts(&query, fuel)?
-                    } else {
-                        vec![query.shape(&e.node, fuel)?]
-                    };
+                    let local = query.parts(e, fuel)?;
                     if parts.len() + local.len() > 8192 {
                         return Err("Region expansion limit exceeded".into());
                     }
@@ -625,12 +710,13 @@ impl Scene {
                             if compound {
                                 p.outer = true;
                             }
-                            if !self.paint(&mut p, &e.node, &path, fuel)? {
+                            if !self.paint(&mut p, &e.node, &path, PaintKind::Painted, fuel)? {
                                 continue;
                             }
                         }
-                        query.map(&mut p, &path[skip..], fuel)?;
-                        parts.push(p);
+                        if query.map(&mut p, &path[skip..], fuel)? {
+                            parts.push(p);
+                        }
                     }
                 }
             }

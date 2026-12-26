@@ -162,6 +162,15 @@ def schedule(root, css):
                                       candidate_times=len(events))
 
 
+def difference_stats(delta):
+    # 8-bit maximum absolute premultiplied RGBA channel difference per pixel.
+    hist = delta.histogram()
+    total = sum(hist)
+    return dict(comparison_size=delta.size, changed_pixels=total-hist[0],
+                max_delta=delta.getextrema()[1], mean_delta=round(sum(i*n for i,n in enumerate(hist))/total, 6),
+                box=delta.getbbox())
+
+
 def inspect(svg, crops):
     from PIL import Image, ImageChops, ImageFilter
     # Only compiler-emitted XML is accepted. Avoid resolving custom entities.
@@ -279,7 +288,12 @@ def inspect(svg, crops):
             step = min(.001,d/10)
             seam = _delta(frames[d-step], frames[0])
             normal = ImageChops.lighter(_delta(frames[d-step*2],frames[d-step]), _delta(frames[0],frames[step]))
-            coverage["seam_sample"] = [playheads[times.index(d-step)], 0]
+            coverage["seam_sample"] = [playheads[times.index(d-step)], playheads[0]]
+            coverage["seam"] = dict(
+                evidence="sampled", times=coverage["seam_sample"], **difference_stats(seam),
+                excess=difference_stats(ImageChops.subtract(seam, normal)),
+                reset=dict(times=[playheads[times.index(d)], playheads[0]],
+                           **difference_stats(_delta(frames[d], frames[0]))))
             temporal("loop-jump", d-step, seam, normal)
 
         if info["browser_messages"]:
@@ -304,6 +318,17 @@ def inspect(svg, crops):
                     browser_starts=1, **info)
 
 
+def seek_time(raw):
+    from fractions import Fraction
+
+    raw = str(raw)
+    t = float(Fraction(raw.rstrip("⁻")))
+    if raw.endswith("⁻"):
+        # SMIL seek takes a float. Leave a representable gap before the reset.
+        return max(0., t - max(.000001, t * 1e-6))
+    return t
+
+
 def diagnostic_pose(report):
     from fractions import Fraction
 
@@ -311,7 +336,7 @@ def diagnostic_pose(report):
     diag = report.get("diagnostic", {})
     objects = witness.get("objects") or diag.get("objects") or []
     time = witness.get("t")
-    comparison = witness.get("comparison", {})
+    comparison = witness.get("comparison") or diag.get("comparison", {})
     if time is None:
         time = comparison.get("time")
     if not objects:
@@ -323,13 +348,11 @@ def diagnostic_pose(report):
     if "interval" in diag:
         span = diag["interval"]
         return float((Fraction(span["lo"]) + Fraction(span["hi"])) / 2), objects, "interval midpoint"
+    if comparison.get("times"):
+        return seek_time(comparison["times"][-1]), objects, "seam sample"
     if report.get("state_checks"):
         state = report["state_checks"][-1]
-        end = state["times"][-1]
-        t = float(end.rstrip("⁻"))
-        if end.endswith("⁻"):
-            t = max(0., t - max(.000001, t * 1e-6))
-        return t, [state["object"]], "seam sample"
+        return seek_time(state["times"][-1]), [state["object"]], "seam sample"
     if not objects:
         raise ValueError("No SVG time or objects in this diagnostic")
     return 0.0, objects, "context only"
@@ -346,6 +369,15 @@ def evidence(svg):
     w, h = size = viewport_size(ET.fromstring(svg).attrib, None, None)
     actual = []
     with playback([svg], size) as ([page], info):
+        comparison = (report.get("witness") or report.get("diagnostic", {})).get("comparison", {})
+        if comparison.get("attribute") == "composite" and comparison.get("times"):
+            requested = list(map(seek_time, comparison["times"]))
+            if any(not math.isfinite(u) or not 0 <= u <= 3.4028234e38 for u in requested):
+                raise ValueError("Unsupported frame comparison time")
+            a, b = (_capture(page, u, actual) for u in requested)
+            return dict(status="sampled", evidence="sampled", claim_status=report["status"],
+                        selection="composite", requested_times=requested, times=actual, viewport=size,
+                        difference=difference_stats(_delta(a, b)), browser_starts=1, **info)
         image = _capture(page, t, actual)
         boxes = page.evaluate("""ids => ids.map(id => {
             const el = document.getElementById(id);

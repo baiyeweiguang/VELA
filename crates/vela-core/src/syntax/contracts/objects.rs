@@ -42,11 +42,11 @@ impl Parser<'_> {
         }
         if !matches!(
             field.as_str(),
-            "" | "center" | "point" | "x" | "y" | "start" | "end" | "painted"
+            "" | "center" | "point" | "x" | "y" | "start" | "end" | "painted" | "visible"
         ) {
             return Err(parse_error(
                 self.at,
-                "Expected r, center, x, y, start, end or painted on an SVG object",
+                "Expected r, center, x, y, start, end, painted or visible on an SVG object",
             ));
         }
         // Older field calls carry their own time. Never accept two clocks.
@@ -87,6 +87,8 @@ impl Parser<'_> {
             ("end", true) => "@leftEnd",
             ("painted", false) => "@painted",
             ("painted", true) => "@leftPainted",
+            ("visible", false) => "@visible",
+            ("visible", true) => "@leftVisible",
             ("", false) => "@disk",
             ("", true) => "@leftDisk",
             ("point", false) => "svg.point",

@@ -454,6 +454,12 @@ impl Vm {
                     if let Some(c) = human.get_mut("comparison").and_then(Json::as_object_mut) {
                         c.remove("squared_distance");
                         c.remove("time");
+                        if c.contains_key("display") {
+                            // Exact rationals can be hundreds of digits. Keep those in
+                            // the structured report, and the pair in the human message.
+                            c.remove("values");
+                            c.remove("error");
+                        }
                     }
                     message.push_str(&format!("\n  witness {human}"))
                 }

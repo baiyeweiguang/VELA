@@ -41,7 +41,7 @@ svg "0 0 96 48" width=96 height=48 {
 !verify artifact {∀ t ∈ [0,2), dist(@sun,@sea) > 8;}
 ```
 
-The gap holds between keyframes too. Checks cover curves, strokes, contact, poses (`≈`), velocities (`′`) and audio peaks. Failures can point to the time and source.
+The gap holds between keyframes too. Checks cover contact, visible regions (`.visible`), composited frames (`svg(t)`), poses (`≈`), velocities (`′`) and audio peaks. Failures show times, sources and values when available.
 
 ## Commands
 

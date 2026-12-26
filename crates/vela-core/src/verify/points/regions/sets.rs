@@ -2,6 +2,9 @@ use super::*;
 use std::collections::BTreeSet;
 use Expr::*;
 
+// One representative coordinate and the extent of its cell on each axis.
+type Grid = [Vec<(Q, Option<Q>)>; 2];
+
 impl Region {
     pub(in crate::verify) fn empty() -> Self {
         Self(Rc::new(Parts(vec![])))
@@ -35,8 +38,12 @@ impl Region {
         let Ok(parts) = self.parts() else {
             return serde_json::json!({"region":"set expression"});
         };
+        let bounds = Self::bounds(&parts);
+        serde_json::json!({"parts":parts.len(),"bounds":bounds.map(|[x,y]|[show(&x.lo),show(&y.lo),show(&x.hi),show(&y.hi)])})
+    }
+    fn bounds(parts: &[&Part]) -> Option<Point> {
         let mut bounds: Option<Point> = None;
-        for p in &parts {
+        for p in parts {
             let mut box_ = p.hull();
             for axis in &mut box_ {
                 axis.lo -= &p.radius;
@@ -48,13 +55,24 @@ impl Region {
                 include(axis, &r.hi)
             }
         }
-        serde_json::json!({"parts":parts.len(),"bounds":bounds.map(|[x,y]|[show(&x.lo),show(&y.lo),show(&x.hi),show(&y.hi)])})
+        bounds
+    }
+    pub(super) fn separated(&self, other: &Self, fuel: &mut usize) -> Check<bool> {
+        let (Ok(a), Ok(b)) = (self.parts(), other.parts()) else {
+            return Ok(false);
+        };
+        charge(fuel, a.iter().chain(&b).map(|p| p.points.len()).sum())?;
+        let (Some(x), Some(y)) = (Self::bounds(&a), Self::bounds(&b)) else {
+            return Ok(true);
+        };
+        Ok((0..2).any(|i| x[i].hi < y[i].lo || x[i].lo > y[i].hi))
     }
     pub(in crate::verify) fn distance(&self, b: &Self, fuel: &mut usize) -> Check<Range> {
         let mut lower: Option<Q> = None;
         let mut upper: Option<Q> = None;
-        let right = b.parts()?;
-        let left = self.parts()?;
+        let (Ok(left), Ok(right)) = (self.parts(), b.parts()) else {
+            return self.cell_distance(b, fuel);
+        };
         if [&left, &right]
             .iter()
             .any(|ps| !ps.is_empty() && ps.iter().all(|p| p.uncertain_paint))
@@ -83,6 +101,47 @@ impl Region {
             (Some(lo), Some(hi)) => Ok(Range { lo, hi }),
             _ => Err("Distance requires nonempty regions".into()),
         }
+    }
+    // Infima are unchanged by closing each occupied face independently.
+    // Include zero-width faces: two disjoint visible sets can have zero gap.
+    fn boxes(&self, fuel: &mut usize) -> Check<Vec<Point>> {
+        let mut cuts = std::array::from_fn(|_| BTreeSet::new());
+        self.cuts(&mut cuts, fuel)?;
+        let [xs, ys] = Self::grid(cuts, false, fuel)?;
+        let mut boxes = vec![];
+        for (x, w) in &xs {
+            for (y, h) in &ys {
+                if self.has([Range::point(x.clone()), Range::point(y.clone())], fuel)? {
+                    let extent = |c: &Q, w: &Option<Q>| -> Check<Range> {
+                        let r = w.as_ref().ok_or("Unbounded region distance")? / int(2);
+                        Ok(Range {
+                            lo: c - &r,
+                            hi: c + r,
+                        })
+                    };
+                    boxes.push([extent(x, w)?, extent(y, h)?]);
+                }
+            }
+        }
+        Ok(boxes)
+    }
+    fn cell_distance(&self, b: &Self, fuel: &mut usize) -> Check<Range> {
+        let x = self.boxes(fuel)?;
+        let y = b.boxes(fuel)?;
+        let pairs = x.len().saturating_mul(y.len());
+        if pairs > 65536 {
+            return Err("Region pair limit exceeded".into());
+        }
+        charge(fuel, pairs * 4)?;
+        let mut best: Option<Q> = None;
+        for a in &x {
+            for b in &y {
+                let gap = |i: usize| (&a[i].lo - &b[i].hi).max(&b[i].lo - &a[i].hi).max(int(0));
+                let d = gap(0).pow(2) + gap(1).pow(2);
+                best = Some(best.map_or(d.clone(), |v| v.min(d)));
+            }
+        }
+        Range::point(best.ok_or("Distance requires nonempty regions")?).sqrt()
     }
     fn member(&self, p: &Part, fuel: &mut usize) -> Check<bool> {
         match self.0.as_ref() {
@@ -180,6 +239,10 @@ impl Region {
                 }
                 unresolved.map_or(Ok(true), Err)
             }
+            (Diff(a, _), _) if a.subset(b, fuel) == Ok(true) => Ok(true),
+            (Inter(a, c), _) if a.subset(b, fuel) == Ok(true) || c.subset(b, fuel) == Ok(true) => {
+                Ok(true)
+            }
             _ => Ok(self.combine("∖", b).cells(false, fuel)?.is_none()),
         }
     }
@@ -197,7 +260,7 @@ impl Region {
     // A rectilinear arrangement has constant membership in each open cell,
     // on each open edge and at each vertex. Include the two unbounded rays
     // on each axis for planar complements. Never infer emptiness from area.
-    fn cuts(&self, cuts: &mut [BTreeSet<Q>; 2], fuel: &mut usize) -> Check<()> {
+    pub(super) fn cuts(&self, cuts: &mut [BTreeSet<Q>; 2], fuel: &mut usize) -> Check<()> {
         match self.0.as_ref() {
             Parts(v) => {
                 for p in v {
@@ -206,7 +269,12 @@ impl Region {
                         return Err("Expected straight region edges".into());
                     }
                     if !p.fixed() {
-                        return Err("Expected fixed rectilinear regions".into());
+                        return Err(if p.outer {
+                            "Expected fixed rectilinear regions"
+                        } else {
+                            "Bounds overlap"
+                        }
+                        .into());
                     }
                     let pts = p.vertices()?;
                     for (a, b) in edges(&pts, p.closed) {
@@ -228,9 +296,7 @@ impl Region {
         }
         Ok(())
     }
-    fn cells(&self, measure: bool, fuel: &mut usize) -> Check<Option<Q>> {
-        let mut cuts = std::array::from_fn(|_| BTreeSet::new());
-        self.cuts(&mut cuts, fuel)?;
+    pub(super) fn grid(cuts: [BTreeSet<Q>; 2], measure: bool, fuel: &mut usize) -> Check<Grid> {
         let [xs, ys] = cuts.map(|c| {
             let mut result = vec![];
             let mut prev: Option<Q> = None;
@@ -252,6 +318,12 @@ impl Region {
             return Err("Region cell limit exceeded".into());
         }
         charge(fuel, xs.len().saturating_mul(ys.len()))?;
+        Ok([xs, ys])
+    }
+    fn cells(&self, measure: bool, fuel: &mut usize) -> Check<Option<Q>> {
+        let mut cuts = std::array::from_fn(|_| BTreeSet::new());
+        self.cuts(&mut cuts, fuel)?;
+        let [xs, ys] = Self::grid(cuts, measure, fuel)?;
         let mut area = Q::zero();
         for (x, w) in xs {
             for (y, h) in &ys {

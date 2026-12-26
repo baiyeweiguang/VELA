@@ -1,5 +1,5 @@
 //! A static SVG gradient can vary in colour without changing its painted
-//! region. Only zero alpha matters. Mixed alpha gives an outer bound.
+//! region. Distinguish nonzero paint from opaque occlusion.
 use super::*;
 use crate::verify::artifact::coord;
 
@@ -12,18 +12,24 @@ pub(super) enum Coverage {
 
 #[derive(Clone, Copy)]
 pub(super) struct Gradient {
-    pub coverage: Coverage,
+    coverage: [Coverage; 2],
     pub object_box: bool,
 }
 
-fn stop_coverage(stop: &Node) -> Coverage {
+impl Gradient {
+    pub fn coverage(self, opaque: bool) -> Coverage {
+        self.coverage[usize::from(opaque)]
+    }
+}
+
+fn stop_coverage(stop: &Node, opaque: bool) -> Coverage {
     use Coverage::*;
     let mut positive = true;
     if let Some(value) = stop.attrs.get("stop-opacity") {
         let s = value.trim();
-        // Only the sign matters, for fractions as well as percentages.
+        let full = int(if s.ends_with('%') { 100 } else { 1 });
         match coord(s.strip_suffix('%').unwrap_or(s)) {
-            Ok(a) if a <= Q::zero() => return Empty,
+            Ok(a) if a <= Q::zero() || opaque && a < full => return Empty,
             Ok(_) => (),
             Err(_) => positive = false,
         }
@@ -31,7 +37,7 @@ fn stop_coverage(stop: &Node) -> Coverage {
     let color = stop.attrs.get("stop-color").map_or("black", |s| s.trim());
     if !color.eq_ignore_ascii_case("none") {
         if let Ok(c) = state::paint::color(color) {
-            if c[3].is_zero() {
+            if c[3].is_zero() || opaque && c[3] < int(1) {
                 return Empty;
             }
             if positive {
@@ -85,7 +91,7 @@ impl Scene {
                     _ => return Err("Unsupported SVG gradient units".into()),
                 });
             }
-            let mut local = None;
+            let mut local: Option<[Coverage; 2]> = None;
             for &i in &e.children {
                 let stop = &self.elements[i];
                 if stop.node.name != "stop"
@@ -96,11 +102,14 @@ impl Scene {
                 {
                     return Err("Unsupported animated or styled SVG gradient stop".into());
                 }
-                let next = stop_coverage(&stop.node);
-                local = Some(match local {
-                    Some(prev) if prev != next => Coverage::Partial,
-                    _ => next,
-                });
+                local = Some(std::array::from_fn(|i| {
+                    let next = stop_coverage(&stop.node, i == 1);
+                    if local.is_some_and(|prev| prev[i] != next) {
+                        Coverage::Partial
+                    } else {
+                        next
+                    }
+                }));
             }
             coverage = coverage.or(local);
             let Some(href) = n.attrs.get("href").or_else(|| n.attrs.get("xlink:href")) else {
@@ -112,7 +121,7 @@ impl Scene {
             )?;
         }
         let result = Gradient {
-            coverage: coverage.unwrap_or(Coverage::Empty),
+            coverage: coverage.unwrap_or([Coverage::Empty; 2]),
             object_box: object_box.unwrap_or(true),
         };
         self.gradients.borrow_mut().insert(start, result);

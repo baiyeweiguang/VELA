@@ -6,7 +6,7 @@
 vela check --visual [--manifest <FILE>] [INPUT]
 ```
 
-Offline Chromium (`vela-svg[render]`) samples up to 16 poses for layout, coverage, flashes and jumps. `visual.risks` lists up to three findings. With a manifest file, a failed object check selects one pose and saves available boxes and a PNG crop. `visual.selection` identifies the time source. Samples never decide a claim.
+Offline Chromium (`vela-svg[render]`) samples up to 16 poses for layout, coverage, flashes and jumps. `visual.risks` lists up to three findings. `visual.coverage.seam` reports loop changes, excess over adjacent motion and reset error. With a manifest file, a failed `svg(t)` comparison saves two seek times and `visual.difference`. An object failure selects one pose with available boxes and crop. Samples never decide a claim.
 
 ## Source lookup
 

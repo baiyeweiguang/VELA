@@ -75,6 +75,7 @@ svg "0 0 100 60" {
     @tow.end ∈ @boat;
     dist(@tow.start,@boat) ≥ 30;
     @boat.painted ⊆ svg.viewport;
+    [50,20] ∈ @boat.visible;
   }
 }
 ```
@@ -83,10 +84,11 @@ svg "0 0 100 60" {
 |---|---|
 | `.start .end` | Root points of lines, polylines or one open path, including matching linear morphs |
 | `@a`, `@a.painted` | Geometry, or fill and stroke before clipping, including local static linear and radial gradients. Groups form unions |
+| `@a.visible` | Paint inside the viewport after user-space clips and opaque covers. Translucent overlays preserve it |
 | `∩ ∪ ∖ ᶜ ∈ ∉ ⊆ ⊇ ⊂ ⊃` | Planar sets. `svg.viewport ∖ @a` stays in frame |
 | `area(A ∩ B)` | Fixed rectilinear regions. Touching may have zero area |
 
-Béziers, compound paths and matching linear morphs support conservative bounds. Text and compositing use [inspection](inspection.md).
+Béziers, compound paths and matching linear morphs support conservative bounds. Filters and masks can yield `unknown`.
 
 ```text
 ∀ t ∈ [0,T) {
@@ -111,6 +113,7 @@ svg "0 0 80 80" width=80 height=80 {
   ∀ t ∈ [0,2), ‖@arm*[70,40]-@pin*[0,0]‖ ≤ .01;
   @drive(0) ≈ @drive(2⁻);
   @drive′(0) = @drive′(2⁻);
+  svg(0) = svg(2⁻);
 }
 ```
 
@@ -119,10 +122,11 @@ svg "0 0 80 80" width=80 height=80 {
 | Quantity | Bounds |
 |---|---|
 | Geometry and paint | `=` exact, `≈` allows 0.15 displacement and stroke width change each, 1/255 per premultiplied RGBA channel. Normalized dash pattern and phase must match |
+| `svg(0) ≈ svg(T⁻)` | Composited viewport, 1/255 per channel. Supports matching layers and axis-aligned solid fills |
 | Geometry only | `‖@a(0)-@a(T⁻)‖ ≤ px(.1);` |
 | Velocity | `=` or `‖@a′(0)-@a′(T⁻)‖ ≤ 5;` in root units/s. No `≈` |
 
-`≈` uses CSS px for fixed width and height, otherwise root units. Explicit `px(e)` requires a fixed viewport. [Inspection](inspection.md) shows composited frames.
+`≈` uses CSS px for fixed width and height, otherwise root units. Explicit `px(e)` requires a fixed viewport. Position and velocity failures show paired vectors and Δ where available. `numeric_precision` means the error interval straddles the limit. [Inspection](inspection.md) can sample unresolved frames.
 
 ## Structure and audio
 

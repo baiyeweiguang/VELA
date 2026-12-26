@@ -1597,3 +1597,292 @@ fn animated_and_unresolved_gradients_remain_unknown() {
         check(&src.replace(".painted", ""), &[]).unwrap();
     }
 }
+
+#[test]
+fn failed_velocity_reports_corresponding_root_vectors_and_difference() {
+    let src = r#"!vela 0.8;
+    svg "0 0 50 50" {
+        g transform="rotate(90)" {
+            g id=drive {
+                animateTransform transform translate values="0 0;2.999 0;6 0" dur=2s repeatCount=indefinite;
+                rect 1 2 3 4;
+            }
+        }
+    }
+    !verify artifact { @drive′(0) = @drive′(2⁻); }"#;
+    let err = fails(src, "E_VERIFY");
+    let c = &err.details["verification"]["witness"]["comparison"];
+    assert_eq!(c["times"], json!(["0", "2⁻"]));
+    assert_eq!(c["local_points"], json!([["1", "2"], ["1", "2"]]));
+    assert_eq!(c["values"][0][1]["display"], "2.999");
+    assert_eq!(c["values"][1][1]["lo"], "3001/1000");
+    assert_eq!(c["error"]["display"], "0.002");
+    assert!(err.message.contains("[0, 2.999] vs [0, 3.001]"));
+    check(
+        &src.replace(
+            "@drive′(0) = @drive′(2⁻)",
+            "‖@drive′(0)-@drive′(2⁻)‖ ≤ .002",
+        ),
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn numerical_uncertainty_has_two_enclosures_and_no_witness() {
+    let src = r#"!vela 0.8;
+    svg "0 0 50 50" {
+        g id=drive {
+            animateTransform transform rotate from=27.501974 to=387.501974 dur=$(8/6) repeatCount=indefinite;
+            g transform="rotate(42)" { path "M3 2L5 6"; }
+        }
+    }
+    !verify artifact { @drive′(0) = @drive′(8⁻); }"#;
+    let err = fails(src, "E_VERIFY_UNKNOWN");
+    let claim = &err.details["verification"];
+    assert!(claim.get("witness").is_none());
+    let d = &claim["diagnostic"];
+    assert_eq!(d["kind"], "numeric_precision");
+    assert_eq!(d["comparison"]["values"].as_array().unwrap().len(), 2);
+    assert_eq!(d["comparison"]["error"]["lo"], "0");
+    assert_ne!(d["comparison"]["error"]["hi"], "0");
+    assert_eq!(d["comparison"]["limit"], "0");
+    assert!(err.message.contains(" vs "));
+    check(
+        &src.replace(
+            "@drive′(0) = @drive′(8⁻)",
+            "‖@drive′(0)-@drive′(8⁻)‖ ≤ .000001",
+        ),
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn visible_sets_follow_document_order_inherited_clips_and_group_opacity() {
+    let src = r##"!vela 0.8;
+    svg "0 0 100 50" {
+        defs {clipPath id=slot {rect 0 0 60 30;}}
+        rect 0 0 100 50;
+        g clip-path="url(#slot)" transform="translate(20 5)" opacity=.6 {
+            rect -10 0 120 50 id=panel;
+            rect 10 0 10 50 id=bar;
+        }
+        rect 40 0 10 50 opacity=.5;
+        rect 50 0 10 50 id=front;
+    }
+    !verify artifact {
+        area(@panel(0).visible) = 1200;
+        area(@panel(0).painted) = 6000;
+        ∀ t ∈ [0,1) {
+            let a = @panel.visible;
+            [45,20] ∈ a;
+            [75,20] ∈ a;
+            [35,20] ∉ a;
+            [15,20] ∉ a;
+            a ∩ @front = ∅;
+            a ⊆ svg.viewport;
+            dist([55,15],a) = 5;
+        }
+    }"##;
+    check(src, &[]).unwrap();
+    fails(&src.replace("opacity=.5", "opacity=1"), "E_VERIFY");
+    check(&src.replace("opacity=.5", "opacity=0"), &[]).unwrap();
+}
+
+#[test]
+fn visible_clips_instances_and_gradient_alpha_are_conservative() {
+    let src = r##"!vela 0.8;
+    svg "0 0 30 30" {
+        defs {
+            linearGradient 0 0 1 0 id=fade {stop 0 red; stop 1 blue;}
+            rect 0 0 20 20 id=tile;
+            clipPath id=cut transform="translate(5 0)" {rect 0 0 5 20 fill=none;}
+        }
+        rect -5 0 50 30 id=sheet;
+        g clip-path="url(#cut)" {use href="#tile" x=2 fill="url(#fade)";}
+    }
+    !verify artifact {area(@sheet(0).visible) = 800; @tile(0).visible = ∅;}"##;
+    check(src, &[]).unwrap();
+    let faded = src
+        .replace("stop 0 red", "stop 0 red stop-opacity=.9")
+        .replace("stop 1 blue", "stop 1 blue stop-opacity=.8");
+    check(&faded.replace("= 800", "= 900"), &[]).unwrap();
+    fails(
+        &src.replace("stop 0 red", "stop 0 red stop-opacity=.5"),
+        "E_VERIFY_UNKNOWN",
+    );
+    fails(
+        &src.replace(
+            "clipPath id=cut",
+            "clipPath clipPathUnits=objectBoundingBox id=cut",
+        ),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn visible_moving_cover_checks_interior_and_one_sided_limits() {
+    let src = r#"!vela 0.8;
+    svg "0 0 40 40" {
+        circle 12 12 4 id=dot;
+        rect 20 0 10 30 id=door {animate x values="20;7" dur=2s repeatCount=indefinite;}
+    }
+    !verify artifact {
+        @dot(2⁻).visible = ∅;
+        [12,12] ∈ @dot(2).visible;
+        ∀ t ∈ [0,1), [12,12] ∈ @dot.visible;
+    }"#;
+    check(src, &[]).unwrap();
+    let err = fails(&src.replace("[0,1)", "[0,2)"), "E_VERIFY");
+    assert!(err.details["verification"]["witness"]["t"].is_string());
+    fails(
+        &src.replace("id=door", "id=door mask=\"url(#bad)\""),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn composited_frames_accept_repeated_content_and_expose_a_wrong_tile() {
+    let src = r#"!vela 0.8;
+    svg "0 0 180 90" {
+        g id=road {
+            animateTransform transform translate from="0 0" to="-180 0" dur=1s repeatCount=indefinite;
+            rect 50 30 40 40 fill=red id=a;
+            rect 230 30 40 40 fill=red id=b;
+        }
+    }
+    !verify artifact {svg(0) = svg(1⁻);}"#;
+    let report = check(src, &[]).unwrap();
+    assert_eq!(
+        report["claims"][0]["state_checks"][0]["max_difference"],
+        "0"
+    );
+    fails(
+        &src.replace("svg(0) = svg(1⁻)", "@svg(0) = @svg(1⁻)"),
+        "E_VERIFY",
+    );
+    let bad = src.replace("230 30", "290 30");
+    let err = fails(&bad, "E_VERIFY");
+    let c = &err.details["verification"]["witness"]["comparison"];
+    assert_eq!(c["attribute"], "composite");
+    assert_eq!(c["difference"], "1");
+    assert_eq!(c["point"], json!(["50", "30"]));
+    assert_eq!(c["sources"], json!(["#a", null]));
+    check(&bad.replace("1⁻", "1"), &[]).unwrap();
+    fails(&src.replace("1⁻", "0⁻"), "E_VERIFY_UNKNOWN");
+}
+
+#[test]
+fn frame_paint_is_premultiplied_and_applies_group_opacity_once() {
+    let src = r##"!vela 0.8;
+    svg "0 0 10 10" {
+      g opacity=.5 {
+        rect 0 0 10 10 fill=red;
+        rect 0 0 10 10 fill=black {
+          animate fill values="#000000;#020000" dur=1s repeatCount=indefinite;
+        }
+      }
+    }
+    !verify artifact {svg(0) ≈ svg(1⁻);}"##;
+    check(src, &[]).unwrap();
+    fails(&src.replace("≈", "="), "E_VERIFY");
+    fails(&src.replace("#020000", "#030000"), "E_VERIFY");
+    check(
+        &src.replace("opacity=.5", "opacity=0").replace("≈", "="),
+        &[],
+    )
+    .unwrap();
+    let covered = src.replace("≈", "=").replace(
+        "    }\n    !verify",
+        "      rect 0 0 10 10;\n    }\n    !verify",
+    );
+    check(&covered, &[]).unwrap();
+}
+
+#[test]
+fn frame_equal_inputs_cover_curves_but_unsupported_effects_stay_unknown() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" {
+        g id=turn {
+            animateTransform transform rotate from=0 to=360 dur=2s repeatCount=indefinite;
+            circle 20 20 10;
+        }
+    }
+    !verify artifact {svg(0) = svg(2⁻);}"#;
+    let r = check(src, &[]).unwrap();
+    assert_eq!(
+        r["claims"][0]["state_checks"][0]["method"],
+        "identical_animation_inputs"
+    );
+    let e = fails(
+        &src.replace("g id=turn", "g id=turn filter=\"url(#fx)\""),
+        "E_VERIFY_UNKNOWN",
+    );
+    let d = &e.details["verification"]["diagnostic"];
+    assert_eq!(d["comparison"]["attribute"], "composite");
+    assert_eq!(d["blocked_element"], "g#turn");
+}
+
+#[test]
+fn frame_culling_tracks_visible_instances_and_respects_opacity_groups() {
+    let src = r#"!vela 0.8;
+    svg "0 0 100 100" {
+        g {
+            animateTransform transform translate from="0 0" to="-100 0" dur=1s repeatCount=indefinite;
+            circle 20 20 10;
+            circle 120 20 10;
+        }
+        circle 25 70 5 {animate cx from=25 to=55 dur=1s repeatCount=indefinite;}
+        rect 10 50 80 40 fill=red;
+    }
+    !verify artifact {svg(0) = svg(1⁻);}"#;
+    let r = check(src, &[]).unwrap();
+    assert_eq!(
+        r["claims"][0]["state_checks"][0]["method"],
+        "identical_visible_layers"
+    );
+    fails(
+        &src.replace("fill=red;", "fill=red opacity=.9;"),
+        "E_VERIFY",
+    );
+    fails(
+        &src.replace(
+            "rect 10 50 80 40 fill=red;",
+            "g opacity=.1 {rect 10 50 80 40 fill=red;}",
+        ),
+        "E_VERIFY",
+    );
+}
+
+#[test]
+fn singular_layers_and_unfilled_lines_cannot_occlude() {
+    let src = r#"!vela 0.8;
+    svg "0 0 20 20" {
+        rect 0 0 20 20 id=back;
+        path "M0 10H20" id=flat;
+        g transform="scale(0 1)" id=gone {rect 0 0 20 20;}
+    }
+    !verify artifact {
+        @flat(0).visible = ∅;
+        @gone(0).visible = ∅;
+        [0,10] ∈ @back(0).visible;
+    }"#;
+    check(src, &[]).unwrap();
+}
+
+#[test]
+fn curved_composite_points_may_refute_but_never_certify() {
+    let src = r#"!vela 0.8;
+    svg "0 0 80 80" {
+        rect 0 0 80 80 fill=red;
+        circle 20 30 5 fill=red {animate cx values="20;60" dur=1s repeatCount=indefinite;}
+    }
+    !verify artifact {svg(0) = svg(1⁻);}"#;
+    fails(src, "E_VERIFY_UNKNOWN");
+    let e = fails(&src.replace("30 5 fill=red", "30 5 fill=blue"), "E_VERIFY");
+    assert_eq!(
+        e.details["verification"]["witness"]["comparison"]["method"],
+        "composite_point_witness"
+    );
+}
