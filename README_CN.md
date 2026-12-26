@@ -30,7 +30,7 @@
 - **结构复用**　用属性展开共享样式，用参数化宏定义图形，通过[模块](docs/spec_CN.md#11-模块)跨文件复用函数、组件和音色。
 - **三维图形**　用 [`std:3d`](docs/std-3d_CN.md) 构建网格和曲线，设置相机、材质、光源、阴影、轮廓线和[矢量纹理](docs/spec_CN.md#98-网格贴图)。
 - **动画与音频**　用[时间轴](docs/spec_CN.md#25-时间轴与函数采样)同步关键帧和随时间变化的函数。用 [`std:audio`](docs/std-audio_CN.md) 合成声音，通过 `!sound` 编排[多轨音频](examples/audio/)，支持[按轨导出 WAV 或生成 MP4](docs/usage_CN.md#音画导出)。
-- **编译期验证**　用 [`!verify`](docs/verification_CN.md) 检查当前构建，用 `!verify ideal` 验证整个参数域上的性质，用 `!verify artifact` 检查编码后的 SVG 或 WAV。
+- **编译期验证**　用 [`!verify`](docs/verification_CN.md) 检查当前构建，用 `!verify ideal` 验证整个参数域，用 `!verify artifact` 检查导出的 SVG 或 WAV。可验证整个动画的间距、接触和包含关系，并将反例定位到时刻和源码。[`vela check --visual`](docs/verification_CN.md#自动视觉巡检) 可抽查排版和运动风险。
 
 ## 递归生成分形树
 

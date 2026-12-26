@@ -6,7 +6,10 @@ use num_traits::{One, Zero};
 use regex::Regex;
 use std::{cell::OnceCell, collections::HashMap, sync::LazyLock};
 
+mod gradient;
 mod motion;
+mod observations;
+pub(super) mod regions;
 pub(super) mod state;
 
 pub(super) type Point = [Range; 2];
@@ -117,6 +120,21 @@ struct Track {
 }
 fn get<'a>(node: &'a Node, k: &str) -> &'a str {
     node.attrs.get(k).map_or("", String::as_str)
+}
+fn reference(s: &str) -> Check<&str> {
+    let url = s
+        .trim()
+        .strip_prefix("url(")
+        .and_then(|v| v.strip_suffix(')'))
+        .ok_or("Expected an internal SVG reference")?
+        .trim();
+    let url = match url.chars().next() {
+        Some(q @ ('\'' | '"')) => url[1..].strip_suffix(q).ok_or("Unclosed SVG reference")?,
+        _ => url,
+    };
+    url.strip_prefix('#')
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| "Expected an internal SVG reference".into())
 }
 impl Track {
     // Only the decoded verifier representation is canonicalized. Preserve the
@@ -281,20 +299,7 @@ impl Track {
                 b.op("*", x)?.op("+", &v[3].op("*", y)?)?.op("+", &v[5])?,
             ],
             Kind::Rotate => {
-                let (s, c) = if a.lo == a.hi && (&a.lo / int(90)).is_integer() {
-                    let turn = &a.lo - (&a.lo / int(360)).floor() * int(360);
-                    if turn.is_zero() {
-                        (scalar(0), scalar(1))
-                    } else if turn == int(90) {
-                        (scalar(1), scalar(0))
-                    } else if turn == int(180) {
-                        (scalar(0), scalar(-1))
-                    } else {
-                        (scalar(-1), scalar(0))
-                    }
-                } else {
-                    trajectory::sincos(&a.op("*", &trajectory::pi())?.op("/", &scalar(180))?)?
-                };
+                let (s, c) = rotation(a)?;
                 let x = x.op("-", b)?;
                 let y = y.op("-", &v[2])?;
                 [
@@ -305,6 +310,22 @@ impl Track {
         })
     }
 }
+fn rotation(a: &Range) -> Check<(Range, Range)> {
+    if a.lo == a.hi && (&a.lo / int(90)).is_integer() {
+        let turn = &a.lo - (&a.lo / int(360)).floor() * int(360);
+        return Ok(if turn.is_zero() {
+            (scalar(0), scalar(1))
+        } else if turn == int(90) {
+            (scalar(1), scalar(0))
+        } else if turn == int(180) {
+            (scalar(0), scalar(-1))
+        } else {
+            (scalar(-1), scalar(0))
+        });
+    }
+    trajectory::sincos(&a.op("*", &trajectory::pi())?.op("/", &scalar(180))?)
+}
+
 fn charge(fuel: &mut usize, n: usize) -> Check<()> {
     *fuel = fuel.checked_sub(n).ok_or("Verification budget exceeded")?;
     Ok(())
@@ -375,6 +396,13 @@ fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
                 if matches!(
                     get(a, "attributeName"),
                     "d" | "x"
+                        | "x1"
+                        | "x2"
+                        | "y1"
+                        | "y2"
+                        | "width"
+                        | "height"
+                        | "points"
                         | "y"
                         | "cx"
                         | "cy"
@@ -401,20 +429,46 @@ fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
     Ok(list)
 }
 
+// The SVG optimizer can pool presentation attributes in simple class
+// rules. This grammar cannot select transforms, geometry or animation.
+// A paint query on a styled element still needs a real cascade.
+fn paint_only(n: &Node) -> bool {
+    static RULES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"^(?:\s*\.[a-zA-Z_][a-zA-Z_0-9-]*\s*\{",
+            r"(?:\s*(?:fill|stroke|opacity|stroke-(?:width|opacity|linejoin|linecap|miterlimit|dasharray))",
+            r"\s*:\s*[a-zA-Z0-9.#% -]+;?)+\})+\s*$"
+        )).unwrap()
+    });
+    let [text] = n.children.as_slice() else {
+        return false;
+    };
+    n.attrs.is_empty()
+        && matches!(text.name.as_str(), "!text" | "!cdata")
+        && RULES.is_match(&text.value)
+}
+
 struct Element {
     node: Node,
     parent: Option<usize>,
     children: Vec<usize>,
     tracks: OnceCell<Check<Vec<Track>>>,
+    circle: OnceCell<Check<super::artifact::Circle>>,
+    endpoints: OnceCell<Check<[Track; 2]>>,
+    contours: OnceCell<Check<regions::Contours>>,
 }
 #[derive(Default)]
 pub(super) struct Scene {
     elements: Vec<Element>,
     ids: HashMap<String, usize>,
+    gradients: std::cell::RefCell<HashMap<usize, gradient::Gradient>>,
 }
 impl Scene {
     pub(super) fn read(bytes: &[u8]) -> Check<Self> {
-        if bytes.len() > 4 << 20 || bytes.windows(2).any(|p| p == b"<?") {
+        if bytes.len() > 64 << 20 {
+            return Err("SVG exceeds the 64 MiB verification budget".into());
+        }
+        if bytes.windows(2).any(|p| p == b"<?") {
             return Err("Expected an isolated SVG within the verification budget".into());
         }
         let mut roots = media::read_xml(bytes).map_err(|e| e.message)?;
@@ -432,13 +486,22 @@ impl Scene {
                 || n.namespace != crate::svg::SVG
                 || matches!(
                     n.name.as_str(),
-                    "script" | "style" | "foreignObject" | "animateColor"
+                    "script" | "link" | "foreignObject" | "animateColor"
                 )
                 || n.attrs.keys().any(|k| k.starts_with("on") || k == "xml:id")
             {
                 return Err("External transforms or styling cannot be verified".into());
             }
+            if n.name == "style" {
+                if !paint_only(&n) {
+                    return Err("External transforms or styling cannot be verified".into());
+                }
+                continue;
+            }
             let i = scene.elements.len();
+            if i >= 262144 {
+                return Err("SVG element verification budget exceeded".into());
+            }
             if let Some(id) = n.attrs.get("id") {
                 if !seen.insert(id.clone()) {
                     return Err("Ambiguous SVG id".into());
@@ -477,7 +540,13 @@ impl Scene {
                 node: n,
                 parent,
                 tracks: OnceCell::new(),
+                circle: OnceCell::new(),
+                endpoints: OnceCell::new(),
+                contours: OnceCell::new(),
             });
+        }
+        if scene.elements.first().is_none_or(|e| e.node.name != "svg") {
+            return Err("Expected an SVG root".into());
         }
         for e in &mut scene.elements {
             e.children.reverse();
@@ -497,6 +566,9 @@ impl Scene {
         let mut result = vec![];
         while let Some(index) = current {
             let e = &self.elements[index];
+            if e.node.name == "use" {
+                return Err("Use a containing group for an instance anchor".into());
+            }
             let frames = e
                 .tracks
                 .get_or_init(|| tracks(&e.node, e.parent.is_none()))
@@ -557,14 +629,19 @@ impl Scene {
     }
     pub(super) fn distance(
         &self,
-        a: (&str, Point),
-        b: (&str, Point),
+        a: (&str, Point, &str),
+        b: (&str, Point, &str),
         time: &Range,
         fuel: &mut usize,
         trace: &mut Trace,
     ) -> Check<Range> {
         let mut left = meter(&mut trace.chain, fuel, |f| self.chain(a.0, time, f))?;
         let mut right = meter(&mut trace.chain, fuel, |f| self.chain(b.0, time, f))?;
+        for (chain, (id, _, op)) in [(&mut left, &a), (&mut right, &b)] {
+            if *op != "svg.point" {
+                chain.insert(0, self.endpoint(id, op, fuel)?);
+            }
+        }
         // A shared outer isometry cancels under the norm, even when animated.
         while let (Some(x), Some(y)) = (left.last(), right.last()) {
             if !matches!(x.kind, Kind::Translate | Kind::Rotate) {
@@ -577,7 +654,7 @@ impl Scene {
             right.pop();
         }
         if let Some(distance) = meter(&mut trace.symbolic, fuel, |f| {
-            motion::distance((&left, &a.1), (&right, &b.1), time, f)
+            motion::distance((&left, &a.1), (&right, &b.1), time, f, &mut trace.peak_time)
         })? {
             return Ok(distance);
         }
@@ -638,4 +715,21 @@ fn transform(chain: &[&Track], mut p: Point, time: &Range, fuel: &mut usize) -> 
         p = track.apply(p, time, fuel)?
     }
     Ok(p)
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+
+    #[test]
+    fn large_unrelated_geometry_does_not_change_local_evidence() {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60" width="100" height="60"><path d="M0 0{}"/><circle id="c" cx="4" cy="4" r="3"/></svg>"#,
+            "l1 0".repeat(1 << 20)
+        );
+        let scene = Scene::read(svg.as_bytes()).unwrap();
+        assert_eq!(scene.circle("c").unwrap().r, int(3));
+        assert!(scene.elements.iter().all(|e| e.endpoints.get().is_none()));
+        assert!(crate::verify::artifact::Scene::read(svg.as_bytes()).is_err());
+    }
 }

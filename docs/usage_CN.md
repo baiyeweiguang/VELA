@@ -45,12 +45,15 @@ vela build dots.vela --strict-refs --strict-svg
 ```bash
 vela check examples/verification/geometry.vela --param N=24
 vela check examples/verification/ring.vela --manifest checks.json
+vela check examples/pelican.vela --visual --manifest frames.json
 vela export examples/verification/ring.vela --format assets -o ring
 ```
 
 重复使用 `--param 名称=数值` 可覆盖多个输入。Python 使用 `Compiler(source, params={"N": 24})`。在清单的 `verification` 中查看参数、命题、结果和源码位置。反例会停止编译，未知在开发构建中产生警告，在 `check` 和 `build --release` 中报错。只生成 SVG 时无法验证混音或 WAV。详见[验证规范](verification_CN.md)。
 
 使用相同的构建选项配合 `--baseline checks.json` 可复核先前的清单。`--max-verification-steps 2M` 设置每轮证明的独立预算。
+
+`check` 在 SVG 验证未通过时尽量给出时间与源码位置。安装 `vela-svg[render]` 和 Chromium 后，`--visual` 可[抽查排版和运动](verification_CN.md#自动视觉巡检)。加上 `--manifest <FILE>` 可保存局部裁片，包括未通过的对象检查所对应的姿态。
 
 ## 编译多文件项目
 

@@ -3,9 +3,9 @@
 use super::*;
 use num_traits::Signed;
 use serde_json::{json, Value};
-mod paint;
-mod sample;
-mod shape;
+pub(super) mod paint;
+pub(super) mod sample;
+pub(super) mod shape;
 mod velocity;
 use paint::Paint;
 use sample::{Frame, Sample};
@@ -17,7 +17,7 @@ pub(in crate::verify) enum Limit {
 }
 pub(in crate::verify) struct Instant(pub Q, pub bool);
 impl Instant {
-    fn phase(&self, t: &Q, d: &Q) -> Q {
+    pub(super) fn phase(&self, t: &Q, d: &Q) -> Q {
         let u = (t % d) / d;
         if self.1 && u.is_zero() {
             Q::one()
@@ -92,6 +92,9 @@ impl Chain {
             }
         }
         ctx.length("stroke-width", &(&widths[0] - &widths[1]).abs());
+        if let Some(failure) = &mut ctx.failure {
+            failure["values"] = json!(widths.map(|v| show(&(v * &ctx.scale))));
+        }
         Ok(())
     }
 
@@ -169,25 +172,25 @@ impl Chain {
                     }
             })
             .count();
-        let apply = |a: &shape::Motion, i: usize| -> Check<Point> {
-            let mut p = a.position.clone().map(Range::point);
-            let mut speed = a.rate.clone().map(Range::point);
-            for step in self.steps[start..].iter().rev() {
-                let args = step.rows[i]
-                    .iter()
-                    .cloned()
-                    .map(Range::point)
-                    .collect::<Vec<_>>();
-                let mapped = step.track.apply_piece(&p, &args)?;
-                if self.velocity {
-                    speed = step.derivative(i, &p, &speed, &mapped, &args)?
-                }
-                p = mapped;
-            }
-            Ok(if self.velocity { speed } else { p })
-        };
-        let (x, y) = (apply(a, 0)?, apply(b, 1)?);
+        let (x, y) = (self.map_point(a, 0, start)?, self.map_point(b, 1, start)?);
         Ok([x[0].op("-", &y[0])?, x[1].op("-", &y[1])?])
+    }
+    fn map_point(&self, a: &shape::Motion, i: usize, start: usize) -> Check<Point> {
+        let mut p = a.position.clone().map(Range::point);
+        let mut speed = a.rate.clone().map(Range::point);
+        for step in self.steps[start..].iter().rev() {
+            let args = step.rows[i]
+                .iter()
+                .cloned()
+                .map(Range::point)
+                .collect::<Vec<_>>();
+            let mapped = step.track.apply_piece(&p, &args)?;
+            if self.velocity {
+                speed = step.derivative(i, &p, &speed, &mapped, &args)?
+            }
+            p = mapped;
+        }
+        Ok(if self.velocity { speed } else { p })
     }
 }
 
@@ -204,12 +207,9 @@ struct Comparison<'a> {
     path: String,
     route: Vec<usize>,
     failure: Option<Value>,
+    measurement: Option<Value>,
+    parameter: Option<Q>,
     clipped: usize,
-}
-fn reference(s: &str) -> Check<&str> {
-    s.strip_prefix("url(#")
-        .and_then(|v| v.strip_suffix(')'))
-        .ok_or_else(|| "Expected an internal SVG reference".into())
 }
 impl Scene {
     pub(in crate::verify) fn compare_states(
@@ -298,6 +298,8 @@ impl Scene {
             path: String::new(),
             route: vec![],
             failure: None,
+            measurement: None,
+            parameter: None,
             clipped: 0,
         };
         let mut ancestors = vec![];
@@ -328,6 +330,7 @@ impl Scene {
             }
         }
         ctx.visit(index, &mut chain, paint, 0).inspect_err(|_| {
+            trace.state = ctx.measurement.take();
             trace.blocked_element = Some(ctx.path.clone());
             trace.local_objects = ctx.local_targets();
         })?;
@@ -420,26 +423,6 @@ impl<'a> Comparison<'a> {
             .copied()
             .ok_or_else(|| format!("Unresolved reference {id}"))
     }
-    fn static_gradient(&mut self, s: &str) -> Check<()> {
-        let e = &self.scene.elements[self.lookup(reference(s)?)?];
-        charge(self.fuel, 1 + e.children.len())?;
-        if !matches!(e.node.name.as_str(), "linearGradient" | "radialGradient")
-            || !e.node.children.is_empty()
-            || e.node
-                .attrs
-                .keys()
-                .any(|k| k.ends_with("href") || k == "style")
-            || e.children.iter().any(|&i| {
-                let stop = &self.scene.elements[i];
-                stop.node.name != "stop"
-                    || !stop.node.children.is_empty()
-                    || !stop.children.is_empty()
-            })
-        {
-            return Err("Unverified paint server".into());
-        }
-        Ok(())
-    }
     fn enter(
         &mut self,
         n: &'a Node,
@@ -497,6 +480,31 @@ impl<'a> Comparison<'a> {
                     return Err("Unsupported clipping units".into())
                 }
                 "svg" | "g" | "clipPath" => {
+                    // Check immediate dependencies before solving expensive
+                    // siblings. Descendants of hidden groups remain unvisited.
+                    for &i in &e.children {
+                        let child = &self.scene.elements[i].node;
+                        if matches!(
+                            child.name.as_str(),
+                            "g" | "rect"
+                                | "path"
+                                | "circle"
+                                | "ellipse"
+                                | "use"
+                                | "polygon"
+                                | "polyline"
+                                | "line"
+                        ) {
+                            charge(self.fuel, 1)?;
+                            Frame::supported(child).inspect_err(|_| {
+                                self.route.push(i);
+                                self.path.push_str(&format!("/{}[{}]", child.name, i));
+                                if let Some(id) = child.attrs.get("id") {
+                                    self.path.push_str(&format!("#{id}"))
+                                }
+                            })?;
+                        }
+                    }
                     for &i in &e.children {
                         if matches!(
                             self.scene.elements[i].node.name.as_str(),

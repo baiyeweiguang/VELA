@@ -215,7 +215,7 @@ fn sources(meta: &Json) -> Result<HashMap<String, Source>> {
     Ok(files)
 }
 
-fn enrich(result: &mut Json, data: &Json, index: usize) -> Result<()> {
+pub(super) fn enrich(result: &mut Json, data: &Json, index: usize) -> Result<()> {
     let number = &data["elements"][index];
     if number.is_null() {
         return Ok(());

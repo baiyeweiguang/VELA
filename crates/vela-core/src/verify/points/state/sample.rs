@@ -124,17 +124,12 @@ fn sample<'a>(
     )))
 }
 
-pub(super) struct Frame<'a> {
+pub(in crate::verify::points) struct Frame<'a> {
     pub node: &'a Node,
     values: BTreeMap<&'a str, [Option<Sample<'a>>; 2]>,
 }
 impl<'a> Frame<'a> {
-    pub fn read(
-        node: &'a Node,
-        times: &[Instant; 2],
-        velocity: bool,
-        fuel: &mut usize,
-    ) -> Check<Self> {
+    pub(super) fn supported(node: &Node) -> Check<()> {
         if let Some(key) = node.attrs.keys().find(|k| {
             matches!(
                 k.as_str(),
@@ -153,6 +148,15 @@ impl<'a> Frame<'a> {
         }) {
             return Err(format!("Unsupported {key} on {}", node.name));
         }
+        Ok(())
+    }
+    pub fn read(
+        node: &'a Node,
+        times: &[Instant; 2],
+        velocity: bool,
+        fuel: &mut usize,
+    ) -> Check<Self> {
+        Self::supported(node)?;
         let mut values = BTreeMap::new();
         for a in &node.children {
             if a.name == "animateTransform" {
@@ -190,7 +194,7 @@ impl<'a> Frame<'a> {
         }
         Ok(Self { node, values })
     }
-    pub fn value(&self, key: &str, i: usize, default: &'a str) -> Sample<'a> {
+    pub(super) fn value(&self, key: &str, i: usize, default: &'a str) -> Sample<'a> {
         self.values
             .get(key)
             .and_then(|pair| pair[i].clone())
@@ -206,6 +210,9 @@ impl<'a> Frame<'a> {
     }
     pub fn num(&self, key: &str, i: usize, rate: bool) -> Check<Q> {
         self.value(key, i, "0").component(rate)
+    }
+    pub fn unchanged(&self) -> bool {
+        self.values.values().all(|[a, b]| a == b)
     }
     pub fn same_geometry(&self) -> bool {
         self.values.keys().all(|k| {

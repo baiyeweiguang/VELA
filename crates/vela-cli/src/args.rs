@@ -15,6 +15,9 @@ pub enum Command {
     Check {
         #[command(flatten)]
         common: Common,
+        /// Inspect representative frames with offline Chromium and report visual risks
+        #[arg(long)]
+        visual: bool,
         /// Write execution events as JSON Lines to stdout
         #[arg(long)]
         steps: bool,

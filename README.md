@@ -30,7 +30,7 @@ With `o200k_base`, the Model Guide takes 993 tokens excluding its final newline.
 - **Structural reuse** Share styles with attribute spreads, parameterize shapes with macros and import functions, components and sounds from [modules](docs/spec.md#11-modules).
 - **3D graphics** Build meshes and curves with [`std:3d`](docs/std-3d.md). Set up cameras, materials, lights, shadows, outlines and [vector textures](docs/spec.md#98-mesh-textures).
 - **Animation and audio** Drive keyframes and functions from a [timeline](docs/spec.md#25-timelines-and-function-sampling). Synthesize sounds with [`std:audio`](docs/std-audio.md), schedule [multiple tracks](examples/audio/) with `!sound` and [export WAV by track or render MP4](docs/usage.md#media-export).
-- **Compile-time verification** Use [`!verify`](docs/verification.md) for the current build, `!verify ideal` for a family of inputs and `!verify artifact` for the encoded SVG or WAV.
+- **Compile-time verification** [`!verify`](docs/verification.md) checks the current build, `!verify ideal` covers an input family and `!verify artifact` checks the exported SVG or WAV. Verify clearance, contact and containment across an animation, with failures traced to time and source. [`vela check --visual`](docs/verification.md#automatic-visual-inspection) samples layout and motion risks.
 
 ## A recursive tree
 

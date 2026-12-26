@@ -45,12 +45,15 @@ To move only the middle circle, change its `x` to `32` and rebuild. Run `vela lo
 ```bash
 vela check examples/verification/geometry.vela --param N=24
 vela check examples/verification/ring.vela --manifest checks.json
+vela check examples/pelican.vela --visual --manifest frames.json
 vela export examples/verification/ring.vela --format assets -o ring
 ```
 
 Repeat `--param NAME=NUMBER` for multiple inputs. In Python use `Compiler(source, params={"N": 24})`. The manifest's `verification` section reports inputs, claims, verdicts and source positions. A counterexample stops the build. An unknown result warns in development and fails `check` and `build --release`. SVG-only builds cannot check the mix or WAV. See the [verification specification](verification.md).
 
 Use `--baseline checks.json` to recheck a previous manifest with the same build options. `--max-verification-steps 2M` sets the independent budget per proof pass.
+
+`check` reports SVG failures with time and source locations where available. With `vela-svg[render]` and Chromium, `--visual` [samples layout and motion](verification.md#automatic-visual-inspection). Adding `--manifest <FILE>` saves available crops, including a targeted pose for a failed object check.
 
 ## Multi-file projects
 

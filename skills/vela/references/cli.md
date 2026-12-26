@@ -13,7 +13,7 @@ vela <COMMAND> --help
 
 | Command | Result |
 |---|---|
-| `check` | Validate work or library including audio. `--steps` traces execution |
+| `check` | Validate work or library including audio. Object failures show time and source when known. `--steps` traces execution. `--visual` [samples frames](inspection.md) |
 | `build` | SVG and optional WAV under `build/`. `-o <SVG>` writes SVG alone and may skip audio. `-o -` for stdout (stdin default) |
 | `export` | `-o <FILE.wav>`, `-o <FILE.html>`, `-o <FILE.mp4> [--fps <N>]` or `--format assets -o <DIR>` for separate assets with scripts, interaction or external files. `--duration <SECONDS>` bounds playback |
 | `locate` | [Trace an SVG element](inspection.md) |
