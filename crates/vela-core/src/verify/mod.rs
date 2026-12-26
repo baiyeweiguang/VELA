@@ -137,6 +137,7 @@ impl Domain {
         }
         Claim {
             at,
+            observations: vec![],
             source: format!("{name}: {}", self.label()),
             scope: Scope::Ideal,
             term,
@@ -379,17 +380,25 @@ impl Vm {
         self.record_process();
         self.verify_pass(None, None, false)?;
         if !self.verification.deferred {
-            let wav = if self.audio.pcm.is_empty() {
-                None
-            } else {
-                Some(crate::media::wav(
-                    &self.audio.pcm,
-                    self.options.sample_rate,
-                )?)
-            };
-            self.verify_delivery(Some(svg), wav.as_deref())?;
+            self.verify_compiled_media(svg)?;
         }
         Ok(())
+    }
+    /// Complete the deferred pass on untrimmed media. An inspection client
+    /// can retain these exact SVG bytes for diagnostics when a claim fails.
+    pub fn verify_compiled_media(&mut self, svg: &[u8]) -> Result<()> {
+        if !self.needs_delivery() {
+            return Ok(());
+        }
+        let wav = if self.audio.pcm.is_empty() {
+            None
+        } else {
+            Some(crate::media::wav(
+                &self.audio.pcm,
+                self.options.sample_rate,
+            )?)
+        };
+        self.verify_delivery(Some(svg), wav.as_deref())
     }
     pub fn has_artifact_claims(&self) -> bool {
         self.verification
@@ -448,7 +457,10 @@ impl Vm {
                     }
                     message.push_str(&format!("\n  witness {human}"))
                 }
-                let mut err = Error::new(claim.at, code, message);
+                let at = report["condition"]["source"]["offset"]
+                    .as_u64()
+                    .map_or(claim.at, |v| v as usize);
+                let mut err = Error::new(at, code, message);
                 err.file = Some(self.file);
                 err.details.insert("verification".into(), report.clone());
                 if !warning {

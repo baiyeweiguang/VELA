@@ -20,7 +20,15 @@ impl Motion {
 type Segment = Vec<XY>;
 type Parse = fn(&str, &mut usize) -> Check<Vec<Segment>>;
 
-fn path(s: &str, fuel: &mut usize) -> Check<Vec<Segment>> {
+pub(in crate::verify::points) fn path(s: &str, fuel: &mut usize) -> Check<Vec<Segment>> {
+    path_with_signature(s, fuel, &mut Vec::new())
+}
+
+pub(in crate::verify::points) fn path_with_signature(
+    s: &str,
+    fuel: &mut usize,
+    signature: &mut Vec<(u8, bool)>,
+) -> Check<Vec<Segment>> {
     let mut reader = Commands::new(s, 0);
     let mut out = vec![];
     let mut p = [Q::zero(), Q::zero()];
@@ -34,6 +42,7 @@ fn path(s: &str, fuel: &mut usize) -> Check<Vec<Segment>> {
         else {
             break;
         };
+        signature.push((cmd.op, cmd.relative));
         charge(fuel, 4 + coords.len())?;
         let v = coords.into_iter().collect::<Check<Vec<_>>>()?;
         let coord = |i: usize, axis: usize| {
@@ -73,7 +82,7 @@ fn path(s: &str, fuel: &mut usize) -> Check<Vec<Segment>> {
     }
     Ok(out)
 }
-fn points(s: &str, fuel: &mut usize) -> Check<Vec<Segment>> {
+pub(in crate::verify::points) fn points(s: &str, fuel: &mut usize) -> Check<Vec<Segment>> {
     let mut coords = vec![];
     for token in s
         .split(|c: char| c == ',' || c.is_ascii_whitespace())
@@ -263,6 +272,50 @@ impl Comparison<'_> {
             Err("Inconclusive ellipse displacement bound".into())
         }
     }
+    // One certificate for the entire control net. Isometries preserve the
+    // current error. Rotations with a small angle difference move any point
+    // by at most its radius times that angle. If the bound is too coarse,
+    // fall through to the full pointwise comparison and witness search.
+    fn near_pose(&mut self, chain: &Chain, a: &[Segment], b: &[Segment]) -> Check<bool> {
+        if self.velocity
+            || self.limit.is_zero()
+            || chain
+                .steps
+                .iter()
+                .any(|s| !matches!(s.track.kind, Kind::Rotate | Kind::Translate))
+        {
+            return Ok(false);
+        }
+        let length = |p: &[Q]| p[0].abs() + p[1].abs();
+        let delta = |x: &[Q], y: &[Q]| (&x[0] - &y[0]).abs() + (&x[1] - &y[1]).abs();
+        let mut error = Q::zero();
+        let mut radius = Q::zero();
+        for (x, y) in a.iter().flatten().zip(b.iter().flatten()) {
+            charge(self.fuel, 2)?;
+            error = error.max(delta(x, y));
+            radius = radius.max(length(y));
+        }
+        for step in chain.steps.iter().rev() {
+            let [x, y] = &step.rows;
+            if step.track.kind == Kind::Translate {
+                radius += length(y);
+                error += delta(x, y);
+            } else {
+                let pivot = length(&y[1..]);
+                let gap = (&x[0] - &y[0]).abs();
+                let radians = gap.clone().min(int(360) - gap) * trajectory::pi().hi / int(180);
+                error += radians * (&radius + &pivot) + int(2) * delta(&x[1..], &y[1..]);
+                radius += int(2) * pivot;
+            }
+            Range {
+                lo: Q::zero(),
+                hi: radius.clone().max(error.clone()),
+            }
+            .bounded()?;
+        }
+        Ok(error * &self.scale <= self.limit)
+    }
+
     pub(super) fn shape(&mut self, f: &Frame, chain: &Chain) -> Check<()> {
         if matches!(f.node.name.as_str(), "circle" | "ellipse") {
             return self.ellipse(f, chain);
@@ -279,6 +332,9 @@ impl Comparison<'_> {
             None
         };
         matching(&a, &b)?;
+        if self.near_pose(chain, &a, &b)? {
+            return Ok(());
+        }
         for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
             let delta = x
                 .iter()

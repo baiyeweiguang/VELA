@@ -45,6 +45,9 @@ pub(super) struct Circle {
     pub duration: Option<Q>,
 }
 pub struct Scene {
+    // Whole-scene optimizations still require the strict all-circle decoder.
+    // Verification can instead resolve individual circles through the SVG index.
+    pub(super) index: Option<std::rc::Rc<super::points::Scene>>,
     pub circles: HashMap<String, Circle>,
     pub scale: Q,
 }
@@ -60,7 +63,7 @@ fn only(n: &Node, keys: &[&str]) -> Check<()> {
     }
     Ok(())
 }
-fn coord(s: &str) -> Check<Q> {
+pub(super) fn coord(s: &str) -> Check<Q> {
     if !s
         .bytes()
         .all(|c| c.is_ascii_digit() || b".+-eE".contains(&c))
@@ -113,7 +116,7 @@ pub(super) fn duration(a: &Node) -> Check<Q> {
     }
     Ok(d)
 }
-fn read_circle(n: &Node) -> Check<Circle> {
+pub(super) fn read_circle(n: &Node) -> Check<Circle> {
     only(
         n,
         &[
@@ -274,12 +277,19 @@ impl Scene {
                 return Err("Ambiguous circle id".into());
             }
         }
-        Ok(Self { circles, scale })
+        Ok(Self {
+            circles,
+            scale,
+            index: None,
+        })
     }
     pub fn segments(&self, id: &str) -> Check<usize> {
         Ok(self.get(id)?.pts.len())
     }
     pub fn get(&self, id: &str) -> Check<&Circle> {
+        if let Some(scene) = &self.index {
+            return scene.circle(id);
+        }
         self.circles
             .get(id)
             .ok_or_else(|| format!("Missing circle {id}"))

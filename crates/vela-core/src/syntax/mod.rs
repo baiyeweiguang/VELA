@@ -48,7 +48,9 @@ struct Parser<'s> {
     switches: usize,
     depth: usize,
     quantified_names: Vec<String>,
+    observation_spans: Vec<(usize, usize, usize)>,
     artifact_time: bool,
+    artifact_math: bool,
     contracts: Contracts,
 }
 
@@ -68,7 +70,9 @@ impl<'s> Parser<'s> {
             switches: 0,
             depth: 0,
             quantified_names: vec![],
+            observation_spans: vec![],
             artifact_time: false,
+            artifact_math: false,
             contracts: Contracts::default(),
         }
     }

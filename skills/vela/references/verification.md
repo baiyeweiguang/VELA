@@ -62,6 +62,40 @@ Only `∀ t ∈ …` supplies implicit seconds. Explicit `@a(0)` overrides t. `@
 
 Fixed-viewport circles expose `.center .x .y .r`. Touching counts as intersection. `P ∈ @a` and `@a ⊆ @b` include boundaries. For a pure position function, `∀ t ∈ [0,T), ‖@a.center-pos(t)‖ ≤ px(.1);`
 
+## Regions and endpoints
+
+```vela
+!vela 0.8;
+svg "0 0 100 60" {
+  line 5 20 40 20 id=tow stroke=blue;
+  rect 40 10 20 20 id=boat stroke=red;
+}
+!verify artifact {
+  ∀ t ∈ [0,2) {
+    @tow.end ∈ @boat;
+    dist(@tow.start,@boat) ≥ 30;
+    @boat.painted ⊆ svg.viewport;
+  }
+}
+```
+
+| Form | Meaning |
+|---|---|
+| `.start .end` | Root points of lines, polylines or one open path, including matching linear morphs |
+| `@a`, `@a.painted` | Geometry, or fill and stroke before clipping, including local static linear and radial gradients. Groups form unions |
+| `∩ ∪ ∖ ᶜ ∈ ∉ ⊆ ⊇ ⊂ ⊃` | Planar sets. `svg.viewport ∖ @a` stays in frame |
+| `area(A ∩ B)` | Fixed rectilinear regions. Touching may have zero area |
+
+Béziers, compound paths and matching linear morphs support conservative bounds. Text and compositing use [inspection](inspection.md).
+
+```text
+∀ t ∈ [0,T) {
+  dist(@bill,@fishCap) ≥ 6;
+  @wing ∩ @grip ≠ ∅;
+  @scarf.painted ⊆ svg.viewport;
+}
+```
+
 ## Anchors and loop seams
 
 ```vela
@@ -109,4 +143,4 @@ svg {
 
 ## Manifest · `verification.claims`
 
-`proved`, `counterexample` (`E_VERIFY`) or `unknown` (fails check, release and baseline checks). `diagnostic.blocked_element` may identify the obstacle. `local_objects` suggests subtrees for narrower claims.
+`proved`, `counterexample` (`witness`) or `unknown` (fails check, release and baseline checks). `diagnostic.sample` is a probe only. `blocked_element` and `local_objects` can narrow a check.

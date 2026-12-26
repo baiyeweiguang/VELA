@@ -3,7 +3,7 @@
 //! Use the same u on both sides and cancel coefficients before taking ranges.
 use super::{charge, include, int, Check, Kind, Point, Range, Track, Q};
 use crate::verify::artifact;
-use num_traits::{ToPrimitive, Zero};
+use num_traits::{Signed, ToPrimitive, Zero};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Anchor<'a> = (&'a [&'a Track], &'a Point);
@@ -61,12 +61,64 @@ fn accumulate(terms: &mut Terms, (chain, p): Anchor<'_>, start: &Q, end: &Q, sig
     add(terms, &angles, [&point, &point], sign);
 }
 
+// For several different angular velocities keep the shared clock. Linear
+// interpolation on [0,1] has vector error at most sup ||f''|| / 8.
+// For R(a+b*u)(p+u*(q-p)) this is bounded by
+// (b² max(||p||, ||q||) + 2 |b| ||q-p||) / 8, with b in radians.
+// This captures e.g. a circular arc compared with its encoded chord.
+fn chord(terms: &Terms, fuel: &mut usize) -> Check<Range> {
+    let mut ends: [[Range; 2]; 2] =
+        std::array::from_fn(|_| std::array::from_fn(|_| super::scalar(0)));
+    let mut curvature = Q::zero();
+    let norm = |p: &Vector| {
+        Range::point(artifact::dot(p, p))
+            .bounded()?
+            .sqrt()
+            .map(|v| v.hi)
+    };
+    for ((a, b), [p, q]) in terms {
+        charge(fuel, 64)?;
+        if !b.is_zero() {
+            let w = b.abs() * super::trajectory::pi().hi / int(180);
+            curvature +=
+                w.pow(2) * norm(p)?.max(norm(q)?) + int(2) * w * norm(&artifact::sub(q, p))?;
+        }
+        for (out, (angle, v)) in ends.iter_mut().zip([(a.clone(), p), (a + b, q)]) {
+            let (s, c) = super::rotation(&Range::point(angle))?;
+            let [x, y] = v.clone().map(Range::point);
+            out[0] = out[0].op("+", &c.op("*", &x)?.op("-", &s.op("*", &y)?)?)?;
+            out[1] = out[1].op("+", &s.op("*", &x)?.op("+", &c.op("*", &y)?)?)?;
+        }
+    }
+    // Rational centres and their enclosing radii bound both endpoints.
+    // Each interpolated centre deviates by at most the larger radius.
+    let mut slack = Q::zero();
+    let [p, q] = ends.map(|row| {
+        let mut error = Q::zero();
+        let pt = row.map(|v| {
+            error += &v.hi - &v.lo;
+            (&v.lo + &v.hi) / int(2)
+        });
+        slack = slack.clone().max(error / int(2));
+        pt
+    });
+    let err = curvature / int(8) + slack;
+    let [(_, a), (_, lo), (_, b)] = artifact::segment(&p, &q);
+    let d = Range { lo, hi: a.max(b) }.bounded()?.sqrt()?;
+    Range {
+        lo: (d.lo - &err).max(int(0)).pow(2),
+        hi: (d.hi + err).pow(2),
+    }
+    .bounded()
+}
+
 // Unsupported or expensive partitions fall back to ordinary interval bounds.
 pub(super) fn distance(
     left: Anchor<'_>,
     right: Anchor<'_>,
     time: &Range,
     fuel: &mut usize,
+    peak_time: &mut Option<Q>,
 ) -> Check<Option<Range>> {
     let tracks = || left.0.iter().chain(right.0).copied();
     if left.1.iter().chain(right.1).any(|v| v.lo != v.hi)
@@ -113,7 +165,7 @@ pub(super) fn distance(
             cycle += int(1);
         }
     }
-    let mut bounds = None;
+    let mut bounds: Option<Range> = None;
     let mut piece = |start: &Q, end: &Q| -> Check<bool> {
         charge(fuel, 8 * count + 1)?;
         let mut terms = Terms::new();
@@ -121,12 +173,25 @@ pub(super) fn distance(
         accumulate(&mut terms, right, start, end, -1);
         terms.retain(|_, v| v.iter().flatten().any(|x| !x.is_zero()));
         if terms.len() > 1 {
-            return Ok(false);
+            if terms.len() > 8 {
+                return Ok(false);
+            }
+            let d = chord(&terms, fuel)?;
+            if bounds.as_ref().is_none_or(|b| d.hi > b.hi) {
+                *peak_time = Some((start + end) / int(2));
+            }
+            let hull = bounds.get_or_insert_with(|| d.clone());
+            include(hull, &d.lo);
+            include(hull, &d.hi);
+            return Ok(true);
         }
         // An isolated remaining rotation preserves the norm. The minimum
         // of a linear vector's squared length may occur inside the segment.
         let [p, q] = terms.into_values().next().unwrap_or_default();
-        for (_, v) in artifact::segment(&p, &q) {
+        for (u, v) in artifact::segment(&p, &q) {
+            if bounds.as_ref().is_none_or(|b| v > b.hi) {
+                *peak_time = Some(start + u * (end - start));
+            }
             include(bounds.get_or_insert_with(|| Range::point(v.clone())), &v);
         }
         Ok(true)

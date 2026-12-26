@@ -1,13 +1,21 @@
 """Optional end-to-end tests against installed Chromium with no network access."""
 
+import base64
 import hashlib
 import importlib.util
 import io
+import json
+import os
 import shutil
+import sys
 import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from vela import Compiler, preview
+from vela.__main__ import main
 from vela.preview import compare_frames, inspect_frames
 
 AVAILABLE = (
@@ -246,3 +254,89 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(sample["max_delta"], 1)
         self.assertIsNone(sample["bbox"])
         self.assertNotIn("files", sample)
+
+    def check_visual(self, source, *, save=False, ok=True):
+        with TemporaryDirectory() as tmp:
+            scene = Path(tmp) / "sample.vela"
+            scene.write_text(source, encoding="utf-8")
+            args = ["check", str(scene), "--visual", "--json-errors"]
+            report = Path(tmp) / "results.json"
+            if save:
+                args.extend(["--manifest", str(report)])
+            with patch.dict(os.environ, VELA_PYTHON=sys.executable), redirect_stderr(io.StringIO()) as log:
+                status = main(args)
+            self.assertEqual(status, 0 if ok else 1, log.getvalue())
+            result = json.loads(log.getvalue())
+            if save:
+                return result, json.loads(report.read_text(encoding="utf-8"))
+            return result["visual"]
+
+    def test_uncontracted_frame_risks_and_macro_attribution(self):
+        src = """!vela 0.8;
+        macro label(x){text $x 22 id=label font-size=20 {|Overflow|}}
+        svg "0 0 320 180" {
+            label(310);
+            text 12 84 id=hidden font-size=20 {|Covered|}
+            rect 0 40 160 60 fill=blue id=cover;
+            rect 185 100 40 40 id=blink fill=red {
+                animate opacity values="1;1;0;1;1" keyTimes="0;.011;.016;.021;1" dur=1s repeatCount=indefinite;
+            }
+        }"""
+        summary, manifest = self.check_visual(src, save=True)
+        self.assertEqual(summary["visual"]["status"], "risk")
+        self.assertNotIn("crop_png", str(summary))
+        report = manifest["visual"]
+        self.assertTrue(report["source_map"])
+        self.assertFalse(report["scripts"] or report["external_resources"])
+        self.assertEqual(report["browser_starts"], 1)
+        self.assertLessEqual(len(report["times"]), 16)
+        issues = {r["kind"]: r for r in report["risks"]}
+        self.assertAlmostEqual(issues["disappearance"]["time"], .016, places=5)
+        self.assertEqual(issues["covered-text"]["other"]["id"], "cover")
+        label = issues["text-overflow"]["object"]["source"]
+        self.assertEqual(label["calls"][0]["name"], "label")
+        self.assertEqual(label["line"], 2)
+        self.assertTrue(base64.b64decode(issues["covered-text"]["crop_png"]).startswith(b"\x89PNG"))
+
+    def test_static_success_is_only_sampled(self):
+        report = self.check_visual("!vela 0.8; svg {circle 20 20 5;}")
+        self.assertEqual(report["status"], "sampled")
+        self.assertEqual(report["times"], [0])
+        self.assertEqual(report["risks"], [])
+
+    def test_loop_reset_and_periodic_translation(self):
+        src = """!vela 0.8;
+        svg "0 0 180 90" {
+          g {
+            animateTransform transform translate from="0 0" to="-180 0" dur=1s repeatCount=indefinite;
+            rect 50 30 40 40 fill=red;
+            rect 230 30 40 40 fill=red;
+          }
+        }"""
+        normal = self.check_visual(src)
+        bad = self.check_visual(src.replace("230 30", "290 30"))
+        self.assertEqual(normal["status"], "sampled")
+        self.assertLess(normal["coverage"]["seam_sample"][0], 1)
+        self.assertIn("loop-jump", {r["kind"] for r in bad["risks"]})
+
+    def test_witness_crop_only_in_explicit_visual_file(self):
+        src = """!vela 0.8;
+        svg "0 0 100 60" width=200 height=120 {
+            rect 0 10 12 12 id=a {
+              animate x values="0;80;0" dur=2s repeatCount=indefinite;
+            }
+            rect 40 10 12 12 id=b;
+        }
+        !verify artifact {∀ t ∈ [0,2), @a ∩ @b = ∅;}
+        """
+        err, manifest = self.check_visual(src, save=True, ok=False)
+        self.assertEqual(err["code"], "E_VERIFY")
+        self.assertNotIn("crop_png", str(err))
+        self.assertEqual(manifest["verification"]["claims"][0]["status"], "counterexample")
+        report = manifest["visual"]
+        self.assertEqual(report["selection"], "witness")
+        self.assertEqual(report["times"], [.5])
+        self.assertEqual(report["objects"], ["a", "b"])
+        self.assertEqual(len(report["boxes"]), 2)
+        self.assertEqual(report["browser_starts"], 1)
+        self.assertTrue(base64.b64decode(report["crop_png"]).startswith(b"\x89PNG"))

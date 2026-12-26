@@ -78,6 +78,45 @@ fn coordinates(v: Val) -> Check<artifact::Point> {
 }
 
 impl Eval<'_> {
+    // Preserve the exact relative-motion solver for compatible circles only.
+    // All other operands use the region algebra, including mixed scenes.
+    pub(super) fn disk_relation(
+        &mut self,
+        a: &Term,
+        op: &str,
+        b: &Term,
+        local: &Vars,
+    ) -> Check<Option<Term>> {
+        let Some(expr) = disk_relation(a, op, b) else {
+            return Ok(None);
+        };
+        // A zero gap is valid even with intersecting disks. Only positive
+        // non-strict thresholds reduce to center separation.
+        if matches!(op, "≥" | ">=") && self.value(b, local)?.length()?.0 <= Q::zero() {
+            return Ok(None);
+        }
+        if op == "∈" && uses_point(a) {
+            return Ok(None);
+        }
+        let terms = match op {
+            "∈" => std::slice::from_ref(b),
+            "⊆" => &[a.clone(), b.clone()],
+            _ => match a {
+                Term::Apply(_, args) => args.as_slice(),
+                _ => return Ok(None),
+            },
+        };
+        for t in terms {
+            let Some((id, _, _, _)) = object(t) else {
+                return Ok(None);
+            };
+            let id = self.circle_id(id, local)?;
+            if self.evidence.circles().and_then(|s| s.get(&id)).is_err() {
+                return Ok(None);
+            }
+        }
+        Ok(Some(expr))
+    }
     fn circle_id(&mut self, t: &Term, local: &Vars) -> Check<String> {
         let Val::Text(id) = self.value(t, local)? else {
             return Err("Expected a circle ID".into());
@@ -214,7 +253,7 @@ impl Eval<'_> {
         (lhs, op, rhs): (&Term, &str, &Term),
         local: &Vars,
     ) -> Check<Option<bool>> {
-        if let Some(expr) = disk_relation(lhs, op, rhs) {
+        if let Some(expr) = self.disk_relation(lhs, op, rhs, local)? {
             return self.circle_cycle(name, end, closed, &expr, local);
         }
         let (length, radial) = if let Some([error]) = call(lhs, "abs") {
@@ -367,11 +406,19 @@ pub(super) fn disk_relation(a: &Term, op: &str, b: &Term) -> Option<Term> {
         if let Some(g) = gap {
             limit = apply("+", vec![limit, apply("@gap", vec![g.clone()])]);
         }
-        Some(compare(distance(p, q), ">", limit))
+        Some(compare(
+            distance(p, q),
+            if matches!(op, "≥" | ">=") {
+                "≥"
+            } else {
+                ">"
+            },
+            limit,
+        ))
     };
     match op {
         "=" | "==" if call(b, "@empty").is_some() => apart(call(a, "∩")?, None),
-        ">" => apart(call(a, "dist")?, Some(b)),
+        ">" | "≥" | ">=" => apart(call(a, "dist")?, Some(b)),
         "⊆" => {
             let (p, r) = disk(a)?;
             let (q, s) = disk(b)?;

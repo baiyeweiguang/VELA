@@ -7,8 +7,12 @@ pub(super) const MAX_SUBDIVISION: usize = 16;
 
 #[derive(Default)]
 pub(super) struct Trace {
+    pub condition: Option<usize>,
     pub intervals: usize,
     pub probes: usize,
+    pub peak_time: Option<Q>,
+    pub probing: Option<Q>,
+    pub sampled: Option<(Q, Range, bool)>,
     pub span: Option<(Range, usize)>,
     pub comparison: Option<(Range, String, Range)>,
     pub objects: Vec<String>,
@@ -28,6 +32,7 @@ fn category(reason: &str) -> &'static str {
             "subdivision_depth"
         }
         "Bounds overlap" => "inconclusive_bounds",
+        "SVG interval budget exceeded" => "interval_limit",
         "Verification arithmetic budget exceeded"
         | "Exponent outside the proof budget"
         | "Affine coefficient budget exceeded" => "arithmetic_limit",
@@ -66,8 +71,40 @@ impl Trace {
             self.objects.push(id.to_string());
         }
     }
+    // Track only evaluated instants. The enclosing range and the extremal
+    // sampled bound are useful for inspection but never decide a claim.
+    pub fn observe(&mut self, op: &str, v: &Range) {
+        let Some(t) = &self.probing else {
+            return;
+        };
+        let minimum = matches!(op, "≥" | ">=" | ">");
+        if self.sampled.as_ref().is_none_or(|(_, r, m)| {
+            *m == minimum && if minimum { v.hi < r.hi } else { v.lo > r.lo }
+        }) {
+            self.sampled = Some((t.clone(), v.clone(), minimum));
+        }
+    }
+
     pub fn unknown(&self, reason: &str) -> Json {
         let mut info = json!({"kind":category(reason)});
+        if let Some((time, value, minimum)) = &self.sampled {
+            info["sample"] = json!({"time":super::number::show(time), "value":enclosure(value),
+                "selection":if *minimum {"smallest upper bound"} else {"largest lower bound"},
+                "evidence":"sampled"});
+        }
+        let hint=match category(reason) {
+            "interval_limit"|"subdivision_depth" if self.symbolic>0 =>
+                Some("The relative motion bound straddles the limit. Check the sampled time and whether both anchors share the same transform and key times."),
+            "interval_limit"|"subdivision_depth" if self.objects.len()>1 =>
+                Some("The enclosures still overlap. Try a narrower interval or name the relevant contours separately."),
+            "interval_limit"|"subdivision_depth" if !self.objects.is_empty() =>
+                Some("The enclosure still straddles the limit. Inspect this interval or check a smaller subtree."),
+            "step_limit" => Some("Check a smaller subtree or increase --max-verification-steps."),
+            _=>None
+        };
+        if let Some(h) = hint {
+            info["hint"] = json!(h);
+        }
         if !self.objects.is_empty() {
             info["objects"] = json!(self.objects);
         }
@@ -144,6 +181,19 @@ pub(super) fn summary(d: &Json) -> String {
         c["right"]["display"].as_str(),
     ) {
         msg.push_str(&format!("\n  bounds {l} {op} {r}"));
+    }
+    let sample = &d["sample"];
+    if let (Some(t), Some(value), Some(which)) = (
+        sample["time"].as_str(),
+        sample["value"]["display"].as_str(),
+        sample["selection"].as_str(),
+    ) {
+        msg.push_str(&format!(
+            "\n  sampled {value} at {t} s ({which}, not a witness)"
+        ));
+    }
+    if let Some(hint) = d["hint"].as_str() {
+        msg.push_str(&format!("\n  {hint}"));
     }
     let steps = &d["steps"];
     msg.push_str(&format!(

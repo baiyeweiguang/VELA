@@ -1,0 +1,387 @@
+# Appended to _browser.py in the native CLI. No installed VELA package required.
+import base64
+import json
+import sys
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+from pathlib import Path
+
+# Collect evidence, not layout policy. Limit pairwise comparisons to rendered
+# text. For other artwork an intentional bleed or overlap is commonplace.
+_OBSERVE = r"""() => {
+    const all = [...document.querySelectorAll("*")];
+    const ids = new Map(all.map((e,i)=>[e,i]));
+    const root = document.documentElement;
+    const {width:w,height:h}=root.getBoundingClientRect();
+    const labels=[], objects=[], risks=[];
+    let truncated=false;
+    for(const e of document.querySelectorAll("text,[id]")){
+        if(!(e instanceof SVGGraphicsElement) || e===root ||
+            e.closest("defs,clipPath,mask,pattern,marker,symbol,filter"))continue;
+        if(objects.length>=512){truncated=true;break;}
+        const r=e.getBoundingClientRect(), s=getComputedStyle(e);
+        const box=[Math.floor(r.left),Math.floor(r.top),Math.ceil(r.right),Math.ceil(r.bottom)];
+        const obj={index:ids.get(e),name:e.nodeName,id:e.id.slice(0,100),box};
+        let hidden=s.visibility!=="visible"||r.width*r.height===0;
+        for(let n=e;n && !hidden;n=n.parentElement){
+            const style=getComputedStyle(n);
+            hidden=style.display==="none" || Number(style.opacity)===0;
+        }
+        const outside=r.right<=0||r.bottom<=0||r.left>=w||r.top>=h;
+        obj.state=hidden?"hidden":outside?"offscreen":"present";
+        objects.push(obj);
+        if(hidden || e.localName!=="text" || !e.textContent.trim())continue;
+        if(r.left < -1 || r.right>w+1 || r.top < -1 || r.bottom > h+1)
+            risks.push({kind:"text-overflow",object:obj,box,score:70});
+        if(outside)continue;
+        const el={obj,r};
+        for(const x of labels){
+            const a=x.r;
+            const area=(Math.min(r.right,a.right)-Math.max(r.left,a.left))
+                      *Math.max(0,Math.min(r.bottom,a.bottom)-Math.max(r.top,a.top));
+            if(area>.25*Math.min(r.width*r.height,a.width*a.height))
+                risks.push({kind:"text-overlap",object:obj,other:x.obj,box,score:60});
+        }
+        labels.push(el);
+        // Hit tests only nominate possible covering layers. A subsequent
+        // hide-and-repaint checks the label's actual pixel contribution.
+        if(labels.length<=64){
+            const hits=document.elementsFromPoint(r.x+r.width/2,r.y+r.height/2);
+            const above=hits[0];
+            if(above && above!==root && !e.contains(above) && !above.contains(e) && ids.has(above))
+                risks.push({kind:"covered-text",object:obj,box,score:80,
+                    other:{index:ids.get(above),id:above.id.slice(0,100),name:above.nodeName}});
+        }
+        if(risks.length>=64){truncated=true;break;}
+    }
+    return {risks,objects,truncated};
+}"""
+
+_ATTRIBUTION = """([x,y,w,h]) => {
+    const all=[...document.querySelectorAll("*")];
+    const target=document.elementsFromPoint((x+w)/2,(y+h)/2)
+        .find(e=>e instanceof SVGGraphicsElement && e!==document.documentElement &&
+            getComputedStyle(e).mixBlendMode==="normal" && getComputedStyle(e).filter==="none");
+    if(target)return {index:all.indexOf(target),name:target.nodeName,id:target.id.slice(0,100)};
+}"""
+
+
+def seconds(raw):
+    m = re.fullmatch(r"(-?\d+(?:\.\d*)?|\.\d+)(ms|s)?", raw.strip())
+    if m:
+        t = float(m[1]) / (1000 if m[2] == "ms" else 1)
+        if math.isfinite(t):
+            return t
+
+
+def schedule(root, css):
+    """Reserve budget for resets and the narrowest keyframe neighborhoods."""
+    periods, events, windows = set(), set(), set()
+    end = total = skipped = 0
+    loop = True
+    for e in root.iter():
+        if e.tag.rsplit("}", 1)[-1] not in ("animate", "animateTransform", "animateMotion", "set"):
+            continue
+        total += 1
+        if total > 65536:
+            skipped += 1
+            loop = False
+            continue
+        start = seconds(e.get("begin", "0"))
+        d = seconds(e.get("dur", ""))
+        if start is None or not d or d < 0 or d > 3600 or abs(start) > 3600:
+            skipped += 1
+            loop = False
+            continue
+        repeated=e.get("repeatCount")=="indefinite"
+        if start < 0 and repeated:
+            start = start % d - d if start % d else 0.
+        end = max(end, d if repeated and start<=0 else start+d)
+        periods.add(d)
+        loop &= start <= 0 and repeated
+        events.update([max(0,start), max(0,start+d)])
+        if start > 0:
+            windows.add((min(.001, start, d/2), start))
+        raw = e.get("keyTimes")
+        n = min(2049, e.get("values", "").rstrip(";").count(";")+1)
+        try:
+            knots = ([float(k) for k in raw.split(";", 2049)[:2049]] if raw
+                     else [i/(n-1) for i in range(n)] if n > 1 else [0, 1])
+        except ValueError:
+            skipped += 1
+            continue
+        times = [start+u*d for u in knots if 0 <= u <= 1]
+        if start<0 and repeated:
+            times += [t+d for t in times[1:] if t<=0]
+        times = [round(t, 8) for t in times if t>=0]
+        if len(events) > 65536 or len(windows)>65536:
+            skipped += 1
+            continue
+        events.update(times)
+        for a, b, c in zip(times, times[1:], times[2:]):
+            windows.add((min(b-a, c-b), b))
+        if e.get("calcMode") == "discrete" or e.tag.endswith("set"):
+            for switch in times[1:-1]:
+                windows.add((min(.001,switch,d/2),switch))
+            for a, b in zip(times, times[1:]):
+                windows.add(((b-a)/2, (a+b)/2))
+    for first, d in css:
+        if d and 0 < d <= 3600:
+            end = max(end, first+d)
+            events.update([max(0, first), first+d])
+    end = min(end, 3600)
+    loop = loop and bool(periods) and not css and all(abs(end/d-round(end/d)) < 1e-8 for d in periods)
+    times = {0.0}
+    triples = []
+    if end:
+        times.update([end/2, end/4, 3*end/4, end])
+        if loop:
+            epsilon = min(.001, end/10)
+            times.update([end-epsilon*2, end-epsilon, epsilon])
+        # Prefer isolated switches, then spread seeks across the work. An
+        # ordinary dense linear sequence is already covered by layout samples.
+        for gap, t in sorted(windows, key=lambda pair: (round(pair[0],6), pair[1])):
+            if gap < 1e-6 or gap > .06 or t+gap > end or t-gap < -1e-8:
+                continue
+            group = (round(t-gap, 8), t, round(t+gap, 8))
+            group = tuple(next((v for v in times if abs(v-u)<1e-6),u) for u in group)
+            if len(times.union(group)) <= 16:
+                times.update(group)
+                triples.append(group)
+            if len(times) >= 15 or len(triples) >= 4:
+                break
+        candidates = {t for t in events if 0<=t<=end}
+        while candidates and len(times)<16:
+            gap,t = max((min(abs(t-u) for u in times),t) for t in candidates)
+            if gap<1e-6:
+                break
+            times.add(t)
+            candidates.remove(t)
+    return sorted(times), triples, dict(duration=end, loop=loop, animations=total,
+                                      css_animations=len(css), skipped_animations=skipped,
+                                      candidate_times=len(events))
+
+
+def inspect(svg, crops):
+    from PIL import Image, ImageChops, ImageFilter
+    # Only compiler-emitted XML is accepted. Avoid resolving custom entities.
+    if b"<!DOCTYPE" in svg:
+        raise ValueError("Visual inspection requires an SVG without a DTD")
+    root = ET.fromstring(svg)
+    w, h = size = viewport_size(root.attrib, None, None)
+    names = json.loads(Path("request.json").read_bytes())
+    findings = {}
+    states = defaultdict(list)
+    playheads = []
+    hidden_probes = 0
+    probed = set()
+    truncated = False
+
+    def add(item, t):
+        key = (item["kind"], item.get("object", {}).get("index"), item.get("other", {}).get("index"))
+        if key in findings:
+            findings[key]["observations"] += 1
+            return
+        findings[key] = dict(item, time=t, observations=1)
+
+    with playback([svg], size) as ([page], info):
+        matched = names == page.evaluate('() => [...document.querySelectorAll("*")].map(e=>e.nodeName)')
+        css = page.evaluate("""() => document.getAnimations().map(a=>{
+            const t=a.effect.getComputedTiming();return [t.delay/1000,t.duration/1000]})""")
+        times, triples, coverage = schedule(root, css)
+        # Full-resolution layout and text probes. Keep a bounded, downscaled
+        # copy for temporal comparisons, including alpha on transparent works.
+        frames = {}
+        scale = min(1., 960 / max(w, h))
+        small = (max(1, round(scale*w)), max(1, round(scale*h)))
+        for t in times:
+            frame = _capture(page, t, playheads)
+            frames[t] = frame.resize(small) if small != size else frame
+            scan = page.evaluate(_OBSERVE)
+            truncated |= scan["truncated"]
+            for obj in scan["objects"]:
+                states[obj["index"]].append((playheads[-1], obj))
+            for item in scan["risks"]:
+                if item["kind"] == "covered-text":
+                    pair = (item["object"]["index"],item["other"]["index"])
+                    if pair in probed:
+                        continue
+                    probed.add(pair)
+                    if hidden_probes >= 3:
+                        truncated = True
+                        continue
+                    old = page.evaluate(_HIDE, [item["object"]["index"]])
+                    try:
+                        other = _capture(page, t)
+                        hidden_probes += 1
+                    finally:
+                        page.evaluate(_RESTORE, old)
+                    if _delta(other, frame).getextrema()[1] > 3:
+                        continue
+                    item["evidence"] = "No material change after hiding text. Covering layer is a hit-test candidate."
+                add(item, playheads[-1])
+        if not any(frame.getbbox() for frame in frames.values()):
+            add(dict(kind="blank-viewport", box=[0,0,w,h], score=75), playheads[0])
+        for records in states.values():
+            for (_, a), (t, b), (_, c) in zip(records, records[1:], records[2:]):
+                if a["state"] == c["state"] == "present" and b["state"] != "present":
+                    add(dict(kind="disappearance", object=b, box=a["box"], score=90), t)
+                elif a["state"] == b["state"] == c["state"] == "present":
+                    def jump(p, q):
+                        return math.hypot(*(sum(p["box"][i::2])/2-sum(q["box"][i::2])/2 for i in (0, 1)))
+                    if min(jump(a,b), jump(b,c)) > .25*max(size) and jump(a,c) < .025*max(size):
+                        add(dict(kind="position-jump", object=b, box=b["box"], score=65), t)
+
+        def temporal(kind, t, delta, reference):
+            # Local change well above adjacent motion. Report a candidate only.
+            if kind == "flash":
+                # The two exterior frames must agree in a surrounding patch.
+                # Fast panning can put identical background under a moving dot
+                # at both exterior times but still move its nearby neighbors.
+                tiles = tuple(max(1, v//8) for v in small)
+                nearby = reference.resize(tiles, Image.Resampling.BOX).filter(ImageFilter.MaxFilter(7))
+                motion = nearby.point(lambda v: 255 if v >= 28 else 0)
+                reference = ImageChops.lighter(reference, motion.resize(small, Image.Resampling.NEAREST))
+            mask = ImageChops.subtract(delta, reference).point(lambda p: 255 if p >= 60 else 0)
+            # A moving edge briefly changes individual pixels. Require a
+            # coherent patch to change together and return on the next seek.
+            mask = mask.filter(ImageFilter.MinFilter(5))
+            # Disconnected moving speckles can add up to a large global
+            # count. Keep evidence only near a locally dense changed patch.
+            density = mask.filter(ImageFilter.BoxBlur(6))
+            centers = density.point(lambda p: 255 if p >= 96 else 0)
+            if not centers.getbbox():
+                return
+            mask = ImageChops.multiply(mask, centers.filter(ImageFilter.MaxFilter(5)))
+            count = _count(mask)
+            if count < 12:
+                return
+            box = [round(v*size[i%2]/small[i%2]) for i,v in enumerate(mask.getbbox())]
+            actual = page.evaluate(_SEEK, t)
+            for risk in findings.values():
+                if risk["kind"]=="disappearance" and abs(actual-risk["time"])<1e-5:
+                    x,y,r,b=risk["box"]
+                    if box[0]>=x-2 and box[1]>=y-2 and box[2]<=r+2 and box[3]<=b+2:
+                        risk.update(changed_pixels=count, comparison_size=small)
+                        return
+            item = dict(kind=kind, box=box, score=85, changed_pixels=count, comparison_size=small)
+            target = page.evaluate(_ATTRIBUTION, box)
+            if target:
+                item.update(object=target, attribution="hit-test candidate")
+            add(item, actual)
+
+        for a,b,c in triples:
+            if c-a <= .12:
+                temporal("flash", b, ImageChops.darker(_delta(frames[a],frames[b]),_delta(frames[b],frames[c])),
+                         _delta(frames[a],frames[c]))
+        if coverage["loop"]:
+            d = coverage["duration"]
+            step = min(.001,d/10)
+            seam = _delta(frames[d-step], frames[0])
+            normal = ImageChops.lighter(_delta(frames[d-step*2],frames[d-step]), _delta(frames[0],frames[step]))
+            coverage["seam_sample"] = [playheads[times.index(d-step)], 0]
+            temporal("loop-jump", d-step, seam, normal)
+
+        if info["browser_messages"]:
+            add(dict(kind="browser-error",box=[0,0,w,h],score=50),0)
+        risks = sorted(findings.values(), key=lambda item: -item["score"])[:3]
+        for item in risks:
+            del item["score"]
+            if crops:
+                x,y,r,b = item["box"]
+                box = (max(0,x-12),max(0,y-12),min(w,r+12),min(h,b+12))
+                if box[0]<box[2] and box[1]<box[3]:
+                    crop = _capture(page, item["time"]).crop(box)
+                    crop.thumbnail((240,160))
+                    out = BytesIO()
+                    crop.save(out,format="PNG")
+                    item.update(crop_png=base64.b64encode(out.getvalue()).decode("ascii"),crop_box=box)
+        coverage.update(screenshots=len(times)+hidden_probes+sum("crop_png" in i for i in risks),
+                        sampled_only=True, time_limit=3600, sample_limit=16)
+        return dict(status="risk" if risks else "sampled", evidence="sampled", risks=risks,
+                    risk_count=len(findings), viewport=size, times=playheads, requested_times=times,
+                    coverage=coverage, source_map=matched, truncated=truncated, hide_probes=hidden_probes,
+                    browser_starts=1, **info)
+
+
+def diagnostic_pose(report):
+    from fractions import Fraction
+
+    witness = report.get("witness", {})
+    diag = report.get("diagnostic", {})
+    objects = witness.get("objects") or diag.get("objects") or []
+    time = witness.get("t")
+    comparison = witness.get("comparison", {})
+    if time is None:
+        time = comparison.get("time")
+    if not objects:
+        objects = comparison.get("objects") or ([comparison["object"]] if "object" in comparison else [])
+    if time is not None:
+        return float(Fraction(str(time))), objects, "witness"
+    if "sample" in diag:
+        return float(Fraction(diag["sample"]["time"])), objects, "sample"
+    if "interval" in diag:
+        span = diag["interval"]
+        return float((Fraction(span["lo"]) + Fraction(span["hi"])) / 2), objects, "interval midpoint"
+    if report.get("state_checks"):
+        state = report["state_checks"][-1]
+        end = state["times"][-1]
+        t = float(end.rstrip("⁻"))
+        if end.endswith("⁻"):
+            t = max(0., t - max(.000001, t * 1e-6))
+        return t, [state["object"]], "seam sample"
+    if not objects:
+        raise ValueError("No SVG time or objects in this diagnostic")
+    return 0.0, objects, "context only"
+
+
+
+def evidence(svg):
+    from PIL import ImageDraw
+
+    report = json.loads(Path("request.json").read_bytes())
+    t, objects, selection = diagnostic_pose(report)
+    if not math.isfinite(t) or not 0 <= t <= 3.4028234e38 or b"<!DOCTYPE" in svg:
+        raise ValueError("Unsupported SVG diagnostic")
+    w, h = size = viewport_size(ET.fromstring(svg).attrib, None, None)
+    actual = []
+    with playback([svg], size) as ([page], info):
+        image = _capture(page, t, actual)
+        boxes = page.evaluate("""ids => ids.map(id => {
+            const el = document.getElementById(id);
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return [r.left, r.top, r.right, r.bottom];
+        })""", objects)
+        draw = ImageDraw.Draw(image)
+        region = [w, h, 0, 0]
+        for i, box in enumerate(boxes):
+            if not box:
+                continue
+            x, y, r, b = [max(-4, min(v, max(w, h)+4)) for v in box]
+            if x > w or y > h or r < 0 or b < 0:
+                continue
+            region = [min(region[0],x), min(region[1],y), max(region[2],r), max(region[3],b)]
+            draw.rectangle((x-2,y-2,r+2,b+2), outline="#ed295b" if i%2 == 0 else "#009aff", width=2)
+        x, y, r, b = region
+        crop = [max(0,int(x)-16),max(0,int(y)-16),min(w,int(r)+17),min(h,int(b)+17)]
+        data = dict(status="sampled", evidence="sampled", claim_status=report["status"],
+                    selection=selection, requested_times=[t], times=actual, viewport=size,
+                    objects=objects, boxes=boxes, browser_starts=1, **info)
+        if x <= r and y <= b:
+            tile = image.crop(crop)
+            tile.thumbnail((384,256))
+            out = BytesIO()
+            tile.save(out, format="PNG")
+            data.update(crop_box=crop,crop_png=base64.b64encode(out.getvalue()).decode("ascii"))
+        return data
+
+
+try:
+    svg = Path("scene.svg").read_bytes()
+    report = evidence(svg) if sys.argv[1] == "evidence" else inspect(svg, sys.argv[1] == "crops")
+    print(json.dumps(report, allow_nan=False))
+except ImportError:
+    sys.exit("Install vela-svg[render] and Chromium for visual inspection")
+except Exception as exc:
+    sys.exit(str(exc))

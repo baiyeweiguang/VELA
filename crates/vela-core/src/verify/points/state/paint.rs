@@ -2,7 +2,7 @@ use super::*;
 mod dash;
 type Color = [Q; 4];
 
-fn color(s: &str) -> Check<Color> {
+pub(in crate::verify::points) fn color(s: &str) -> Check<Color> {
     let name = s.trim().to_ascii_lowercase();
     let h = match name.as_str() {
         "none" | "transparent" => "00000000",
@@ -18,7 +18,9 @@ fn color(s: &str) -> Check<Color> {
         "gray" | "grey" => "808080",
         "orange" => "ffa500",
         "purple" => "800080",
-        v => v.strip_prefix('#').ok_or("Unsupported animated paint")?,
+        v => v
+            .strip_prefix('#')
+            .ok_or("Unsupported SVG color or paint server")?,
     };
     if !matches!(h.len(), 3 | 4 | 6 | 8) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Unsupported color".into());
@@ -116,7 +118,7 @@ impl<'a> Paint<'a> {
                 if a != z || a.0 != a.1 || aa != ab {
                     return Err("Changing paint server".into());
                 }
-                ctx.static_gradient(a.0)?;
+                ctx.scene.static_gradient(a.0, ctx.fuel)?;
             } else {
                 if a != z || aa != ab {
                     let x = rgba(a, &aa)?;

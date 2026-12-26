@@ -40,10 +40,13 @@ impl Parser<'_> {
             let op = if left { "@leftRadius" } else { "@radius" };
             return Ok(Term::Apply(op.into(), args));
         }
-        if !matches!(field.as_str(), "" | "center" | "point" | "x" | "y") {
+        if !matches!(
+            field.as_str(),
+            "" | "center" | "point" | "x" | "y" | "start" | "end" | "painted"
+        ) {
             return Err(parse_error(
                 self.at,
-                "Expected r, center, x or y on an SVG circle",
+                "Expected r, center, x, y, start, end or painted on an SVG object",
             ));
         }
         // Older field calls carry their own time. Never accept two clocks.
@@ -78,6 +81,12 @@ impl Parser<'_> {
             ("", true) if velocity => "@leftVelocity",
             (_, false) if velocity => "@speedCenter",
             (_, true) if velocity => "@leftSpeedCenter",
+            ("start", false) => "@start",
+            ("end", false) => "@end",
+            ("start", true) => "@leftStart",
+            ("end", true) => "@leftEnd",
+            ("painted", false) => "@painted",
+            ("painted", true) => "@leftPainted",
             ("", false) => "@disk",
             ("", true) => "@leftDisk",
             ("point", false) => "svg.point",
@@ -127,7 +136,9 @@ impl Parser<'_> {
         let mut claims = vec![];
         let mut remaining = 256;
         while self.peek()? != "}" {
+            let (at, start) = (self.at, self.pos);
             let mut item = self.formula(1, depth)?;
+            self.observation_spans.push((at, start, self.pos));
             if !aliases.is_empty() && !substitute(&mut item, &aliases, &mut remaining, 0) {
                 return Err(parse_error(
                     self.at,

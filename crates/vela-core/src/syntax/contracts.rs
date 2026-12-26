@@ -38,6 +38,10 @@ pub struct Claim {
     pub source: String,
     pub scope: Scope,
     pub term: Term,
+    // Character location in the file and byte bounds within the claim.
+    // Kept out of the normalized term used for proof reuse.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) observations: Vec<(usize, usize, usize)>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Term {
@@ -64,9 +68,9 @@ fn priority(op: &str) -> u8 {
         "∨" | "||" => 3,
         "∧" | "&&" => 4,
         "=" | "≠" | "==" | "!=" | "===" | "!==" | "<" | "≤" | "<=" | ">" | "≥" | ">=" | "∈"
-        | "⊆" | "≈" => 5,
-        "+" | "-" | "−" | "∩" => 6,
-        "*" | "·" | "×" | "/" | "%" => 7,
+        | "⊆" | "⊂" | "⊇" | "⊃" | "∉" | "≈" => 5,
+        "+" | "-" | "−" | "∪" | "∖" => 6,
+        "*" | "·" | "×" | "/" | "%" | "∩" => 7,
         "^" | "**" => 9,
         _ => 0,
     }
@@ -186,7 +190,10 @@ impl Parser<'_> {
         } else {
             Scope::Instance
         };
-        self.claims(scope)
+        self.artifact_math = scope == Scope::Artifact;
+        let result = self.claims(scope);
+        self.artifact_math = false;
+        result
     }
     fn claims(&mut self, scope: Scope) -> Result<()> {
         self.take_role("{", Role::Open)?;
@@ -198,6 +205,7 @@ impl Parser<'_> {
             let start = self.pos;
             let term = self.formula(1, 0)?;
             let source = self.source[start..self.pos].trim_end().to_string();
+            let mut observations = std::mem::take(&mut self.observation_spans);
             let mut body = &term;
             while let Term::Quantify(_, _, _, inner) = body {
                 body = inner;
@@ -207,11 +215,21 @@ impl Parser<'_> {
             } else {
                 self.take_role(";", Role::End)?;
             }
+            if matches!(body,Term::Apply(op,items) if op=="@all" && items.len()==observations.len())
+            {
+                for (_, lo, hi) in &mut observations {
+                    *lo -= start;
+                    *hi -= start;
+                }
+            } else {
+                observations.clear();
+            }
             let claim = Claim {
                 at,
                 source,
                 scope,
                 term,
+                observations,
             };
             if scope == Scope::Input {
                 self.contracts.requires.push(claim)
@@ -394,6 +412,10 @@ impl Parser<'_> {
             }
             if self.accept(".")? {
                 left = Apply(format!(".{}", self.identifier()?), vec![left]);
+                continue;
+            }
+            if self.accept("ᶜ")? {
+                left = Apply("ᶜ".into(), vec![left]);
                 continue;
             }
             let op = self.peek()?;

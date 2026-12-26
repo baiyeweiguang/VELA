@@ -37,7 +37,7 @@ use crate::{
     syntax::{Set, Term},
 };
 use std::collections::BTreeSet;
-const ABI: &str = "vela-proof-15";
+const ABI: &str = "vela-proof-18";
 #[derive(Default)]
 struct Use {
     names: BTreeSet<String>,
@@ -50,6 +50,7 @@ impl Use {
     fn term(&mut self, t: &Term) {
         match t {
             Term::Name(k) => {
+                self.svg |= k == "svg.viewport";
                 self.wav |= k.starts_with("wav.");
                 self.names.insert(k.clone());
             }
@@ -76,6 +77,13 @@ impl Use {
                         | "@leftRadius"
                         | "@leftPoint"
                         | "svg.point"
+                        | "px"
+                        | "@start"
+                        | "@end"
+                        | "@leftStart"
+                        | "@leftEnd"
+                        | "@painted"
+                        | "@leftPainted"
                         | "centerError"
                         | "separated"
                         | "radialError"

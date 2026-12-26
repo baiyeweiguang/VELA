@@ -3,9 +3,9 @@
 use super::*;
 use num_traits::Signed;
 use serde_json::{json, Value};
-mod paint;
+pub(super) mod paint;
 mod sample;
-mod shape;
+pub(super) mod shape;
 mod velocity;
 use paint::Paint;
 use sample::{Frame, Sample};
@@ -205,11 +205,6 @@ struct Comparison<'a> {
     route: Vec<usize>,
     failure: Option<Value>,
     clipped: usize,
-}
-fn reference(s: &str) -> Check<&str> {
-    s.strip_prefix("url(#")
-        .and_then(|v| v.strip_suffix(')'))
-        .ok_or_else(|| "Expected an internal SVG reference".into())
 }
 impl Scene {
     pub(in crate::verify) fn compare_states(
@@ -420,26 +415,6 @@ impl<'a> Comparison<'a> {
             .copied()
             .ok_or_else(|| format!("Unresolved reference {id}"))
     }
-    fn static_gradient(&mut self, s: &str) -> Check<()> {
-        let e = &self.scene.elements[self.lookup(reference(s)?)?];
-        charge(self.fuel, 1 + e.children.len())?;
-        if !matches!(e.node.name.as_str(), "linearGradient" | "radialGradient")
-            || !e.node.children.is_empty()
-            || e.node
-                .attrs
-                .keys()
-                .any(|k| k.ends_with("href") || k == "style")
-            || e.children.iter().any(|&i| {
-                let stop = &self.scene.elements[i];
-                stop.node.name != "stop"
-                    || !stop.node.children.is_empty()
-                    || !stop.children.is_empty()
-            })
-        {
-            return Err("Unverified paint server".into());
-        }
-        Ok(())
-    }
     fn enter(
         &mut self,
         n: &'a Node,
@@ -497,6 +472,31 @@ impl<'a> Comparison<'a> {
                     return Err("Unsupported clipping units".into())
                 }
                 "svg" | "g" | "clipPath" => {
+                    // Check immediate dependencies before solving expensive
+                    // siblings. Descendants of hidden groups remain unvisited.
+                    for &i in &e.children {
+                        let child = &self.scene.elements[i].node;
+                        if matches!(
+                            child.name.as_str(),
+                            "g" | "rect"
+                                | "path"
+                                | "circle"
+                                | "ellipse"
+                                | "use"
+                                | "polygon"
+                                | "polyline"
+                                | "line"
+                        ) {
+                            charge(self.fuel, 1)?;
+                            Frame::supported(child).inspect_err(|_| {
+                                self.route.push(i);
+                                self.path.push_str(&format!("/{}[{}]", child.name, i));
+                                if let Some(id) = child.attrs.get("id") {
+                                    self.path.push_str(&format!("#{id}"))
+                                }
+                            })?;
+                        }
+                    }
                     for &i in &e.children {
                         if matches!(
                             self.scene.elements[i].node.name.as_str(),

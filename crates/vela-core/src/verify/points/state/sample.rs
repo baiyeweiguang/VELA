@@ -129,12 +129,7 @@ pub(super) struct Frame<'a> {
     values: BTreeMap<&'a str, [Option<Sample<'a>>; 2]>,
 }
 impl<'a> Frame<'a> {
-    pub fn read(
-        node: &'a Node,
-        times: &[Instant; 2],
-        velocity: bool,
-        fuel: &mut usize,
-    ) -> Check<Self> {
+    pub(super) fn supported(node: &Node) -> Check<()> {
         if let Some(key) = node.attrs.keys().find(|k| {
             matches!(
                 k.as_str(),
@@ -153,6 +148,15 @@ impl<'a> Frame<'a> {
         }) {
             return Err(format!("Unsupported {key} on {}", node.name));
         }
+        Ok(())
+    }
+    pub fn read(
+        node: &'a Node,
+        times: &[Instant; 2],
+        velocity: bool,
+        fuel: &mut usize,
+    ) -> Check<Self> {
+        Self::supported(node)?;
         let mut values = BTreeMap::new();
         for a in &node.children {
             if a.name == "animateTransform" {

@@ -1,0 +1,640 @@
+//! Resolve only the selected subtree, its coordinate systems and local
+//! instances. Paint is inherited along the instance path, before clipping.
+use super::*;
+use crate::verify::artifact::coord;
+use observations::axis;
+
+fn rectangle(x: Range, y: Range, w: Range, h: Range, r: Q) -> Check<Part> {
+    let pad = Range::point(r.clone());
+    let a = x.op("+", &pad)?;
+    let b = y.op("+", &pad)?;
+    let c = x.op("+", &w)?.op("-", &pad)?;
+    let d = y.op("+", &h)?.op("-", &pad)?;
+    Ok(Part {
+        points: vec![
+            [a.clone(), b.clone()],
+            [c.clone(), b],
+            [c, d.clone()],
+            [a, d],
+        ],
+        radius: r,
+        ..Part::new(vec![], true)
+    })
+}
+
+pub(super) struct Query<'a> {
+    time: &'a Range,
+    painted: bool,
+    left: bool,
+    // Shared ancestors often transform hundreds of vertices in the same slice.
+    transforms: std::cell::RefCell<HashMap<*const Track, Transform>>,
+}
+impl Query<'_> {
+    fn sample(&self, t: &Track) -> Check<Vec<Range>> {
+        let time = self.time.singleton()?;
+        let u = t.period.as_ref().map_or_else(Q::zero, |d| {
+            let u = (time % d) / d;
+            if self.left && u.is_zero() {
+                Q::one()
+            } else {
+                u
+            }
+        });
+        Ok(t.row(&u).into_iter().map(Range::point).collect())
+    }
+    pub(super) fn ranges(&self, t: &Track, fuel: &mut usize) -> Check<Vec<Range>> {
+        let size = t.keys[0].1.len();
+        charge(fuel, size.saturating_mul(t.keys.len()))?;
+        if self.left {
+            return self.sample(t);
+        }
+        let mut result: Vec<Range> = vec![];
+        t.segments(self.time, fuel, |a, b| {
+            if result.is_empty() {
+                result.extend(a.iter().cloned().map(Range::point));
+            }
+            for ((r, x), y) in result.iter_mut().zip(a).zip(b) {
+                include(r, x);
+                include(r, y);
+            }
+            Ok(())
+        })?;
+        Ok(result)
+    }
+
+    fn axis(&self, n: &Node, key: &str, fuel: &mut usize) -> Check<Range> {
+        let t = axis(n, key, fuel)?;
+        if self.left {
+            return Ok(self.sample(&t)?.remove(0));
+        }
+        let mut result: Option<Range> = None;
+        t.segments(self.time, fuel, |a, b| {
+            let value = result.get_or_insert_with(|| Range::point(a[0].clone()));
+            include(value, &a[0]);
+            include(value, &b[0]);
+            Ok(())
+        })?;
+        result.ok_or_else(|| "Missing SVG coordinate".into())
+    }
+
+    fn shape(&self, n: &Node, fuel: &mut usize) -> Check<Part> {
+        let mut value = |k| self.axis(n, k, fuel);
+        let positive = |v: Range| {
+            if v.lo <= int(0) {
+                Err("Expected positive shape dimensions")
+            } else {
+                Ok(v)
+            }
+        };
+        match n.name.as_str() {
+            "circle" | "ellipse" => {
+                let p = [value("cx")?, value("cy")?];
+                let (a, b) = if n.name == "circle" {
+                    let r = positive(value("r")?)?;
+                    (r.clone(), r)
+                } else {
+                    (positive(value("rx")?)?, positive(value("ry")?)?)
+                };
+                if a.lo == a.hi && b.lo == b.hi && a.lo == b.lo {
+                    let mut part = Part::point(p);
+                    part.radius = a.lo;
+                    Ok(part)
+                } else {
+                    let [x, y] = p;
+                    let mut part = rectangle(
+                        x.op("-", &a)?,
+                        y.op("-", &b)?,
+                        a.op("*", &scalar(2))?,
+                        b.op("*", &scalar(2))?,
+                        int(0),
+                    )?;
+                    part.outer = true;
+                    part.boundary = false;
+                    Ok(part)
+                }
+            }
+            "rect" => {
+                let (x, y, w, h) = (
+                    value("x")?,
+                    value("y")?,
+                    positive(value("width")?)?,
+                    positive(value("height")?)?,
+                );
+                let rx = n
+                    .attrs
+                    .get("rx")
+                    .or_else(|| n.attrs.get("ry"))
+                    .map(|v| coord(v))
+                    .transpose()?
+                    .unwrap_or_default();
+                let ry = n
+                    .attrs
+                    .get("ry")
+                    .map(|v| coord(v))
+                    .transpose()?
+                    .unwrap_or_else(|| rx.clone());
+                if rx < int(0) || ry < int(0) {
+                    return Err("Negative corner radius".into());
+                }
+                let rounded = rx != ry || &rx * int(2) > w.lo || &ry * int(2) > h.lo;
+                let mut part = rectangle(x, y, w, h, if rounded { int(0) } else { rx })?;
+                part.outer = rounded;
+                part.boundary = !rounded;
+                Ok(part)
+            }
+            "line" => Ok(Part::new(
+                vec![[value("x1")?, value("y1")?], [value("x2")?, value("y2")?]],
+                false,
+            )),
+            _ => Err(format!("Unsupported region geometry on {}", n.name)),
+        }
+    }
+}
+
+impl Scene {
+    fn paint(&self, p: &mut Part, n: &Node, path: &[&Element], fuel: &mut usize) -> Check<bool> {
+        use gradient::Coverage::{self, Empty, Full, Partial};
+        let style = |k: &str, default: &str| {
+            path.iter()
+                .rev()
+                .find_map(|e| e.node.attrs.get(k))
+                .map_or_else(|| default.to_owned(), Clone::clone)
+        };
+        for e in path {
+            let n = &e.node;
+            if [
+                "filter",
+                "style",
+                "class",
+                "mask",
+                "marker",
+                "marker-start",
+                "marker-mid",
+                "marker-end",
+                "vector-effect",
+            ]
+            .iter()
+            .any(|k| n.attrs.contains_key(*k))
+                || n.children.iter().any(|a| {
+                    matches!(
+                        get(a, "attributeName"),
+                        "fill"
+                            | "fill-opacity"
+                            | "stroke-opacity"
+                            | "display"
+                            | "visibility"
+                            | "stroke"
+                            | "opacity"
+                            | "stroke-width"
+                            | "stroke-dasharray"
+                            | "stroke-dashoffset"
+                    )
+                })
+            {
+                return Err("Unsupported paint effect or animation".into());
+            }
+            if get(n, "display") == "none"
+                || n.attrs
+                    .get("opacity")
+                    .map(|v| coord(v))
+                    .transpose()?
+                    .is_some_and(|v| v <= int(0))
+            {
+                return Ok(false);
+            }
+        }
+        if style("fill-rule", "nonzero") != "nonzero"
+            && matches!(n.name.as_str(), "path" | "polygon" | "polyline")
+        {
+            return Err("Expected nonzero winding for painted contours".into());
+        }
+        if style("visibility", "visible") != "visible" {
+            return Err("Unsupported visibility".into());
+        }
+        let mut painted = |key: &str, default: &str| -> Check<Coverage> {
+            if coord(&style(&format!("{key}-opacity"), "1"))? <= int(0) {
+                return Ok(Empty);
+            }
+            let value = style(key, default);
+            if value.trim_start().starts_with("url(") {
+                let gradient = self.static_gradient(&value, fuel)?;
+                // Bounding-box units need two nonzero extents. A stroke
+                // alone does not give a horizontal line a geometric height.
+                if gradient.object_box
+                    && gradient.coverage == Full
+                    && matches!(n.name.as_str(), "line" | "path" | "polyline" | "polygon")
+                    && (0..2).any(|i| {
+                        p.points[1..]
+                            .iter()
+                            .all(|q| q[i].lo <= p.points[0][i].hi && q[i].hi >= p.points[0][i].lo)
+                    })
+                {
+                    return Ok(Partial);
+                }
+                return Ok(gradient.coverage);
+            }
+            Ok(if state::paint::color(&value)?[3].is_zero() {
+                Empty
+            } else {
+                Full
+            })
+        };
+        let interior = if n.name == "line" {
+            Empty
+        } else {
+            painted("fill", "black")?
+        };
+        let outline = painted("stroke", "none")?;
+        let fill = interior != Empty;
+        let stroke = if outline != Empty {
+            coord(&style("stroke-width", "1"))?
+        } else {
+            int(0)
+        };
+        if stroke.is_negative() {
+            return Err("Negative stroke width".into());
+        }
+        let closed = p.closed;
+        if fill {
+            p.closed = true
+        } else if n.name != "line" {
+            p.outer = true;
+            p.boundary = false;
+        }
+        if matches!(n.name.as_str(), "polygon" | "polyline" | "path") && p.outer {
+            p.boundary = false;
+            p.uncertain_paint = true;
+        }
+        if !stroke.is_zero() {
+            if style("stroke-dasharray", "none") != "none" {
+                return Err("Dashed painted region".into());
+            }
+            let r = &stroke / int(2);
+            match n.name.as_str() {
+                "circle" | "ellipse" => p.radius += r,
+                "rect" if !p.radius.is_zero() || style("stroke-linejoin", "miter") == "round" => {
+                    p.radius += r
+                }
+                "rect" if style("stroke-linejoin", "miter") == "miter" => {
+                    if coord(&style("stroke-miterlimit", "4"))? < int(2) {
+                        return Err("Short miter limit".into());
+                    }
+                    for (i, pt) in p.points.iter_mut().enumerate() {
+                        let d = Range::point(r.clone());
+                        pt[0] = pt[0].op(if i == 0 || i == 3 { "-" } else { "+" }, &d)?;
+                        pt[1] = pt[1].op(if i < 2 { "-" } else { "+" }, &d)?;
+                    }
+                }
+                "line" if style("stroke-linecap", "butt") == "round" => p.radius = r,
+                "line" if style("stroke-linecap", "butt") == "butt" && p.fixed() => {
+                    let [a, b] = p.points.as_slice() else {
+                        unreachable!()
+                    };
+                    let (a, b) = (exact(a)?, exact(b)?);
+                    let v = sub(&b, &a);
+                    let len = Range::point(dot(&v, &v)).sqrt()?;
+                    if len.lo.is_zero() {
+                        return Ok(false);
+                    }
+                    if len.lo != len.hi {
+                        p.radius = r;
+                        p.outer = true;
+                        p.boundary = false;
+                        p.uncertain_paint = outline == Partial;
+                        return Ok(true);
+                    }
+                    let d = [-&v[1] * &r / len.singleton()?, &v[0] * r / len.singleton()?];
+                    p.points = [(&a, 1), (&b, 1), (&b, -1), (&a, -1)]
+                        .map(|(v, s)| std::array::from_fn(|i| Range::point(&v[i] + &d[i] * int(s))))
+                        .into();
+                    p.closed = true;
+                }
+                "path" | "polygon" | "polyline" | "line" | "rect" => {
+                    // A round/bevel join stays in the pen disk. A miter can
+                    // reach the miter limit. A square cap fits in sqrt(2) r.
+                    let join = style("stroke-linejoin", "miter");
+                    let cap = style("stroke-linecap", "butt");
+                    let mut factor = match join.as_str() {
+                        _ if n.name == "line" => int(1),
+                        "round" | "bevel" => int(1),
+                        "miter" => {
+                            let limit = coord(&style("stroke-miterlimit", "4"))?;
+                            if limit < int(1) {
+                                return Err("Invalid stroke miter limit".into());
+                            }
+                            limit
+                        }
+                        _ => return Err("Unsupported stroke join".into()),
+                    };
+                    match cap.as_str() {
+                        "butt" | "round" => (),
+                        "square" => factor = factor.max(scalar(2).sqrt()?.hi),
+                        _ => return Err("Unsupported stroke cap".into()),
+                    }
+                    p.radius += r * factor;
+                    p.outer = true;
+                    // A nonzero round stroke contains a pen disk at each
+                    // point of its centreline. Other joins give outer bounds.
+                    let nonzero = p.points[1..].iter().any(|pt| {
+                        pt.iter()
+                            .zip(&p.points[0])
+                            .any(|(x, y)| x.hi < y.lo || y.hi < x.lo)
+                    });
+                    p.boundary =
+                        nonzero && join == "round" && (closed || cap == "round") && p.compound == 1;
+                    p.uncertain_paint = !nonzero;
+                }
+                _ => return Err("Unsupported stroke join or cap".into()),
+            }
+        }
+        if interior == Partial || (outline == Partial && !stroke.is_zero()) {
+            // A fade may eliminate precisely the point witnessing contact
+            // or overflow. The full shape still bounds every painted pixel.
+            p.outer = true;
+            p.boundary = false;
+            p.uncertain_paint = true;
+        }
+        Ok(fill || !stroke.is_zero())
+    }
+}
+impl Query<'_> {
+    fn map(&self, p: &mut Part, path: &[&Element], fuel: &mut usize) -> Check<()> {
+        for e in path.iter().rev() {
+            let n = &e.node;
+            let tracks = e
+                .tracks
+                .get_or_init(|| {
+                    if n.name == "use" {
+                        if n.children.iter().any(|a| a.name != "animateTransform") {
+                            return Err("Unsupported animated instance".into());
+                        }
+                        read_tracks(n, false, true)
+                    } else {
+                        tracks(n, e.parent.is_none())
+                    }
+                })
+                .as_ref()
+                .map_err(Clone::clone)?;
+            if n.name == "use" {
+                let dx = self.axis(n, "x", fuel)?;
+                let dy = self.axis(n, "y", fuel)?;
+                for [x, y] in &mut p.points {
+                    *x = x.op("+", &dx)?;
+                    *y = y.op("+", &dy)?
+                }
+            }
+            for tr in tracks.iter().rev() {
+                charge(fuel, 1 + p.points.len())?;
+                let key = std::ptr::from_ref(tr);
+                let mut cache = self.transforms.borrow_mut();
+                if let std::collections::hash_map::Entry::Vacant(entry) = cache.entry(key) {
+                    let args = self.ranges(tr, fuel)?;
+                    let trig = if tr.kind == Kind::Rotate {
+                        Some(rotation(&args[0])?)
+                    } else {
+                        None
+                    };
+                    entry.insert(Transform { args, trig });
+                }
+                cache[&key].apply(tr, p)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+struct Transform {
+    args: Vec<Range>,
+    trig: Option<(Range, Range)>,
+}
+impl Transform {
+    fn apply(&self, tr: &Track, part: &mut Part) -> Check<()> {
+        let v = &self.args;
+        // A non-similarity maps a disk to an ellipse. Propagate the row
+        // norms as coordinate padding, preserving an outer enclosure.
+        let mut pad = None;
+        if !part.radius.is_zero() {
+            let unit = scalar(1);
+            let norms = match tr.kind {
+                Kind::Translate | Kind::Rotate => None,
+                Kind::Scale
+                    if v[0].lo == v[0].hi
+                        && v[1].lo == v[1].hi
+                        && v[0].lo.abs() == v[1].lo.abs() =>
+                {
+                    part.radius *= v[0].lo.abs();
+                    None
+                }
+                Kind::Scale => Some([v[0].abs().hi, v[1].abs().hi]),
+                Kind::Matrix => {
+                    let row = |i: usize| {
+                        v[i].op("^", &scalar(2))?
+                            .op("+", &v[i + 2].op("^", &scalar(2))?)?
+                            .sqrt()
+                    };
+                    Some([row(0)?.hi, row(1)?.hi])
+                }
+                Kind::SkewX | Kind::SkewY => {
+                    let length = tangent(&v[0])?
+                        .op("^", &scalar(2))?
+                        .op("+", &unit)?
+                        .sqrt()?
+                        .hi;
+                    Some(if tr.kind == Kind::SkewX {
+                        [length, int(1)]
+                    } else {
+                        [int(1), length]
+                    })
+                }
+            };
+            if let Some(norms) = norms {
+                pad = Some(norms.map(|k| k * &part.radius));
+                part.radius = int(0);
+                part.outer = true;
+                part.boundary = false;
+            }
+        }
+        for pt in &mut part.points {
+            *pt = if let Some((s, c)) = &self.trig {
+                let x = pt[0].op("-", &v[1])?;
+                let y = pt[1].op("-", &v[2])?;
+                [
+                    c.op("*", &x)?.op("-", &s.op("*", &y)?)?.op("+", &v[1])?,
+                    s.op("*", &x)?.op("+", &c.op("*", &y)?)?.op("+", &v[2])?,
+                ]
+            } else {
+                tr.apply_piece(pt, v)?
+            };
+            if let Some(pad) = &pad {
+                for (axis, r) in pt.iter_mut().zip(pad) {
+                    axis.lo -= r;
+                    axis.hi += r;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Scene {
+    pub(in crate::verify) fn viewport(&self) -> Check<Region> {
+        let [x, y, w, h] = self.viewport_box()?.0.map(Range::point);
+        Ok(Region(Rc::new(Expr::Parts(vec![rectangle(
+            x,
+            y,
+            w,
+            h,
+            int(0),
+        )?]))))
+    }
+    // Common outer translations and rotations cancel in distances and
+    // contact tests. Compare complete tracks, never sampled matrices. Keep
+    // the full ancestor path for paint and for all absolute observations.
+    pub(in crate::verify) fn shared_frame(&self, ids: [&str; 2], fuel: &mut usize) -> Check<usize> {
+        let ancestry = |id: &str| -> Check<Vec<usize>> {
+            let mut x = self.ids.get(id).copied();
+            let mut v = vec![];
+            while let Some(i) = x {
+                if v.len() > 128 {
+                    return Err("Region expansion limit exceeded".into());
+                }
+                v.push(i);
+                x = self.elements[i].parent;
+            }
+            v.reverse();
+            Ok(v)
+        };
+        let mut depth = 0;
+        for (i, j) in ancestry(ids[0])?.into_iter().zip(ancestry(ids[1])?) {
+            let a = &self.elements[i];
+            let b = &self.elements[j];
+            if a.node.name == "use" || b.node.name == "use" {
+                break;
+            }
+            let [x, y] = [a, b].map(|e| {
+                e.tracks
+                    .get_or_init(|| tracks(&e.node, e.parent.is_none()))
+                    .as_ref()
+            });
+            let (Ok(x), Ok(y)) = (x, y) else {
+                break;
+            };
+            charge(fuel, 1 + x.len() + y.len())?;
+            if !x
+                .iter()
+                .all(|t| matches!(t.kind, Kind::Rotate | Kind::Translate))
+                || i != j && x != y
+            {
+                break;
+            }
+            depth += 1;
+        }
+        Ok(depth)
+    }
+
+    pub(in crate::verify) fn region(
+        &self,
+        id: &str,
+        op: &str,
+        time: &Range,
+        skip: usize,
+        fuel: &mut usize,
+    ) -> Check<Region> {
+        let query = Query {
+            time,
+            transforms: Default::default(),
+            left: op.starts_with("@left"),
+            painted: op.to_ascii_lowercase().contains("painted"),
+        };
+        if time.lo < int(0) || query.left && time.lo.is_zero() {
+            return Err("Invalid SVG region time".into());
+        }
+        let index = *self
+            .ids
+            .get(id)
+            .ok_or_else(|| format!("Unknown SVG id {id}"))?;
+        let mut path = vec![];
+        let mut parent = self.elements[index].parent;
+        while let Some(i) = parent {
+            let e = &self.elements[i];
+            path.push(e);
+            parent = e.parent;
+        }
+        path.reverse();
+        let mut parts = vec![];
+        let mut stack = vec![(index, path.len())];
+        let mut visits = 0;
+        while let Some((i, depth)) = stack.pop() {
+            visits += 1;
+            charge(fuel, 1 + depth)?;
+            if depth > 128 || parts.len() >= 8192 || visits > 65536 || stack.len() > 262144 {
+                return Err("Region expansion limit exceeded".into());
+            }
+            path.truncate(depth);
+            let e = &self.elements[i];
+            path.push(e);
+            match e.node.name.as_str() {
+                "g" => stack.extend(
+                    e.children
+                        .iter()
+                        .copied()
+                        .filter(|&j| {
+                            !matches!(
+                                self.elements[j].node.name.as_str(),
+                                "title"
+                                    | "desc"
+                                    | "defs"
+                                    | "metadata"
+                                    | "clipPath"
+                                    | "mask"
+                                    | "linearGradient"
+                                    | "radialGradient"
+                                    | "pattern"
+                                    | "symbol"
+                            )
+                        })
+                        .map(|child| (child, depth + 1)),
+                ),
+                "use" => {
+                    let reference = e
+                        .node
+                        .attrs
+                        .get("href")
+                        .or_else(|| e.node.attrs.get("xlink:href"))
+                        .and_then(|s| s.strip_prefix('#'))
+                        .and_then(|key| self.ids.get(key))
+                        .ok_or("Unknown local reference")?;
+                    stack.push((*reference, depth + 1))
+                }
+                _ => {
+                    let local = if matches!(e.node.name.as_str(), "path" | "polyline" | "polygon") {
+                        e.contours
+                            .get_or_init(|| Contours::read(&e.node, fuel))
+                            .as_ref()
+                            .map_err(Clone::clone)?
+                            .parts(&query, fuel)?
+                    } else {
+                        vec![query.shape(&e.node, fuel)?]
+                    };
+                    if parts.len() + local.len() > 8192 {
+                        return Err("Region expansion limit exceeded".into());
+                    }
+                    let compound = local.len() > 1;
+                    for mut p in local {
+                        if query.painted {
+                            if compound {
+                                p.outer = true;
+                            }
+                            if !self.paint(&mut p, &e.node, &path, fuel)? {
+                                continue;
+                            }
+                        }
+                        query.map(&mut p, &path[skip..], fuel)?;
+                        parts.push(p);
+                    }
+                }
+            }
+        }
+        Ok(Region(Rc::new(Expr::Parts(parts))))
+    }
+}

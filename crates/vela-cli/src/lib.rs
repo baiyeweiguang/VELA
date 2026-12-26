@@ -6,6 +6,7 @@ pub use optimize::optimize;
 mod project;
 mod token_count;
 mod video;
+mod visual;
 use args::{Cli, Command, Common, Input};
 use clap::Parser;
 use serde_json::{json, Value as Json};
@@ -145,6 +146,10 @@ fn report(io: &mut Io, vm: &Vm, error: &Error, level: &str, as_json: bool) {
     let file = d["file"].as_str().unwrap_or(&vm.options.filename);
     let line = d["line"].as_u64().unwrap_or(1);
     let col = d["column"].as_u64().unwrap_or(1);
+    if let Some(short) = visual::local_failure(error, file) {
+        diagnostic!(io, "{file}:{line}:{col}: {level}: {} {short}", error.code);
+        return;
+    }
     diagnostic!(
         io,
         "{file}:{line}:{col}: {level}: {} {}",
@@ -246,6 +251,7 @@ fn report_result<T>(io: &mut Io, vm: &Vm, result: vela_core::Result<T>, json: bo
 
 enum Target {
     Check {
+        visual: bool,
         steps: bool,
         dir: Option<PathBuf>,
     },
@@ -283,12 +289,14 @@ fn command(io: &mut Io, command: Command) -> Result<()> {
         ),
         Command::Check {
             common,
+            visual,
             steps,
             snapshot_dir,
         } => build(
             io,
             common,
             Target::Check {
+                visual,
                 steps,
                 dir: snapshot_dir,
             },
@@ -448,9 +456,10 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
     let mut svg_path = None;
     let mut export = None;
     let mut snapshot_dir = None;
+    let visual = matches!(target, Target::Check { visual: true, .. });
     let mut stats = None;
     match target {
-        Target::Check { steps, dir } => {
+        Target::Check { steps, dir, .. } => {
             opts.check = true;
             opts.steps = steps;
             opts.snapshots = dir.is_some();
@@ -583,7 +592,14 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
     }
     let text = String::from_utf8(read(io, input)?)?;
     let mut vm = Vm::new(opts);
-    let result = if export.is_some() {
+    // Only an explicitly requested visual report file may contain image
+    // evidence. A failed check still fails, even without a browser.
+    let evidence_file = visual
+        && common
+            .manifest
+            .as_ref()
+            .is_some_and(|p| p.as_os_str() != "-");
+    let result = if export.is_some() || evidence_file {
         vm.compile_for_export(&text)
     } else {
         vm.compile(&text)
@@ -661,12 +677,29 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
             report(io, &vm, &warn, "warning", as_json)
         }
     }
-    let mut meta = if project.is_some() || common.manifest.is_some() {
+    let mut failed_check = None;
+    if evidence_file {
+        match vm.verify_compiled_media(&svg) {
+            Err(e) if visual::has_objects(&e) => {
+                report(io, &vm, &e, "error", as_json);
+                failed_check = Some(e);
+            }
+            other => report_result(io, &vm, other, as_json)?,
+        }
+    }
+    let mut meta = if visual || project.is_some() || common.manifest.is_some() {
         vm.manifest(&svg)
     } else {
         json!({})
     };
     meta["source"] = json!(input.filename());
+    if let Some(err) = &failed_check {
+        meta["visual"] = visual::evidence(&svg, &err.details["verification"]);
+    } else if visual {
+        let value = visual::inspect(&svg, &meta, evidence_file);
+        meta["visual"] = report_result(io, &vm, value, as_json)?;
+        visual::summary(io, &meta["visual"], as_json)?;
+    }
     let extra;
     if let Some(path) = svg_path {
         files.push(File::new("svg", path, &svg));
@@ -757,6 +790,9 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
     }
     let result = publish(io, &files);
     report_result(io, &vm, result, as_json)?;
+    if let Some(error) = failed_check {
+        return Err(error.into());
+    }
     if let Some(p) = &project {
         p.record(&files)?;
         if vm.options.cache.is_some() {
