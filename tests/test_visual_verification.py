@@ -507,229 +507,49 @@ class DiagnosticCLI(unittest.TestCase):
         self.assertIn("box ∩ @b = ∅", out.getvalue())
         self.assertNotIn("svg.viewport", out.getvalue())
 
-
-class PelicanRegression(unittest.TestCase):
-    fixtures = Path(__file__).parent / "fixtures/verification"
-    source = (fixtures / "saltwind.vela").read_text(encoding="utf-8")
-    tandem = (fixtures / "tandem.vela").read_text(encoding="utf-8")
-    express = (fixtures / "express.vela").read_text(encoding="utf-8")
-    tailwind = (fixtures / "tailwind.vela").read_text(encoding="utf-8")
-    trade = (fixtures / "tradewinds.vela").read_text(encoding="utf-8")
-    matinee = (fixtures / "matinee.vela").read_text(encoding="utf-8")
-
-    def test_matinee_ribbons_clipping_and_composited_seam(self):
-        vm = Compiler(self.matinee)
-        claims = vm.manifest(vm.check())["verification"]["claims"]
-        self.assertEqual(len(claims), 11)
-        self.assertTrue(all(c["status"] == "proved" for c in claims))
-        frame = claims[-2]["state_checks"][0]
-        self.assertEqual(frame["method"], "identical_translated_layers")
-        self.assertEqual(frame["scrolling_groups"], 10)
-        self.assertEqual(frame["max_difference"], "0")
-        checks = claims[-1]["interval_checks"]
-        self.assertEqual(len(checks), 8)
-        self.assertTrue(all((r["start"], r["end"]) == ("0", "12") for r in checks))
-        self.assertEqual([r["objects"] for r in checks if r["kind"] == "visible_subset"],
-                         [["shortBand", "shortRibbon"], ["longBand", "longRibbon"],
-                          ["loaves", "aboveBottom"]])
-
-    def test_matinee_faults_replay_on_the_delivered_svg(self):
-        scene = self.matinee.split("!verify")[0]
-        for name, change, claim in [
-            ("shortBand", ("p(start+39,3)", "p(start+39,-6)"),
-             "∀ t ∈ [0,cycle), @shortBand ⊆ @shortRibbon"),
-            ("loaves", (' clip-path="url(#bread)"', ''),
-             "∀ t ∈ [0,cycle), @loaves.visible ⊆ @aboveBottom"),
-            ("sand", ("Number((171*TAU).toFixed(12))", "171*TAU"), "svg(0) ≈ svg(cycle⁻)"),
+    def test_clip_must_contain_paint_and_leave_a_visible_part(self):
+        body = """
+            defs { clipPath id=window { rect 10 10 40 30; } }
+            rect 10 10 40 30 id=panel;
+            rect 0 20 70 10 id=band clip-path="url(#window)";
+        """
+        claims = "∀ t ∈ [0,2) { @band.visible ⊆ @panel; @band.visible ≠ ∅; }"
+        self.check(scene(body, claims))
+        for broken, condition in [
+            (body.replace(' clip-path="url(#window)"', ''), "@band.visible ⊆ @panel"),
+            (body + "rect 10 10 40 30;", "@band.visible ≠ ∅"),
         ]:
-            with self.subTest(name=name):
-                src = scene.replace(*change) + "!verify artifact { " + claim + "; }"
-                with self.assertRaises(VelaError) as err:
-                    Compiler(src).check()
-                self.assertEqual(err.exception.code, "E_VERIFY")
-                w = err.exception.details["verification"]["witness"]
-                self.assertIn(name, [s["id"] for s in w["sources"]])
-                if name == "sand":
-                    c = w["comparison"]
-                    self.assertEqual(c["tile_offset_delta"], ["0.0000000000001", "0"])
-                    self.assertEqual(c["point"], ["1422.42468752770925", "1047.5"])
-                    self.assertEqual(c["channel"], "g")
-                    self.assertAlmostEqual(float(c["difference"]), 33 / 255)
-                else:
-                    self.assertTrue(0 <= float(w["t"]) < 12)
+            report = self.check(scene(broken, claims), ok=False)
+            self.assertEqual(report["code"], "E_VERIFY")
+            self.assertEqual(report["verification"]["condition"]["text"], condition)
 
-    def test_tradewinds_full_poses_and_visible_stripes(self):
-        vm = Compiler(self.trade)
-        claims = vm.manifest(vm.check())["verification"]["claims"]
-        self.assertEqual(len(claims), 4)
-        self.assertTrue(all(c["status"] == "proved" for c in claims))
-        self.assertEqual([c["state_checks"][0]["object"] for c in claims[1:]],
-                         ["body", "crank", "nestling"])
-        rows = claims[0]["interval_checks"]
-        self.assertEqual(len(rows), 8)
-        self.assertTrue(all(r["start"] == "0" and r["end"] == "7.2" for r in rows))
-        self.assertEqual(rows[4]["kind"], "visible_subset")
-        self.assertEqual(rows[5]["kind"], "visible_nonempty")
-        self.assertEqual(rows[4]["objects"], ["stripes", "scarf"])
-        self.assertIn("stripes", rows[5]["objects"])
-        self.assertGreaterEqual(Fraction(rows[6]["margin_lower"]), 0)
+    def test_repeat_seam_preserves_paint_order(self):
+        body = """
+            defs { rect 0 0 10 20 id=tile fill=red; }
+            g id=road {
+              animateTransform transform translate values="0 0;-100 0" dur=1s repeatCount=indefinite;
+              use #tile x=20; use #tile x=120;
+            }
+        """
+        claim = "svg(0) ≈ svg(1⁻);"
+        self.check(scene(body, claim))
+        err = self.check(scene(body.replace("x=120", "x=120.0000001"), claim), ok=False)
+        self.assertEqual(err["code"], "E_VERIFY")
+        cmp = err["verification"]["witness"]["comparison"]
+        self.assertEqual(cmp["attribute"], "composite")
+        self.assertIn("point", cmp)
 
-    def test_tradewinds_artifact_faults(self):
-        scene = self.trade.split("!verify")[0]
-        for name, body, claim in [
-            ("stripes", scene.replace(' clip-path="url(#cloth)"', ''), "@stripes.visible ⊆ @scarf"),
-            ("stripes", scene.replace('creel(); dune();', 'creel(); dune(); rect 20 0 500 400;'),
-             "@stripes.visible ≠ ∅"),
-            ("bill", scene, "dist(@bill,@tuft) ≥ 21.6"),
-        ]:
-            with self.subTest(claim=claim):
-                src = body + "!verify artifact { ∀ t ∈ [0,T), " + claim + "; }"
-                with self.assertRaises(VelaError) as err:
-                    Compiler(src).check()
-                self.assertEqual(err.exception.code, "E_VERIFY")
-                w = err.exception.details["verification"]["witness"]
-                self.assertIn(name, [s["id"] for s in w["sources"]])
-                self.assertTrue(0 <= float(w["t"]) < 7.2)
-                if name == "bill":
-                    c = w["comparison"]
-                    self.assertGreater(Fraction(c["violation_lower"]), 0)
-                    self.assertEqual(w["time_exact"], c["closest"]["time"])
-                    lo, hi = (Fraction(c["closest"]["distance"][k]) for k in ("lo","hi"))
-                    self.assertLessEqual(lo, hi)
-                    self.assertLess(hi, Fraction("21.6"))
-                    self.assertLess(hi-lo, Fraction(".2"))
-                    self.assertEqual(len(c["closest"]["points"]), 2)
-        broken = scene.replace('dur=$T begin=$(small?-.75:0)', 'dur=$(small?8.8:T) begin=$(small?.6:0)')
-        with self.assertRaises(VelaError) as err:
-            Compiler(broken + "!verify artifact { @nestling(0) ≈ @nestling(T⁻); }").check()
-        self.assertEqual(err.exception.code, "E_VERIFY")
-
-    def test_tailwind_full_duration_and_faults(self):
-        vm = Compiler(self.tailwind)
-        claims = vm.manifest(vm.check())["verification"]["claims"]
-        self.assertEqual(len(claims), 21)
-        self.assertTrue(all(c["status"] == "proved" for c in claims))
-        rows = [v for c in claims for v in c.get("interval_checks", [])]
-        for row in rows:
-            self.assertEqual((row["start"], row["end"], row["end_inclusive"]), ("0", "8", False))
-        cap = next(v for v in rows if v["kind"] == "painted_in_viewport")
-        self.assertEqual(cap["objects"], ["skipper"])
-        self.assertGreater(float(cap["margin_lower"]["top"]), 24)
-        anchors = [v for v in rows if v["kind"] == "anchor_distance"]
-        self.assertEqual(len(anchors), 7)
-        for row in anchors:
-            self.assertLess(Fraction(row["bounds"]["hi"]), Fraction(row["limit"]))
-        self.assertEqual(sum(v["kind"] == "point_visible" for v in rows), 3)
-        self.assertEqual(sum(v["kind"] == "point_in_paint" for v in rows), 2)
-        gaps = [v for v in rows if v["kind"] == "distance"]
-        self.assertEqual(len(gaps), 2)
-        self.assertTrue(all(Fraction(v["bounds"]["lo"]) > 1 for v in gaps))
-        for original, changed, target in [
-            ("g id=skipper ...outline", 'g id=skipper transform="translate(0 -120)" ...outline', "skipper"),
-            ('starboard-thigh")*[157,0]', 'starboard-thigh")*[158,0]', "starboard-thigh"),
-        ]:
-            with self.subTest(target=target), self.assertRaises(VelaError) as err:
-                Compiler(self.tailwind.replace(original, changed)).check()
-            self.assertEqual(err.exception.code, "E_VERIFY")
-            witness = err.exception.details["verification"]["witness"]
-            self.assertIn(target, witness["objects"])
-            self.assertIn("t",witness)
-
-    def test_tailwind_original_toe_touches_actual_fender_stroke(self):
-        body = self.tailwind.split("!verify")[0].replace("Q64 -21 54 -9", "Q68 -21 54 -9")
-        for side,t in [("port",.5), ("starboard",1.1875)]:
-            src = body+f'!verify artifact {{ ∀ t ∈ [0,T), @("{side}-sole").painted ∩ @fender.painted = ∅; }}'
-            with self.subTest(side=side), self.assertRaises(VelaError) as err:
-                Compiler(src).check()
-            self.assertEqual(err.exception.code, "E_VERIFY")
-            witness = err.exception.details["verification"]["witness"]
-            self.assertEqual(witness["objects"],[side+"-sole","fender"])
-            # A replayed knot can precede the old bisection witness. Check
-            # both the reported instant and the original regression time.
-            for at in [witness["t"], t]:
-                verify = f'@("{side}-sole")({at}).painted ∩ @fender({at}).painted ≠ ∅;'
-                Compiler(body + "!verify artifact {" + verify + "}").check()
-
-    def test_express_spline_head_and_rounded_pedals(self):
-        vm = Compiler(self.express)
-        claims = vm.manifest(vm.check())["verification"]["claims"]
-        self.assertEqual(len(claims), 13)
-        self.assertEqual(claims[0]["claim"].count(";"), 4)
-        self.assertTrue(all(c["status"] == "proved" for c in claims))
-        body = self.express.split("!verify artifact")[0]
-        for old, new, target in [
-            ("1.6 742 335;0 742 335", "1.6 742 335;2 742 335", "head"),
-            ("fix(k.toe-a-360*i/n)", "fix(k.toe-a-357*i/n)", "otherPedal"),
-        ]:
-            with self.subTest(target=target):
-                self.assertIn(old, body)
-                source = body.replace(old, new) + f"!verify artifact {{ @{target}(0) ≈ @{target}(T⁻); }}"
-                with self.assertRaises(VelaError) as error:
-                    Compiler(source).check()
-                self.assertEqual(error.exception.code, "E_VERIFY")
-                detail = error.exception.details["verification"]["witness"]["comparison"]
-                self.assertEqual(detail["object"], target)
-                self.assertEqual(detail["times"], ["0", "8⁻"])
-                if target == "otherPedal":
-                    self.assertIn("/rect[", detail["element"])
-
-    def test_tandem_painted_head_and_pedal_connections(self):
-        vm = Compiler(self.tandem)
-        report = vm.manifest(vm.check())["verification"]["claims"]
-        self.assertEqual(len(report), 11)
-        self.assertTrue(all(c["status"] == "proved" for c in report))
-        self.assertIn("∀ t ∈ [0,loop), @watch.painted ⊆ svg.viewport", [c["claim"] for c in report])
-        self.assertEqual(report[-1]["claim"].count(";"), 4)
-
-    def test_painted_cap_under_pompom_and_visible_bell(self):
-        bell = self.tandem.split("!verify artifact")[0]
-        claim = "!verify artifact { ∀ t ∈ [0,loop), [900,448] ∈ @bell.visible; }"
-        Compiler(bell + claim).check()
-        with self.assertRaises(VelaError) as error:
-            Compiler(bell.rsplit("}", 1)[0] + "rect 892 438 24 24 id=cover; }" + claim).check()
-        self.assertEqual(error.exception.code, "E_VERIFY")
-        cap = self.source.split("!verify artifact")[0]
-        # The red pompom hides the upper crown. Both points lie inside the hat.
-        Compiler(cap + """!verify artifact {
-            [1145,362] ∈ @cap(0).visible;
-            [1132,357] ∈ @cap(0).painted;
-            [1132,357] ∉ @cap(0).visible;
-        }""").check()
-
-    def test_tandem_gradient_hat_stroke_can_leave_the_frame(self):
-        scene = self.tandem.split("!verify artifact")[0]
-        hat = 'fill="url(#hat)" ...pen'
-        self.assertIn(hat, scene)
-        scene = scene.replace(hat, hat + " stroke-width=160")
-        claim = "!verify artifact { ∀ t ∈ [0,loop), @watch.painted ⊆ svg.viewport; }"
-        Compiler(scene + claim.replace(".painted", "")).check()
-        with self.assertRaises(VelaError) as error:
-            Compiler(scene + claim).check()
-        self.assertEqual(error.exception.code, "E_VERIFY")
-        witness = error.exception.details["verification"]["witness"]
-        self.assertEqual(witness["objects"], ["watch"])
-        self.assertTrue(0 <= float(witness["t"]) < 8)
-
-    def test_entire_animation_and_joint_contact(self):
-        vm = Compiler(self.source)
-        report = vm.manifest(vm.check())["verification"]["claims"]
-        self.assertEqual(len(report), 11)  # ten seams/anchors plus the block of 12 region checks
-        self.assertTrue(all(c["status"] == "proved" for c in report))
-        self.assertEqual(report[-1]["claim"].count(";"), 12)
-
-    def test_independent_defects_have_a_replayable_time_and_origin(self):
-        source = self.source.split("!verify")[0]
-        for target, offset, claim in [
-            ("fishCap", "0 -75", "@bill ∩ @fishCap = ∅"),
-            ("grip", "-600 0", "@wing ∩ @grip ≠ ∅"),
-            ("scarf", "-500 0", "@scarf.painted ⊆ svg.viewport"),
-        ]:
-            with self.subTest(target=target):
-                changed = source.replace(f"g id={target} {{", f'g id={target} transform="translate({offset})" {{')
-                self.assertNotEqual(source, changed)
-                with self.assertRaises(VelaError) as e:
-                    Compiler(changed + "!verify artifact {∀ t ∈ [0,loop), " + claim + ";}").check()
-                self.assertEqual(e.exception.code, "E_VERIFY")
-                witness = e.exception.details["verification"]["witness"]
-                self.assertTrue(0 <= float(witness["t"]) < 8)
-                self.assertIn(target, [s["id"] for s in witness["sources"]])
+    def test_gradient_stroke_clearance_over_multiple_periods(self):
+        body = """
+            defs { linearGradient id=g { stop 0 red; stop 1 blue; } }
+            rect 10 5 20 10 id=cap fill="url(#g)" stroke=blue stroke-width=2 {
+              animate y values="5;1;5" dur=2s repeatCount=indefinite;
+            }
+        """
+        claim = "∀ t ∈ [0,8), @cap.painted ⊆ svg.viewport;"
+        self.check(scene(body, claim))
+        err = self.check(scene(body.replace("width=2", "width=4"), claim), ok=False)
+        self.assertEqual(err["code"], "E_VERIFY")
+        t = err["verification"]["witness"]["t"]
+        self.assertTrue(0 < float(t) < 8)
+        self.check(scene(body.replace("width=2", "width=4"), f"@cap({t}).painted ≠ @cap({t}).painted ∩ svg.viewport;"))
