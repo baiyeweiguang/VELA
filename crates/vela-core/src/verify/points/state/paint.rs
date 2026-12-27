@@ -1,5 +1,5 @@
 use super::*;
-mod dash;
+pub(super) mod dash;
 type Color = [Q; 4];
 
 pub(in crate::verify::points) fn color(s: &str) -> Check<Color> {
@@ -97,6 +97,16 @@ impl<'a> Paint<'a> {
     // Frame composition applies group opacity once to the combined children.
     pub(in crate::verify::points) fn layer_opacity(&mut self) -> Q {
         std::mem::replace(&mut self.opacity, Q::one())
+    }
+    pub(in crate::verify::points) fn stroke_pad(&self, join: &str, limit: &str) -> Check<Q> {
+        // One full width also encloses square caps on dashed strokes.
+        let factor = match join {
+            "round" | "bevel" => int(1),
+            "" | "miter" if limit.is_empty() => int(2),
+            "" | "miter" => (crate::verify::artifact::coord(limit)? / int(2)).max(int(1)),
+            _ => return Err("Unsupported stroke join".into()),
+        };
+        Ok(self.width.abs() * factor)
     }
     pub(in crate::verify::points) fn solid_fill(&self) -> Check<Color> {
         if !self.width.is_zero()

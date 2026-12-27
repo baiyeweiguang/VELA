@@ -1,11 +1,60 @@
-//! For an upper-containment claim no later paint can enlarge the
-//! contribution of a clipped object. Check the clip before walking covers.
+//! Before walking covers, try to prove containment for a larger region.
+//! Neither a clip nor subsequent paint can enlarge a layer's contribution.
 use super::*;
 impl Scene {
+    // Containment survives a common transform. Before clipping and
+    // occlusion the painted contour is an upper bound on visible paint.
+    pub(in crate::verify) fn synchronized_subset(
+        &self,
+        id: &str,
+        boundary: &str,
+        painted: bool,
+        fuel: &mut usize,
+    ) -> Check<bool> {
+        let (Some(&i), Some(&j)) = (self.ids.get(id), self.ids.get(boundary)) else {
+            return Ok(false);
+        };
+        let (a, b) = (&self.elements[i], &self.elements[j]);
+        if a.parent != b.parent
+            || ![a, b]
+                .iter()
+                .all(|e| matches!(e.node.name.as_str(), "path" | "polygon"))
+            || tracks(&a.node, false)? != tracks(&b.node, false)?
+        {
+            return Ok(false);
+        }
+        let mut path = vec![a];
+        let mut parent = a.parent;
+        while let Some(k) = parent {
+            let e = &self.elements[k];
+            if path.len() >= 48 || !matches!(e.node.name.as_str(), "svg" | "g") {
+                return Ok(false);
+            }
+            tracks(&e.node, k == 0)?;
+            path.push(e);
+            parent = e.parent;
+        }
+        path.reverse();
+        let [x, y] = [a, b].map(|e| {
+            e.contours
+                .get_or_init(|| Contours::read(&e.node, fuel))
+                .as_ref()
+                .map_err(Clone::clone)
+        });
+        x?.synchronized_subset(y?, fuel, |inner, fuel| {
+            if painted {
+                self.paint(inner, &a.node, &path, PaintKind::Painted, fuel)?;
+            }
+            Ok(())
+        })
+    }
+
     pub(in crate::verify) fn clip_subset(
         &self,
         id: &str,
         boundary: &str,
+        time: &Range,
+        left: bool,
         fuel: &mut usize,
     ) -> Check<bool> {
         let (Some(&target), Some(&outline)) = (self.ids.get(id), self.ids.get(boundary)) else {
@@ -44,8 +93,11 @@ impl Scene {
             ancestors.push(i);
             current = e.parent;
         }
+        // Identical clip paths need no geometric subdivision, even if
+        // their boundaries coincide throughout a long animation.
         let outline = &self.elements[outline];
-        for i in ancestors {
+        let mut has_clip = false;
+        for &i in &ancestors {
             let subject = &self.elements[i];
             let Ok(id) = reference(get(&subject.node, "clip-path")) else {
                 continue;
@@ -53,6 +105,7 @@ impl Scene {
             let Some(&clip) = self.ids.get(id) else {
                 continue;
             };
+            has_clip = true;
             let mask = &self.elements[clip];
             let [j] = mask.children.as_slice() else {
                 continue;
@@ -117,6 +170,6 @@ impl Scene {
                 return Ok(true);
             }
         }
-        Ok(false)
+        Ok(has_clip && self.bounded_by_clip(&ancestors, boundary, time, left, fuel) == Ok(true))
     }
 }

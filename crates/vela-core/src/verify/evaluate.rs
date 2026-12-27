@@ -429,7 +429,7 @@ impl Eval<'_> {
                                 continue;
                             }
                         }
-                        let result = if self.clipped_subset(lhs, cmp, rhs, local)? {
+                        let result = if self.bounded_subset(lhs, cmp, rhs, local)? {
                             Some(true)
                         } else if let Some(expr) = self.disk_relation(lhs, cmp, rhs, local)? {
                             Some(self.value(&expr, local)?.truth()?)

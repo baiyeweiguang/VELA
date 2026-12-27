@@ -125,3 +125,29 @@ impl<'a> Dash<'a> {
         Ok(())
     }
 }
+
+// A leaf with an explicit local pattern cannot pass its animated offset
+// down to a different dash list. Only reduce phase in that case.
+pub(in crate::verify::points::state) fn unchanged(frame: &Frame, fuel: &mut usize) -> Check<bool> {
+    if !matches!(
+        frame.node.name.as_str(),
+        "path" | "line" | "polygon" | "polyline" | "rect" | "circle" | "ellipse"
+    ) || !frame.node.attrs.contains_key("stroke-dasharray")
+        || !(0..2).all(|i| frame.active("stroke-dashoffset", i))
+        || frame.node.attrs.contains_key("pathLength")
+        || frame
+            .node
+            .children
+            .iter()
+            .any(|a| get(a, "attributeName") == "stroke-dasharray")
+    {
+        return Ok(false);
+    }
+    let [a, b] = [0, 1].map(|i| {
+        let mut d = Dash::default();
+        d.update(frame, i);
+        d
+    });
+    let period: Q = pattern(&a.list, fuel)?.iter().sum();
+    Ok(period.is_zero() || a.phase(&period)? == b.phase(&period)?)
+}

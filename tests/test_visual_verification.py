@@ -493,6 +493,48 @@ class PelicanRegression(unittest.TestCase):
     express = (fixtures / "express.vela").read_text(encoding="utf-8")
     tailwind = (fixtures / "tailwind.vela").read_text(encoding="utf-8")
     trade = (fixtures / "tradewinds.vela").read_text(encoding="utf-8")
+    matinee = (fixtures / "matinee.vela").read_text(encoding="utf-8")
+
+    def test_matinee_ribbons_clipping_and_composited_seam(self):
+        vm = Compiler(self.matinee)
+        claims = vm.manifest(vm.check())["verification"]["claims"]
+        self.assertEqual(len(claims), 11)
+        self.assertTrue(all(c["status"] == "proved" for c in claims))
+        frame = claims[-2]["state_checks"][0]
+        self.assertEqual(frame["method"], "identical_translated_layers")
+        self.assertEqual(frame["scrolling_groups"], 10)
+        self.assertEqual(frame["max_difference"], "0")
+        checks = claims[-1]["interval_checks"]
+        self.assertEqual(len(checks), 8)
+        self.assertTrue(all((r["start"], r["end"]) == ("0", "12") for r in checks))
+        self.assertEqual([r["objects"] for r in checks if r["kind"] == "visible_subset"],
+                         [["shortBand", "shortRibbon"], ["longBand", "longRibbon"],
+                          ["loaves", "aboveBottom"]])
+
+    def test_matinee_faults_replay_on_the_delivered_svg(self):
+        scene = self.matinee.split("!verify")[0]
+        for name, change, claim in [
+            ("shortBand", ("p(start+39,3)", "p(start+39,-6)"),
+             "∀ t ∈ [0,cycle), @shortBand ⊆ @shortRibbon"),
+            ("loaves", (' clip-path="url(#bread)"', ''),
+             "∀ t ∈ [0,cycle), @loaves.visible ⊆ @aboveBottom"),
+            ("sand", ("Number((171*TAU).toFixed(12))", "171*TAU"), "svg(0) ≈ svg(cycle⁻)"),
+        ]:
+            with self.subTest(name=name):
+                src = scene.replace(*change) + "!verify artifact { " + claim + "; }"
+                with self.assertRaises(VelaError) as err:
+                    Compiler(src).check()
+                self.assertEqual(err.exception.code, "E_VERIFY")
+                w = err.exception.details["verification"]["witness"]
+                self.assertIn(name, [s["id"] for s in w["sources"]])
+                if name == "sand":
+                    c = w["comparison"]
+                    self.assertEqual(c["tile_offset_delta"], ["0.0000000000001", "0"])
+                    self.assertEqual(c["point"], ["1422.42468752770925", "1047.5"])
+                    self.assertEqual(c["channel"], "g")
+                    self.assertAlmostEqual(float(c["difference"]), 33 / 255)
+                else:
+                    self.assertTrue(0 <= float(w["t"]) < 12)
 
     def test_tradewinds_full_poses_and_visible_stripes(self):
         vm = Compiler(self.trade)

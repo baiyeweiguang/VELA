@@ -1,0 +1,658 @@
+!vela 0.8;
+!seed 238;
+
+// Matinée à vélo — a morning ride along the corniche.
+const W=1440,H=1080,cycle=12,pedal=1.5, TAU=2*Math.PI;
+const ink="#142E42",marine="#18536A",blue="#0D425F", white="#FFFCDF",shell="#FFFEF2",
+  aqua="#ACDEDB",deep="#5DAEB3", yellow="#FFD058",gold="#FFA431",tangerine="#EF662B",
+  coral="#F74734", scarlet="#BB3041",lemon="#FFE476";
+const tr=(x,y=0)=>"translate("+x+" "+y+")";
+const rr=(a,x=0,y=0)=>"rotate("+a+" "+x+" "+y+")";
+const pen={stroke:ink,"stroke-width":6};
+const sin=t=>Math.sin(TAU*t),cos=t=>Math.cos(TAU*t);
+const F=x=>Number(x.toFixed(2));
+const vec=(x,y)=>F(x)+" "+F(y);
+const C=[721,810], R=73, hip=[637,541], thigh=158, calf=179;
+const phase=.104;
+
+macro turn(seconds,start,x=0,y=0,dir=1){
+  animateTransform transform rotate from=$([start,x,y]) to=$([start+dir*360,x,y]) dur=$seconds repeatCount=indefinite;
+}
+macro roll(width,duration=cycle){
+  animateTransform transform translate from="0 0" to=$([-width,0]) dur=$duration repeatCount=indefinite;
+}
+macro rock(period,x,y,a,delay=0){
+  !timeline dur=$period samples=36 repeatCount=indefinite {
+    animateTransform transform rotate values=$(t=>[F(a*sin(t-delay)),x,y]);
+  }
+}
+macro outline(pathData,color,w,edge=5){
+  path $pathData stroke=$ink stroke-width=$(w+edge*2);
+  path $pathData stroke=$color stroke-width=$w;
+}
+
+macro wheel(x,id){
+  g transform=$(tr(x,805)) id=$id fill=none {
+    circle 0 0 162 id=$(id+"Tire") stroke=$ink stroke-width=18;
+    circle 0 0 153 stroke=#934C37 stroke-width=11;
+    circle 0 0 151 stroke=$white stroke-width=10;
+    circle 0 0 144 stroke=$ink stroke-width=5;
+    g {
+      turn(1,0);
+      for(let j=0;j<12;j++){
+        g transform=$(rr(j*30)) {
+          path "M-7 -3L0 -142 7 -3" stroke=$marine stroke-width=2.2;
+          path "M0 -142v6" stroke=$ink stroke-width=4.5;
+        }
+      }
+      circle 0 0 164 stroke=#426477 stroke-width=3.5 stroke-dasharray="65 40 16 394";
+      circle 0 0 152 stroke=$yellow stroke-width=6 stroke-dasharray="33 444.522";
+      rect -4 -137 8 16 rx=3 fill=$ink;
+      for(const a of [68,248]){
+        g transform=$(rr(a)){
+          rect -19 -126 38 12 rx=5 fill=$gold stroke=$ink stroke-width=3;
+          path "M-14 -122h18" stroke=$white stroke-width=3;
+        }
+      }
+    }
+    path "M-131-106A169 169 0 0 1-70-154M-55-160L-45-163" stroke=#516F7C stroke-width=3;
+    circle 0 0 18 fill=$aqua ...pen;
+    circle 0 0 9 fill=$ink;
+  }
+}
+macro bicycle(){
+  g id=velo fill=none {
+    wheel(469,"back");
+    wheel(1045,"front");
+    g id=rack {
+      outline("M288 622H552M329 625L469 805 496 624",aqua,6,4);
+      path "M294 617H496" stroke=$white stroke-width=3;
+      rect 269 611 25 23 rx=8 fill=$coral ...pen;
+      path "M276 619h6" stroke=$white stroke-width=4;
+    }
+    g id=mudguards {
+      for(const x of [469,1045]){
+        g transform=$(tr(x,805)){
+          outline("M-181 0A181 181 0 0 1 151 -99",coral,10,4.5);
+          path "M-180 -34A183 183 0 0 1-27-182M-14 -183A183 183 0 0 1 67-170" stroke=#FFAE7A stroke-width=3;
+          path "M-176-34L0 0" stroke=$ink stroke-width=5;
+        }
+      }
+    }
+    g id=chassis {
+      outline("M469 805L633 644 987 602M469 805L721 810",scarlet,10);
+      outline("M721 810L1005 643M632 645L984 592M614 607L721 810",coral,16);
+      path "M644 638L968 590M624 620L712 784M741 793L990 648" stroke=#FFA268 stroke-width=4;
+      path "M694 766L715 807M624 625L644 660M944 600L979 594M631 645L663 639" stroke=$scarlet stroke-width=16;
+      path "M668 636L698 631M723 806L752 789M650 676L656 687" stroke=$white stroke-width=15 stroke-linecap=butt;
+      path "M704 630L714 628M756 786L765 781" stroke=$yellow stroke-width=15 stroke-linecap=butt;
+      outline("M611 598L628 634",aqua,14);
+      path "M603 591L617 613" stroke=$ink stroke-width=18;
+      g transform="translate(-26 0)" {
+        path "M557 582C563 566 612 576 637 580C655 584 686 579 684 596C681 610 654 605 632 609C600 615 552 608 557 582Z" fill=#8C412D ...pen;
+        path "M563 587C577 599 604 600 629 597L675 595" stroke=#EB9450 stroke-width=5;
+        for(const x of [574,586]) circle $x 596 3 fill=$white;
+      }
+      g transform="translate(45 0)" {
+        outline("M944 605L978 770Q982 792 1000 805",coral,13);
+        path "M949 650L975 773Q979 790 991 798" stroke=#FF9E66 stroke-width=4;
+        outline("M939 585L912 469Q909 453 884 454L844 456",aqua,12);
+        path "M931 570L910 475Q906 463 902 462" stroke=$shell stroke-width=4;
+        outline("M936 573L953 651",coral,20);
+        path "M929 577L944 646" stroke=#FFA268 stroke-width=5;
+        for(const y of [574,647]){
+          rect -16 -5 32 10 rx=4 transform=$(tr(936+(y-574)*.22,y)+" rotate(-12)") stroke-width=4 stroke=$ink fill=$white;
+        }
+        path "M942 598L949 606L946 618L939 610Z" fill=$yellow;
+        path "M924 469Q989 460 985 498T942 570" stroke=$ink stroke-width=4;
+        path "M954 562L978 549" stroke=$ink stroke-width=10;
+        g transform="translate(986 541) rotate(-10)" {
+          path "M13-22C-37-21-42 17 13 21Z" fill=$coral ...pen;
+          path "M-15-7L-4-13" stroke=$white stroke-width=4;
+          ellipse 14 0 11 22 fill=$yellow ...pen;
+          ellipse 17 -5 4 11 fill=$shell;
+        }
+      }
+    }
+    for(const x of [469,1045]){
+      circle $x 805 13 fill=$deep ...pen;
+      circle $x 805 5 fill=$white;
+    }
+    g transform="translate(45 0)" {
+      g id=bell transform="translate(904 441) rotate(-9)" {
+        path "M-17 0A17 17 0 0 1 17 0ZM-21 0H21M0 2V17M-4 -20H4" stroke-width=5 stroke=$ink fill=$gold;
+        path "M-9-7L-6-10" stroke=$white stroke-width=4;
+      }
+      path "M882 456L812 459" stroke=$ink stroke-width=28;
+      path "M877 456L812 459" stroke=#8D452E stroke-width=18;
+      path "M875 452L814 455" stroke=#F89D62 stroke-width=5;
+    }
+  }
+}
+
+macro chain(){
+  g fill=none id=drive {
+    circle 469 805 26 fill=$deep stroke=$ink stroke-width=7;
+    circle 469 805 12 fill=$white ...pen;
+    path "M469 779L721 771A39 39 0 0 1 721 849L469 831A26 26 0 0 1 469 779Z" stroke=$ink stroke-width=8;
+    path "M469 779L721 771A39 39 0 0 1 721 849L469 831A26 26 0 0 1 469 779Z" stroke=$aqua stroke-dasharray="2 11" stroke-width=3 {
+      animate stroke-dashoffset from=0 to=-247 dur=$pedal repeatCount=indefinite;
+    }
+    g transform=$(tr(...C)) {
+      g id=crank {
+        turn(pedal,360*phase);
+        circle 0 0 38 fill=$white stroke=$ink stroke-width=7;
+        for(let i=0;i<5;i++){
+          path "M-7-14Q-15-24-11-27Q0-32 11-27Q15-24 7-14Q0-9-7-14Z" transform=$(rr(72*i)) fill=$marine;
+        }
+        outline("M0 0H73",aqua,8,4);
+        circle 0 0 11 fill=$white stroke=$ink stroke-width=5;
+        circle 0 0 5 fill=$ink;
+      }
+    }
+  }
+}
+
+// The ankle lives on the pedal, the knee is the forward intersection of two circles.
+function legAt(t,far){
+  const p=t+phase+(far ? .5 : 0), tilt=7*sin(p-.12), a=TAU*tilt/360;
+  const foot=[C[0]+R*cos(p),C[1]+R*sin(p)];
+  const heel=[foot[0]-33*Math.cos(a)+36*Math.sin(a),foot[1]-33*Math.sin(a)-36*Math.cos(a)];
+  const [u,v]=heel.map((x,i)=>x-hip[i]), l=Math.hypot(u,v);
+  const f=(thigh*thigh+l*l-calf*calf)/(2*l*l), g=Math.sqrt(thigh*thigh/(l*l)-f*f);
+  const knee=[hip[0]+f*u+g*v,hip[1]+f*v-g*u];
+  return {knee,foot,heel,tilt,thighAngle:360*Math.atan2(knee[1]-hip[1],knee[0]-hip[0])/TAU};
+}
+macro riderLeg(far){
+  const side=far?"far":"near", legColor=far?"#D56A37":gold;
+  const leg=t=>legAt(t,far);
+  g id=$(side+"Leg") {
+    if(far){
+      g transform=$(tr(...C)){
+        g {
+          turn(pedal,360*phase+180);
+          g fill=none { outline("M0 0H73",deep,8,4); }
+        }
+      }
+    }
+    !timeline dur=$pedal samples=64 repeatCount=indefinite {
+      path id=$(side+"Shin") d=$("M"+vec(...leg(0).knee)+" L"+vec(...leg(0).heel)) fill=none stroke=$ink stroke-width=27 {
+        animate d values=$(t=>"M"+vec(...leg(t).knee)+" L"+vec(...leg(t).heel));
+      }
+      path d=$("M"+vec(...leg(0).knee)+" L"+vec(...leg(0).heel)) fill=none stroke=$legColor stroke-width=15 {
+        animate d values=$(t=>"M"+vec(...leg(t).knee)+" L"+vec(...leg(t).heel));
+      }
+      g transform=$(tr(...hip)){
+        g id=$(side+"Thigh") {
+          animateTransform transform rotate values=$(t=>F(leg(t).thighAngle));
+          path "M-44 -9C-44 -73 43 -67 96 -37Q134 -21 155 -20Q177 -16 172 8Q166 22 138 23C94 29 85 65 15 58Q-37 51-44 -9Z" ...pen fill=$(far?deep:aqua);
+          if(!far) path "M-41-9C-41-70 43-63 94-35Q129-19 154-17Q166-15 169-4C146-12 124-5 102 4Q107-5 109-14C70 10 29 28-4 15Q-37 9-41-9Z" fill=$shell;
+          if(!far) path "M28-10Q40-6 53-12M64-16L71-20" stroke=$aqua stroke-width=4.5 fill=none;
+        }
+      }
+      g {
+        animateTransform transform translate values=$(t=>leg(t).foot.map(F));
+        g id=$(side+"Pedal"){
+          animateTransform transform rotate values=$(t=>F(leg(t).tilt));
+          rect -35 -6 70 15 rx=5 fill=$marine stroke=$ink stroke-width=5;
+          rect -20 -3 40 7 rx=3 fill=$yellow;
+          path id=$(side+"Foot") d="M-45-41Q-44-33-51-25C-61-11-49-6-39-6C-15-8 19-5 51-6Q66-6 64-14Q60-22 46-25Q53-34 39-34L6-32Q-14-30-22-44" fill=$legColor ...pen;
+          path "M-46-15Q-27-19-8-16L52-13Q57-12 59-15Q62-11 54-9H-38Z" fill=$(far?"#A84A31":tangerine);
+          path "M39-25Q19-24 12-20M28-32L4-27" fill=none stroke=$(far?ink:"#AF4D2A") stroke-width=4;
+          if(!far) path "M-39-27L-33-34M-11-24L-2-26" stroke=$white stroke-width=4;
+        }
+      }
+    }
+  }
+}
+
+
+// Two hems follow the same wave. The free ends lift more than the knot.
+macro ribbons(){
+  function ribbon(t,short,band){
+    const start=short?333:243, end=650, L=end-start;
+    function y(x,h){
+      const z=(end-x)/L;
+      return 300-(short?4:52)*z+h*(.86+.14*z)+z*(short?28:34)*sin(t+1.24*(x-start)/L+(short ? .12 : .68));
+    }
+    const p=(x,h)=>vec(x,y(x,h));
+    function curve(a,b,h){
+      const d=(b-a)/3;
+      return "C"+vec(a+d,y(a,h)+d*(y(a+.1,h)-y(a-.1,h))*5)+" "+vec(b-d,y(b,h)-d*(y(b+.1,h)-y(b-.1,h))*5)+" "+p(b,h);
+    }
+    if(band) return "M"+p(start+39,3)+" L"+p(start+55,3)+" "+p(start+46,45)+" "+p(start+30,45)+"Z";
+    let d="M"+p(end,0);
+    for(let i=4;i>=1;i--) d+=curve(start+i*L/4,start+(i-1)*L/4,0);
+    d+="L"+p(start+23,24)+" "+p(start,48);
+    for(let i=0;i<4;i++) d+=curve(start+i*L/4,start+(i+1)*L/4,48);
+    return d+"Z";
+  }
+  g id=ribbons {
+    for(const short of [true,false]){
+      !timeline dur=.75s samples=32 repeatCount=indefinite {
+        path $(ribbon(0,short,false)) id=$(short?"shortRibbon":"longRibbon") fill=$(short?scarlet:coral) ...pen {
+          animate d values=$(t=>ribbon(t,short,false));
+        }
+        path $(ribbon(0,short,true)) id=$(short?"shortBand":"longBand") fill=$lemon {
+          animate d values=$(t=>ribbon(t,short,true));
+        }
+      }
+    }
+  }
+}
+macro pelicanHead(){
+  g id=pelicanHead {
+    rock(pedal,709,331,1.45,.1);
+    path "M632 331C659 301 668 277 667 242Q644 251 628 245L642 233Q597 240 581 219Q615 221 631 202C601 202 586 194 576 177Q621 183 659 155Q714 105 787 125Q853 135 862 219L838 282Q793 298 806 367L684 383Z" fill=$shell ...pen;
+    path "M594 187Q628 188 662 161L727 151Q713 169 670 182Q673 188 697 181Q662 201 636 204Q650 192 657 187Q625 201 594 187Z" fill=$aqua;
+    path "M593 224Q630 222 657 201Q659 209 680 205Q657 222 649 229Q620 236 593 224Z" fill=$aqua;
+    path "M640 241Q664 239 687 218Q696 274 666 316L642 323Q673 283 670 236Q657 244 640 241Z" fill=$aqua;
+    path "M827 257Q771 271 737 247Q757 293 782 301L777 322L801 334Q802 303 832 282Z" fill=$aqua;
+    path "M677 217L686 209M695 222L703 214" stroke=$aqua stroke-width=5;
+
+    g id=bill {
+      path "M791 235Q833 224 853 218C977 242 1135 229 1207 257Q1230 265 1228 290Q1198 325 1161 348C1107 383 1010 402 943 382C866 361 850 282 791 254Z" fill=$gold ...pen;
+      path "M817 246C880 267 998 285 1206 270C1169 295 1094 310 1013 309Q944 305 906 288Q903 309 921 327Q879 284 817 246Z" fill=#F8842D;
+      path "M835 268Q858 283 892 318Q948 376 1022 369Q1131 356 1197 312Q1128 379 1029 385Q955 392 908 358Q883 340 865 310Z" fill=$tangerine;
+      path "M913 313Q960 352 1032 345" fill=none stroke=#FFCB58 stroke-width=7;
+      path "M1064 342L1078 339M1099 333L1107 331" stroke=#FFCB58 stroke-width=6;
+      path "M777 233Q829 241 850 201C932 212 1038 199 1149 217C1210 227 1250 246 1242 295Q1240 308 1230 313Q1223 286 1202 282C1056 294 885 278 790 251Q776 247 777 233Z" fill=$yellow ...pen;
+      path "M802 250Q1005 278 1185 264Q1223 262 1237 281L1234 300Q1226 278 1202 278Q975 290 802 250Z" fill=$gold;
+      path "M1162 223Q1249 240 1240 289L1234 304Q1220 273 1192 279Q1213 243 1162 223Z" fill=$coral;
+      path "M1146 236Q1174 239 1184 244M912 224Q1030 222 1121 232" fill=none stroke=$white stroke-width=7;
+      path "M797 251Q843 249 859 222Q866 212 888 208L854 204Q829 236 788 237Z" fill=$gold;
+      path "M785 246Q828 267 874 266" fill=none stroke=$ink stroke-width=5;
+      path "M783 235Q841 240 850 201C932 212 1038 199 1149 217C1210 227 1250 246 1242 295Q1240 308 1230 313Q1223 286 1202 282Q1156 285 1102 285" ...pen fill=none;
+      ellipse 870 225 9 4 transform="rotate(-19 870 225)" fill=$ink;
+      path "M1197 232Q1214 238 1223 248" stroke=#FFAC70 stroke-width=5 fill=none;
+    }
+    ellipse 754 240 26 14 fill=#FFAAA0 transform="rotate(-9 754 240)";
+    path "M741 242L745 236M754 243L759 235M767 241L770 236" stroke=#E96959 stroke-width=3.5;
+    path "M771 226Q766 236 779 243Q787 249 799 248" fill=none stroke=$ink stroke-width=5;
+    eyeBlink();
+    path "M768 167Q795 153 810 167" stroke=$ink stroke-width=6 fill=none;
+    g id=casquette transform="rotate(-8 741 142)" {
+      path "M652 154C659 59 776 22 832 127Q745 118 652 154Z" fill=$coral ...pen;
+      path "M656 148Q660 117 686 94Q674 122 691 140Z" fill=$scarlet;
+      path "M707 80Q749 58 788 82Q765 90 755 130L710 137Q715 98 739 77Z" fill=$white;
+      path "M716 134Q719 102 739 81" fill=none stroke=$ink stroke-width=4;
+      path "M757 133Q759 100 785 82" fill=none stroke=$ink stroke-width=4;
+      path "M685 104Q689 99 693 96M704 90L715 85" fill=none stroke=#FFAF7B stroke-width=5;
+      ellipse 739 70 12 6 stroke=$ink stroke-width=5 fill=$yellow;
+      path "M651 145Q730 115 826 120Q832 120 837 136Q747 126 652 163Q646 157 651 145Z" fill=$scarlet ...pen;
+      path "M719 141C761 113 850 106 897 130C907 135 902 144 891 145C825 139 805 166 719 141Z" fill=$coral ...pen;
+      path "M732 141Q830 116 893 142Q853 135 816 146Q782 151 732 141Z" fill=$ink;
+      path "M823 122L849 124" stroke=#FFB47D stroke-width=4;
+    }
+  }
+}
+macro eyeBlink(){
+  g id=eye transform="translate(791 196)" {
+    g {
+      animateTransform transform scale values="1 1;1 1;1 .02;1 1;1 1;1 1;1 .02;1 1;1 1" keyTimes="0;.34;.351;.366;.52;.85;.862;.878;1" dur=6s repeatCount=indefinite;
+      ellipse 0 0 21 24 fill=$lemon stroke=$ink stroke-width=4;
+      ellipse 6 0 14 18 fill=$ink;
+      circle 11 -8 5 fill=$shell;
+      circle 1 6 2.5 fill=$aqua;
+    }
+    path "M-19 0Q0 6 19 0" fill=none stroke=$ink stroke-width=7 opacity=0 {
+      animate opacity values="0;0;1;1;0;0;1;1;0;0" dur=6s keyTimes="0;.346;.349;.354;.36;.856;.86;.866;.87;1" repeatCount=indefinite;
+    }
+  }
+}
+macro riderBody(){
+  const form="M449 469Q448 437 469 425C547 397 592 380 646 307Q691 286 771 320C844 374 825 478 760 531Q704 583 624 592C552 605 470 568 449 469Z";
+  defs { clipPath id=jersey { path $form; } }
+  g id=skipper {
+    rock(pedal,599,586,1.15,.18);
+    ribbons();
+    path "M526 464Q458 443 390 396Q362 382 376 418Q390 448 417 462Q361 438 369 464Q387 511 492 532L540 514Z" fill=$shell ...pen;
+    path "M386 405Q395 429 437 448L479 451L473 461Q405 452 386 405ZM374 462Q414 502 493 496L492 525Q405 515 374 462Z" fill=$aqua;
+    path "M415 462L444 473" stroke=$ink stroke-width=5;
+    pelicanHead();
+    g clip-path="url(#jersey)" {
+      rect 420 290 450 340 fill=$shell;
+      for(let j=0;j<6;j++){
+        path "M419 301Q605 461 861 352" transform=$(tr(0,j*46)) fill=none stroke=$blue stroke-width=23;
+      }
+      path "M467 368Q469 535 625 543Q720 550 844 453L778 601L481 631L404 470Z" fill=$marine opacity=.21;
+      path "M518 368Q490 499 584 591L468 586L425 402Z" fill=$marine opacity=.22;
+      path "M450 397Q463 524 563 590" fill=none stroke=$coral stroke-width=20;
+    }
+    path $form ...pen fill=none;
+    path "M639 296Q683 301 748 313Q802 321 803 338Q808 354 798 370Q793 379 764 372Q679 345 635 342Q622 312 639 296Z" fill=$coral ...pen;
+    path "M645 320Q681 333 758 349Q784 355 800 344Q803 377 783 372Q693 345 645 339Z" fill=$scarlet;
+    path "M689 313Q724 316 749 327M761 331L767 333" fill=none stroke=#FFA377 stroke-width=6;
+    path "M649 296Q674 293 668 322Q666 350 642 354Q609 352 616 321Q620 295 649 296Z" fill=$coral ...pen;
+    path "M620 323Q633 345 664 328Q662 352 639 351Q618 348 620 323Z" fill=$scarlet;
+    path "M638 306L646 305" stroke=#FFAF80 stroke-width=5;
+  }
+}
+macro arm(){
+  g id=flipper {
+    rock(pedal,849,451,1.1,.18);
+    path "M616 392C638 358 674 363 712 387Q763 425 838 428Q880 426 882 459Q881 482 863 480Q862 496 842 495Q831 513 801 510C716 505 642 478 612 445Q595 420 616 392Z" fill=$shell ...pen;
+    path "M611 407Q614 451 706 477Q751 490 787 487L763 473Q825 496 839 483Q848 498 863 475Q875 476 879 458Q881 483 862 480Q856 495 841 492Q829 513 793 506Q563 479 611 407Z" fill=$aqua;
+    path "M863 480Q854 460 822 459M842 495Q837 480 802 478" fill=none stroke=$ink stroke-width=5;
+    path "M718 435Q739 449 763 451M668 451Q694 470 723 471" stroke=$deep fill=none stroke-width=5;
+    path "M673 418Q684 427 692 429M697 432L704 435" stroke=$aqua stroke-width=6 fill=none;
+    path "M618 466Q621 414 680 373Q616 349 586 420Q575 456 618 466Z" fill=$coral ...pen;
+    path "M591 414Q617 424 641 402Q622 428 616 461Q575 447 591 414Z" fill=$scarlet;
+    path "M604 416Q617 390 640 383" fill=none stroke=#FFAE7F stroke-width=6;
+    path "M613 464Q629 403 677 374" fill=none stroke=$ink stroke-width=6;
+  }
+}
+
+
+macro baguette(x,y,degrees,long){
+  g transform=$(tr(x,y)+" "+rr(degrees)) {
+    g {
+      rock(.75,0,0,1.35,long ? .1 : .31);
+      g transform=$(tr(0,-(long?205:159))){
+        rect -25 0 50 259 rx=25 fill=#DC712E ...pen;
+        rect -20 4 37 247 rx=19 fill=#FFB839;
+        path "M-13 35Q-13 19-6 15" fill=none stroke=$white stroke-width=5;
+        for(let i=0;i<4;i++){
+          g transform=$(tr(0,30+i*42)){
+            path "M-16 20Q-11 4 15-2Q10 18-16 20Z" fill=#BA5928;
+            path "M-16 20Q-8 9 15-2Q10 22-16 20Z" fill=$lemon;
+            path "M9 28L12 24" stroke=#C06129 stroke-width=3.5;
+          }
+        }
+      }
+    }
+  }
+}
+macro lunch(){
+  g id=panier {
+    path "M226 521Q320 490 418 521L398 555H289Z" fill=#904229 ...pen;
+    defs { clipPath id=bread { rect 120 300 325 264 id=clipBox; } }
+    g id=loaves clip-path="url(#bread)" {
+      baguette(307,553,-31,true);
+      baguette(346,549,-17,false);
+    }
+    path "M350 536Q344 492 326 471Q353 460 364 491Q368 463 388 465Q404 480 385 503Q410 480 425 500L395 538Z" fill=#6DB66F ...pen;
+    path "M364 506L367 525M397 501L381 523" stroke=$blue stroke-width=4;
+    path "M233 524H414L396 601Q394 614 379 614H267Q254 614 250 600Z" fill=#D37A35 ...pen;
+    path "M243 541L393 548Q380 603 311 602H254Z" fill=$gold;
+    for(let j=0;j<3;j++){
+      const y=553+19*j;
+      for(let i=0;i<7;i++){
+        const x=255+i*20+j*2;
+        path $("M"+x+" "+y+"h10") stroke=$((j+i)%2===0?lemon:"#AC562F") stroke-width=6;
+      }
+    }
+    for(const x of [269,322,375]){
+      path $("M"+x+" 539V609") stroke=#9F5229 stroke-width=12;
+      path $("M"+x+" 539V609") stroke=$yellow stroke-width=6;
+    }
+    rect 222 515 201 24 rx=9 fill=$gold ...pen;
+    path "M234 524H406" stroke=$lemon stroke-width=5;
+    path "M239 531Q261 510 294 514L325 517L302 565Q297 575 287 568Z" fill=$marine ...pen;
+    for(const dot of [[258,529],[277,532],[298,525],[301,546],[287,554]]){
+      circle $dot[0] $dot[1] 3.5 fill=$shell;
+    }
+    path "M299 518L313 519L291 568" fill=none stroke=$aqua stroke-width=4;
+  }
+}
+macro sky(){
+  defs {
+    linearGradient 0 0 0 1 id=heaven {
+      stop 0 #54C1D6;
+      stop .47 #A0E1DD;
+      stop .88 #FFE6B8;
+      stop 1 #FFCF9C;
+    }
+    linearGradient 0 0 0 1 id=sunlight {stop 0 #FFE675; stop 1 #FFB438;}
+    g id=cloud {
+      path "M0 0Q24 -17 61-15Q91 -69 160 -52Q180 -107 247 -103Q308 -103 329 -44Q366 -57 405 -29Q470 -24 501 0Z" fill=#FFFBE2;
+      path "M60 -15Q136 -42 209 -24Q320 -63 386 -17Q421 -18 500 0H0Z" fill=#FFF2CE;
+      path "M218 17H434M457 17H478M102 -1H525" stroke=#FFF6D8 stroke-width=6;
+    }
+    g id=skyclouds {
+      use "#cloud" transform="translate(-120 351) scale(.77)";
+      use "#cloud" transform="translate(372 419) scale(.61)";
+      use "#cloud" transform="translate(935 172) scale(.68)";
+      use "#cloud" transform="translate(1230 356) scale(.88)";
+      use "#cloud" transform="translate(730 385) scale(.35)";
+      path "M81 214h129m28 0h27M457 157H557M1032 85h126m30 0h43M1234 376h74" stroke=$white stroke-width=5;
+      path "M-125 409H163M1160 187h150M781 217h194M508 171h46" stroke=$shell stroke-width=4;
+    }
+  }
+  rect 0 0 1440 620 fill="url(#heaven)";
+  circle 294 209 147 fill=#FFF6AC opacity=.4;
+  circle 294 209 131 fill="url(#sunlight)";
+  g opacity=.9 {
+    animateTransform transform translate values="0 0;-140 0;0 0" dur=12s keyTimes="0;.5;1" calcMode=spline keySplines=".42 0 .58 1;.42 0 .58 1" repeatCount=indefinite;
+    use "#skyclouds";
+  }
+  g {
+    roll(1700,cycle);
+    for(const dx of [0,1700]){
+      for(const bird of [[100,133,1],[177,88,.67],[361,161,.58],[1125,404,.75],[1201,440,.57],[1243,378,.8]]){
+        g transform=$(tr(dx+bird[0],bird[1])+" scale("+bird[2]+")") fill=none stroke=$marine stroke-width=6 {
+          path "M-27-9Q-6-9 0 8Q9-7 31-3" {
+            animate d values="M-27-9Q-6-9 0 8Q9-7 31-3;M-27 9Q-13 2 0 8Q16 4 31 15;M-27-9Q-6-9 0 8Q9-7 31-3" dur=1.5s begin=$(-bird[2]) repeatCount=indefinite;
+          }
+        }
+      }
+    }
+  }
+}
+macro cottage(x,y,w,h){
+  g transform=$(tr(x,y)){
+    rect 0 $(-h) $w $h fill=#FFECC0;
+    rect 0 $(-h) $(w*.35) $h fill=#ECA28A;
+    path $("M-4 "+(-h+1)+"l"+(w*.29)+" -10h"+(w*.7)+"l7 10Z") fill=#DC6754;
+    for(const z of [.5,.77]) rect $(z*w) $(-h+6) 4 8 fill=#638191;
+    if(h>=34) rect $(w*.49) -12 7 12 fill=#BC7465;
+  }
+}
+macro cypress(x,y,h){
+  g transform=$(tr(x,y)+" scale("+F(h/60)+")"){
+    path "M-5 0Q-13-28 0-61Q10-31 7-3Z" fill=#286E75;
+    path "M-4-8Q-10-32 0-61L-1-14Z" fill=#5CACA2;
+  }
+}
+macro coast(){
+  defs {
+    g id=headland {
+      path "M-192 598L-175 562Q-109 528-83 535L2 493L64 499L114 455L218 469L254 533L318 533L404 586L473 598Z" fill=#709695;
+      path "M-172 587L-43 533L47 532L76 498L140 474L216 478L254 539L318 537L410 598H-200Z" fill=#F8A676;
+      path "M-251 595L-186 576L-114 577L-65 547L-5 541L-19 582L78 553L116 503L96 558L130 543L124 579L237 558L261 524L325 550L303 565L370 578L464 598Z" fill=#C87864;
+      path "M-190 598L-145 578L-141 598M59 596L92 569L80 598M207 598L254 570L240 598M293 598L353 572L405 598" fill=#906974;
+      for(const tree of [[-68,539,48],[-55,540,37],[6,528,40],[110,474,67],[127,475,49],[210,476,52],[216,485,75],[230,494,62],[294,540,42]]) cypress(...tree);
+      for(const house of [[-38,545,44,26],[4,540,38,35],[36,532,39,23],[55,523,41,28],[82,506,32,29],[219,512,35,35],[245,535,51,37],[285,550,31,23]]) cottage(...house);
+      g transform="translate(162 482)" {
+        path "M-29 0L-16-97H15L29 0Z" fill=$white;
+        path "M7-97H15L29 0H7Z" fill=#DBB5A1;
+        path "M-19-80H18L21-55H-22ZM-25-34H24L27-12H-27Z" fill=#E8523D;
+        rect -22 -105 44 9 rx=2 fill=$marine;
+        rect -13 -127 26 24 fill=$blue;
+        rect -8 -123 12 15 fill=$yellow;
+        path "M-20-126Q0-154 20-126Z" fill=#D94B3B;
+        path "M0-142V-149M-4-47V-42M-6-5V0" stroke=$marine stroke-width=4;
+        rect -25 -110 50 11 fill=none stroke=$marine stroke-width=3;
+      }
+      path "M-124 552Q-86 527-63 540Q-50 530-27 544Z M43 537Q46 506 104 497Q124 459 154 479Q206 441 252 515L192 497L129 496Z M208 540Q222 512 252 526Q271 504 298 535Z" fill=#43877A;
+    }
+    g id=coastline {
+      path "M-40 596L-40 566L88 493L161 472L278 526L346 513L490 584L624 528L755 496L844 510L982 563L1242 449L1371 487L1524 531L1580 496L1740 566L1740 596Z" fill=#A2C1B7;
+      path "M-40 566L121 526L181 548L256 551L334 586L487 592L707 537L780 558L833 538L956 549L1086 512L1153 522L1220 482L1308 515L1413 513L1550 570L1638 533L1740 566V599H-40Z" fill=#75ABB0;
+      path "M40 589L232 569L295 592L530 597L622 571L663 576L698 564L744 572L787 558L911 575L987 592L1078 568L1199 579L1451 576L1590 565L1736 598H0Z" fill=#468F9E;
+    }
+  }
+  g id=distance {
+    roll(1780);
+    use "#coastline";
+    use "#coastline" x=1780;
+  }
+  g id=harbour {
+    roll(2110);
+    for(const x of [-947,1163,3273]) use "#headland" x=$x;
+  }
+}
+
+
+macro sailboat(x,y,s){
+  g transform=$(tr(x,y)+" scale("+s+")") {
+    g {
+      rock(3,0,0,2,x/100);
+      path "M0 1V-137" stroke=$marine stroke-width=4;
+      path "M2-136V-121L34-128Z" fill=$coral;
+      path "M-6-131L-65-20L-6-27Z" fill=$white;
+      path "M5-117L55-21H5Z" fill=#FFEDD5;
+      path "M5-117L43-26L5-21Z" fill=$shell;
+      path "M-42-63L-6-68V-54L-50-49Z" fill=$coral;
+      path "M-71-11H68L54 3H-50Z" fill=$marine;
+      path "M-65-11H68L64-7H-56Z" fill=$shell;
+    }
+    path "M-82 4H91M-55 11H34M-20 22H46" stroke-width=4 stroke=$white opacity=.74;
+    path "M-38 30H25M-50 42H-9M7 41H32" stroke-width=3 stroke=$marine opacity=.54;
+  }
+}
+macro water(){
+  defs {
+    linearGradient 0 0 0 1 id=sea {
+      stop 0 #38B9C9; stop .51 #12A5BC; stop 1 #007994;
+    }
+    g id=swells {
+      for(let j=0;j<19;j++){
+        const x=F(1450*Math.random()), y=F(614+200*Math.random()), l=F(90+Math.random()*175);
+        path $("M"+vec(x,y)+"l"+vec(l,-6)+" "+vec(l*.3,4)+" "+vec(-l*.55,4)+" "+vec(-l*.55,-2)+"Z") fill=$(j%3?"#D9FFEE":"#16849F");
+      }
+    }
+    for(let k=0;k<3;k++){
+      g id=$("crests"+k){
+        for(let j=0;j<17;j++){
+          const x=F(1140*Math.random()),y=F(607+76*k+Math.random()*59);
+          g transform=$(tr(x,y)) {
+            path $("M0 0h"+F(15+Math.random()*59)+"m11 0h"+F(8+12*Math.random())) stroke=$(j%3?"#80E3DB":white) stroke-width=$(3+k*.55);
+          }
+        }
+      }
+    }
+    g id=regatta {
+      sailboat(113,702,.92);
+      sailboat(1540,684,.69);
+      sailboat(1870,651,.39);
+    }
+  }
+  rect 0 598 1440 263 fill="url(#sea)";
+  rect 0 598 1440 5 fill=#FFF6CC;
+  g opacity=.17 {
+    roll(1580);
+    for(const x of [-1580,0,1580]) use "#swells" x=$x;
+  }
+  g opacity=.36 {
+    for(let j=0;j<14;j++){
+      const h=603+j*12, w=F((Math.random()*.4+.6)*(253-j*10));
+      rect $(F(284-w/2+Math.random()*22)) $h $w 6 rx=3 fill=$white {
+        animate opacity values="1;.3;1" dur=1.5s repeatCount=indefinite begin=$(-Math.random());
+      }
+    }
+  }
+  for(let k=0;k<3;k++){
+    g opacity=.78 {
+      roll(1200,cycle/(k+2));
+      for(const x of [-1200,0,1200,2400]) use $("#crests"+k) x=$x;
+    }
+  }
+  g id=boats {
+    roll(2480);
+    for(const x of [0,2480]) use "#regatta" x=$x;
+  }
+}
+macro promenade(){
+  // The outer tyre radius is 162 plus half the 18-unit stroke.
+  // Keep one step and its double exactly aligned in serialized SVG decimals.
+  const circumference=Number((171*TAU).toFixed(12));
+  defs {
+    g id=tiles {
+      for(let j=0;j<4;j++){
+        const w=circumference/4;
+        g transform=$(tr(F(j*w),0)){
+          path "M18 836L0 847V881" fill=none stroke=#D39367 stroke-width=6;
+          path "M20 838L8 848V878" fill=none stroke=#FFF7CE stroke-width=4;
+          path "M45 866h19m9 0h7m112-6h27" stroke=#E1A578 stroke-width=4;
+        }
+      }
+    }
+    g id=sand {
+      for(let j=0;j<53;j++){
+        const x=F(Math.random()*circumference),y=F(897+Math.random()*182);
+        path $("M"+x+" "+y+"h"+F(Math.random()*27+6)) stroke=$(j%3?"#E4A45B":"#FFEFBC") stroke-width=$(j%2?3:4);
+      }
+      for(let j=0;j<2;j++){
+        path $("M"+F(23+j*circumference/2)+" 1041h334l-18 13h-337Z") fill=#FFF6CD;
+        path $("M"+F(177+j*circumference/2)+" 912h174l-14 8h-174Z") fill=#FFE99C;
+      }
+    }
+  }
+  rect 0 832 1440 18 fill=#FFFADA;
+  rect 0 849 1440 33 fill=#F8CD93;
+  rect 0 849 1440 6 fill=#FFEABC;
+  rect 0 879 1440 11 fill=#BF8461;
+  g {
+    roll(circumference,1.5);
+    for(let j=0;j<3;j++) use "#tiles" x=$(j*circumference);
+  }
+  rect 0 890 1440 190 fill=#FFD583;
+  g {
+    roll(circumference,1);
+    for(let j=-1;j<3;j++) use "#sand" x=$(j*circumference);
+  }
+  g id=shadow {
+    ellipse 676 979 515 22 fill=#D88254 opacity=.65;
+    ellipse 734 978 367 10 fill=#B8684C opacity=.58;
+    for(const x of [469,1045]) ellipse $x 976 89 5 fill=#914240;
+    path "M184 965H320M226 995h42m16 0h43M1101 994h46" stroke=#E28F50 stroke-width=5;
+  }
+}
+
+svg "0 0 1440 1080" width=$W height=$H stroke-linejoin=round stroke-linecap=round {
+  title {|Matinée à vélo|}
+  desc {|A pelican in a striped jersey rides a red bicycle along the Mediterranean coast with two warm baguettes.|}
+  sky();
+  coast();
+  water();
+  promenade();
+  riderLeg(true);
+  bicycle();
+  chain();
+  lunch();
+  riderBody();
+  g transform="translate(611 0) scale(1.17 1) translate(-611 0)" { arm(); }
+  riderLeg(false);
+  rect 0 0 1440 614 fill=none stroke=none id=aboveBottom;
+}
+!verify artifact {
+  @pelicanHead(0) ≈ @pelicanHead(cycle⁻);
+  @ribbons(0) ≈ @ribbons(cycle⁻);
+  @flipper(0) ≈ @flipper(cycle⁻);
+  @panier(0) ≈ @panier(cycle⁻);
+  @front(0) ≈ @front(cycle⁻);
+  @back(0) ≈ @back(cycle⁻);
+  @nearPedal(0) ≈ @nearPedal(cycle⁻);
+  @farPedal(0) ≈ @farPedal(cycle⁻);
+  ∀ t ∈ [0,cycle) {
+    ‖@crank*[73,0]-@nearPedal*[0,0]‖ ≤ .15;
+    ‖@crank*[-73,0]-@farPedal*[0,0]‖ ≤ .15;
+    ‖@nearShin.start-@nearThigh*[158,0]‖ ≤ .15;
+    ‖@farShin.start-@farThigh*[158,0]‖ ≤ .15;
+    ‖@nearShin.end-@nearPedal*[-33,-36]‖ ≤ .15;
+    ‖@farShin.end-@farPedal*[-33,-36]‖ ≤ .15;
+  }
+
+  svg(0) ≈ svg(cycle⁻);
+  ∀ t ∈ [0,cycle) {
+    @shortBand ⊆ @shortRibbon;
+    @longBand ⊆ @longRibbon;
+    @shortBand.visible ⊆ @shortRibbon;
+    @longBand.visible ⊆ @longRibbon;
+    @loaves.visible ⊆ @aboveBottom;
+    @clipBox ⊆ @aboveBottom;
+    dist(@nearFoot.painted,@frontTire.painted) ≥ 5;
+    dist(@farFoot.painted,@frontTire.painted) ≥ 5;
+  }
+}

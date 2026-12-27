@@ -94,6 +94,10 @@ impl Contours {
 
     pub(super) fn parts(&self, query: &decode::Query, fuel: &mut usize) -> Check<Vec<Part>> {
         let coords = query.ranges(&self.coordinates, fuel)?;
+        Ok(self.decode(&coords))
+    }
+
+    fn decode(&self, coords: &[Range]) -> Vec<Part> {
         let mut points = coords.as_chunks::<2>().0.iter();
         let mut parts = Vec::with_capacity(self.layout.len());
         for l in &self.layout {
@@ -113,6 +117,81 @@ impl Contours {
             }
             parts.push(p);
         }
-        Ok(parts)
+        parts
     }
+
+    // Both paths interpolate with the same scalar on each segment. Subtract
+    // one moving origin before taking ranges, so a large common motion costs
+    // no precision. Proving all segments once covers every repetition.
+    pub(super) fn synchronized_subset(
+        &self,
+        outer: &Self,
+        fuel: &mut usize,
+        mut prepare: impl FnMut(&mut Part, &mut usize) -> Check<()>,
+    ) -> Check<bool> {
+        let (a, b) = (&self.coordinates, &outer.coordinates);
+        if !self.closed()
+            || !outer.closed()
+            || a.clock != b.clock
+            || a.splines != b.splines
+            || a.keys.len() != b.keys.len()
+            || a.keys.iter().zip(&b.keys).any(|(x, y)| x.0 != y.0)
+        {
+            return Ok(false);
+        }
+        let mut segment = |x: &[Q], y: &[Q], u: &[Q], v: &[Q]| -> Check<bool> {
+            charge(fuel, (x.len() + u.len()) * 4)?;
+            let relative = |l: &[Q], r: &[Q]| -> Vec<Range> {
+                l.iter()
+                    .zip(r)
+                    .enumerate()
+                    .map(|(i, (p, q))| {
+                        let mut range = Range::point(p - &x[i % 2]);
+                        include(&mut range, &(q - &y[i % 2]));
+                        range
+                    })
+                    .collect()
+            };
+            let mut inner = self.decode(&relative(x, y)).remove(0);
+            prepare(&mut inner, fuel)?;
+            let container = outer.decode(&relative(u, v)).remove(0);
+            Ok(container.contour_contains(&inner, fuel) == Ok(true))
+        };
+        if !a.before.is_empty() && !segment(&a.before, &a.before, &b.before, &b.before)? {
+            return Ok(false);
+        }
+        if a.keys.len() == 1 {
+            return segment(&a.keys[0].1, &a.keys[0].1, &b.keys[0].1, &b.keys[0].1);
+        }
+        for (x, y) in a.keys.windows(2).zip(b.keys.windows(2)) {
+            if !certify([&x[0].1, &y[0].1], [&x[1].1, &y[1].1], 3, &mut segment)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+// Subdivide common progress, not wall time. A failed enclosure merely
+// declines this shortcut and lets the time solver search for a witness.
+fn certify(
+    l: [&[Q]; 2],
+    r: [&[Q]; 2],
+    depth: usize,
+    segment: &mut impl FnMut(&[Q], &[Q], &[Q], &[Q]) -> Check<bool>,
+) -> Check<bool> {
+    if segment(l[0], r[0], l[1], r[1])? {
+        return Ok(true);
+    }
+    if depth == 0 {
+        return Ok(false);
+    }
+    let mid = [0, 1].map(|i| {
+        l[i].iter()
+            .zip(r[i])
+            .map(|(a, b)| (a + b) / int(2))
+            .collect::<Vec<_>>()
+    });
+    let m = mid.each_ref().map(Vec::as_slice);
+    Ok(certify(l, m, depth - 1, segment)? && certify(m, r, depth - 1, segment)?)
 }

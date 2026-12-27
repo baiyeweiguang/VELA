@@ -180,6 +180,10 @@ Exact cell decomposition for general Boolean comparisons needs fixed rectilinear
 
 A matching closed contour, clock, interpolation and transform in a user-space clip can prove containment. The checker can establish nonemptiness by following a point on a real contour through the clip and past the opaque covers. Disjoint outer bounds can exclude a cover. Overlapping bounds alone leave the question open.
 
+[Matinée à vélo](../tests/fixtures/verification/matinee.vela) checks `@shortBand ⊆ @shortRibbon` throughout 12 seconds. For sibling paths with matching clocks, key times, interpolation and transforms, the checker removes their shared displacement and bounds both contours over each segment. A nonzero winding and a boundary that misses the whole inner enclosure prove containment. Checking only the vertices or keyframes could miss a crossing.
+
+For `@loaves.visible ⊆ @aboveBottom` the basket clip is smaller than the target. The clip is an upper bound on the visible paint, so proving its containment suffices. A named shape in `defs` has definition coordinates. A `userSpaceOnUse` clip uses the referencing element’s transforms. Removing this clip exposes a counterexample at 6 seconds.
+
 A local static `pattern` may have transparent holes. Its host shape bounds `.painted` from outside. Pose comparisons can match the same tile with unchanged placement and, for object-relative units, unchanged geometry. An untransformed `userSpaceOnUse` tile with numeric dimensions also permits pure translations by whole tile periods. Animated resources and unresolved phase changes can yield `unknown`.
 
 ### Point membership and strokes
@@ -240,6 +244,10 @@ svg "0 0 180 90" {
 ```
 
 Changing `230` to `290` gives a witness with coordinates, channel, both values and source layers. The checker first looks for identical animation inputs or identical visible layers after culling. Otherwise it partitions fixed axis-aligned solid fills at both times and evaluates source-over with exact arithmetic on each cell, edge and vertex. Group opacity applies once. This vector model excludes raster antialiasing. Unresolved curves, gradients, strokes and effects can return `unknown`.
+
+For a translating group at the root, repeated `use` instances or nested groups can exchange places. The checker compares content, transforms and paint order, skipping copies proved outside the viewport. Whole periods of a local dash pattern preserve its phase. This covers the ten scrolling groups and the bicycle chain in [Matinée à vélo](../tests/fixtures/verification/matinee.vela).
+
+The channel limit in `≈` gives no positional tolerance. In that scene, `171*TAU` and twice that step serialize with a discrepancy of `0.0000000000001`. The checker tests a point between the two displaced edges and reports the tile offset and both channel values if the final colours differ. Rounding the shared step once to 12 decimal places makes the serialized positions agree. Point tests can only refute a claim.
 
 ### Skew and dashed strokes
 

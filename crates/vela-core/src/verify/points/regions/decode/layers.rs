@@ -12,6 +12,9 @@ enum Mode {
     Envelope,
     Clip,
     Frame,
+    // A point can refute a comparison even if some other paint is
+    // unresolved. Such layers retain conservative bounds and no colour.
+    Probe,
 }
 
 enum Layer {
@@ -46,9 +49,11 @@ fn clip(r: Region, mask: &Region, fuel: &mut usize) -> Check<Region> {
     if empty(&r) || empty(mask) || r.separated(mask, fuel)? {
         return Ok(Region::empty());
     }
-    // Retain primitive geometry (including circle areas) when a clip has
-    // no effect. An undecided containment is still an exact intersection.
-    if matches!(&*mask.0, Expr::Parts(v) if v.len()==1) && r.compare("⊆", mask, fuel) == Ok(true)
+    // Retain primitive geometry (including circle areas) for simple
+    // redundant clips. Subdividing Béziers here would repeat a full
+    // containment proof on every visibility query. Keep the intersection.
+    if matches!(&*mask.0, Expr::Parts(v) if v.len()==1 && v[0].degrees.is_empty())
+        && r.compare("⊆", mask, fuel) == Ok(true)
     {
         return Ok(r);
     }
@@ -290,7 +295,7 @@ impl<'a, 'b> Layers<'a, 'b> {
             return Ok(Layer::empty());
         }
         let opacity = match mode {
-            Mode::Frame => {
+            Mode::Frame | Mode::Probe => {
                 let times =
                     std::array::from_fn(|_| Instant(self.query.time.lo.clone(), self.query.left));
                 let frame = Frame::read(n, &times, false, self.fuel)?;
@@ -348,26 +353,32 @@ impl<'a, 'b> Layers<'a, 'b> {
                     "" | "visible" => (),
                     _ => return Err("Unsupported visibility".into()),
                 }
-                let ink = if mode == Mode::Frame {
+                let enclose_arc = mode == Mode::Probe
+                    && n.name == "path"
+                    && get(n, "d").contains(['A', 'a'])
+                    && !n.children.iter().any(|a| get(a, "attributeName") == "d");
+                let ink = if matches!(mode, Mode::Frame | Mode::Probe) {
                     if !matches!(style("fill-rule"), "" | "nonzero") {
                         return Err("Unsupported frame fill rule".into());
                     }
                     if paint.invisible(n.name == "line") {
                         return Ok(Layer::empty());
                     }
-                    let rgba = paint.solid_fill()?;
-                    if rgba[3].is_zero() || n.name == "line" {
-                        return Ok(Layer::empty());
+                    match paint.solid_fill() {
+                        Ok(c) if c[3].is_zero() || n.name == "line" => return Ok(Layer::empty()),
+                        Ok(_) if enclose_arc => None,
+                        Ok(rgba) => Some(Ink {
+                            rgba,
+                            source: self
+                                .path
+                                .iter()
+                                .rev()
+                                .find_map(|p| p.node.attrs.get("id").map(|v| format!("#{v}")))
+                                .unwrap_or_else(|| label(e, index)),
+                        }),
+                        Err(_) if mode == Mode::Probe => None,
+                        Err(e) => return Err(e),
                     }
-                    Some(Ink {
-                        rgba,
-                        source: self
-                            .path
-                            .iter()
-                            .rev()
-                            .find_map(|p| p.node.attrs.get("id").map(|v| format!("#{v}")))
-                            .unwrap_or_else(|| label(e, index)),
-                    })
                 } else {
                     None
                 };
@@ -379,10 +390,20 @@ impl<'a, 'b> Layers<'a, 'b> {
                         return Ok(Layer::empty());
                     }
                 }
-                let mut parts = self.query.parts(e, self.fuel)?;
+                let mut parts = if enclose_arc {
+                    vec![Part::new(
+                        state::shape::path_enclosure(get(n, "d"), self.fuel)?,
+                        false,
+                    )]
+                } else {
+                    self.query.parts(e, self.fuel)?
+                };
                 let compound = parts.len() > 1;
                 for p in &mut parts {
-                    if matches!(mode, Mode::Target | Mode::Cover | Mode::Envelope) {
+                    if mode == Mode::Probe && ink.is_none() {
+                        p.radius += paint
+                            .stroke_pad(style("stroke-linejoin"), style("stroke-miterlimit"))?;
+                    } else if matches!(mode, Mode::Target | Mode::Cover | Mode::Envelope) {
                         if compound {
                             p.outer = true
                         }
@@ -424,6 +445,36 @@ impl<'a, 'b> Layers<'a, 'b> {
 }
 
 impl Scene {
+    // A clip is an upper bound on every descendant's contribution. Resolve
+    // it in the referencing element's coordinate system, including ancestors.
+    pub(super) fn bounded_by_clip(
+        &self,
+        path: &[usize],
+        boundary: &str,
+        time: &Range,
+        left: bool,
+        fuel: &mut usize,
+    ) -> Check<bool> {
+        let outer = self.region(
+            boundary,
+            if left { "@leftDisk" } else { "@disk" },
+            time,
+            0,
+            fuel,
+        )?;
+        let mut trace = Trace::default();
+        let mut layers = Layers::new(self, time, left, fuel, &mut trace)?;
+        for &i in path.iter().rev() {
+            let e = layers.enter(i)?;
+            if let Some(mask) = layers.mask(e)? {
+                if mask.compare("⊆", &outer, layers.fuel) == Ok(true) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub(in crate::verify) fn visible(
         &self,
         id: &str,

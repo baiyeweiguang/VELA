@@ -103,13 +103,42 @@ fn split(points: &[Box2]) -> ([Box2; 4], [Box2; 4]) {
     (left, right)
 }
 
+// Near parallel curves, axis-aligned boxes can overlap after many
+// splits. The chord suggests a separating axis. Any integer direction
+// is sound since we project *all* control boxes, including their width.
+fn normal(a: Box2, b: Box2) -> Option<(i64, i64)> {
+    let chord = |i: usize| {
+        let a = a[i];
+        let b = b[i];
+        b[0] + b[1] - a[0] - a[1]
+    };
+    let (x, y) = (chord(0), chord(1));
+    if x == 0 || y == 0 {
+        return None;
+    }
+    // With |coordinate| ≤ 10^15, components ≤ 1024 keep projected
+    // differences in i64 and their squares in i128.
+    let scale = (x.abs().max(y.abs()) + 1023) / 1024;
+    Some((-y / scale, x / scale))
+}
+type Strips = [((i64, i64), Span)];
+
 // Replace each piece by its chord only when its entire control box misses
 // the query box. This homotopy preserves winding even for moving curves.
 // Lower corners are then valid representatives of all interval vertices.
-fn winding(row: &[Box2], point: &Box2, depth: usize) -> Option<i32> {
+// A connected enclosure of the entire subject lies in a single winding
+// cell if every boundary piece misses it. The point is a representative
+// of that enclosure. A separating projection certifies a miss even if
+// both coordinate projections overlap, e.g. along a sloping edge.
+fn winding(row: &[Box2], point: &Box2, strips: Option<&Strips>, depth: usize) -> Option<i32> {
     let n = row.len();
     if (0..2).any(|i| {
         row.iter().all(|v| v[i][0] > point[i][1]) || row.iter().all(|v| v[i][1] < point[i][0])
+    }) && strips.is_none_or(|spans| {
+        spans.iter().any(|&(axis, [lo, hi])| {
+            row.iter().all(|&p| project(p, axis)[1] < lo)
+                || row.iter().all(|&p| project(p, axis)[0] > hi)
+        })
     }) {
         let x = point[0][0];
         let y = point[1][0];
@@ -123,7 +152,7 @@ fn winding(row: &[Box2], point: &Box2, depth: usize) -> Option<i32> {
         return None;
     }
     let (l, r) = split(row);
-    Some(winding(&l[..n], point, depth - 1)? + winding(&r[..n], point, depth - 1)?)
+    Some(winding(&l[..n], point, strips, depth - 1)? + winding(&r[..n], point, strips, depth - 1)?)
 }
 
 impl Hull {
@@ -171,6 +200,9 @@ impl Hull {
     }
 
     fn around(&self, p: &Part, point: &Box2) -> Option<i32> {
+        self.encloses(p, point, None)
+    }
+    fn encloses(&self, p: &Part, point: &Box2, strips: Option<&Strips>) -> Option<i32> {
         let w = if p.degrees.is_empty() {
             self.controls.len() - 1
         } else {
@@ -184,10 +216,15 @@ impl Hull {
             } else {
                 p.degrees[k]
             };
-            count += winding(&self.controls[offset..=offset + d], point, 10)?;
+            count += winding(&self.controls[offset..=offset + d], point, strips, 10)?;
             offset += d;
         }
-        count += winding(&[self.controls[offset], self.controls[0]], point, 10)?;
+        count += winding(
+            &[self.controls[offset], self.controls[0]],
+            point,
+            strips,
+            10,
+        )?;
         Some(count)
     }
     fn gap(&self, b: &Self) -> Q {
@@ -221,6 +258,65 @@ impl Part {
         let coord = |r: &Range| bounds(r).ok_or("Point outside projection budget");
         h.around(self, &[coord(&pt[0])?, coord(&pt[1])?])
             .ok_or_else(|| "Bounds overlap".into())
+    }
+
+    pub(super) fn contour_contains(&self, subject: &Self, fuel: &mut usize) -> Check<bool> {
+        let (Some(hull), Some(inner)) = (self.projected(fuel)?, subject.projected(fuel)?) else {
+            return Err("Contour outside projection budget".into());
+        };
+        let radius = bounds(&Range::point(subject.radius.clone()))
+            .ok_or("Radius outside projection budget")?[1];
+        let mut strips: Vec<_> = AXES.into_iter().zip(inner.axes).collect();
+        for (a, b) in inner
+            .controls
+            .iter()
+            .zip(inner.controls.iter().cycle().skip(1))
+            .take(16)
+        {
+            if let Some(axis) = normal(*a, *b) {
+                let mut span = project(*a, axis);
+                for p in &inner.controls {
+                    extend(&mut span, project(*p, axis));
+                }
+                strips.push((axis, span));
+            }
+        }
+        for &mut ((x, y), ref mut span) in &mut strips {
+            let pad = radius * (x.abs() + y.abs());
+            span[0] -= pad;
+            span[1] += pad;
+        }
+        charge(
+            fuel,
+            (self.points.len() * 16 + inner.controls.len()) * strips.len(),
+        )?;
+        if hull
+            .encloses(self, &inner.samples[0], Some(&strips))
+            .is_some_and(|w| w != 0)
+        {
+            return Ok(true);
+        }
+        // Only an actual point of the subject can refute inclusion. The
+        // extrema of an enclosing strip need not belong to the subject.
+        if subject.boundary && !subject.uncertain_paint {
+            let midpoints = inner
+                .controls
+                .iter()
+                .zip(inner.controls.iter().cycle().skip(1))
+                .take(if subject.degrees.is_empty() {
+                    inner.controls.len() - usize::from(!subject.closed)
+                } else {
+                    0
+                })
+                .map(|(l, r)| [half(l[0], r[0]), half(l[1], r[1])]);
+            for point in inner.samples.iter().copied().chain(midpoints).take(32) {
+                charge(fuel, self.points.len() * 16)?;
+                if hull.around(self, &point) == Some(0) {
+                    return Ok(false);
+                }
+            }
+        }
+        Err("Bounds overlap".into())
     }
 
     pub(super) fn curve_distance(&self, b: &Self, fuel: &mut usize) -> Check<Option<Range>> {

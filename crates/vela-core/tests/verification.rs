@@ -2119,3 +2119,147 @@ svg "0 0 400 300" {
     assert_eq!(pair["points"][0]["parameter"], 0.5);
     assert_eq!(pair["points"][1]["parameter"], 0.5);
 }
+
+#[test]
+fn curved_containment_checks_edges_and_the_interior_of_a_morph() {
+    let src = r#"!vela 0.8;
+svg "0 0 100 100" {
+  path "M0 0Q50 100 100 0V100H0Z" id=sheet;
+  path "M8 35H12V40H8Z" id=mark {
+    animate d values="M8 35H12V40H8Z;M88 35H92V40H88Z" dur=1s repeatCount=indefinite;
+  }
+  path "M8 35H92V70H8Z" id=bridge;
+  circle 50 75 8 id=dot;
+}
+!verify artifact {
+  @mark(0) ⊆ @sheet(0);
+  @mark(1⁻) ⊆ @sheet(1⁻);
+  @sheet(0) ⊇ @dot(0);
+}"#;
+    check(src, &[]).unwrap();
+    // Every corner lies in the sheet, but the top edge cuts the indentation.
+    fails(&src.replace("@mark(0)", "@bridge(0)"), "E_VERIFY");
+    let err = fails(
+        &src.replace("@mark(0) ⊆ @sheet(0)", "∀ t ∈ [0,1), @mark ⊆ @sheet"),
+        "E_VERIFY",
+    );
+    assert_eq!(err.details["verification"]["witness"]["t"], json!("0.5"));
+}
+
+#[test]
+fn common_progress_needs_the_same_clock_and_includes_the_pen() {
+    let src = r#"!vela 0.8;
+svg "0 0 200 100" stroke-linejoin=round {
+  path "M0 10Q20 0 40 10V70H0Z" id=sheet {
+    animate d values="M0 10Q20 0 40 10V70H0Z;M100 10Q120 0 140 10V70H100Z" dur=1s repeatCount=indefinite;
+  }
+  path "M3 30H10V40H3Z" id=mark stroke=red stroke-width=2 {
+    animate d values="M3 30H10V40H3Z;M103 30H110V40H103Z" dur=1s repeatCount=indefinite;
+  }
+}
+!verify artifact { ∀ t ∈ [0,1000), @mark.visible ⊆ @sheet; }"#;
+    check(src, &[]).unwrap();
+    let claim = src.replace(
+        "∀ t ∈ [0,1000), @mark.visible ⊆ @sheet",
+        "@mark(.5) ⊆ @sheet(.5)",
+    );
+    fails(&claim.replacen("dur=1s", "dur=5s", 1), "E_VERIFY");
+    fails(&claim.replace("@mark(.5)", "@mark(0)"), "E_VERIFY");
+    let thick = src.replace("stroke-width=2", "stroke-width=12").replace(
+        "∀ t ∈ [0,1000), @mark.visible ⊆ @sheet",
+        "@mark(.5).painted ⊆ @sheet(.5)",
+    );
+    assert!(check(&thick, &[]).is_err());
+}
+
+#[test]
+fn visible_upper_bounds_use_the_instance_space_of_the_clip() {
+    let src = r#"!vela 0.8;
+svg "0 0 100 80" {
+  defs {clipPath id=window transform="translate(2 0)" {rect 0 0 12 30 id=box;}}
+  rect 20 0 15 40 id=limit fill=none;
+  g transform="translate(20 0)" clip-path="url(#window)" {rect 0 0 60 50 id=photo;}
+}
+!verify artifact { @photo(0).visible ⊆ @limit(0); @box(0) ⊆ svg.viewport; }"#;
+    check(src, &[]).unwrap();
+    fails(
+        &src.replace("translate(20 0)", "translate(40 0)"),
+        "E_VERIFY",
+    );
+    fails(
+        &src.replace("translate(2 0)", "translate(12 0)"),
+        "E_VERIFY",
+    );
+    fails(
+        &src.replace("id=window", "id=window clipPathUnits=objectBoundingBox"),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn repeated_instances_preserve_paint_order_and_detect_subpixel_seams() {
+    let src = r##"!vela 0.8;
+svg "0 0 100 60" {
+  defs {
+    linearGradient 0 0 0 1 id=sky {stop 0 #FFF; stop 1 #CCC;}
+    g id=tile {path "M10 10H90V50H10Z" fill=red;}
+  }
+  rect 0 0 100 60 fill="url(#sky)";
+  rect 0 0 100 60 fill=white;
+  g id=road {
+    animateTransform transform translate from="0 0" to="-100 0" dur=1s repeatCount=indefinite;
+    use "#tile";
+    use "#tile" x=100;
+  }
+}
+!verify artifact {svg(0) ≈ svg(1⁻);}"##;
+    let r = check(src, &[]).unwrap();
+    assert_eq!(r["claims"][0]["state_checks"][0]["scrolling_groups"], 1);
+    let err = fails(&src.replace("x=100;", "x=100.0000000000001;"), "E_VERIFY");
+    let w = &err.details["verification"]["witness"]["comparison"];
+    assert_eq!(w["tile_offset_delta"], json!(["0.0000000000001", "0"]));
+    assert_eq!(w["channel"], "g");
+    let layered = src
+        .replace(
+            "  }\n  rect 0 0 100 60 fill=",
+            "    g id=top {path \"M10 10H90V50H10Z\" fill=blue;}\n  }\n  rect 0 0 100 60 fill=",
+        )
+        .replace(r##"use "#tile";"##, r##"use "#tile"; use "#top";"##)
+        .replace(
+            r##"use "#tile" x=100;"##,
+            r##"use "#tile" x=100; use "#top" x=100;"##,
+        );
+    check(&layered, &[]).unwrap();
+    let reordered = layered.replace(
+        r##"use "#tile" x=100; use "#top" x=100;"##,
+        r##"use "#top" x=100; use "#tile" x=100;"##,
+    );
+    for bad in [
+        reordered,
+        src.replace("x=100;", "x=100 opacity=.5;"),
+        src.replace("g id=road", r#"g id=road clip-path="url(#cut)""#),
+        src.replace(r##"use "#tile";"##, r##"use "#tile" x=-1;"##),
+        src.replace("}\n!verify", "use \"#road\" x=60; }\n!verify"),
+        src.replace("x=100;", "x=100.0000000000001;")
+            .replace("rect 0 0 100 60 fill=white;", ""),
+    ] {
+        assert!(check(&bad, &[]).is_err());
+    }
+}
+
+#[test]
+fn frame_dash_period_is_local_and_preserves_odd_pattern_parity() {
+    let src = r#"!vela 0.8;
+svg "0 0 100 30" {
+  path "M0 10H90" stroke=red stroke-dasharray="2 3 4" {
+    animate stroke-dashoffset from=0 to=-18 dur=1s repeatCount=indefinite;
+  }
+}
+!verify artifact {svg(0) = svg(1⁻);}"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("to=-18", "to=-9"), "E_VERIFY_UNKNOWN");
+    fails(
+        &src.replace(r#"stroke-dasharray="2 3 4""#, ""),
+        "E_VERIFY_UNKNOWN",
+    );
+}

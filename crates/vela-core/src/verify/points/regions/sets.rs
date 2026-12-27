@@ -47,7 +47,7 @@ impl Region {
             _ => unreachable!(),
         }))
     }
-    fn parts(&self) -> Check<Vec<&Part>> {
+    pub(super) fn parts(&self) -> Check<Vec<&Part>> {
         match self.0.as_ref() {
             Parts(v) => Ok(v.iter().collect()),
             Union(a, b) => {

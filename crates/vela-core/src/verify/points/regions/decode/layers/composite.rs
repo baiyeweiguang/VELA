@@ -2,8 +2,10 @@
 //! Evaluate all faces (including edges and vertices) with rational source-over.
 //! Browser sampling is deliberately outside this module.
 use super::*;
+use crate::verify::diagnostic::exact as exact_number;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+mod tiles;
 
 #[derive(Default)]
 struct Pixel<'a> {
@@ -115,11 +117,21 @@ impl Layer {
         charge(fuel, 1)?;
         let mut result = Pixel::default();
         match self {
-            Self::Shape(r, Some(ink)) if r.has(p.clone(), fuel)? => {
+            Self::Shape(r, ink) => {
+                if empty(r)
+                    || (ink.is_none() || r.uncertain_edges()) && r.excludes_point(p, fuel)?
+                {
+                    return Ok(result);
+                }
+                let Some(ink) = ink else {
+                    return Err("Unresolved paint at probe point".into());
+                };
+                if !r.has(p.clone(), fuel)? {
+                    return Ok(result);
+                }
                 result.rgba = ink.rgba.clone();
                 result.top = Some(&ink.source);
             }
-            Self::Shape(..) => (),
             Self::Group(children, opacity, mask) => {
                 if let Some(mask) = mask {
                     if !mask.has(p.clone(), fuel)? {
@@ -158,8 +170,16 @@ impl Layer {
 impl Scene {
     // Equal animation inputs imply equal paint even on curves and gradients.
     // Only use this certificate on a closed, self-contained SVG vocabulary.
-    fn unchanged_inputs(&self, times: &[Instant; 2], fuel: &mut usize) -> Check<bool> {
-        for e in &self.elements {
+    fn unchanged_inputs(
+        &self,
+        times: &[Instant; 2],
+        viewport: &Region,
+        probes: &mut tiles::Probes,
+        fuel: &mut usize,
+    ) -> Check<Option<usize>> {
+        let mut scrolling = vec![];
+        let mut referenced = BTreeSet::new();
+        for (index, e) in self.elements.iter().enumerate() {
             let n = &e.node;
             charge(fuel, 1)?;
             if !matches!(
@@ -186,21 +206,24 @@ impl Scene {
                 || n.attrs.contains_key("class")
                 || n.attrs.contains_key("style")
             {
-                return Ok(false);
+                return Ok(None);
             }
-            if ["href", "xlink:href"]
-                .iter()
-                .any(|k| n.attrs.get(*k).is_some_and(|s| !s.starts_with('#')))
-            {
-                return Ok(false);
+            for k in ["href", "xlink:href"] {
+                if let Some(value) = n.attrs.get(k) {
+                    let Some(id) = value.strip_prefix('#') else {
+                        return Ok(None);
+                    };
+                    referenced.insert(id);
+                }
             }
             if n.children.is_empty() {
                 continue;
             }
-            if !Frame::read(n, times, false, fuel)?.unchanged() {
-                return Ok(false);
+            if !Frame::read(n, times, false, fuel)?.unchanged_paint_inputs(fuel)? {
+                return Ok(None);
             }
-            for track in read_tracks(n, e.parent.is_none(), true)? {
+            let tracks = read_tracks(n, e.parent.is_none(), true)?;
+            for track in &tracks {
                 let Some(_) = &track.clock else {
                     continue;
                 };
@@ -220,12 +243,30 @@ impl Scene {
                     }
                     Ok(row)
                 };
-                if sample(&phases[0])? != sample(&phases[1])? {
-                    return Ok(false);
+                let offsets = [sample(&phases[0])?, sample(&phases[1])?];
+                if offsets[0] != offsets[1] {
+                    if e.parent != Some(0)
+                        || n.name != "g"
+                        || track.kind != Kind::Translate
+                        || tracks.len() != 1
+                        || n.attrs.contains_key("clip-path")
+                    {
+                        return Ok(None);
+                    }
+                    scrolling.push((index, offsets));
                 }
             }
         }
-        Ok(true)
+        for (index, offsets) in &scrolling {
+            // A proof in this viewport cannot stand in for a second
+            // instance of the entire scrolling group in another context.
+            if referenced.contains(get(&self.elements[*index].node, "id"))
+                || !self.same_tiles(*index, offsets, times, viewport, probes, fuel)?
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(scrolling.len()))
     }
     pub(in crate::verify) fn compare_frames(
         &self,
@@ -242,13 +283,45 @@ impl Scene {
             return Err("Expected nonnegative times and positive left limits".into());
         }
         let viewport = self.viewport()?;
-        if self.unchanged_inputs(&times, fuel) == Ok(true) {
-            summary["method"] = json!("identical_animation_inputs");
+        let mut probes = tiles::Probes::default();
+        if let Ok(Some(groups)) = self.unchanged_inputs(&times, &viewport, &mut probes, fuel) {
+            summary["method"] = if groups == 0 {
+                json!("identical_animation_inputs")
+            } else {
+                summary["scrolling_groups"] = json!(groups);
+                json!("identical_translated_layers")
+            };
             summary["max_difference"] = json!("0");
             trace.state = None;
             return Ok((None, summary));
         }
         charge(fuel, 1)?;
+        if !probes.points.is_empty() {
+            let mut build = |t: &Instant| -> Check<Layer> {
+                let time = Range::point(t.0.clone());
+                let mut trace = Trace::default();
+                let mut layers = Layers::new(self, &time, t.1, fuel, &mut trace)?;
+                layers.walk(0, Mode::Probe, Paint::default())
+            };
+            if let (Ok(a), Ok(b)) = (build(&times[0]), build(&times[1])) {
+                summary["method"] = json!("composite_point_witness");
+                let offset = probes.delta.each_ref().map(exact_number);
+                for xy in probes.points {
+                    let p = xy.each_ref().map(|x| Range::point(x.clone()));
+                    if !viewport.has(p.clone(), fuel)? {
+                        continue;
+                    }
+                    if let (Ok(l), Ok(r)) = (a.at(&p, fuel), b.at(&p, fuel)) {
+                        if let Some(detail) =
+                            difference(&l, &r, &xy, &limit, &summary, Some(&offset), trace)
+                        {
+                            trace.state = None;
+                            return Ok((Some(detail), summary));
+                        }
+                    }
+                }
+            }
+        }
         summary["method"] = json!("rectilinear_composite");
         let mut build = |t: &Instant| -> Check<Layer> {
             let time = Range::point(t.0.clone());
@@ -299,36 +372,20 @@ impl Scene {
                 faces += 1;
                 let l = a.at(&p, fuel)?;
                 let r = b.at(&p, fuel)?;
-                for (i, (u, v)) in l.rgba.iter().zip(&r.rgba).enumerate() {
+                if let Some(detail) = difference(
+                    &l,
+                    &r,
+                    &[x.clone(), y.clone()],
+                    &limit,
+                    &summary,
+                    None,
+                    trace,
+                ) {
+                    trace.state = None;
+                    return Ok((Some(detail), summary));
+                }
+                for (u, v) in l.rgba.iter().zip(&r.rgba) {
                     let delta = (u - v).abs();
-                    if delta > limit {
-                        let mut detail = summary.clone();
-                        let channel = ["r", "g", "b", "alpha"][i];
-                        for id in [l.top, r.top]
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|id| id.strip_prefix('#'))
-                        {
-                            trace.object(id)
-                        }
-                        detail["point"] = json!([show(x), show(y)]);
-                        detail["sources"] = json!([l.top, r.top]);
-                        detail["channel"] = json!(channel);
-                        detail["values"] = json!([show(u), show(v)]);
-                        detail["difference"] = json!(show(&delta));
-                        detail["limit"] = json!(show(&limit));
-                        detail["display"] = json!(format!(
-                            "composite [{}, {}] {channel} {} vs {} · Δ {} (limit {})",
-                            show(x),
-                            show(y),
-                            show(u),
-                            show(v),
-                            show(&delta),
-                            show(&limit)
-                        ));
-                        trace.state = None;
-                        return Ok((Some(detail), summary));
-                    }
                     peak = peak.max(delta);
                 }
             }
@@ -341,4 +398,51 @@ impl Scene {
         trace.state = None;
         Ok((None, summary))
     }
+}
+
+fn difference(
+    l: &Pixel,
+    r: &Pixel,
+    [x, y]: &XY,
+    limit: &Q,
+    summary: &Value,
+    offset: Option<&[String; 2]>,
+    trace: &mut Trace,
+) -> Option<Value> {
+    for (i, (u, v)) in l.rgba.iter().zip(&r.rgba).enumerate() {
+        let delta = (u - v).abs();
+        if &delta > limit {
+            let mut detail = summary.clone();
+            let channel = ["r", "g", "b", "alpha"][i];
+            for id in [l.top, r.top]
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.strip_prefix('#'))
+            {
+                trace.object(id)
+            }
+            detail["point"] = json!([exact_number(x), exact_number(y)]);
+            detail["sources"] = json!([l.top, r.top]);
+            detail["channel"] = json!(channel);
+            detail["values"] = json!([show(u), show(v)]);
+            detail["difference"] = json!(show(&delta));
+            detail["limit"] = json!(show(&limit));
+            let mut message = format!(
+                "composite [{}, {}] {channel} {} vs {} · Δ {} (limit {})",
+                exact_number(x),
+                exact_number(y),
+                show(u),
+                show(v),
+                show(&delta),
+                show(limit)
+            );
+            if let Some([dx, dy]) = offset {
+                detail["tile_offset_delta"] = json!([dx, dy]);
+                message.push_str(&format!(" · tile offset Δ [{dx}, {dy}]"));
+            }
+            detail["display"] = json!(message);
+            return Some(detail);
+        }
+    }
+    None
 }

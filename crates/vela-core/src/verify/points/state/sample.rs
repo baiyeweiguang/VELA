@@ -229,6 +229,14 @@ impl<'a> Frame<'a> {
     pub fn unchanged(&self) -> bool {
         self.values.values().all(|[a, b]| a == b)
     }
+    pub fn unchanged_paint_inputs(&self, fuel: &mut usize) -> Check<bool> {
+        for (&key, [a, b]) in &self.values {
+            if a != b && (key != "stroke-dashoffset" || !paint::dash::unchanged(self, fuel)?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
     pub fn same_geometry(&self, opposite_sides: bool) -> bool {
         // Used radii are clipped to half the side length. The two one-sided
         // derivatives at the clamp can differ even for identical raw samples.

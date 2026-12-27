@@ -47,23 +47,8 @@ impl Piece {
             Self::new(self.index, [m, r], &b[..self.n]),
         ]
     }
-    // Near parallel curves, axis-aligned boxes can overlap after many
-    // splits. The chord suggests a separating axis. Any integer direction
-    // is sound since we project *all* control boxes, including their width.
     fn normal(&self) -> Option<(i64, i64)> {
-        let chord = |i: usize| {
-            let a = self.points[0][i];
-            let b = self.points[self.n - 1][i];
-            b[0] + b[1] - a[0] - a[1]
-        };
-        let (x, y) = (chord(0), chord(1));
-        if x == 0 || y == 0 {
-            return None;
-        }
-        // With |coordinate| ≤ 10^15, components ≤ 1024 keep projected
-        // differences in i64 and their squares in i128.
-        let scale = (x.abs().max(y.abs()) + 1023) / 1024;
-        Some((-y / scale, x / scale))
+        normal(self.points[0], self.points[self.n - 1])
     }
     fn projection(&self, axis: (i64, i64)) -> Span {
         let mut span = project(self.points[0], axis);

@@ -4,32 +4,6 @@
 use super::*;
 use Expr::*;
 
-#[derive(Clone, Copy)]
-struct Membership {
-    inside: bool,
-    possible: bool,
-}
-impl Membership {
-    fn known(v: bool) -> Self {
-        Self {
-            inside: v,
-            possible: v,
-        }
-    }
-    fn negate(self) -> Self {
-        Self {
-            inside: !self.possible,
-            possible: !self.inside,
-        }
-    }
-    fn intersect(self, b: Self) -> Self {
-        Self {
-            inside: self.inside && b.inside,
-            possible: self.possible && b.possible,
-        }
-    }
-}
-
 impl Region {
     pub(super) fn outer_box(&self, fuel: &mut usize) -> Check<Option<Point>> {
         charge(fuel, 1)?;
@@ -71,12 +45,21 @@ impl Region {
             }
         }
     }
-    fn membership(&self, source: &Part, pt: &Part, fuel: &mut usize) -> Check<Membership> {
+    pub(super) fn excludes_point(&self, pt: &Point, fuel: &mut usize) -> Check<bool> {
+        Ok(self
+            .outer_box(fuel)?
+            .is_some_and(|b| (0..2).any(|i| b[i].hi < pt[i].lo || b[i].lo > pt[i].hi)))
+    }
+
+    // The witness needs only one direction of a membership proof. An
+    // unresolved predicate cannot certify either direction. Short-circuit
+    // before inspecting covers if the point is not known to be in the clip.
+    fn certifies(&self, source: &Part, pt: &Part, inside: bool, fuel: &mut usize) -> Check<bool> {
         charge(fuel, 1)?;
         Ok(match &*self.0 {
-            Parts(v) if v.iter().any(|p| std::ptr::eq(p, source)) => Membership::known(true),
+            Parts(v) if v.iter().any(|p| std::ptr::eq(p, source)) => inside,
             Parts(_) => match self.member(pt, fuel) {
-                Ok(v) => Membership::known(v),
+                Ok(v) => v == inside,
                 Err(e)
                     if matches!(
                         e.as_str(),
@@ -88,25 +71,27 @@ impl Region {
                             | "Expected a fixed or quadrilateral container"
                     ) =>
                 {
-                    Membership {
-                        inside: false,
-                        possible: true,
-                    }
+                    // Even an unsupported exact boundary cannot mask an
+                    // unrelated point outside its enclosing box.
+                    !inside && self.excludes_point(&pt.points[0], fuel)?
                 }
                 Err(e) => return Err(e),
             },
-            Complement(a) => a.membership(source, pt, fuel)?.negate(),
-            Inter(a, b) => a
-                .membership(source, pt, fuel)?
-                .intersect(b.membership(source, pt, fuel)?),
-            Diff(a, b) => a
-                .membership(source, pt, fuel)?
-                .intersect(b.membership(source, pt, fuel)?.negate()),
-            Union(a, b) => a
-                .membership(source, pt, fuel)?
-                .negate()
-                .intersect(b.membership(source, pt, fuel)?.negate())
-                .negate(),
+            Complement(a) => a.certifies(source, pt, !inside, fuel)?,
+            Inter(a, b) | Diff(a, b) | Union(a, b) => {
+                let union = matches!(&*self.0, Union(..));
+                let opposite = matches!(&*self.0, Diff(..));
+                let first = a.certifies(source, pt, inside, fuel)?;
+                // For a union, one positive proof suffices. For intersection
+                // or difference, one exclusion suffices.
+                if inside == union && first {
+                    true
+                } else if inside != union && !first {
+                    false
+                } else {
+                    b.certifies(source, pt, inside ^ opposite, fuel)?
+                }
+            }
         })
     }
 
@@ -126,9 +111,18 @@ impl Region {
                         if !p.boundary || p.uncertain_paint || p.compound != 1 || p.arc.is_some() {
                             continue;
                         }
+                        // In A ∖ B, avoid spending the limited witness search on
+                        // decorations whose entire enclosure already lies in B.
+                        if let Diff(_, b) = &*self.0 {
+                            if let Parts(v) = &*b.0 {
+                                if v.len() == 1 && v[0].box_contains(p, fuel) == Ok(Some(true)) {
+                                    continue;
+                                }
+                            }
+                        }
                         let mut test = |point: Point| -> Check<bool> {
                             work += 1;
-                            Ok(self.membership(p, &Part::point(point), fuel)?.inside)
+                            self.certifies(p, &Part::point(point), true, fuel)
                         };
                         let mut j = 0;
                         // First try the midpoint of each real segment, never a

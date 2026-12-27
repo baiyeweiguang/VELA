@@ -317,6 +317,9 @@ impl Part {
                 }
             }
         }
+        if self.solid() && !self.degrees.is_empty() {
+            return self.contour_contains(a, fuel);
+        }
         if self.outer {
             return Err("Containment needs an exact target region".into());
         }

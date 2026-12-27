@@ -159,7 +159,7 @@ impl Eval<'_> {
         Ok(Some(info))
     }
 
-    pub(super) fn clipped_subset(
+    pub(super) fn bounded_subset(
         &mut self,
         a: &Term,
         op: &str,
@@ -176,20 +176,34 @@ impl Eval<'_> {
         };
         if !matches!(
             (x.as_str(), y.as_str()),
-            ("@visible", "@disk") | ("@leftVisible", "@leftDisk")
+            ("@visible" | "@disk" | "@painted", "@disk")
+                | ("@leftVisible" | "@leftDisk" | "@leftPainted", "@leftDisk")
         ) {
             return Ok(false);
         }
         let (id, t, _) = self.anchor(u, vars)?;
         let (other, s, _) = self.anchor(v, vars)?;
         if t.lo < int(0)
-            || x == "@leftVisible" && t.lo.is_zero()
+            || x.starts_with("@left") && t.lo.is_zero()
             || t != s
             || (t.lo != t.hi && !matches!((&u[1],&v[1]),(Term::Name(a),Term::Name(b)) if a==b))
         {
             return Ok(false);
         }
-        self.evidence.points()?.clip_subset(&id, &other, self.fuel)
+        let scene = self.evidence.points()?;
+        if self
+            .trace
+            .span
+            .as_ref()
+            .is_none_or(|(_, depth)| *depth == 0)
+            && scene.synchronized_subset(&id, &other, x != y, self.fuel) == Ok(true)
+        {
+            return Ok(true);
+        }
+        if matches!(x.as_str(), "@visible" | "@leftVisible") {
+            return scene.clip_subset(&id, &other, &t, x == "@leftVisible", self.fuel);
+        }
+        Ok(false)
     }
 
     // Preserve the exact relative-motion solver for compatible circles only.

@@ -90,7 +90,7 @@ svg "0 0 100 60" {
 | `∩ ∪ ∖ ᶜ ∈ ∉ ⊆ ⊇ ⊂ ⊃` | Planar sets. `svg.viewport ∖ @a` stays in frame |
 | `area(A ∩ B)` | Fixed rectilinear regions. Touching may have zero area |
 
-Béziers, compound paths and matching morphs support conservative bounds. Points can prove contact with filled ellipses. A translated `M…A…` circular stroke supports `.painted` contact with `fill=none`, round caps and no dashes. Filters and masks can yield `unknown`.
+Béziers and compound paths use conservative bounds. `@band ⊆ @ribbon` supports synchronized morphs. Clips bound `.visible`. Points can prove contact with filled ellipses. A translated `M…A…` circular stroke supports `.painted` contact with `fill=none`, round caps and no dashes. Filters and masks can yield `unknown`.
 
 ```text
 ∀ t ∈ [0,T) {
@@ -135,7 +135,7 @@ svg "0 0 80 80" width=80 height=80 {
 | Quantity | Bounds |
 |---|---|
 | Geometry and paint | `=` exact, `≈` allows 0.15 displacement and stroke width change each, 1/255 per premultiplied RGBA channel. Normalized dash pattern and phase must match |
-| `svg(0) ≈ svg(T⁻)` | Composited viewport, 1/255 per channel. Supports matching layers and axis-aligned solid fills |
+| `svg(0) ≈ svg(T⁻)` | Composited viewport, 1/255 per channel. Axis-aligned solid fills or matching layers, including exactly aligned scrolling copies |
 | Geometry only | `‖@a(0)-@a(T⁻)‖ ≤ px(.1);` |
 | Velocity | `=` or `‖@a′(0)-@a′(T⁻)‖ ≤ 5;` in root units/s. No `≈` |
 

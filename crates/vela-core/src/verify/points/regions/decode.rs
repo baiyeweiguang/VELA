@@ -487,7 +487,25 @@ impl Query<'_> {
             let tracks = e
                 .tracks
                 .get_or_init(|| {
-                    if n.name == "clipPath" {
+                    if n.name == "defs"
+                        && n.children.is_empty()
+                        && ![
+                            "style",
+                            "class",
+                            "transform",
+                            "transform-origin",
+                            "transform-box",
+                        ]
+                        .iter()
+                        .any(|k| n.attrs.contains_key(*k))
+                    {
+                        // A named definition has its own coordinates. An instance
+                        // traverses the reference, never the definition's ancestors.
+                        Ok(Vec::new())
+                    } else if n.name == "clipPath" {
+                        if !matches!(get(n, "clipPathUnits"), "" | "userSpaceOnUse") {
+                            return Err("Expected a userSpaceOnUse clip path".into());
+                        }
                         read_tracks(n, false, true)
                     } else if n.name == "use" {
                         if n.children.iter().any(|a| a.name != "animateTransform") {

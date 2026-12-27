@@ -30,6 +30,25 @@ pub(in crate::verify::points) fn path_with_signature(
     fuel: &mut usize,
     signature: &mut Vec<(u8, bool)>,
 ) -> Check<Vec<Segment>> {
+    parse_path(s, fuel, signature, false)
+}
+
+// For excluding a layer from a point probe only. These points enclose
+// the path and must never be interpreted as its actual boundary.
+pub(in crate::verify::points) fn path_enclosure(s: &str, fuel: &mut usize) -> Check<Vec<Point>> {
+    Ok(parse_path(s, fuel, &mut vec![], true)?
+        .into_iter()
+        .flatten()
+        .map(|p| p.map(Range::point))
+        .collect())
+}
+
+fn parse_path(
+    s: &str,
+    fuel: &mut usize,
+    signature: &mut Vec<(u8, bool)>,
+    enclose: bool,
+) -> Check<Vec<Segment>> {
     let mut reader = Commands::new(s, 0);
     let mut out = vec![];
     let mut p = [Q::zero(), Q::zero()];
@@ -71,6 +90,19 @@ pub(in crate::verify::points) fn path_with_signature(
             b'S' => vec![p.clone(), smooth(b'C'), pt(0), pt(2)],
             b'Q' => vec![p.clone(), pt(0), pt(2)],
             b'T' => vec![p.clone(), smooth(b'Q'), pt(0)],
+            b'A' if enclose && v[0] == v[1] && v[0] >= int(0) => {
+                // A circular arc stays within one diameter of its start.
+                // SVG enlarges an undersized diameter to the chord length.
+                let end = pt(5);
+                let d = (&v[0] * int(2)).max((&end[0] - &p[0]).abs() + (&end[1] - &p[1]).abs());
+                vec![
+                    [&p[0] - &d, &p[1] - &d],
+                    [&p[0] - &d, &p[1] + &d],
+                    [&p[0] + &d, &p[1] - &d],
+                    [&p[0] + &d, &p[1] + &d],
+                    end,
+                ]
+            }
             _ => return Err("Cannot bound changing elliptical arc paths".into()),
         };
         previous = match segment.len() {
