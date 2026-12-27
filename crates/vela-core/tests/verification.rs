@@ -628,7 +628,15 @@ svg "0 0 100 100" {
   svg.point("link",1.25,1,1)=vector(24,32);
 }"#;
     check(src, &[]).unwrap();
-    for replacement in ["calcMode=discrete", "begin=1s", "accumulate=sum"] {
+    let delayed = fails(
+        &src.replace("repeatCount=", "begin=1s repeatCount="),
+        "E_VERIFY",
+    );
+    assert_eq!(
+        delayed.details["verification"]["witness"]["comparison"]["left"],
+        json!([212, 320])
+    );
+    for replacement in ["calcMode=discrete", "begin=click", "accumulate=sum"] {
         fails(
             &src.replace("dur=2s", &format!("dur=2s {replacement}")),
             "E_VERIFY_UNKNOWN",
@@ -1885,4 +1893,208 @@ fn curved_composite_points_may_refute_but_never_certify() {
         e.details["verification"]["witness"]["comparison"]["method"],
         "composite_point_witness"
     );
+}
+
+#[test]
+fn shifted_clocks_keep_the_base_reset_and_one_sided_velocity() {
+    let src = r#"!vela 0.8;
+svg "0 0 100 60" width=100 height=60 {
+  g id=early {
+    animateTransform transform translate begin="-500ms" dur=2s values="0;10;0" repeatCount=indefinite;
+    circle 0 0 2;
+  }
+  g id=late transform="translate(30 5)" {
+    animateTransform transform translate begin=1s dur=2s values="0;10" repeatCount=indefinite;
+    circle 0 0 2;
+  }
+  line 4 2 9 8 id=wire {animate x2 values="0;8" begin=1s dur=2s repeatCount=indefinite;}
+  path "M1 0L3 0" id=snare {animate d values="M1 0L4 0;M1 0L8 0" begin=1s dur=2s repeatCount=indefinite;}
+  circle 20 10 5 id=p {animate cx values="0;10;0" begin="-500ms" dur=2s repeatCount=indefinite;}
+}
+!verify artifact {
+  @early(0)*[0,0] = [5,0];
+  @early(0) = @early(2⁻);
+  @early′(0) = @early′(2⁻);
+  @late(1⁻)*[0,0] = [30,5];
+  @late(1)*[0,0] = [0,0];
+  @late(3⁻)*[0,0] = [10,0];
+  @late(3)*[0,0] = [0,0];
+  @late′(0) = @late′(1⁻);
+  @wire(1⁻).end = [9,8];
+  @wire(1).end = [0,8];
+  @snare(1⁻).end = [3,0];
+  @snare(1).end = [4,0];
+  @p(0).center = [5,10];
+  @p′(.5⁻).center = [10,0];
+  @p′(.5).center = [-10,0];
+  @p.r = 5;
+  ∀ t ∈ [0,4), ‖@p′.center‖ ≤ 10;
+  ∀ t ∈ [0,4), ‖@p.center-[5,10]‖ ≤ 5;
+  ∀ t ∈ [0,4), @wire.end ∈ svg.viewport;
+}"#;
+    check(src, &[]).unwrap();
+    fails(
+        &src.replace("@early′(0) = @early′(2⁻)", "@early′(.5) = @early′(.5⁻)"),
+        "E_VERIFY",
+    );
+    fails(&src.replace("@late′(1⁻)", "@late′(1)"), "E_VERIFY");
+    fails(
+        &src.replace("‖@p′.center‖ ≤ 10", "‖@p′.center‖ ≤ 9"),
+        "E_VERIFY",
+    );
+}
+
+#[test]
+fn offset_motion_is_not_cancelled_by_matching_periods() {
+    let src = r#"!vela 0.8;
+svg "0 0 60 60" {
+  g id=a { animateTransform transform translate from=0 to=20 dur=2s begin="-.25s" repeatCount=indefinite; }
+  g id=b { animateTransform transform translate from=0 to=20 dur=2s begin="-2.25s" repeatCount=indefinite; }
+}
+!verify artifact {
+  ∀ t ∈ [0,5), ‖@a*[0,0]-@b*[0,0]‖ ≤ 0;
+  @a(1.75⁻)*[0,0] = [20,0];
+  @a(1.75)*[0,0] = [0,0];
+}"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace("-2.25s", "-2.5s"), "E_VERIFY");
+    fails(&src.replace("-2.25s", "click"), "E_VERIFY_UNKNOWN");
+    let spline = src
+        .replace("from=0", r#"calcMode=spline keySplines=".2 0 .8 1" from=0"#)
+        .replace("-2.25s", "-.25s");
+    check(&spline, &[]).unwrap();
+}
+
+#[test]
+fn static_patterns_keep_phase_and_never_imply_filled_holes() {
+    let src = r##"!vela 0.8;
+svg "0 0 100 100" {
+  defs {
+    pattern id=tile width=.1 height=.1 patternUnits=userSpaceOnUse {
+      circle .02 .02 .01 fill=red;
+    }
+    pattern id=dots href="#tile";
+  }
+  g id=paper {
+    animateTransform transform translate from=0 to=.1 dur=1s repeatCount=indefinite;
+    rect 10 10 10 10 fill="url(#dots)";
+  }
+}
+!verify artifact { @paper(0) ≈ @paper(1⁻); @paper(0).painted ⊆ svg.viewport; }"##;
+    check(src, &[]).unwrap();
+    for bad in [
+        src.replace("to=.1", "to=.05"),
+        src.replace(
+            "fill=red;",
+            "fill=red {animate opacity from=0 to=1 dur=1s;}",
+        ),
+        src.replace(r##"href="#tile""##, r##"href="#dots""##),
+        src.replace("fill=red;", r#"fill=red filter="url(#fx)";"#),
+        src.replace(
+            "@paper(0).painted ⊆ svg.viewport",
+            "[11,11] ∈ @paper(0).painted",
+        ),
+    ] {
+        fails(&bad, "E_VERIFY_UNKNOWN");
+    }
+}
+
+#[test]
+fn dynamic_clips_compare_complete_tracks_and_can_reject_unrelated_covers() {
+    let src = r#"!vela 0.8;
+svg "0 0 140 80" {
+  path "M10 10 Q40 0 60 10 L60 60 H10Z" id=border {
+    animate d values="M10 10 Q40 0 60 10 L60 60 H10Z;M10 20 Q40 5 60 20 L60 60 H10Z" dur=2s repeatCount=indefinite;
+  }
+  clipPath id=clip {
+    path "M10 10 Q40 0 60 10 L60 60 H10Z" {
+      animate d values="M10 10 Q40 0 60 10 L60 60 H10Z;M10 20 Q40 5 60 20 L60 60 H10Z" dur=2s repeatCount=indefinite;
+    }
+  }
+  path "M30 0L30 72" fill=none stroke=red stroke-width=3 stroke-linecap=round stroke-linejoin=round id=band clip-path="url(#clip)";
+  rect 95 50 20 15 {animate opacity values="0;1;0" dur=2s repeatCount=indefinite;}
+  line 110 20 130 20 stroke=red stroke-dasharray="2 3";
+}
+!verify artifact {
+  ∀ t ∈ [0,2) {
+    @band.visible ⊆ @border;
+    @band.visible ≠ ∅;
+  }
+}"#;
+    check(src, &[]).unwrap();
+    fails(&src.replace(r#"clip-path="url(#clip)""#, ""), "E_VERIFY");
+    fails(
+        &src.replace("  line 110", "  rect 0 0 90 80; line 110"),
+        "E_VERIFY",
+    );
+    for changed in [
+        src.replace(
+            "clipPath id=clip",
+            r#"clipPath id=clip transform="translate(0 -5)""#,
+        ),
+        src.replacen("dur=2s", "dur=2s begin=-.5s", 1),
+        src.replacen(
+            "dur=2s",
+            r#"dur=2s calcMode=spline keySplines="0 0 1 .5""#,
+            1,
+        ),
+        src.replace(
+            "clipPath id=clip",
+            "clipPath id=clip clipPathUnits=objectBoundingBox",
+        ),
+    ] {
+        assert!(check(&changed, &[]).is_err());
+    }
+}
+
+#[test]
+fn adaptive_contour_bounds_include_interiors_and_real_endpoints() {
+    let src = r#"!vela 0.8;
+svg "0 0 120 90" {
+  path "M0 0 Q50 100 100 0" id=a;
+  path "M25 45 H26" id=b;
+}
+!verify artifact {dist(@a(0),@b(0)) ≥ 7;}"#;
+    let err = fails(src, "E_VERIFY");
+    let w = &err.details["verification"]["witness"]["comparison"];
+    assert_eq!(w["closest"]["points"].as_array().unwrap().len(), 2);
+    assert_eq!(w["closest"]["time"], "0");
+    assert!(w["violation_lower"].is_string());
+    check(&src.replace("≥ 7", "≥ 3"), &[]).unwrap();
+    fails(
+        &src.replace("100 0", "100 0Z").replace("25 45", "25 20"),
+        "E_VERIFY",
+    );
+}
+
+#[test]
+fn translucent_blends_preserve_support_only_without_opacity_overrides() {
+    let src = r#"!vela 0.8;
+svg "0 0 60 60" {
+  circle 20 20 5 id=a;
+  rect 0 0 60 60 opacity=.25 style="mix-blend-mode: screen;";
+}
+!verify artifact { [20,20] ∈ @a(0).visible; }"#;
+    check(src, &[]).unwrap();
+    for bad in [
+        src.replace("screen;", "screen;opacity:1"),
+        src.replace("opacity=.25", "opacity=1"),
+        src.replace("screen;", "plus-lighter;"),
+    ] {
+        fails(&bad, "E_VERIFY_UNKNOWN");
+    }
+}
+
+#[test]
+fn transform_priority_cannot_be_inferred_from_order_alone() {
+    let src = r#"!vela 0.8;
+svg "0 0 60 60" {
+  g id=arm {
+    animateTransform transform translate begin=1s from=0 to=10 dur=1s repeatCount=indefinite;
+    animateTransform transform scale begin=0s from=1 to=2 dur=1s repeatCount=indefinite additive=sum;
+  }
+}
+!verify artifact { @arm(1.5)*[2,0] = [8,0]; }"#;
+    fails(src, "E_VERIFY_UNKNOWN");
+    check(&src.replace("begin=0s", "begin=1s"), &[]).unwrap();
 }

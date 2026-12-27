@@ -1,21 +1,5 @@
 # VELA · Inspection
 
-## Automatic inspection
-
-```text
-vela check --visual [--manifest <FILE>] [INPUT]
-```
-
-Offline Chromium (`vela-svg[render]`) samples up to 16 poses for layout, occlusion, flashes and jumps. `visual.risks` lists up to three findings. Samples never decide claims.
-
-| `visual.coverage` | Automatic playback checks |
-|---|---|
-| `anchor_replay` | Browser matrices against proved local anchor distances, up to 961 seeks without screenshots |
-| `jump_checks` | Suspected jumps localized and compared with adjacent motion |
-| `seam` | Loop change, excess over adjacent motion and reset error |
-
-A manifest file saves a failed `svg(t)` pair and `visual.difference`, or an object failure’s pose, available boxes and crop.
-
 ## Source lookup
 
 ```text

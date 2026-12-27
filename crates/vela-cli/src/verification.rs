@@ -1,105 +1,5 @@
-//! Advisory observations of the delivered SVG. Never enter the proof cache.
-use super::{fs, locate, Error, Io, Json};
-use std::{env, process::Command};
-use vela_core::Result;
-
-fn error(msg: impl Into<String>) -> Error {
-    Error::new(0, "E_RENDER", msg.into())
-}
-
-fn browser(svg: &[u8], mode: &str, payload: &Json) -> Result<Json> {
-    if svg.is_empty() {
-        return Err(error("Visual inspection needs an SVG work"));
-    }
-    let io = |e: std::io::Error| error(format!("Cannot stage visual inspection ({e})"));
-    let dir = tempfile::tempdir().map_err(io)?;
-    let path = dir.path();
-    fs::write(path.join("scene.svg"), svg).map_err(io)?;
-    fs::write(
-        path.join("request.json"),
-        serde_json::to_vec(payload).unwrap(),
-    )
-    .map_err(io)?;
-    let python = env::var_os("VELA_PYTHON")
-        .unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
-    const SCRIPT: &str = concat!(
-        include_str!("../../../python/vela/_browser.py"),
-        "\n",
-        include_str!("visual.py"),
-    );
-    fs::write(path.join("render.py"), SCRIPT).map_err(io)?;
-    let output = Command::new(python)
-        .args(["-I", "render.py"])
-        .arg(mode)
-        .current_dir(path)
-        .output()
-        .map_err(|e| {
-            let msg = format!(
-                "Cannot start Python for visual inspection ({e}). Set VELA_PYTHON to the interpreter path"
-            );
-            error(msg)
-        })?;
-    if !output.status.success() {
-        let msg = String::from_utf8_lossy(&output.stderr);
-        return Err(error(format!(
-            "Visual inspection failed. {}",
-            msg.trim().chars().take(1500).collect::<String>()
-        )));
-    }
-    let report: Json =
-        serde_json::from_slice(&output.stdout).map_err(|_| error("Invalid Chromium report"))?;
-    Ok(report)
-}
-
-pub(super) fn inspect(svg: &[u8], meta: &Json, crops: bool) -> Result<Json> {
-    let origins: Vec<_> = meta["origins"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|row| row["name"].as_str().is_some_and(|s| !s.starts_with('!')))
-        .collect();
-    let names: Vec<_> = origins.iter().map(|row| &row["name"]).collect();
-    let mut checks = vec![];
-    for (i, claim) in meta["verification"]["claims"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .enumerate()
-    {
-        if claim["status"] != "proved" || claim["component"].is_string() {
-            continue;
-        }
-        for row in claim["interval_checks"].as_array().into_iter().flatten() {
-            if row["kind"] == "anchor_distance" {
-                let mut check = row.clone();
-                check["claim_index"] = i.into();
-                checks.push(check);
-            }
-        }
-    }
-    let mut report = browser(
-        svg,
-        if crops { "crops" } else { "summary" },
-        &serde_json::json!({"names":names, "checks":checks}),
-    )?;
-    if report["source_map"] == true {
-        if let Some(risks) = report["risks"].as_array_mut() {
-            for item in risks {
-                for key in ["object", "other"] {
-                    let Some(i) = item[key]["index"].as_u64().map(|x| x as usize) else {
-                        continue;
-                    };
-                    let Some(row) = origins.get(i) else { continue };
-                    let mut origin = (*row).clone();
-                    if locate::enrich(&mut origin, &meta["inspection"], i).is_ok() {
-                        item[key]["source"] = origin
-                    }
-                }
-            }
-        }
-    }
-    Ok(report)
-}
+//! Concise terminal diagnostics for verification claims.
+use super::{Error, Io, Json};
 
 // Keep terminal output bounded even for a large rig. Each manifest row
 // retains the object IDs, exact enclosure and the condition's block index.
@@ -135,6 +35,8 @@ pub(super) fn proof_summary(io: &mut Io, claims: &[Json]) -> std::io::Result<()>
                 }
                 "point_in_paint" => "point in paint".into(),
                 "point_visible" => "point visible".into(),
+                "visible_subset" => "visible region contained".into(),
+                "visible_nonempty" => "visible region nonempty".into(),
                 "painted_in_viewport" => {
                     let sides = ["left", "top", "right", "bottom"];
                     let margins = sides.map(|k| {
@@ -220,115 +122,11 @@ pub(super) fn proof_summary(io: &mut Io, claims: &[Json]) -> std::io::Result<()>
     Ok(())
 }
 
-pub(super) fn summary(io: &mut Io, report: &Json, json: bool) -> std::io::Result<()> {
-    let risks = report["risks"].as_array().unwrap();
-    if json {
-        let mut brief = report.clone();
-        for item in brief["risks"].as_array_mut().unwrap() {
-            item.as_object_mut().unwrap().remove("crop_png");
-        }
-        return writeln!(io.errors, "{}", serde_json::json!({"visual":brief}));
-    }
-    writeln!(
-        io.errors,
-        "visual {} · {} Chromium samples · {} risks",
-        report["status"].as_str().unwrap(),
-        report["times"].as_array().unwrap().len(),
-        report["risk_count"]
-    )?;
-    let replay = &report["coverage"]["anchor_replay"];
-    if let Some(rows) = replay["checks"].as_array() {
-        let excess = rows
-            .iter()
-            .filter(|r| r["excess"].as_f64() > replay["allowance"].as_f64())
-            .count();
-        writeln!(io.errors,"  sampled {} anchor distances · {} Chromium seeks · {excess} outside bounds beyond {} · {} skipped",
-            rows.len(),replay["seeks"],replay["allowance"],replay["skipped"])?;
-    }
-    if let Some(checks) = report["coverage"]["jump_checks"].as_array() {
-        for check in checks {
-            let edges = check["edges"].as_array().unwrap();
-            let edge = edges
-                .iter()
-                .find(|v| v["status"] == "visible" || v["status"] == "unresolved")
-                .or_else(|| edges.iter().find(|v| v["status"] == "no-visible-jump"))
-                .unwrap_or(&edges[0]);
-            write!(
-                io.errors,
-                "  sampled #{} · {}",
-                check["id"].as_str().unwrap_or(""),
-                edge["status"].as_str().unwrap_or("")
-            )?;
-            if let Some(mean) = edge["excess"]["mean_delta"].as_f64() {
-                write!(
-                    io.errors,
-                    " near {:.6}s · local excess {mean:.3}/255",
-                    edge["times"][2].as_f64().unwrap_or_default()
-                )?;
-            }
-            writeln!(io.errors)?;
-        }
-    }
-    if report["truncated"] == true {
-        writeln!(
-            io.errors,
-            "  partial inspection · see manifest for coverage"
-        )?;
-    }
-    let seam = &report["coverage"]["seam"];
-    if !seam.is_null() {
-        writeln!(
-            io.errors,
-            "  sampled seam · mean Δ {:.3}/255 · excess {:.3} · reset {:.3}",
-            seam["mean_delta"].as_f64().unwrap_or_default(),
-            seam["excess"]["mean_delta"].as_f64().unwrap_or_default(),
-            seam["reset"]["mean_delta"].as_f64().unwrap_or_default()
-        )?;
-    }
-    for risk in risks {
-        let source = &risk["object"]["source"];
-        if let Some(file) = source["file"].as_str() {
-            write!(io.errors, "{file}:{}:{} ", source["line"], source["column"])?;
-        }
-        write!(
-            io.errors,
-            "{} at {:.6}s",
-            risk["kind"].as_str().unwrap(),
-            risk["time"].as_f64().unwrap_or_default()
-        )?;
-        for key in ["object", "other"] {
-            if let Some(name) = risk[key]["name"].as_str() {
-                write!(io.errors, " {name}")?;
-                if let Some(id) = risk[key]["id"].as_str().filter(|v| !v.is_empty()) {
-                    write!(io.errors, " #{id}")?;
-                }
-            }
-        }
-        if let Some(ids) = risk["objects"].as_array() {
-            for id in ids {
-                write!(io.errors, " #{}", id.as_str().unwrap_or_default())?;
-            }
-        }
-        if risk["kind"] == "anchor-drift" {
-            writeln!(
-                io.errors,
-                " · measured {} vs proved {} {}",
-                risk["measured"],
-                risk["bounds"],
-                risk["unit"].as_str().unwrap_or("")
-            )?;
-            continue;
-        }
-        writeln!(io.errors, " {}", risk["box"])?;
-    }
-    Ok(())
-}
-
 fn location(claim: &Json) -> &Json {
     claim.get("witness").unwrap_or(&claim["diagnostic"])
 }
 
-pub(super) fn has_objects(err: &Error) -> bool {
+fn has_objects(err: &Error) -> bool {
     err.details.get("verification").is_some_and(|claim| {
         claim["scope"] == "artifact"
             && location(claim)["objects"]
@@ -350,6 +148,8 @@ pub(super) fn local_failure(err: &Error, file: &str) -> Option<String> {
     let c = &d["comparison"];
     if let Some(t) = d.get("t") {
         msg.push_str(&format!(" at {}s", fmt(t)));
+    } else if let Some(t) = c["closest"]["time"].as_str() {
+        msg.push_str(&format!(" at {t}s"));
     } else if let Some(t) = d["interval"]["display"].as_str() {
         msg.push_str(&format!(" in {t}s"));
     } else if let Some(times) = c["times"].as_array() {
@@ -424,6 +224,23 @@ pub(super) fn local_failure(err: &Error, file: &str) -> Option<String> {
             msg.push_str(&format!(" {unit}"))
         }
     }
+    if let Some(delta) = c["violation_lower"].as_str() {
+        msg.push_str(&format!(" · violation ≥ {delta}"));
+    }
+    if let Some([a, b]) = c["closest"]["points"].as_array().map(Vec::as_slice) {
+        let point = |p: &Json| {
+            format!(
+                "({:.3}, {:.3})",
+                p["point"][0].as_f64().unwrap_or_default(),
+                p["point"][1].as_f64().unwrap_or_default()
+            )
+        };
+        msg.push_str(&format!(
+            "\n  contour pair {} → {} · SVG units",
+            point(a),
+            point(b)
+        ));
+    }
     if let Some(claim) = report["condition"]["text"]
         .as_str()
         .or_else(|| report["claim"].as_str())
@@ -435,12 +252,4 @@ pub(super) fn local_failure(err: &Error, file: &str) -> Option<String> {
         ));
     }
     Some(msg)
-}
-
-pub(super) fn evidence(svg: &[u8], claim: &Json) -> Json {
-    browser(svg, "evidence", claim).unwrap_or_else(|e| {
-        serde_json::json!({
-            "status":"unavailable","reason":e.message
-        })
-    })
 }

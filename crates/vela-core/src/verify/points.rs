@@ -6,12 +6,15 @@ use num_traits::{One, Zero};
 use regex::Regex;
 use std::{cell::OnceCell, collections::HashMap, sync::LazyLock};
 
+mod events;
 mod gradient;
 mod motion;
 mod observations;
+mod pattern;
 pub(super) mod regions;
 mod spline;
 pub(super) mod state;
+use super::artifact::Clock;
 use spline::Spline;
 
 pub(super) type Point = [Range; 2];
@@ -59,6 +62,15 @@ impl Kind {
             "scale" => Ok(Self::Scale),
             "matrix" => Ok(Self::Matrix),
             _ => Err(format!("Unsupported transform {name}")),
+        }
+    }
+    fn identity(self) -> Vec<Q> {
+        match self {
+            Self::Scale => vec![int(1), int(1)],
+            Self::Matrix => vec![int(1), int(0), int(0), int(1), int(0), int(0)],
+            Self::Rotate => vec![int(0); 3],
+            Self::Translate => vec![int(0); 2],
+            Self::SkewX | Self::SkewY => vec![int(0)],
         }
     }
     fn args(self, text: &str) -> Check<Vec<Q>> {
@@ -118,7 +130,8 @@ fn tangent(angle: &Range) -> Check<Range> {
 struct Track {
     kind: Kind,
     keys: Vec<(Q, Vec<Q>)>,
-    period: Option<Q>,
+    clock: Option<Clock>,
+    before: Vec<Q>,
     splines: Vec<Spline>,
 }
 fn get<'a>(node: &'a Node, k: &str) -> &'a str {
@@ -145,9 +158,16 @@ impl Track {
     fn new(
         kind: Kind,
         mut rows: Vec<(Q, Vec<Q>)>,
-        mut period: Option<Q>,
+        mut clock: Option<Clock>,
         splines: Vec<Spline>,
     ) -> Self {
+        // A delayed track carries its underlying row separately. It must
+        // never participate in key interpolation or angular normalization.
+        let before = if clock.as_ref().is_some_and(|c| c.begin > Q::zero()) {
+            rows.remove(0).1
+        } else {
+            vec![]
+        };
         if kind == Kind::Rotate {
             let offset = (&rows[0].1[0] / int(360)).floor() * int(360);
             for (_, v) in &mut rows {
@@ -159,7 +179,8 @@ impl Track {
             return Self {
                 kind,
                 keys: rows,
-                period,
+                clock,
+                before,
                 splines,
             };
         }
@@ -179,19 +200,20 @@ impl Track {
             }
             keys.push((t, v));
         }
-        if keys.len() == 2 && keys[0].1 == keys[1].1 {
+        if before.is_empty() && keys.len() == 2 && keys[0].1 == keys[1].1 {
             keys.pop();
-            period = None;
+            clock = None;
         }
         Self {
             kind,
             keys,
-            period,
+            clock,
+            before,
             splines,
         }
     }
 
-    fn animated(a: &Node) -> Check<Self> {
+    fn animated(a: &Node, clock: Clock) -> Check<Self> {
         if a.attrs.keys().any(|k| {
             !matches!(
                 k.as_str(),
@@ -215,13 +237,12 @@ impl Track {
                 .is_some_and(|v| !matches!(v.as_str(), "replace" | "sum"))
             || !a.children.is_empty()
         {
-            return Err("Expected a repeating animateTransform starting at zero".into());
+            return Err("Unsupported animateTransform attributes".into());
         }
         let kind = Kind::parse(get(a, "type"))?;
         if kind == Kind::Matrix {
             return Err("Unsupported animateTransform type".into());
         }
-        let period = super::artifact::duration(a)?;
         let rows = match (
             a.attrs.get("values"),
             a.attrs.get("from"),
@@ -233,12 +254,15 @@ impl Track {
         };
         let times = super::artifact::key_times(a, rows.len())?;
         let splines = spline::read(a, rows.len())?;
-        let keys = times
+        let mut keys: Vec<_> = times
             .into_iter()
             .zip(rows)
             .map(|(t, v)| Ok((t, kind.args(v)?)))
             .collect::<Check<_>>()?;
-        Ok(Self::new(kind, keys, Some(period), splines))
+        if clock.begin > Q::zero() {
+            keys.insert(0, (Q::zero(), kind.identity()));
+        }
+        Ok(Self::new(kind, keys, Some(clock), splines))
     }
 
     // At phase 1 return the left limit. A reset to phase 0 is a separate point.
@@ -246,7 +270,7 @@ impl Track {
         debug_assert!(self.splines.is_empty());
         let i = self.keys.partition_point(|(t, _)| t <= u) - 1;
         let (t0, v0) = &self.keys[i];
-        if self.period.is_none() || u == t0 {
+        if self.clock.is_none() || u == t0 {
             return v0.clone();
         }
         let (t1, v1) = &self.keys[i + 1];
@@ -278,7 +302,7 @@ impl Track {
         moving: bool,
         fuel: &mut usize,
     ) -> Check<(Vec<Range>, Vec<Range>)> {
-        let Some(d) = self.period.as_ref() else {
+        let Some(Clock { period: d, .. }) = self.clock.as_ref() else {
             let v = &self.keys[0].1;
             return Ok((
                 v.iter().cloned().map(Range::point).collect(),
@@ -311,8 +335,32 @@ impl Track {
         Ok((row, slopes))
     }
 
-    fn row(&self, u: &Q, fuel: &mut usize) -> Check<Vec<Range>> {
-        Ok(self.sample(u, false, false, fuel)?.0)
+    fn phase(&self, t: &Q, left: bool) -> Option<Q> {
+        self.clock
+            .as_ref()
+            .map_or_else(|| Some(int(0)), |c| c.phase(t, left))
+    }
+    fn at(
+        &self,
+        phase: &Option<Q>,
+        left: bool,
+        moving: bool,
+        fuel: &mut usize,
+    ) -> Check<(Vec<Range>, Vec<Range>)> {
+        if let Some(u) = phase {
+            return self.sample(u, left, moving, fuel);
+        }
+        Ok((
+            self.before.iter().cloned().map(Range::point).collect(),
+            if moving {
+                vec![scalar(0); self.before.len()]
+            } else {
+                vec![]
+            },
+        ))
+    }
+    fn row(&self, u: &Option<Q>, fuel: &mut usize) -> Check<Vec<Range>> {
+        Ok(self.at(u, false, false, fuel)?.0)
     }
 
     fn segments(
@@ -321,11 +369,21 @@ impl Track {
         fuel: &mut usize,
         mut visit: impl FnMut(&[Q], &[Q]) -> Check<()>,
     ) -> Check<()> {
-        let Some(d) = &self.period else {
+        let Some(clock) = &self.clock else {
             let v = &self.keys[0].1;
             return visit(v, v);
         };
-        phases(time, d, |lo, hi| {
+        if time.lo < clock.begin {
+            visit(&self.before, &self.before)?;
+            if time.hi < clock.begin {
+                return Ok(());
+            }
+        }
+        let shifted = Range {
+            lo: (&time.lo - &clock.begin).max(int(0)),
+            hi: &time.hi - &clock.begin,
+        };
+        phases(&shifted, &clock.period, |lo, hi| {
             let first = self.keys.partition_point(|(t, _)| *t <= lo);
             let mut prev = self.edge(&lo, false, fuel)?;
             for (t, v) in &self.keys[first..] {
@@ -487,13 +545,36 @@ fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
             return Err("Too many transforms".into());
         }
     }
+    let mut last_begin = None;
     for a in &n.children {
         match a.name.as_str() {
             "animateTransform" => {
-                if get(a, "additive") != "sum" {
-                    list.clear()
+                let clock = Clock::repeating(a)?;
+                // Later starts have higher SMIL priority. Document order
+                // alone is sufficient only for nondecreasing start times.
+                if last_begin.as_ref().is_some_and(|last| last > &clock.begin) {
+                    return Err("Unsupported transform priority across begin times".into());
                 }
-                list.push(Track::animated(a)?);
+                last_begin = Some(clock.begin.clone());
+                let next = Track::animated(a, clock)?;
+                if get(a, "additive") != "sum" {
+                    if let Some(c) = next.clock.as_ref().filter(|c| c.begin > int(0)) {
+                        // A delayed replacement suppresses the base transform
+                        // only during its active interval.
+                        for base in &mut list {
+                            if base.clock.is_some() {
+                                return Err("Overlapping delayed transforms".into());
+                            }
+                            let identity = base.kind.identity();
+                            base.before = base.keys[0].1.clone();
+                            base.keys = vec![(int(0), identity.clone()), (int(1), identity)];
+                            base.clock = Some(c.clone());
+                        }
+                    } else {
+                        list.clear()
+                    }
+                }
+                list.push(next);
             }
             "animate" if state => (),
             "animate"
@@ -565,6 +646,8 @@ struct Element {
 pub(super) struct Scene {
     elements: Vec<Element>,
     ids: HashMap<String, usize>,
+    cover_boxes: std::cell::RefCell<HashMap<usize, (Range, Point)>>,
+    patterns: std::cell::RefCell<HashMap<usize, pattern::Tile>>,
     gradients: std::cell::RefCell<HashMap<usize, gradient::Gradient>>,
 }
 impl Scene {
@@ -713,14 +796,7 @@ impl Scene {
         meter(&mut trace.bounds, fuel, |f| {
             for track in tracks {
                 charge(f, 5)?;
-                let phase = track.period.as_ref().map_or_else(Q::zero, |d| {
-                    let u = (t % d) / d;
-                    if u.is_zero() {
-                        Q::one()
-                    } else {
-                        u
-                    }
-                });
+                let phase = track.phase(t, true);
                 let v = track.row(&phase, f)?;
                 p = track.apply_piece(&p, &v)?;
             }
@@ -766,7 +842,7 @@ impl Scene {
             {
                 if let [translation] = moving.as_slice() {
                     if translation.kind == Kind::Translate
-                        && fixed.iter().all(|t| t.period.is_none())
+                        && fixed.iter().all(|t| t.clock.is_none())
                     {
                         let origin = transform(fixed, q.clone(), time, fuel)?;
                         if p.iter().chain(&origin).all(|r| r.lo == r.hi) {

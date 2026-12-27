@@ -9,6 +9,7 @@ mod composite;
 enum Mode {
     Target,
     Cover,
+    Envelope,
     Clip,
     Frame,
 }
@@ -92,6 +93,38 @@ fn label(e: &Element, i: usize) -> String {
         Some(id) => format!("{}#{id}", e.node.name),
         None => format!("{}[{i}]", e.node.name),
     }
+}
+
+// Source-over blends affect color but a translucent layer cannot
+// completely cover the backdrop. Do not overlook an opacity override.
+fn translucent_blend(n: &Node) -> bool {
+    let style = get(n, "style").trim().trim_end_matches(';');
+    let Some((key, value)) = style.split_once(':') else {
+        return false;
+    };
+    key.trim() == "mix-blend-mode"
+        && matches!(
+            value.trim(),
+            "normal"
+                | "multiply"
+                | "screen"
+                | "overlay"
+                | "darken"
+                | "lighten"
+                | "color-dodge"
+                | "color-burn"
+                | "hard-light"
+                | "soft-light"
+                | "difference"
+                | "exclusion"
+                | "hue"
+                | "saturation"
+                | "color"
+                | "luminosity"
+        )
+        && !n.attrs.contains_key("class")
+        && n.children.is_empty()
+        && coord(get(n, "opacity")).is_ok_and(|alpha| alpha >= int(0) && alpha < int(1))
 }
 
 fn drawable(n: &Node) -> bool {
@@ -240,9 +273,9 @@ impl<'a, 'b> Layers<'a, 'b> {
     }
     fn walk(&mut self, index: usize, mode: Mode, paint: Paint<'a>) -> Check<Layer> {
         let e = self.enter(index)?;
-        let layer = self.render(e, index, mode, paint)?;
+        let layer = self.render(e, index, mode, paint);
         self.path.pop();
-        Ok(layer)
+        layer
     }
 
     fn render(
@@ -264,13 +297,17 @@ impl<'a, 'b> Layers<'a, 'b> {
                 paint.update(&frame, 0)?;
                 paint.layer_opacity()
             }
-            Mode::Clip => int(1),
+            Mode::Clip | Mode::Envelope => int(1),
             _ => self.opacity(n, mode)?,
         };
         if opacity.is_zero() || mode == Mode::Cover && opacity < int(1) {
             return Ok(Layer::empty());
         }
-        let mask = self.mask(e)?;
+        let mask = if mode == Mode::Envelope {
+            None
+        } else {
+            self.mask(e)?
+        };
         self.trace.blocked_element = Some(label(e, index));
         let mut children = vec![];
         match n.name.as_str() {
@@ -345,7 +382,7 @@ impl<'a, 'b> Layers<'a, 'b> {
                 let mut parts = self.query.parts(e, self.fuel)?;
                 let compound = parts.len() > 1;
                 for p in &mut parts {
-                    if matches!(mode, Mode::Target | Mode::Cover) {
+                    if matches!(mode, Mode::Target | Mode::Cover | Mode::Envelope) {
                         if compound {
                             p.outer = true
                         }
@@ -353,7 +390,7 @@ impl<'a, 'b> Layers<'a, 'b> {
                             p,
                             n,
                             &self.path,
-                            if mode == Mode::Cover {
+                            if matches!(mode, Mode::Cover | Mode::Envelope) {
                                 PaintKind::Opaque
                             } else {
                                 PaintKind::Visible
@@ -440,9 +477,46 @@ impl Scene {
                 if !drawable(&self.elements[j].node) {
                     continue;
                 }
-                let layer = layers.walk(j, Mode::Cover, Paint::default())?;
-                let cover = layer.region(layers.fuel)?;
+                if translucent_blend(&self.elements[j].node) {
+                    continue;
+                }
+                // The bounds of a whole-cycle cover can reject it on every
+                // smaller time slice, before expanding use trees or paint.
+                if !left {
+                    if let Some((span, bounds)) = self.cover_boxes.borrow().get(&j) {
+                        if span.lo <= time.lo
+                            && span.hi >= time.hi
+                            && result.outer_box(layers.fuel)?.is_some_and(|b| {
+                                (0..2).any(|k| b[k].hi < bounds[k].lo || b[k].lo > bounds[k].hi)
+                            })
+                        {
+                            continue;
+                        }
+                    }
+                }
+                let (cover, outer) = match layers.walk(j, Mode::Cover, Paint::default()) {
+                    Ok(layer) => (layer.region(layers.fuel)?, false),
+                    Err(reason) if reason == "Bounds overlap" => {
+                        // An unrelated opacity crossing must not force a
+                        // temporal split. Dropping opacity and clips only
+                        // provides an outer bound, never a covering set.
+                        let layer = layers.walk(j, Mode::Envelope, Paint::default())?;
+                        (layer.region(layers.fuel)?, true)
+                    }
+                    Err(e) => return Err(e),
+                };
+                if !left && time.lo < time.hi {
+                    if let Some(b) = cover.outer_box(layers.fuel)? {
+                        self.cover_boxes
+                            .borrow_mut()
+                            .entry(j)
+                            .or_insert_with(|| (time.clone(), b));
+                    }
+                }
                 if !empty(&cover) && !result.separated(&cover, layers.fuel)? {
+                    if outer {
+                        return Err("Bounds overlap".into());
+                    }
                     if let Some(id) = self.elements[j].node.attrs.get("id") {
                         layers.trace.object(id)
                     }

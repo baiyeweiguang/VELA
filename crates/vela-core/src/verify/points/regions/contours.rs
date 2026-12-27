@@ -2,11 +2,13 @@
 //! relative coordinates and reflected controls commutes with interpolation.
 use super::*;
 
+#[derive(PartialEq)]
 struct Layout {
     degrees: Vec<usize>,
     closed: bool,
 }
 
+#[derive(PartialEq)]
 pub(in crate::verify::points) struct Contours {
     layout: Vec<Layout>,
     coordinates: Track,
@@ -15,7 +17,7 @@ pub(in crate::verify::points) struct Contours {
 impl Contours {
     pub(super) fn read(n: &Node, fuel: &mut usize) -> Check<Self> {
         let path = n.name == "path";
-        let (period, rows, splines) =
+        let (clock, rows, splines) =
             observations::samples(n, if path { "d" } else { "points" }, "")?;
         let mut layout: Vec<Layout> = vec![];
         let mut template = None;
@@ -69,15 +71,25 @@ impl Contours {
         if layout.is_empty() || layout.iter().any(|l| l.degrees.is_empty()) {
             return Err("Expected nonempty SVG contours".into());
         }
+        let before = if clock.as_ref().is_some_and(|c| c.begin > int(0)) {
+            keys.remove(0).1
+        } else {
+            vec![]
+        };
         Ok(Self {
             layout,
             coordinates: Track {
                 kind: Kind::Translate,
                 keys,
-                period,
+                clock,
+                before,
                 splines,
             },
         })
+    }
+
+    pub(super) fn closed(&self) -> bool {
+        matches!(self.layout.as_slice(),[one] if one.closed)
     }
 
     pub(super) fn parts(&self, query: &decode::Query, fuel: &mut usize) -> Check<Vec<Part>> {

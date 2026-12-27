@@ -385,25 +385,17 @@ impl Vm {
         self.record_process();
         self.verify_pass(None, None, false)?;
         if !self.verification.deferred {
-            self.verify_compiled_media(svg)?;
+            let wav = if self.audio.pcm.is_empty() {
+                None
+            } else {
+                Some(crate::media::wav(
+                    &self.audio.pcm,
+                    self.options.sample_rate,
+                )?)
+            };
+            self.verify_delivery(Some(svg), wav.as_deref())?;
         }
         Ok(())
-    }
-    /// Complete the deferred pass on untrimmed media. An inspection client
-    /// can retain these exact SVG bytes for diagnostics when a claim fails.
-    pub fn verify_compiled_media(&mut self, svg: &[u8]) -> Result<()> {
-        if !self.needs_delivery() {
-            return Ok(());
-        }
-        let wav = if self.audio.pcm.is_empty() {
-            None
-        } else {
-            Some(crate::media::wav(
-                &self.audio.pcm,
-                self.options.sample_rate,
-            )?)
-        };
-        self.verify_delivery(Some(svg), wav.as_deref())
     }
     pub fn has_artifact_claims(&self) -> bool {
         self.verification

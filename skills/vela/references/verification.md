@@ -85,7 +85,7 @@ svg "0 0 100 60" {
 | Form | Meaning |
 |---|---|
 | `.start .end` | Root points of lines, polylines or one open path, including matching morphs |
-| `@a`, `@a.painted` | Geometry, or fill and stroke before clipping, including local static linear and radial gradients. Groups form unions |
+| `@a`, `@a.painted` | Geometry, or fill and stroke before clipping, including static gradients. A static `pattern` may have holes, so its shape gives only an outer bound. Groups form unions |
 | `@a.visible` | Paint inside the viewport after user-space clips and opaque covers. Translucent overlays preserve it |
 | `∩ ∪ ∖ ᶜ ∈ ∉ ⊆ ⊇ ⊂ ⊃` | Planar sets. `svg.viewport ∖ @a` stays in frame |
 | `area(A ∩ B)` | Fixed rectilinear regions. Touching may have zero area |
@@ -98,8 +98,12 @@ Béziers, compound paths and matching morphs support conservative bounds. Points
   @wing ∩ @grip ≠ ∅;
   @eye*[0,0] ∈ @eye.visible;
   @scarf.painted ⊆ svg.viewport;
+  @stripes.visible ⊆ @scarf;
+  @stripes.visible ≠ ∅;
 }
 ```
+
+Containment permits empty paint. The last line rules out total occlusion.
 
 ## Anchors and loop seams
 
@@ -126,7 +130,7 @@ svg "0 0 80 80" width=80 height=80 {
 
 `@id*[x,y]` maps a local anchor to root coordinates. The shared rotation cancels, proving a fixed radius of 30. For repeated motion, `[0,T)` with the full scene duration covers every cycle, including intermediate resets.
 
-At knots `T⁻` reads the left limit, `T` the right side. Pose and velocity checks include spline easing and rounded corners.
+`T⁻` reads the left limit, `T` the right side. With `begin=1s`, `@a(1⁻)` reads the base pose. With `begin="-750ms"`, `@a(0)` starts 0.75 s into the track. Checks include splines and rounded corners.
 
 | Quantity | Bounds |
 |---|---|
@@ -135,7 +139,7 @@ At knots `T⁻` reads the left limit, `T` the right side. Pose and velocity chec
 | Geometry only | `‖@a(0)-@a(T⁻)‖ ≤ px(.1);` |
 | Velocity | `=` or `‖@a′(0)-@a′(T⁻)‖ ≤ 5;` in root units/s. No `≈` |
 
-`≈` uses CSS px for fixed width and height, otherwise root units. Explicit `px(e)` requires a fixed viewport. Position and velocity failures show paired vectors and Δ where available. `numeric_precision` means the error interval straddles the limit. [Inspection](inspection.md) can sample unresolved frames.
+`≈` uses CSS px for fixed width and height, otherwise root units. Explicit `px(e)` requires a fixed viewport. Position and velocity failures show paired vectors and Δ where available. `numeric_precision` means the error interval straddles the limit.
 
 ## Structure and audio
 
@@ -156,4 +160,4 @@ svg {
 
 ## Manifest · `verification.claims`
 
-`proved` covers the stated domain. `interval_checks` gives distance bounds and guaranteed viewport margins. `counterexample` has a `witness`. `unknown` fails check, release and baseline checks. `diagnostic.sample` is a probe only. `blocked_element` and `local_objects` can narrow a check.
+`proved` covers the stated domain. `interval_checks` gives distance bounds and guaranteed margins. A `counterexample` has a `witness` with time and source when known. For a failed gap, `comparison.closest` can show a candidate pair of contour points and `violation_lower` a guaranteed shortfall. `unknown` fails check, release and baseline checks. `diagnostic.sample` is a probe only. `blocked_element` and `local_objects` can narrow a check.

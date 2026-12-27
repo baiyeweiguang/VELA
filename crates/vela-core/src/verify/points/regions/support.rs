@@ -3,6 +3,7 @@
 //! interior, regardless of winding. A positive gap is a certificate, while
 //! a negative gap says nothing about collision.
 use super::*;
+mod proximity;
 use num_traits::ToPrimitive;
 
 const AXES: [(i64, i64); 16] = [

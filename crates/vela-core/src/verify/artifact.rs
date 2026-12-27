@@ -93,27 +93,51 @@ pub(super) fn key_times(a: &Node, n: usize) -> Check<Vec<Q>> {
     }
     Ok(times)
 }
-pub(super) fn duration(a: &Node) -> Check<Q> {
-    if a.attrs
-        .get("begin")
-        .is_some_and(|x| !matches!(x.as_str(), "0" | "0s" | "0ms"))
-        || attr(a, "repeatCount")? != "indefinite"
-    {
-        return Err("Expected a repeating animation beginning at zero".into());
+#[derive(Clone, PartialEq)]
+pub(super) struct Clock {
+    pub begin: Q,
+    pub period: Q,
+}
+impl Clock {
+    pub fn read(a: &Node) -> Check<Self> {
+        fn seconds(s: &str) -> Check<Q> {
+            let n = s
+                .strip_suffix("ms")
+                .or_else(|| s.strip_suffix('s'))
+                .unwrap_or(s);
+            if !n
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b".+-eE".contains(&b))
+                || n.ends_with('.')
+            {
+                return Err("Unsupported SVG clock".into());
+            }
+            decimal(s)
+        }
+        let begin = a
+            .attrs
+            .get("begin")
+            .map_or_else(|| Ok(Q::zero()), |v| seconds(v))?;
+        let period = seconds(attr(a, "dur")?)?;
+        if period <= Q::zero() {
+            return Err("Expected positive duration".into());
+        }
+        Ok(Self { begin, period })
     }
-    let dur = attr(a, "dur")?;
-    let secs = dur
-        .strip_suffix("ms")
-        .or_else(|| dur.strip_suffix('s'))
-        .unwrap_or(dur);
-    if !secs.bytes().all(|c| c.is_ascii_digit() || c == b'.') || secs.ends_with('.') {
-        return Err("Expected a decimal duration in s or ms".into());
+    pub fn repeating(a: &Node) -> Check<Self> {
+        if attr(a, "repeatCount")? != "indefinite" {
+            return Err("Expected an indefinitely repeating animation".into());
+        }
+        Self::read(a)
     }
-    let d = decimal(dur)?;
-    if d <= Q::zero() {
-        return Err("Expected positive duration".into());
+    // None denotes the underlying value before activation, including begin⁻.
+    pub fn phase(&self, t: &Q, left: bool) -> Option<Q> {
+        if t < &self.begin || left && t == &self.begin {
+            return None;
+        }
+        let u = ((t - &self.begin) % &self.period) / &self.period;
+        Some(if left && u.is_zero() { Q::one() } else { u })
     }
-    Ok(d)
 }
 pub(super) fn read_circle(n: &Node) -> Check<Circle> {
     only(
@@ -155,7 +179,11 @@ pub(super) fn read_circle(n: &Node) -> Check<Circle> {
                 "begin",
             ],
         )?;
-        let d = duration(a)?;
+        let clock = Clock::repeating(a)?;
+        if !clock.begin.is_zero() {
+            return Err("Dedicated circle solver requires zero begin".into());
+        }
+        let d = clock.period;
         if period.replace(d.clone()).is_some_and(|x| x != d) {
             return Err("Incompatible animation durations".into());
         }

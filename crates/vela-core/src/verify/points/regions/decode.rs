@@ -3,6 +3,7 @@
 use super::*;
 use crate::verify::artifact::coord;
 use observations::axis;
+mod clips;
 mod layers;
 
 fn rectangle(x: Range, y: Range, w: Range, h: Range, r: Q) -> Check<Part> {
@@ -33,14 +34,7 @@ pub(super) struct Query<'a> {
 impl Query<'_> {
     fn sample(&self, t: &Track, fuel: &mut usize) -> Check<Vec<Range>> {
         let time = self.time.singleton()?;
-        let u = t.period.as_ref().map_or_else(Q::zero, |d| {
-            let u = (time % d) / d;
-            if self.left && u.is_zero() {
-                Q::one()
-            } else {
-                u
-            }
-        });
+        let u = t.phase(time, self.left);
         t.row(&u, fuel)
     }
     pub(super) fn ranges(&self, t: &Track, fuel: &mut usize) -> Check<Vec<Range>> {
@@ -291,6 +285,9 @@ impl Scene {
                 {
                     return Ok(Partial);
                 }
+                if self.static_pattern(&value, fuel)?.is_some() {
+                    return Ok(Partial);
+                }
                 let gradient = self.static_gradient(&value, fuel)?;
                 // Bounding-box units need two nonzero extents. A stroke
                 // alone does not give a horizontal line a geometric height.
@@ -359,7 +356,7 @@ impl Scene {
             p.uncertain_paint = true;
         }
         if !stroke.is_zero() {
-            if style("stroke-dasharray", "none") != "none" {
+            if kind != PaintKind::Opaque && style("stroke-dasharray", "none") != "none" {
                 return Err("Dashed painted region".into());
             }
             let r = &stroke / int(2);
@@ -440,7 +437,37 @@ impl Scene {
                 _ => return Err("Unsupported stroke join or cap".into()),
             }
         }
-        if interior == Partial || (outline == Partial && !stroke.is_zero()) {
+        // Separate open subpaths with round caps contain each of their
+        // centreline points. Winding cancellation does not affect a stroke.
+        if !fill
+            && !stroke.is_zero()
+            && outline == Full
+            && n.name == "path"
+            && style("stroke-linecap", "butt") == "round"
+            && style("stroke-linejoin", "miter") == "round"
+            && p.points.iter().any(|pt| {
+                pt.iter()
+                    .zip(&p.points[0])
+                    .any(|(x, y)| x.lo > y.hi || x.hi < y.lo)
+            })
+        {
+            p.boundary = true;
+            p.compound = 1;
+            p.uncertain_paint = false;
+            p.stroke_only = true;
+        }
+        if interior == Partial
+            || (outline == Partial && !stroke.is_zero())
+            || (kind == PaintKind::Opaque
+                && !stroke.is_zero()
+                && style("stroke-dasharray", "none") != "none")
+        {
+            if kind == PaintKind::Opaque && style("stroke-dasharray", "none") != "none" {
+                if style("stroke-linecap", "butt") == "square" {
+                    p.radius += stroke.clone();
+                }
+                p.stroke_only = false;
+            }
             // A fade may eliminate precisely the point witnessing contact
             // or overflow. The full shape still bounds every painted pixel.
             p.outer = true;

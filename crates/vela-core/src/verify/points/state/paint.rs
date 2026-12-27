@@ -127,6 +127,7 @@ impl<'a> Paint<'a> {
         ctx: &mut Comparison,
         chain: &Chain,
         line: bool,
+        same_geometry: bool,
     ) -> Check<()> {
         for j in usize::from(line)..2 {
             let key = ["fill", "stroke"][j];
@@ -138,7 +139,29 @@ impl<'a> Paint<'a> {
                 if a != z || a.from != a.to || aa != ab {
                     return Err("Changing paint server".into());
                 }
-                ctx.scene.static_gradient(a.from, ctx.fuel)?;
+                if let Some(tile) = ctx.scene.static_pattern(a.from, ctx.fuel)? {
+                    if tile.object_box && !same_geometry {
+                        return Err("Changing pattern bounding box".into());
+                    }
+                    if !chain.same() {
+                        let lattice = tile.lattice.ok_or("Changing pattern transform")?;
+                        let mut delta = [int(0), int(0)];
+                        for step in &chain.steps {
+                            if step.track.kind != Kind::Translate {
+                                return Err("Changing pattern transform".into());
+                            }
+                            let [l, r] = step.exact_rows()?;
+                            for k in 0..2 {
+                                delta[k] += r[k] - l[k];
+                            }
+                        }
+                        if (0..2).any(|k| !(&delta[k] / &lattice[k]).is_integer()) {
+                            return Err("Changing pattern phase".into());
+                        }
+                    }
+                } else {
+                    ctx.scene.static_gradient(a.from, ctx.fuel)?;
+                }
             } else {
                 if a != z || aa != ab {
                     let x = rgba(a, &aa)?;

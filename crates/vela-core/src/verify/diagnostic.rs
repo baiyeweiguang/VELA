@@ -168,7 +168,6 @@ impl Trace {
                 "evidence":"sampled"});
         }
         let hint=match kind {
-            "unsupported" if self.state.as_ref().is_some_and(|s|s["attribute"]=="composite") => Some("Use --visual --manifest <FILE> for a sampled comparison of these frames."),
             "numeric_precision" => Some("Numerical bounds straddle the limit."),
             "visibility_bounds" => Some("The clip or covering paint leaves uncertain coverage. Check a named point or a narrower time range."),
             "inconclusive_bounds" if self.state.is_some() => Some("The shape bound is inconclusive. No point was proved to exceed the limit."),

@@ -41,12 +41,11 @@ fn accumulate(terms: &mut Terms, (chain, p): Anchor<'_>, start: &Q, end: &Q, sig
     // Traverse from parent to child. Each translation is expressed in the
     // current basis. A pivot contributes T(c) R(theta) T(-c).
     for t in chain.iter().rev() {
-        let (a, b) = if let Some(d) = &t.period {
-            let cycle = (start / d).floor();
-            (
-                t.linear_row(&(start / d - &cycle)),
-                t.linear_row(&(end / d - cycle)),
-            )
+        let (a, b) = if let Some(c) = &t.clock {
+            let a = (start - &c.begin) / &c.period;
+            let b = (end - &c.begin) / &c.period;
+            let cycle = a.floor();
+            (t.linear_row(&(a - &cycle)), t.linear_row(&(b - cycle)))
         } else {
             (t.keys[0].1.clone(), t.keys[0].1.clone())
         };
@@ -130,10 +129,16 @@ pub(super) fn distance(
     {
         return Ok(None);
     }
-    let mut periods = tracks().filter_map(|t| t.period.as_ref());
+    // Keep pre-activation states in the interval solver.
+    if tracks().any(|t| t.clock.as_ref().is_some_and(|c| c.begin > time.lo)) {
+        return Ok(None);
+    }
+    let mut periods = tracks().filter_map(|t| t.clock.as_ref().map(|c| &c.period));
     // The whole closed period includes both sides of the reset.
     let (lo, hi) = match periods.next() {
-        Some(d) if periods.all(|p| p == d) && &time.hi - &time.lo >= *d => (Q::zero(), d.clone()),
+        Some(d) if periods.all(|p| p == d) && &time.hi - &time.lo >= *d => {
+            (time.lo.clone(), &time.lo + d)
+        }
         Some(_) => (time.lo.clone(), time.hi.clone()),
         None if tracks().any(|t| t.kind == Kind::Rotate) => (Q::zero(), Q::zero()),
         None => return Ok(None),
@@ -143,9 +148,10 @@ pub(super) fn distance(
     let mut reset = lo == hi;
     let count = tracks().count();
     for t in tracks() {
-        let Some(period) = &t.period else { continue };
-        let a = &lo / period;
-        let b = &hi / period;
+        let Some(c) = &t.clock else { continue };
+        let period = &c.period;
+        let a = (&lo - &c.begin) / period;
+        let b = (&hi - &c.begin) / period;
         reset |= b.is_integer();
         let mut cycle = a.floor();
         if &b - &cycle > int(2049) {
@@ -155,7 +161,7 @@ pub(super) fn distance(
             let start = &a - &cycle;
             let first = t.keys.partition_point(|(u, _)| *u <= start);
             for (u, _) in &t.keys[first..] {
-                let t = (&cycle + u) * period;
+                let t = (&cycle + u) * period + &c.begin;
                 if t >= hi {
                     break;
                 }

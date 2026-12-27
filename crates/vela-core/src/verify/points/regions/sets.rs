@@ -65,7 +65,7 @@ impl Region {
         let bounds = Self::bounds(&parts);
         serde_json::json!({"parts":parts.len(),"bounds":bounds.map(|[x,y]|[show(&x.lo),show(&y.lo),show(&x.hi),show(&y.hi)])})
     }
-    fn bounds(parts: &[&Part]) -> Option<Point> {
+    pub(super) fn bounds(parts: &[&Part]) -> Option<Point> {
         let mut bounds: Option<Point> = None;
         for p in parts {
             let mut box_ = p.hull();
@@ -90,14 +90,10 @@ impl Region {
         Some([x.lo - u.lo, y.lo - v.lo, u.hi - x.hi, v.hi - y.hi].map(|q| q.max(int(0))))
     }
     pub(super) fn separated(&self, other: &Self, fuel: &mut usize) -> Check<bool> {
-        let (Ok(a), Ok(b)) = (self.parts(), other.parts()) else {
-            return Ok(false);
-        };
-        charge(fuel, a.iter().chain(&b).map(|p| p.points.len()).sum())?;
-        let (Some(x), Some(y)) = (Self::bounds(&a), Self::bounds(&b)) else {
-            return Ok(true);
-        };
-        Ok((0..2).any(|i| x[i].hi < y[i].lo || x[i].lo > y[i].hi))
+        Ok(match (self.outer_box(fuel)?, other.outer_box(fuel)?) {
+            (Some(x), Some(y)) => (0..2).any(|i| x[i].hi < y[i].lo || x[i].lo > y[i].hi),
+            _ => false,
+        })
     }
     pub(in crate::verify) fn distance(&self, b: &Self, fuel: &mut usize) -> Check<Range> {
         let mut lower: Option<Q> = None;
@@ -175,7 +171,7 @@ impl Region {
         }
         Range::point(best.ok_or("Distance requires nonempty regions")?).sqrt()
     }
-    fn member(&self, p: &Part, fuel: &mut usize) -> Check<bool> {
+    pub(super) fn member(&self, p: &Part, fuel: &mut usize) -> Check<bool> {
         match self.0.as_ref() {
             Inter(a, b) => Ok(a.member(p, fuel)? && b.member(p, fuel)?),
             Union(a, b) => any_member([a, b].into_iter().map(|r| r.member(p, fuel))),
@@ -218,7 +214,7 @@ impl Region {
             }
             Parts(v) => Ok(v.is_empty()),
             Union(a, b) => Ok(a.vacant(fuel)? && b.vacant(fuel)?),
-            Diff(a, b) => a.subset(b, fuel),
+
             Inter(a, b) if matches!(b.0.as_ref(), Complement(_)) => {
                 let Complement(v) = b.0.as_ref() else {
                     unreachable!()
@@ -229,8 +225,20 @@ impl Region {
                 if a.vacant(fuel)? || b.vacant(fuel)? {
                     return Ok(true);
                 }
-                a.distance(b, fuel)?.compare(">", &scalar(0))
+                match a.distance(b, fuel)?.compare(">", &scalar(0)) {
+                    Err(e)
+                        if e == "Bounds overlap"
+                            && (a.has_stroke_trace() || b.has_stroke_trace())
+                            && self.occupied(fuel)? =>
+                    {
+                        Ok(false)
+                    }
+                    verdict => verdict,
+                }
             }
+            Diff(_, _) | Inter(_, _) if self.uncertain_edges() && self.occupied(fuel)? => Ok(false),
+            Diff(a, b) => a.subset(b, fuel),
+            _ if self.uncertain_edges() => Err("Bounds overlap".into()),
             _ => Ok(self.cells(false, fuel)?.is_none()),
         }
     }
@@ -256,6 +264,13 @@ impl Region {
             (Diff(a, _), _) if a.subset(b, fuel) == Ok(true) => Ok(true),
             (Inter(a, c), _) if a.subset(b, fuel) == Ok(true) || c.subset(b, fuel) == Ok(true) => {
                 Ok(true)
+            }
+            _ if self.uncertain_edges() || b.uncertain_edges() => {
+                if self.combine("∖", b).occupied(fuel)? {
+                    Ok(false)
+                } else {
+                    Err("Bounds overlap".into())
+                }
             }
             _ => Ok(self.combine("∖", b).cells(false, fuel)?.is_none()),
         }

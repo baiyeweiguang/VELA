@@ -201,15 +201,15 @@ impl Scene {
                 return Ok(false);
             }
             for track in read_tracks(n, e.parent.is_none(), true)? {
-                let Some(period) = &track.period else {
+                let Some(_) = &track.clock else {
                     continue;
                 };
                 charge(fuel, track.keys.len())?;
-                let phases = times.each_ref().map(|t| t.phase(&t.0, period));
+                let phases = times.each_ref().map(|t| track.phase(&t.0, t.1));
                 if phases[0] == phases[1] {
                     continue;
                 }
-                let mut sample = |u: &Q| -> Check<Vec<Q>> {
+                let mut sample = |u: &Option<Q>| -> Check<Vec<Q>> {
                     let mut row = track
                         .row(u, fuel)?
                         .iter()

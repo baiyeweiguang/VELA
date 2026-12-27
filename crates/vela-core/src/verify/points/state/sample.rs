@@ -45,19 +45,6 @@ impl<'a> Sample<'a> {
         }
     }
 }
-fn clock(s: &str) -> Check<Q> {
-    let n = s
-        .strip_suffix("ms")
-        .or_else(|| s.strip_suffix('s'))
-        .unwrap_or(s);
-    if !n
-        .bytes()
-        .all(|b| b.is_ascii_digit() || b".+-eE".contains(&b))
-    {
-        return Err("Unsupported SVG clock".into());
-    }
-    decimal(s)
-}
 fn sample<'a>(
     a: &'a Node,
     at: &Instant,
@@ -85,22 +72,15 @@ fn sample<'a>(
     {
         return Err("Expected linear or spline SVG keyframes".into());
     }
-    let begin = if get(a, "begin").is_empty() {
-        Q::zero()
-    } else {
-        clock(get(a, "begin"))?
-    };
-    let dur = clock(get(a, "dur"))?;
-    if dur <= Q::zero() {
-        return Err("Expected a positive duration".into());
-    }
-    let t = &at.0 - begin;
-    if t < Q::zero() || at.1 && t.is_zero() {
+    let clock = Clock::read(a)?;
+    let Some(local_phase) = clock.phase(&at.0, at.1) else {
         return Ok(None);
-    }
+    };
+    let t = &at.0 - clock.begin;
+    let dur = clock.period;
     let mut moving = velocity;
     let phase = match get(a, "repeatCount") {
-        "indefinite" => at.phase(&t, &dur),
+        "indefinite" => local_phase,
         "" | "1" if t > dur || t == dur && !at.1 => {
             if get(a, "fill") != "freeze" {
                 return Ok(None);

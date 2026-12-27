@@ -1,5 +1,6 @@
 mod coverage;
 mod geometry;
+mod search;
 use super::points::regions::Region;
 use super::{
     artifact,
@@ -179,7 +180,14 @@ fn uses_point(t: &Term) -> bool {
         Term::Apply(op, xs) => {
             matches!(
                 op.as_str(),
-                "svg.point" | "@start" | "@end" | "@disk" | "@painted" | "@visible"
+                "svg.point"
+                    | "@start"
+                    | "@end"
+                    | "@disk"
+                    | "@painted"
+                    | "@visible"
+                    | "@center"
+                    | "@speedCenter"
             ) || xs.iter().any(uses_point)
         }
         Term::Chain(_, xs) => xs.iter().any(uses_point),
@@ -271,107 +279,6 @@ impl Eval<'_> {
             )?))
         })())
     }
-    // Prove the whole closed interval. Point evaluations can refute a claim,
-    // never prove one. Only split ambiguous comparisons, not unsupported SVG.
-    fn time_interval(
-        &mut self,
-        name: &str,
-        body: &Term,
-        vars: &mut Vars,
-        span: Range,
-        depth: usize,
-        closed: bool,
-    ) -> Check<Val> {
-        if depth == 0 {
-            self.trace.sampled = None;
-        }
-        self.trace.peak_time = None;
-        self.trace.intervals += 1;
-        if self.trace.intervals > 4096 {
-            return Err("SVG interval budget exceeded".into());
-        }
-        self.trace.span = Some((span.clone(), depth));
-        self.trace.comparison = None;
-        self.charge(64)?;
-        vars.insert(name.to_owned(), Val::N(span.clone()));
-        let result = self.value(body, vars).and_then(|v| v.truth());
-        match &result {
-            Ok(true) => return Ok(Val::Bool(true)),
-            Err(e) if e != "Bounds overlap" => return Err(e.clone()),
-            _ => (),
-        }
-        let mid = (&span.lo + &span.hi) / int(2);
-        // A repeat can reset only at a closed endpoint. Test the original
-        // boundaries once, then each newly introduced midpoint once.
-        let mut probes = vec![mid.clone()];
-        if depth == 0 {
-            probes.push(span.lo.clone());
-            if closed {
-                probes.push(span.hi.clone())
-            }
-        }
-        // Replay the exact peak of the relative trajectory. This is only a
-        // candidate, as a knot can also be the left limit of a reset.
-        if let Some(t) = self
-            .trace
-            .peak_time
-            .take()
-            .filter(|t| t > &span.lo && t < &span.hi && *t != mid)
-        {
-            probes.insert(0, t);
-        }
-        let enclosure = self.trace.comparison.take();
-        for probe in probes {
-            self.trace.probes += 1;
-            self.detail = Json::Null;
-            vars.insert(name.to_owned(), num(probe.clone()));
-            self.trace.probing = Some(probe.clone());
-            let replay = self.value(body, vars).and_then(|v| v.truth());
-            self.trace.probing = None;
-            match replay {
-                Ok(false) => {
-                    self.witness[name] = vars[name].json();
-                    return Ok(Val::Bool(false));
-                }
-                Err(e) if e != "Bounds overlap" => {
-                    self.trace.comparison = enclosure;
-                    return Err(e);
-                }
-                _ => {}
-            }
-        }
-        self.trace.comparison = enclosure;
-        self.detail = Json::Null;
-        if depth >= super::diagnostic::MAX_SUBDIVISION || span.lo == span.hi {
-            return Err("Bounds overlap at SVG time resolution".into());
-        }
-        let left = self.time_interval(
-            name,
-            body,
-            vars,
-            Range {
-                lo: span.lo,
-                hi: mid.clone(),
-            },
-            depth + 1,
-            closed,
-        )?;
-        if !left.truth()? {
-            return Ok(left);
-        }
-        self.time_interval(
-            name,
-            body,
-            vars,
-            Range {
-                lo: mid,
-                hi: span.hi,
-            },
-            depth + 1,
-            closed,
-        )
-    }
-
     fn charge(&mut self, n: usize) -> Check<()> {
         *self.fuel = self
             .fuel
@@ -522,7 +429,9 @@ impl Eval<'_> {
                                 continue;
                             }
                         }
-                        let result = if let Some(expr) = self.disk_relation(lhs, cmp, rhs, local)? {
+                        let result = if self.clipped_subset(lhs, cmp, rhs, local)? {
+                            Some(true)
+                        } else if let Some(expr) = self.disk_relation(lhs, cmp, rhs, local)? {
                             Some(self.value(&expr, local)?.truth()?)
                         } else if matches!(cmp, "=" | "==" | "≠" | "!=")
                             && matches!(rhs,Term::Apply(s,_) if s=="@empty")
@@ -553,11 +462,16 @@ impl Eval<'_> {
                             None => (),
                         }
                     }
-                    let a = match previous {
+                    let mut a = match previous {
                         Some(value) => value,
                         None => self.value(&pair[0], local)?,
                     };
-                    let b = self.value(&pair[1], local)?;
+                    let mut b = self.value(&pair[1], local)?;
+                    let close = if self.scope == Scope::Artifact && ops.len() == 1 {
+                        self.refine_gap(pair, op, local, &mut a, &mut b)?
+                    } else {
+                        None
+                    };
                     let length = |t: &Term| matches!(t,Term::Apply(k,_) if k=="dist"||k=="norm");
                     // Report the very operands used by the comparison, including
                     // the viewport conversion for mixed user-space and px terms.
@@ -615,13 +529,32 @@ impl Eval<'_> {
                         }
                     }
                     if !verdict? {
-                        if let Some((x, y)) = pixels {
+                        if let Some((x, y)) = &pixels {
                             self.detail = json!({"left":x.describe(),"operator":op,"right":y.describe(),"unit":"px"});
                             super::diagnostic::scalar_failure(&mut self.detail, &x, &y);
                         } else if self.detail.is_null() {
                             self.detail = json!({"left":a.json(),"operator":op,"right":b.json()});
                             if let (Val::N(x), Val::N(y)) = (&a, &b) {
                                 super::diagnostic::scalar_failure(&mut self.detail, x, y);
+                            }
+                        }
+                        if let Some(points) = close {
+                            self.detail["closest"] = points;
+                        }
+                        let gap = match (&a, &b, &pixels) {
+                            (_, _, Some((x, y))) => Some((x, y)),
+                            (Val::N(x), Val::N(y), _) => Some((x, y)),
+                            _ => None,
+                        };
+                        if let Some((x, y)) = gap.filter(|_| length(&pair[0]) || length(&pair[1])) {
+                            let margin = match op.as_str() {
+                                "≥" | ">=" | ">" => &y.lo - &x.hi,
+                                "≤" | "<=" | "<" => &x.lo - &y.hi,
+                                _ => int(0),
+                            };
+                            if margin > int(0) {
+                                self.detail["violation_lower"] =
+                                    json!(super::diagnostic::decimal(&margin, false));
                             }
                         }
                         return Ok(Val::Bool(false));
@@ -1030,7 +963,28 @@ impl Eval<'_> {
                         );
                     }
                 }
+                if self.evidence.points()?.shifted_circle(id) {
+                    return Ok(N(self.evidence.points()?.circle_observation(
+                        id,
+                        "@radius",
+                        &Range::point(int(0)),
+                        self.fuel,
+                    )?[0]
+                        .clone()));
+                }
                 Ok(num(self.evidence.circles()?.get(id)?.r.clone()))
+            }
+            ("@speedCenter" | "@leftSpeedCenter" | "@center" | "@leftCenter", [Text(id), time])
+                if self.scope == Scope::Artifact
+                    && (self.evidence.points()?.shifted_circle(id)
+                        || time.range()?.lo != time.range()?.hi) =>
+            {
+                self.trace.object(id);
+                let xy =
+                    self.evidence
+                        .points()?
+                        .circle_observation(id, op, time.range()?, self.fuel)?;
+                Ok(Vector(xy.into_iter().map(N).collect()))
             }
             ("@speedCenter" | "@leftSpeedCenter", [Text(id), time])
                 if self.scope == Scope::Artifact =>
@@ -1246,7 +1200,6 @@ impl Eval<'_> {
                         body,
                         &mut vars,
                         Range { lo: a.lo, hi: b.hi },
-                        0,
                         *r,
                     );
                     if record && matches!(result, Ok(Val::Bool(true))) {

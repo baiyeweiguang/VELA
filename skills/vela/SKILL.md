@@ -41,7 +41,7 @@ svg "0 0 96 48" width=96 height=48 {
 !verify artifact {∀ t ∈ [0,2), dist(@sun,@sea) > 8;}
 ```
 
-`!verify` proves this gap even between keyframes. Checks cover anchors, contact, paint (`.painted`), visibility (`.visible`), composited frames (`svg(t)`), poses (`≈`), velocities (`′`) and audio peaks. `check --visual` also samples browser playback. A few poses can then serve for composition and taste.
+`!verify` proves this gap between keyframes and can reduce visual checks with Playwright. It covers anchors, contact, paint (`.painted`), visibility (`.visible`), poses (`≈`), velocities (`′`), composited frames (`svg(t)`) and audio peaks.
 
 ## Commands
 
@@ -73,6 +73,6 @@ vela build orbit.vela --strict-refs --strict-svg --json-errors
 | Spectral data | [MDCT](references/mdct.md) |
 | `!params`, `!verify`, regions, endpoints and anchors (`@arm*[x,y]`) | [Verification](references/verification.md) |
 | Build, export, flags | [CLI](references/cli.md) |
-| `check --visual`, PNG previews, pixel diffs, source lookup, SVG and PCM | [Inspection](references/inspection.md) |
+| PNG previews, pixel diffs, source lookup, SVG and PCM | [Inspection](references/inspection.md) |
 
 For raw source requests, return only VELA. Otherwise include editable source, requested outputs and verification limits.

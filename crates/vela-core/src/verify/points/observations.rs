@@ -9,7 +9,7 @@ use crate::{
 use num_traits::Signed;
 use std::collections::BTreeSet;
 
-type Samples<'a> = (Option<Q>, Vec<(Q, &'a str)>, Vec<Spline>);
+type Samples<'a> = (Option<Clock>, Vec<(Q, &'a str)>, Vec<Spline>);
 pub(super) fn samples<'a>(n: &'a Node, key: &str, default: &'a str) -> Check<Samples<'a>> {
     let mut anim = n
         .children
@@ -42,7 +42,7 @@ pub(super) fn samples<'a>(n: &'a Node, key: &str, default: &'a str) -> Check<Sam
     {
         return Err(format!("Expected one animation of {key}"));
     }
-    let d = artifact::duration(a)?;
+    let d = Clock::repeating(a)?;
     let rows = match (
         a.attrs.get("values"),
         a.attrs.get("from"),
@@ -54,11 +54,18 @@ pub(super) fn samples<'a>(n: &'a Node, key: &str, default: &'a str) -> Check<Sam
     };
     let times = artifact::key_times(a, rows.len())?;
     let splines = spline::read(a, rows.len())?;
-    Ok((Some(d), times.into_iter().zip(rows).collect(), splines))
+    let mut rows: Vec<_> = times.into_iter().zip(rows).collect();
+    if d.begin > int(0) {
+        rows.insert(
+            0,
+            (int(0), n.attrs.get(key).map_or(default, String::as_str)),
+        );
+    }
+    Ok((Some(d), rows, splines))
 }
 
 pub(super) fn axis(n: &Node, key: &str, fuel: &mut usize) -> Check<Track> {
-    let (d, rows, splines) = samples(n, key, "0")?;
+    let (d, rows, splines) = samples(n, key, if key == "opacity" { "1" } else { "0" })?;
     charge(fuel, rows.len())?;
     let rows = rows
         .into_iter()
@@ -70,33 +77,40 @@ pub(super) fn axis(n: &Node, key: &str, fuel: &mut usize) -> Check<Track> {
 fn line(n: &Node, x: &str, y: &str, fuel: &mut usize) -> Check<Track> {
     let a = axis(n, x, fuel)?;
     let b = axis(n, y, fuel)?;
-    if a.period.is_some() && b.period.is_some() && a.period != b.period {
+    if a.clock.is_some() && b.clock.is_some() && a.clock != b.clock {
         return Err("Expected matching line coordinate periods".into());
     }
+    let underlying = |v: &mut Vec<(Q, Vec<Q>)>| {
+        if !a.before.is_empty() || !b.before.is_empty() {
+            let base = |t: &Track| t.before.first().unwrap_or(&t.keys[0].1[0]).clone();
+            v.insert(0, (int(0), vec![base(&a), base(&b)]))
+        }
+    };
     if !a.splines.is_empty() || !b.splines.is_empty() {
         // A single interpolation parameter can drive both axes only when
         // one is constant or their knot grids and timing functions agree.
-        if a.period.is_some()
-            && b.period.is_some()
+        if a.clock.is_some()
+            && b.clock.is_some()
             && (a.splines != b.splines
                 || a.keys.iter().map(|k| &k.0).ne(b.keys.iter().map(|k| &k.0)))
         {
             return Err("Expected matching spline clocks on line coordinates".into());
         }
         let track = if a.splines.is_empty() { &b } else { &a };
-        let rows = track
+        let mut rows = track
             .keys
             .iter()
             .enumerate()
             .map(|(i, (u, _))| {
-                let axis = |t: &Track| t.keys[if t.period.is_some() { i } else { 0 }].1[0].clone();
+                let axis = |t: &Track| t.keys[if t.clock.is_some() { i } else { 0 }].1[0].clone();
                 (u.clone(), vec![axis(&a), axis(&b)])
             })
             .collect();
+        underlying(&mut rows);
         return Ok(Track::new(
             Kind::Translate,
             rows,
-            track.period.clone(),
+            track.clock.clone(),
             track.splines.clone(),
         ));
     }
@@ -106,17 +120,18 @@ fn line(n: &Node, x: &str, y: &str, fuel: &mut usize) -> Check<Track> {
         .chain(&b.keys)
         .map(|(u, _)| u.clone())
         .collect();
-    let rows = knots
+    let mut rows = knots
         .into_iter()
         .map(|u| {
             let v = vec![a.linear_row(&u)[0].clone(), b.linear_row(&u)[0].clone()];
             (u, v)
         })
         .collect();
+    underlying(&mut rows);
     Ok(Track::new(
         Kind::Translate,
         rows,
-        a.period.or(b.period),
+        a.clock.or(b.clock),
         vec![],
     ))
 }
@@ -216,14 +231,7 @@ impl Scene {
         let tr = self.endpoint(id, op, fuel)?;
         if op.starts_with("@left") {
             let t = time.singleton()?;
-            let u = tr.period.as_ref().map_or_else(Q::zero, |d| {
-                let u = (t % d) / d;
-                if u.is_zero() {
-                    Q::one()
-                } else {
-                    u
-                }
-            });
+            let u = tr.phase(t, true);
             let v = tr.row(&u, fuel)?;
             self.left_point(id, time, [v[0].clone(), v[1].clone()], fuel, trace)
         } else {
@@ -305,7 +313,7 @@ impl Scene {
                 let mut c = artifact::read_circle(&n)?;
                 for track in chain {
                     let row = &track.keys[0].1;
-                    if track.period.is_some() {
+                    if track.clock.is_some() {
                         return Err("Moving circle coordinate system".into());
                     }
                     match track.kind {
@@ -325,5 +333,116 @@ impl Scene {
             })
             .as_ref()
             .map_err(Clone::clone)
+    }
+}
+
+// Offset axes cannot be handed to the synchronized circle solver. Reuse
+// the same clocks and bounds as every other moving shape instead.
+impl Scene {
+    pub(in crate::verify) fn shifted_circle(&self, id: &str) -> bool {
+        self.ids.get(id).is_some_and(|&i| {
+            let n = &self.elements[i].node;
+            n.name == "circle"
+                && n.children.iter().any(|a| {
+                    matches!(get(a, "attributeName"), "cx" | "cy")
+                        && !matches!(get(a, "begin"), "" | "0" | "0s" | "0ms")
+                })
+        })
+    }
+
+    pub(in crate::verify) fn circle_observation(
+        &self,
+        id: &str,
+        op: &str,
+        time: &Range,
+        fuel: &mut usize,
+    ) -> Check<Point> {
+        self.scale()?;
+        let n = &self.elements[*self.ids.get(id).ok_or("Missing circle")?].node;
+        if n.name != "circle"
+            || n.children
+                .iter()
+                .any(|a| a.name != "animate" || !matches!(get(a, "attributeName"), "cx" | "cy"))
+        {
+            return Err("Expected fixed-radius circle with animated coordinates".into());
+        }
+        let left = op.starts_with("@left");
+        if time.lo < int(0) || left && time.lo.is_zero() {
+            return Err("Invalid SVG time".into());
+        }
+        let speed = op.to_ascii_lowercase().contains("speed");
+        let radius = op.to_ascii_lowercase().contains("radius");
+        let r = coord(get(n, "r"))?;
+        if r < int(0) {
+            return Err("Negative circle radius".into());
+        }
+        let mut value = |k: &str| -> Check<Range> {
+            let track = axis(n, k, fuel)?;
+            let (pos, rate) = track.at(&track.phase(&time.lo, left), left, speed, fuel)?;
+            let mut v = if speed { rate } else { pos }.remove(0);
+            if time.lo < time.hi {
+                if left {
+                    return Err("Expected a single left limit".into());
+                }
+                if !speed {
+                    track.segments(time, fuel, |a, b| {
+                        include(&mut v, &a[0]);
+                        include(&mut v, &b[0]);
+                        Ok(())
+                    })?;
+                } else if let Some(c) = &track.clock {
+                    if !track.splines.is_empty() {
+                        return Err("Expected linear velocity segments".into());
+                    }
+                    // The rate is constant until the next change. Include
+                    // only knots actually visited in this interval.
+                    for (u, _) in &track.keys[..track.keys.len() - 1] {
+                        let first = &c.begin + u * &c.period;
+                        let t = &first
+                            + ((&time.lo - &first) / &c.period).ceil().max(int(0)) * &c.period;
+                        if t <= time.hi {
+                            let (_, rate) = track.at(&Some(u.clone()), false, true, fuel)?;
+                            include(&mut v, &rate[0].lo);
+                            include(&mut v, &rate[0].hi);
+                        }
+                    }
+                }
+            }
+            Ok(v)
+        };
+        let mut p = if radius {
+            [Range::point(r), scalar(0)]
+        } else {
+            [value("cx")?, value("cy")?]
+        };
+        for t in self.chain(id, time, fuel)? {
+            let row = &t.keys[0].1;
+            if t.clock.is_some() {
+                return Err("Moving circle coordinate system".into());
+            }
+            match t.kind {
+                Kind::Translate if speed || radius => continue,
+                Kind::Translate => (),
+                Kind::Scale if row[0].abs() == row[1].abs() => (),
+                Kind::Rotate if (&row[0] / int(90)).is_integer() => {
+                    if radius {
+                        continue;
+                    }
+                    if speed {
+                        p = t.apply_piece(
+                            &p,
+                            &[Range::point(row[0].clone()), scalar(0), scalar(0)],
+                        )?;
+                        continue;
+                    }
+                }
+                _ => return Err("Unsupported circle coordinate system".into()),
+            }
+            p = t.apply(p, time, fuel)?;
+        }
+        if radius {
+            p[0] = p[0].abs();
+        }
+        Ok(p)
     }
 }

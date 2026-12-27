@@ -1,5 +1,4 @@
-//! Compact evidence from successful, unconditional time quantifiers. A browser
-//! can replay fixed local anchors without evaluating any VELA expressions.
+//! Compact evidence from successful, unconditional time quantifiers.
 use super::{geometry, Term, Val};
 use crate::verify::{
     diagnostic::{decimal, enclosure, exact},
@@ -35,13 +34,13 @@ fn local_anchor(term: &Term) -> bool {
 pub(super) struct Coverage {
     pub checks: Vec<Json>,
     active: Option<Distance>,
-    point: Option<&'static str>,
+    relation: Option<&'static str>,
     viewport: bool,
     margins: Option<[Q; 4]>,
 }
 
 struct Distance {
-    replay: bool,
+    fixed_anchors: bool,
     reversed: bool,
     op: String,
     anchors: Option<Json>,
@@ -61,9 +60,17 @@ impl Coverage {
             return;
         };
         if op == "∈" {
-            self.point = match rhs {
+            self.relation = match rhs {
                 Term::Apply(op, _) if op == "@painted" => Some("point_in_paint"),
                 Term::Apply(op, _) if op == "@visible" => Some("point_visible"),
+                _ => None,
+            };
+            return;
+        }
+        if matches!(lhs, Term::Apply(k,_) if k == "@visible") {
+            self.relation = match (op.as_str(), rhs) {
+                ("⊆", Term::Apply(k, _)) if k == "@disk" => Some("visible_subset"),
+                ("≠" | "!=", Term::Apply(k, _)) if k == "@empty" => Some("visible_nonempty"),
                 _ => None,
             };
             return;
@@ -76,7 +83,7 @@ impl Coverage {
         }
         if matches!(op.as_str(), "=" | "==") && local_anchor(lhs) && local_anchor(rhs) {
             self.active = Some(Distance {
-                replay: true,
+                fixed_anchors: true,
                 reversed: false,
                 op: op.clone(),
                 anchors: None,
@@ -95,7 +102,7 @@ impl Coverage {
         };
         if fixed(limit) {
             self.active = Some(Distance {
-                replay: local_anchor(a) && local_anchor(b),
+                fixed_anchors: local_anchor(a) && local_anchor(b),
                 reversed: std::ptr::eq(measure, rhs),
                 op: op.to_owned(),
                 anchors: None,
@@ -108,7 +115,7 @@ impl Coverage {
 
     pub fn anchors(&mut self, a: &str, p: &Point, b: &str, q: &Point) {
         let Some(d) = &mut self.active else { return };
-        if !d.replay || d.anchors.is_some() {
+        if !d.fixed_anchors || d.anchors.is_some() {
             return;
         }
         let point = |id: &str, xy: &Point| -> Option<Json> {
@@ -187,14 +194,22 @@ impl Coverage {
             } else {
                 row["kind"] = json!("distance");
             }
+            let margin = match op.as_str() {
+                "≥" | ">=" | ">" => Some(&bounds.lo - &limit),
+                "≤" | "<=" | "<" => Some(&limit - &bounds.hi),
+                _ => None,
+            };
+            if let Some(margin) = margin {
+                row["margin_lower"] = json!(decimal(&margin, false));
+            }
             row["operator"] = json!(op);
             row["limit"] = json!(exact(&limit));
             row["unit"] = json!(if pixels { "CSS px" } else { "user units" });
             row["bounds"] = enclosure(&bounds);
             row["bounds"]["upper"] = json!(decimal(&bounds.hi, true));
             row["bounds"]["lower"] = json!(decimal(&bounds.lo, false));
-        } else if let Some(point) = self.point.take() {
-            row["kind"] = json!(point);
+        } else if let Some(relation) = self.relation.take() {
+            row["kind"] = json!(relation);
         } else if let Some(margins) = self.margins.take() {
             self.viewport = false;
             row["kind"] = json!("painted_in_viewport");

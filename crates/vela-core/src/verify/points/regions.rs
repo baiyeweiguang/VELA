@@ -11,6 +11,7 @@ mod contours;
 mod decode;
 mod support;
 pub(super) use contours::Contours;
+mod bounds;
 mod sets;
 
 #[derive(Clone, Debug)]
@@ -33,6 +34,7 @@ struct Part {
     // A filled contour still certifies its interior when its stroke is only
     // bounded. Never infer opacity outside that contour from a pen bound.
     filled_path: bool,
+    stroke_only: bool,
     // For an ellipse the transformed box edge midpoints are on the
     // original ellipse. Their convex hull stays inside a full fill.
     filled_ellipse: bool,
@@ -126,6 +128,7 @@ impl Part {
             compound: 1,
             uncertain_paint: false,
             filled_path: false,
+            stroke_only: false,
             filled_ellipse: false,
             support: OnceCell::new(),
         }
@@ -288,6 +291,16 @@ impl Part {
                 if Part::new(inner, true).winding_number(&a.points[0], fuel)? != 0 {
                     return Ok(true);
                 }
+            }
+            if self.stroke_only && self.boundary {
+                // Query the entire pen-expanded box. A defined winding
+                // certifies separation from the contour, inside or outside.
+                let expanded = a.points[0].each_ref().map(|axis| Range {
+                    lo: &axis.lo - &self.radius,
+                    hi: &axis.hi + &self.radius,
+                });
+                self.winding_number(&expanded, fuel)?;
+                return Ok(false);
             }
             if self.filled_path {
                 if self.winding_number(&a.points[0], fuel)? != 0 {

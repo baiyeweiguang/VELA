@@ -16,16 +16,6 @@ pub(in crate::verify) enum Limit {
     Geometry(Q, bool),
 }
 pub(in crate::verify) struct Instant(pub Q, pub bool);
-impl Instant {
-    pub(super) fn phase(&self, t: &Q, d: &Q) -> Q {
-        let u = (t % d) / d;
-        if self.1 && u.is_zero() {
-            Q::one()
-        } else {
-            u
-        }
-    }
-}
 struct Step {
     track: Track,
     rows: [Vec<Range>; 2],
@@ -63,15 +53,10 @@ impl Chain {
     fn push(&mut self, node: &Node, times: &[Instant; 2], fuel: &mut usize) -> Check<()> {
         for track in read_tracks(node, node.name == "svg", true)? {
             charge(fuel, track.keys.len() * 4)?;
-            let phases = times.each_ref().map(|t| {
-                track
-                    .period
-                    .as_ref()
-                    .map_or_else(Q::zero, |d| t.phase(&t.0, d))
-            });
+            let phases = times.each_ref().map(|t| track.phase(&t.0, t.1));
             let same_input = phases[0] == phases[1] && (!self.velocity || times[0].1 == times[1].1);
             let mut sample = |i: usize| -> Check<(Vec<Range>, Vec<Range>)> {
-                let (mut v, rate) = track.sample(&phases[i], times[i].1, self.velocity, fuel)?;
+                let (mut v, rate) = track.at(&phases[i], times[i].1, self.velocity, fuel)?;
                 if track.kind == Kind::Rotate {
                     let shift = (&v[0].lo / int(360)).floor() * int(360);
                     v[0].lo -= &shift;
@@ -572,7 +557,8 @@ impl<'a> Comparison<'a> {
                         track: Track {
                             kind: Kind::Translate,
                             keys: vec![],
-                            period: None,
+                            clock: None,
+                            before: vec![],
                             splines: vec![],
                         },
                         rows: [offset(0, false)?, offset(1, false)?],
@@ -595,7 +581,13 @@ impl<'a> Comparison<'a> {
                         self.shape(&frame, chain)?
                     }
                     if check_paint && !hidden && self.failure.is_none() {
-                        paint[0].compare(&paint[1], self, chain, line)?
+                        paint[0].compare(
+                            &paint[1],
+                            self,
+                            chain,
+                            line,
+                            frame.same_geometry(false),
+                        )?
                     }
                 }
                 _ => return Err(format!("Unsupported SVG state on {}", n.name)),

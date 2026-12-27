@@ -368,13 +368,12 @@ class Geometry(unittest.TestCase):
             self.refuse("circle 2 3 1 id=a; "+sibling, "@a(0).x = 2;", "E_VERIFY_UNKNOWN")
 
 
-class VisualCLI(unittest.TestCase):
+class DiagnosticCLI(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.scene = self.root / "sample.vela"
-        self.report = self.root / "results.json"
 
     def check(self, src, *options, ok=True):
         self.scene.write_text(src, encoding="utf-8")
@@ -383,13 +382,12 @@ class VisualCLI(unittest.TestCase):
         self.assertEqual(status == 0, ok, out.getvalue())
         return json.loads(out.getvalue()) if out.getvalue() else {}
 
-    def test_optional_backend_never_changes_contract_verdict(self):
+    def test_contract_verdict_needs_no_external_interpreter(self):
         with patch.dict(os.environ, VELA_PYTHON=str(self.root / "missing")):
             source = scene("rect 1 1 2 2 id=a;", "@a(0) ⊆ svg.viewport;")
             self.assertEqual(self.check(source), {})
-            self.assertEqual(self.check(source, "--visual", ok=False)["code"], "E_RENDER")
             bad = source.replace("⊆", "⊇")
-            self.assertEqual(self.check(bad, "--visual", ok=False)["code"], "E_VERIFY")
+            self.assertEqual(self.check(bad, ok=False)["code"], "E_VERIFY")
 
     def test_scalar_diagnostic_retains_sub_ulp_difference(self):
         src = "!vela 0.8; const T=8, cadence=T/6; svg{} !verify { T=6*cadence; }"
@@ -422,14 +420,12 @@ class VisualCLI(unittest.TestCase):
               circle 1 0 1;
             }
         """, "∀ t ∈ [0,1), ‖@spin*[1,0]‖ ≤ 1;")
-        with patch.dict(os.environ, VELA_PYTHON=str(self.root / "missing")):
-            err = self.check(src, "--visual", "--manifest", str(self.report), ok=False)
+        err = self.check(src, ok=False)
         self.assertEqual(err["code"], "E_VERIFY_UNKNOWN")
         self.assertNotIn("witness", err["verification"])
         diag = err["verification"]["diagnostic"]
         self.assertEqual(diag["sample"]["evidence"], "sampled")
         self.assertEqual(diag["sources"][0]["id"], "spin")
-        self.assertEqual(json.loads(self.report.read_text(encoding="utf-8"))["visual"]["status"], "unavailable")
 
     def test_concise_source_diagnostic(self):
         src = scene("rect 1 1 3 3 id=a; rect 2 2 3 3 id=b;", "∀ t ∈ [0,1), @a ∩ @b = ∅;")
@@ -496,6 +492,53 @@ class PelicanRegression(unittest.TestCase):
     tandem = (fixtures / "tandem.vela").read_text(encoding="utf-8")
     express = (fixtures / "express.vela").read_text(encoding="utf-8")
     tailwind = (fixtures / "tailwind.vela").read_text(encoding="utf-8")
+    trade = (fixtures / "tradewinds.vela").read_text(encoding="utf-8")
+
+    def test_tradewinds_full_poses_and_visible_stripes(self):
+        vm = Compiler(self.trade)
+        claims = vm.manifest(vm.check())["verification"]["claims"]
+        self.assertEqual(len(claims), 4)
+        self.assertTrue(all(c["status"] == "proved" for c in claims))
+        self.assertEqual([c["state_checks"][0]["object"] for c in claims[1:]],
+                         ["body", "crank", "nestling"])
+        rows = claims[0]["interval_checks"]
+        self.assertEqual(len(rows), 8)
+        self.assertTrue(all(r["start"] == "0" and r["end"] == "7.2" for r in rows))
+        self.assertEqual(rows[4]["kind"], "visible_subset")
+        self.assertEqual(rows[5]["kind"], "visible_nonempty")
+        self.assertEqual(rows[4]["objects"], ["stripes", "scarf"])
+        self.assertIn("stripes", rows[5]["objects"])
+        self.assertGreaterEqual(Fraction(rows[6]["margin_lower"]), 0)
+
+    def test_tradewinds_artifact_faults(self):
+        scene = self.trade.split("!verify")[0]
+        for name, body, claim in [
+            ("stripes", scene.replace(' clip-path="url(#cloth)"', ''), "@stripes.visible ⊆ @scarf"),
+            ("stripes", scene.replace('creel(); dune();', 'creel(); dune(); rect 20 0 500 400;'),
+             "@stripes.visible ≠ ∅"),
+            ("bill", scene, "dist(@bill,@tuft) ≥ 21.6"),
+        ]:
+            with self.subTest(claim=claim):
+                src = body + "!verify artifact { ∀ t ∈ [0,T), " + claim + "; }"
+                with self.assertRaises(VelaError) as err:
+                    Compiler(src).check()
+                self.assertEqual(err.exception.code, "E_VERIFY")
+                w = err.exception.details["verification"]["witness"]
+                self.assertIn(name, [s["id"] for s in w["sources"]])
+                self.assertTrue(0 <= float(w["t"]) < 7.2)
+                if name == "bill":
+                    c = w["comparison"]
+                    self.assertGreater(Fraction(c["violation_lower"]), 0)
+                    self.assertEqual(w["time_exact"], c["closest"]["time"])
+                    lo, hi = (Fraction(c["closest"]["distance"][k]) for k in ("lo","hi"))
+                    self.assertLessEqual(lo, hi)
+                    self.assertLess(hi, Fraction("21.6"))
+                    self.assertLess(hi-lo, Fraction(".2"))
+                    self.assertEqual(len(c["closest"]["points"]), 2)
+        broken = scene.replace('dur=$T begin=$(small?-.75:0)', 'dur=$(small?8.8:T) begin=$(small?.6:0)')
+        with self.assertRaises(VelaError) as err:
+            Compiler(broken + "!verify artifact { @nestling(0) ≈ @nestling(T⁻); }").check()
+        self.assertEqual(err.exception.code, "E_VERIFY")
 
     def test_tailwind_full_duration_and_faults(self):
         vm = Compiler(self.tailwind)
@@ -536,8 +579,12 @@ class PelicanRegression(unittest.TestCase):
                 Compiler(src).check()
             self.assertEqual(err.exception.code, "E_VERIFY")
             witness = err.exception.details["verification"]["witness"]
-            self.assertEqual(float(witness["t"]),t)
             self.assertEqual(witness["objects"],[side+"-sole","fender"])
+            # A replayed knot can precede the old bisection witness. Check
+            # both the reported instant and the original regression time.
+            for at in [witness["t"], t]:
+                verify = f'@("{side}-sole")({at}).painted ∩ @fender({at}).painted ≠ ∅;'
+                Compiler(body + "!verify artifact {" + verify + "}").check()
 
     def test_express_spline_head_and_rounded_pedals(self):
         vm = Compiler(self.express)
