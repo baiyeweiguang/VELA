@@ -1,8 +1,9 @@
 use super::*;
-mod dash;
+pub(super) mod dash;
+mod ramp;
 type Color = [Q; 4];
 
-fn color(s: &str) -> Check<Color> {
+pub(in crate::verify) fn color(s: &str) -> Check<Color> {
     let name = s.trim().to_ascii_lowercase();
     let h = match name.as_str() {
         "none" | "transparent" => "00000000",
@@ -18,7 +19,9 @@ fn color(s: &str) -> Check<Color> {
         "gray" | "grey" => "808080",
         "orange" => "ffa500",
         "purple" => "800080",
-        v => v.strip_prefix('#').ok_or("Unsupported animated paint")?,
+        v => v
+            .strip_prefix('#')
+            .ok_or("Unsupported SVG color or paint server")?,
     };
     if !matches!(h.len(), 3 | 4 | 6 | 8) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Unsupported color".into());
@@ -33,14 +36,14 @@ fn color(s: &str) -> Check<Color> {
 }
 
 fn rgba(s: &Sample, alpha: &Q) -> Check<Color> {
-    let mut c = color(s.0)?;
-    if !s.2.is_zero() {
-        let end = color(s.1)?;
-        if c[3] != end[3] || s.0 == "none" || s.1 == "none" {
+    let mut c = color(s.from)?;
+    if !s.progress.lo.is_zero() {
+        let end = color(s.to)?;
+        if c[3] != end[3] || s.from == "none" || s.to == "none" {
             return Err("Unsupported paint interpolation".into());
         }
         for (x, y) in c.iter_mut().zip(end) {
-            *x += (y - &*x) * &s.2;
+            *x += (y - &*x) * &s.progress.lo;
         }
     }
     c[3] *= alpha;
@@ -52,7 +55,7 @@ fn rgba(s: &Sample, alpha: &Q) -> Check<Color> {
 }
 
 #[derive(Clone)]
-pub(super) struct Paint<'a> {
+pub(in crate::verify) struct Paint<'a> {
     colors: [Sample<'a>; 2],
     alpha: [Q; 2],
     opacity: Q,
@@ -92,6 +95,29 @@ impl<'a> Paint<'a> {
         }
         Ok(())
     }
+    // Frame composition applies group opacity once to the combined children.
+    pub(in crate::verify) fn layer_opacity(&mut self) -> Q {
+        std::mem::replace(&mut self.opacity, Q::one())
+    }
+    pub(in crate::verify) fn stroke_pad(&self, join: &str, limit: &str) -> Check<Q> {
+        // One full width also encloses square caps on dashed strokes.
+        let factor = match join {
+            "round" | "bevel" => int(1),
+            "" | "miter" if limit.is_empty() => int(2),
+            "" | "miter" => (crate::verify::artifact::coord(limit)? / int(2)).max(int(1)),
+            _ => return Err("Unsupported stroke join".into()),
+        };
+        Ok(self.width.abs() * factor)
+    }
+    pub(in crate::verify) fn solid_fill(&self) -> Check<Color> {
+        if !self.width.is_zero()
+            && !self.alpha[1].is_zero()
+            && !rgba(&self.colors[1], &self.alpha[1])?[3].is_zero()
+        {
+            return Err("Composited frame requires unstroked fills".into());
+        }
+        rgba(&self.colors[0], &self.alpha[0])
+    }
     pub fn hidden(&self) -> bool {
         self.opacity.is_zero()
     }
@@ -101,22 +127,66 @@ impl<'a> Paint<'a> {
             (j == 0 && line)
                 || (j == 1 && self.width.is_zero())
                 || self.alpha[j].is_zero()
-                || (s.0 == s.1 && matches!(s.0, "none" | "transparent"))
-                || (s.0.starts_with('#') && rgba(s, &self.alpha[j]).is_ok_and(|c| c[3].is_zero()))
+                || (s.from == s.to && matches!(s.from, "none" | "transparent"))
+                || (s.from.starts_with('#')
+                    && rgba(s, &self.alpha[j]).is_ok_and(|c| c[3].is_zero()))
         })
     }
-    pub fn compare(&self, b: &Self, ctx: &mut Comparison, chain: &Chain, line: bool) -> Check<()> {
-        for j in usize::from(line)..2 {
+    pub(super) fn compare(
+        &self,
+        b: &Self,
+        ctx: &mut Comparison,
+        chain: &Chain,
+        frame: &Frame,
+    ) -> Check<()> {
+        let same_geometry = frame.same_geometry(false);
+        for j in usize::from(frame.node.name == "line")..2 {
             let key = ["fill", "stroke"][j];
             let a = &self.colors[j];
             let z = &b.colors[j];
             let aa = &self.alpha[j] * &self.opacity;
             let ab = &b.alpha[j] * &b.opacity;
-            if a.0.starts_with("url(") || z.0.starts_with("url(") {
-                if a != z || a.0 != a.1 || aa != ab {
+            if a.from.starts_with("url(") || z.from.starts_with("url(") {
+                if a != z || a.from != a.to || aa != ab {
                     return Err("Changing paint server".into());
                 }
-                ctx.static_gradient(a.0)?;
+                if let Some(tile) = ctx.scene.static_pattern(a.from, ctx.fuel)? {
+                    if tile.object_box && !same_geometry {
+                        return Err("Changing pattern bounding box".into());
+                    }
+                    if !chain.same() {
+                        let lattice = tile.lattice.ok_or("Changing pattern transform")?;
+                        let mut delta = [int(0), int(0)];
+                        for step in &chain.steps {
+                            if step.track.kind != Kind::Translate {
+                                return Err("Changing pattern transform".into());
+                            }
+                            let [l, r] = step.exact_rows()?;
+                            for k in 0..2 {
+                                delta[k] += r[k] - l[k];
+                            }
+                        }
+                        if (0..2).any(|k| !(&delta[k] / &lattice[k]).is_integer()) {
+                            return Err("Changing pattern phase".into());
+                        }
+                    }
+                } else {
+                    let gradient = ctx.scene.static_gradient(a.from, ctx.fuel)?;
+                    // Geometry comparison already bounds displacement of corresponding
+                    // points. With unchanged local geometry the gradient follows them
+                    // through the same transform. Local deformation can instead cancel
+                    // that transform in root space while sliding along the gradient.
+                    if gradient.coverage(false) != gradient::Coverage::Empty
+                        && !same_geometry
+                        && !aa.is_zero()
+                    {
+                        ramp::compare(ctx, frame, chain, &gradient, key, &aa)
+                            .map_err(|e| format!("{key} {}: {e}", a.from))?;
+                        if ctx.failure.is_some() {
+                            break;
+                        }
+                    }
+                }
             } else {
                 if a != z || aa != ab {
                     let x = rgba(a, &aa)?;
@@ -137,7 +207,7 @@ impl<'a> Paint<'a> {
                         break;
                     }
                 }
-                if a.0 == "none" && z.0 == "none" {
+                if a.from == "none" && z.from == "none" {
                     continue;
                 }
             }

@@ -181,6 +181,7 @@ impl State {
                     });
                     self.spec.claims.push(Claim {
                         at: stmt.at,
+                        observations: vec![],
                         source: format!("{name}({}): {}", domains.join(", "), output.label()),
                         scope: Scope::Ideal,
                         term,

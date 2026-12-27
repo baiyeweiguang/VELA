@@ -1,16 +1,19 @@
 //! Read-only contracts. The normal VM owns no proof values. Only selected
 //! scalar bindings cross the boundary, never a live closure or a JS handle.
 mod algebra;
+mod animation;
 mod artifact;
 mod compact;
 mod component;
 mod diagnostic;
 mod evaluate;
+mod geometry;
 mod ideal;
 mod linear;
 mod number;
-mod points;
+mod observation;
 mod proof;
+mod svg;
 mod trajectory;
 mod writes;
 use crate::{
@@ -137,6 +140,7 @@ impl Domain {
         }
         Claim {
             at,
+            observations: vec![],
             source: format!("{name}: {}", self.label()),
             scope: Scope::Ideal,
             term,
@@ -186,6 +190,11 @@ impl DeliveryPlan {
     }
 }
 impl Vm {
+    /// Read claim results without constructing a full inspection manifest.
+    pub fn verification_claims(&self) -> &[Json] {
+        &self.verification.results
+    }
+
     pub fn delivery_plan(&self) -> Option<DeliveryPlan> {
         (self.has_artifact_claims() || self.options.baseline.is_some()).then(|| DeliveryPlan {
             definitions: if self
@@ -445,10 +454,24 @@ impl Vm {
                     if let Some(c) = human.get_mut("comparison").and_then(Json::as_object_mut) {
                         c.remove("squared_distance");
                         c.remove("time");
+                        if c.contains_key("display") {
+                            // Exact rationals can be hundreds of digits. Keep those in
+                            // the structured report, and the pair in the human message.
+                            c.remove("values");
+                            c.remove("error");
+                            if c.contains_key("left") && c.contains_key("right") {
+                                c.remove("left");
+                                c.remove("right");
+                                c.remove("difference");
+                            }
+                        }
                     }
                     message.push_str(&format!("\n  witness {human}"))
                 }
-                let mut err = Error::new(claim.at, code, message);
+                let at = report["condition"]["source"]["offset"]
+                    .as_u64()
+                    .map_or(claim.at, |v| v as usize);
+                let mut err = Error::new(at, code, message);
                 err.file = Some(self.file);
                 err.details.insert("verification".into(), report.clone());
                 if !warning {

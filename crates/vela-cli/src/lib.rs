@@ -5,6 +5,7 @@ mod optimize;
 pub use optimize::optimize;
 mod project;
 mod token_count;
+mod verification;
 mod video;
 use args::{Cli, Command, Common, Input};
 use clap::Parser;
@@ -145,6 +146,10 @@ fn report(io: &mut Io, vm: &Vm, error: &Error, level: &str, as_json: bool) {
     let file = d["file"].as_str().unwrap_or(&vm.options.filename);
     let line = d["line"].as_u64().unwrap_or(1);
     let col = d["column"].as_u64().unwrap_or(1);
+    if let Some(short) = verification::local_failure(error, file) {
+        diagnostic!(io, "{file}:{line}:{col}: {level}: {} {short}", error.code);
+        return;
+    }
     diagnostic!(
         io,
         "{file}:{line}:{col}: {level}: {} {}",
@@ -660,6 +665,9 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
             warn.stack = first.calls.clone();
             report(io, &vm, &warn, "warning", as_json)
         }
+    }
+    if vm.options.check && !as_json {
+        verification::proof_summary(io, vm.verification_claims())?;
     }
     let mut meta = if project.is_some() || common.manifest.is_some() {
         vm.manifest(&svg)

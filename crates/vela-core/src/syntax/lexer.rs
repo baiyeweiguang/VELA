@@ -479,7 +479,15 @@ impl<'s> Parser<'s> {
     }
     pub(super) fn peek(&mut self) -> Result<&'s str> {
         self.skip()?;
-        Ok(word(self.rest()))
+        let token = word(self.rest());
+        // In artifact math an adjacent superscript c is the postfix
+        // complement. Leave Unicode identifiers unchanged in user programs.
+        if self.artifact_math {
+            if let Some(i) = token.find('ᶜ') {
+                return Ok(if i == 0 { "ᶜ" } else { &token[..i] });
+            }
+        }
+        Ok(token)
     }
     pub(super) fn take_role(&mut self, expected: &str, role: Role) -> Result<&'s str> {
         let w = self.peek()?;

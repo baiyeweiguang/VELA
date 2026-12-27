@@ -56,7 +56,7 @@ A library may declare `!verify ideal`. Its checks run in its own scope when impo
 
 In `!verify artifact`, `a` reads a source variable and `@a` selects the final SVG element by ID. Use `@("b"+i)` for a computed ID. Only `∀ t ∈ …` establishes implicit time in seconds. Nested `Fin(N)` indices preserve it. Read the center with `@a.center` and coordinates with `@a.x` and `@a.y`. Explicit times take precedence, as in `@a(0).center` and `@a(T⁻).center` (left limit). Outside this scope, specify the time for dynamic observations. A constant radius `@a.r` needs no time. An explicit time in `@a(t).r` must still be valid.
 
-`@a` is a closed disk. Touching counts as intersection. Both `P ∈ @a` and `@a ⊆ @sky` include the boundary. Use `[0,T)` for one complete cycle matching the animation period. A universal block may start with independent `let` observations whose names do not shadow enclosing quantifiers. This fragment assumes circles a and b with period T.
+For a circle, `@a` denotes the closed disk. Touching counts as intersection. Both `P ∈ @a` and `@a ⊆ @sky` include the boundary. Use `[0,T)` for one complete cycle matching the animation period. A universal block may start with independent `let` observations whose names do not shadow enclosing quantifiers. This fragment assumes circles a and b with period T.
 
 ```text
 !verify artifact {
@@ -103,13 +103,132 @@ svg "0 0 100 100" {
 }
 ```
 
-`@arm*[x,y]` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations, skews (`skewX`, `skewY`) and static matrix transforms, with linear `animateTransform` repeating indefinitely from zero (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). For distances at the same time, the checker cancels equal translations and rotations across independent groups. It combines linear motion and rotations symbolically between keyframes, then falls back to conservative interval bounds with subdivision. It checks the left limit and the reset at each repeat separately. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
+`@arm*[x,y]` maps coordinates only. Shape attributes such as cx, path outlines, paint, visibility and screen pixels are separate. It handles nested translations, scales, rotations, skews (`skewX`, `skewY`) and static matrix transforms, with linear or spline `animateTransform` repeating indefinitely (`from/to` or `values`, optional strictly increasing `keyTimes` and `additive=sum`). For distances at the same time, the checker cancels equal translations and rotations across independent groups. It combines linear motion and rotations symbolically between keyframes, then falls back to conservative interval bounds with subdivision. It checks the left limit and the reset at each repeat separately. A counterexample includes a concrete time. Unsupported chains such as CSS transforms, nested viewports or `animateMotion` yield unknown.
 
-Circle measurements require a positive fixed viewport and viewBox with default aspect ratio, direct circles with unique IDs, numeric coordinates and constant radii. Coordinates, radii and distances default to SVG user units. For center errors and disk gaps, `px(e)` on either side of a comparison uses CSS pixels after uniform scaling. Put arithmetic inside `px(…)`. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. Compared moving circles must share a clock.
+Numeric `begin` offsets in seconds or milliseconds shift each supported track. For `begin="-750ms"` the first frame is already 0.75 s into playback. For `begin=1s`, `@a(1⁻)` reads the underlying value and `@a(1)` reads the first keyframe. The same clock drives anchors, contours, poses and one-sided velocities. Event starts and unsupported overlapping replacements give `unknown`.
+
+The dedicated circle solver requires positive fixed dimensions, default aspect ratio, unique IDs, numeric coordinates and constant radii. It accepts static translations, quarter turns and uniform scales on the circle or enclosing groups. Coordinates, radii and distances default to SVG user units. For center errors and disk gaps, `px(e)` on either side of a comparison uses CSS pixels after uniform scaling. Put arithmetic inside `px(…)`. Moving centers use linear `cx` or `cy` keyframes from time zero, repeating indefinitely. This solver requires a shared clock. Shifted center tracks use general interval bounds instead.
 
 Each cycle covers `[0,T)`. At `T` the animation returns to its first keyframe. The checker computes exact bounds on squared relative distance along each segment. Contact only in the left limit at `T` satisfies `@a ∩ @b = ∅`. A collision report gives a time within the cycle. Strokes, paint and visibility are outside these geometric claims. Unsupported structures, transforms, scripts, missing media and HTML players yield unknown for affected measurements.
 
+## Endpoints and regions
+
+Change the middle endpoint from `80 20` to `80 21` to reproduce a one-unit gap at 1 s. The two tracks are compared on their shared timeline. A script, stylesheet, ambiguous ID or external animation target can invalidate local reasoning. An unrelated title, background or filter definition can coexist with these claims. Simple class rules that set only supported paint properties leave geometry checks available. Paint checks that need the CSS cascade give `unknown`. The verifier indexes up to 64 MiB of serialized SVG and 262,144 indexed elements. Circle-only optimizations and baseline fields keep their stricter input profile.
+
+```vela
+!vela 0.8;
+svg "0 0 100 60" {
+  rect 2 2 96 56 id=frame fill=none stroke=black stroke-width=2;
+  path "M10 20L60 20" id=tow stroke=blue {
+    animate d values="M10 20L60 20;M10 20L80 20;M10 20L60 20" dur=2s repeatCount=indefinite;
+  }
+  g id=boat {
+    animateTransform transform translate values="60 20;80 20;60 20" dur=2s repeatCount=indefinite;
+    circle 0 0 4;
+  }
+}
+!verify artifact {
+  ∀ t ∈ [0,2) {
+    @tow.start = [10,20];
+    ‖@tow.end - @boat*[0,0]‖ ≤ .01;
+    @boat ⊆ @frame;
+    @frame.painted ⊆ svg.viewport;
+  }
+}
+```
+
+| Form | Interpretation |
+|---|---|
+| `@tow.start`, `@tow.end`, `@tow(2⁻).end` | Root coordinates of a line, polyline or single open path. Repeating linear or spline morphs require corresponding commands, including relative flags. Closed or compound paths give `unknown` |
+| `@a`, `@a.painted` | Shape geometry or supported fill and stroke before clipping and occlusion. Groups and local `use` instances combine their children. Open contours denote the trace, closed contours include the interior |
+| `@a.visible` | Paint contributing inside the viewport after user-space clips and later opaque layers. A translucent overlay preserves the underlying contribution |
+| `svg.viewport` | Root rectangle including letterboxing for fixed `xMidYMid meet`. A viewBox alone gives the design rectangle. `px(e)` requires fixed dimensions |
+| `P ∈ A`, `P ∉ A`, `A ⊆ B`, `A ⊂ B`, `B ⊇ A`, `B ⊃ A` | Point membership and inclusion. The strict forms exclude equality |
+| `A ∩ B`, `A ∪ B`, `A ∖ B`, `Aᶜ` | Intersection, union, difference and complement in the plane. `svg.viewport ∖ A` restricts the complement to the frame |
+| `dist(A,B)` | Infimum distance between nonempty regions or points. Removing a shared boundary can leave a zero gap. Boolean differences require fixed rectilinear contours |
+| `area(A ∩ B)` | Area in squared user units. Two regions can meet along an edge even if this is zero |
+
+A triangle without a stroke loses its fill when it collapses to a line. The checker solves for possible collinearity between linear keyframes and replays the claim at those times. A witness can report `time_exact` as a fraction such as `2/3`.
+
+Local static `linearGradient` and `radialGradient` paints can inherit stops by local `href`. Stops with positive alpha throughout cover the shape. A fully transparent gradient contributes nothing. With mixed transparency the whole shape is an outer bound, sufficient to prove it stays inside the viewport. That bound alone cannot prove contact or overflow. A singular `gradientTransform` removes the affected fill or stroke. The witness names its definition and transform in `empty_paint`. Animated gradients and unresolved references can still yield `unknown`.
+
+A group inherits its ancestors’ clips. A `clipPath` inherits `visibility` and `clip-rule` from its definition tree and uses the referencing element’s coordinate system. Group opacity applies after its children are composed, so siblings inside a translucent group can still hide each other. A fully opaque gradient can hide earlier objects. A gradient crossing the opacity threshold gives only a bound. Masks, filters and unsupported clipping units can yield `unknown`.
+
+```vela
+!vela 0.8;
+svg "0 0 100 60" {
+  rect 10 10 40 30 id=panel;
+  circle 20 20 5 fill=red;
+}
+!verify artifact {
+  [20,20] ∈ @panel(0).painted;
+  [20,20] ∉ @panel(0).visible;
+  [40,20] ∈ @panel(0).visible;
+}
+```
+
+The checker follows lines, quadratic and cubic Béziers (`Q T C S`), multiple subpaths and repeating linear or spline morphs with matching commands and relative flags. It subdivides control hulls to bound separation and uses nonzero winding for supported point membership. Stroke and affine transform bounds can prove containment or clearance. Overlapping outer bounds alone never establish contact. For distance or contact at the same time, common translations and rotations can cancel. For a rotating anchor tracked by a linear segment, a second derivative bound limits the deviation between knots.
+
+Exact cell decomposition for general Boolean comparisons needs fixed rectilinear contours. Moving regions can also use inner and outer bounds through intersections, unions, complements and differences. Area supports disks and fixed axis-aligned polygonal combinations. Elliptical arc regions, changing path topology, dashed strokes, animated paint, fonts or inconclusive bounds may yield `unknown`. Only a replayed in-domain instant can disprove an interval claim.
+
+### Moving clips and repeating paint
+
+Containment alone permits the entire band to disappear. Check that some paint remains visible as well.
+
+```vela
+!vela 0.8;
+svg "0 0 100 60" {
+  defs { clipPath id=window { rect 10 10 40 30; } }
+  rect 10 10 40 30 id=panel;
+  rect 0 20 70 10 id=band clip-path="url(#window)";
+}
+!verify artifact {
+  @band(0).visible ⊆ @panel(0);
+  @band(0).visible ≠ ∅;
+}
+```
+
+A matching closed contour, clock, interpolation and transform in a user-space clip can prove containment. The checker can establish nonemptiness by following a point on a real contour through the clip and past the opaque covers. Disjoint outer bounds can exclude a cover. Overlapping bounds alone leave the question open.
+
+For sibling paths with matching clocks, key times, interpolation and transforms, the checker removes their shared displacement and bounds both contours over each segment. A nonzero winding and a boundary that misses the whole inner enclosure prove containment. Checking only the vertices or keyframes could miss a crossing.
+
+The clip is an upper bound on the visible paint, so proving its containment suffices. A named shape in `defs` has definition coordinates. A `userSpaceOnUse` clip uses the referencing element’s transforms.
+
+A local static `pattern` may have transparent holes. Its host shape bounds `.painted` from outside. Pose comparisons can match the same tile with unchanged placement and, for object-relative units, unchanged geometry. An untransformed `userSpaceOnUse` tile with numeric dimensions also permits pure translations by whole tile periods. Animated resources and unresolved phase changes can yield `unknown`.
+
+### Point membership and strokes
+
+For a point in a group, a single child can establish membership even if another child has only an outer bound. Filled ellipses admit an inscribed quadrilateral, including under moving affine transforms. A point outside that quadrilateral can still return `unknown`. For a filled curve the winding test accounts for the stroke when ruling out contact. Visibility also checks the viewport, clips and later opaque layers.
+
+A path consisting of one moveto and one circular arc (`M…A…` or relative commands) supports painted contact under translation. Use equal positive radii, endpoints at most a diameter apart, no fill and a solid round-capped stroke. The checker bounds the center and tests the angular sweep, the pen radius and both endpoints. A full disk can prove separation. Contact requires a point on the actual arc or its stroke. Unsupported shapes or inconclusive bounds can yield `unknown`.
+
+### Reading a continuous proof
+
+Check the full scene duration to cover every repeat and reset of a shorter animation.
+
+```vela
+!vela 0.8;
+svg "0 0 100 60" {
+  g id=slider {
+    animateTransform transform translate values="0 0;40 0;0 0" dur=2s repeatCount=indefinite;
+    rect 10 10 20 10 stroke=blue stroke-width=2;
+  }
+}
+!verify artifact {
+  ∀ t ∈ [0,8) {
+    ‖@slider*[10,10] - @slider*[10,11]‖ ≤ 1;
+    @slider.painted ⊆ svg.viewport;
+  }
+}
+```
+
+`check` summarizes proved motion on stderr. Each successful artifact claim can record up to 64 top-level time conditions in `interval_checks`. The block's `condition` index is zero-based. The interval solver combines only accepted subintervals. For fixed local anchor pairs, `bounds.lo` and `bounds.hi` enclose the distance throughout the interval. The displayed endpoints round outward. For painted containment, `margin_lower` gives guaranteed clearance from each edge, including strokes, when a bounding box is available. For a distance inequality, `margin_lower` gives a lower bound on the slack in the stated unit. A bound of zero still permits positive clearance.
+
+`witness.time_exact` preserves fractional time. `comparison.violation_lower` bounds the shortfall from below. Where available, `comparison.closest` includes the distance enclosure and a candidate pair of contour points with segment indices, parameters and coordinate bounds in SVG user units. The pair need not realize the global minimum. Only a proved violation at an instant in the domain refutes an interval claim.
+
 ## Loop seams
+
+Even if a rectangle, circle or ellipse returns to the same position, its fill may have shifted along a gradient. For static linear gradients in `userSpaceOnUse`, the checker can compare colours at corresponding points. The witness’s `comparison` gives the gradient reference chain, positions, colour channel and values. Only a bound over the whole shape can establish equality.
 
 The example compares the same group at the start and just before replay with `@drive(0) ≈ @drive(2⁻)`. Reading `@drive(2)` would see the reset frame. Each track uses its own clock for the left limit. If no element has ID `svg`, `@svg` selects the scene root.
 
@@ -121,13 +240,37 @@ The example compares the same group at the start and just before replay with `@d
 
 The length unit for `≈` is CSS px with fixed width and height, otherwise root SVG user units. Explicit `px(e)` requires a fixed viewport. Optimization settings leave these limits unchanged. The report records times, units and tolerances in `state_checks`. On failure, `witness.comparison` identifies the first proven violation. Its difference can be smaller than the global maximum.
 
-The checker reads the exported SVG, following ancestor transforms and descendants across basic shapes, corresponding path segments, local `use` and user-space `clipPath`. It handles linear attribute keyframes and linear transforms repeating indefinitely from zero. For quadratic and cubic Béziers, the control polygon bounds the displacement. Subdivision can expose an actual violating point. Appearance compares fill and stroke per shape with inherited styling and opacity, skipping shapes fully transparent at both times. Clip boundaries count as geometry. Occlusion and raster compositing are outside the proof. Unsupported effects, changing arcs or inconclusive bounds yield `unknown`.
+The checker reads the exported SVG, following ancestor transforms and descendants across basic shapes, corresponding path segments, local `use` and user-space `clipPath`. It handles linear and spline attribute keyframes and transforms repeating indefinitely. For quadratic and cubic Béziers, the control polygon bounds the displacement. Subdivision can expose an actual violating point. Appearance compares fill and stroke per shape with inherited styling and opacity, skipping shapes fully transparent at both times. Clip boundaries count as geometry. Occlusion and raster compositing are outside the proof. Unsupported effects, changing SVG path arcs or inconclusive bounds yield `unknown`.
+
+For each `keySplines` entry the checker brackets the cubic’s time coordinate with rational arithmetic, then bounds its progress. Rounded corners use exact rational quadratic arcs. An omitted radius follows the other axis before each radius is capped at half the corresponding side length. A failure points to an actual contour point. The square corner outside the arc can only help prove an upper bound.
 
 This compares two instants only. Intermediate motion, velocity and audio continuity require separate checks.
 
+### Composited viewport
+
+`svg(0) = svg(T⁻)` checks exact final premultiplied RGBA throughout the viewport. `≈` allows 1/255 per channel. `@svg` compares corresponding objects. In this loop a different rectangle takes the same place on screen.
+
+```vela
+!vela 0.8;
+svg "0 0 180 90" {
+  g id=road {
+    animateTransform transform translate from="0 0" to="-180 0" dur=1s repeatCount=indefinite;
+    rect 50 30 40 40 fill=red;
+    rect 230 30 40 40 fill=red;
+  }
+}
+!verify artifact { svg(0) = svg(1⁻); }
+```
+
+Changing `230` to `290` gives a witness with coordinates, channel, both values and source layers. The checker first looks for identical animation inputs or identical visible layers after culling. Otherwise it partitions fixed axis-aligned solid fills at both times and evaluates source-over with exact arithmetic on each cell, edge and vertex. Group opacity applies once. This vector model excludes raster antialiasing. Unresolved curves, gradients, strokes and effects can return `unknown`.
+
+For a translating group at the root, repeated `use` instances or nested groups can exchange places. The checker compares content, transforms and paint order, skipping copies proved outside the viewport. Whole periods of a local dash pattern preserve its phase.
+
+The channel tolerance in `≈` does not apply to positions. Even a subpixel offset can leave a strip of a different colour. A point between the two edges can refute the claim.
+
 ### Skew and dashed strokes
 
-Static and linearly animated `skewX` and `skewY` use the tangent of the angle for coordinates and its derivative for velocity. Angles at odd multiples of 90° and intervals crossing those poles yield `unknown`. For nonuniform scaling or skew, the checker bounds stroke width changes over all directions. An upper bound alone cannot refute a claim.
+Static and animated `skewX` and `skewY` use the tangent of the angle for coordinates and its derivative for velocity. Angles at odd multiples of 90° and intervals crossing those poles yield `unknown`. For nonuniform scaling or skew, the checker bounds stroke width changes over all directions. An upper bound alone cannot refute a claim.
 
 Appearance checks read inherited and local `stroke-dasharray` and `stroke-dashoffset` with numeric or `px` linear keyframes. Odd lists are doubled and repeating dash-gap pairs reduce to the fundamental pattern. An all-zero list or `none` gives a solid stroke. Both `≈` and `=` require the normalized pattern and phase to match. The offset below advances by 12 periods. Changing it to −119 produces a phase difference of 1. Geometry and velocity claims omit dash appearance.
 
@@ -150,7 +293,7 @@ When a node blocks a subtree proof, `diagnostic.blocked_element` identifies its 
 
 Use `@drive′(0) = @drive′(2⁻)` to require matching velocity vectors at every corresponding geometric point. To allow a difference, write `‖@drive′(0)-@drive′(2⁻)‖ ≤ 5`. Bare bounds use root SVG units per second. With a fixed viewport, `px(5)` means five CSS pixels per second. Velocity has no default tolerance, so `≈` is unsupported. Check position and velocity separately. The rotating group above passes both checks after a full turn at constant angular speed.
 
-Use the prime character `′` (U+2032). At a knot, `@a′(t)` takes the right velocity and `@a′(t⁻)` takes the left velocity. The checker differentiates the exported SVG segment by segment, dividing coordinate changes by the actual segment duration, preserving rotation winding and applying the product rule through ancestor transforms. Bézier velocities hold the path parameter fixed. Checks include transparent geometry and exclude rates of change of paint, opacity and audio. Discrete tracks, nonlinear easing and inconclusive bounds yield `unknown`.
+Use the prime character `′` (U+2032). At a knot, `@a′(t)` takes the right velocity and `@a′(t⁻)` takes the left velocity. The checker differentiates the exported SVG segment by segment, dividing coordinate changes by the actual segment duration, preserving rotation winding and applying the product rule through ancestor transforms. Bézier velocities hold the path parameter fixed. Checks include transparent geometry and exclude rates of change of paint, opacity and audio. For spline timing the rate includes the factor `dy/dx` on the timing curve. At an endpoint with coincident controls, the first distinct control gives the one-sided tangent. At a corner radius clamp the two one-sided rates may differ. Discrete tracks, unbounded derivatives, unresolved paint interpolation or inconclusive bounds yield `unknown`.
 
 In this reversal the endpoint positions agree, but velocities of +100 and −100 units per second differ by 200. Lower the last bound to 199 for a counterexample. For circles meeting the center measurement requirements above, `@piston′.center` also supports a speed bound over one full period, checked on every segment.
 
@@ -190,4 +333,10 @@ A full baseline protects contracts, the audio schedule and delivered asset hashe
 
 `E_VERIFY` reports a counterexample. Unsupported expressions, inconclusive bounds or exhausted budgets yield `W_VERIFY_UNKNOWN` in development and `E_VERIFY_UNKNOWN` with `check`, `build --release` or a baseline. Verification has no default step limit. An explicit `--max-verification-steps` applies independently to input validation, instance and family proofs together, optimization trials, and delivery checks. Input validation must succeed before execution. The checker also caps arithmetic size, enumeration, paths and subdivision depth. Python accepts `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`.
 
-An unresolved claim records its cause, claim and pass step counts and optional limit in `diagnostic`. For continuous anchor checks this includes the unresolved time interval, depth, motion costs and any available comparison bounds. Each enclosure has exact rational endpoints `lo` and `hi` and an outward-rounded `display`. Only counterexamples provide a `witness`.
+For SVG object failures the terminal shows the relevant condition, time or interval and object locations where available. `--json-errors` retains the whole `claim` and, for a block, the failing `condition` with its source. Only counterexamples provide a `witness`.
+
+When two unequal exact scalars display identically after rounding, `witness.comparison` retains distinct operands and the absolute `difference`. For `const T=8, cadence=T/6`, checking `T=6*cadence` compares 8 with 7.9999999999999998. The difference is 0.0000000000000002. Exact equality has no implicit tolerance.
+
+For a position or velocity mismatch, `comparison.values` gives both root vectors at corresponding local points. A curve includes its segment and parameter. `comparison.error` bounds the magnitude of the difference. For example, `velocity [2.999, 0] vs [3.001, 0] user units/s · local [1, 2] · Δ 0.002 (limit 0)` disproves exact equality. When the enclosure crosses the tolerance, `diagnostic.kind = "numeric_precision"` preserves both intervals and leaves the result open.
+
+For `unknown`, `diagnostic` includes the cause, step counts and optional limit. Continuous checks can add an unresolved interval, depth, motion costs and comparison bounds. Each enclosure has exact rational `lo` and `hi` endpoints and an outward-rounded `display`. If available, `diagnostic.sample` gives the most restrictive bound among the probed instants for the comparison. It does not establish an extremum or a violation.

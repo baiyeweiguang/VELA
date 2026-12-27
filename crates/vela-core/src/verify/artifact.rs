@@ -1,6 +1,10 @@
 //! Validate the actual encoded media, under an intentionally narrow SVG profile.
 //! Coordinates and times are rational. No dependency on the renderer's sampler.
-use super::{number::*, Check};
+use super::{
+    animation::{keyframes::key_times, Clock},
+    number::*,
+    Check,
+};
 use crate::{media, Node};
 use num_traits::{One, ToPrimitive, Zero};
 use std::collections::HashMap;
@@ -45,10 +49,13 @@ pub(super) struct Circle {
     pub duration: Option<Q>,
 }
 pub struct Scene {
+    // Whole-scene optimizations still require the strict all-circle decoder.
+    // Verification can instead resolve individual circles through the SVG index.
+    pub(super) index: Option<std::rc::Rc<super::svg::Scene>>,
     pub circles: HashMap<String, Circle>,
     pub scale: Q,
 }
-fn attr<'a>(n: &'a Node, k: &str) -> Check<&'a str> {
+pub(super) fn attr<'a>(n: &'a Node, k: &str) -> Check<&'a str> {
     n.attrs
         .get(k)
         .map(String::as_str)
@@ -60,7 +67,7 @@ fn only(n: &Node, keys: &[&str]) -> Check<()> {
     }
     Ok(())
 }
-fn coord(s: &str) -> Check<Q> {
+pub(super) fn coord(s: &str) -> Check<Q> {
     if !s
         .bytes()
         .all(|c| c.is_ascii_digit() || b".+-eE".contains(&c))
@@ -69,51 +76,7 @@ fn coord(s: &str) -> Check<Q> {
     }
     decimal(s)
 }
-pub(super) fn key_times(a: &Node, n: usize) -> Check<Vec<Q>> {
-    if !(2..=2049).contains(&n) {
-        return Err("Unsupported keyframe count".into());
-    }
-    let Some(t) = a.attrs.get("keyTimes") else {
-        return Ok((0..n).map(|i| int(i) / int(n - 1)).collect());
-    };
-    let times = t
-        .split(';')
-        .take(2050)
-        .map(|s| coord(s.trim()))
-        .collect::<Check<Vec<_>>>()?;
-    if times.len() != n
-        || !times[0].is_zero()
-        || !times[n - 1].is_one()
-        || times.windows(2).any(|p| p[0] >= p[1])
-    {
-        return Err("Expected increasing keyTimes from 0 to 1".into());
-    }
-    Ok(times)
-}
-pub(super) fn duration(a: &Node) -> Check<Q> {
-    if a.attrs.get("calcMode").is_some_and(|x| x != "linear")
-        || a.attrs
-            .get("begin")
-            .is_some_and(|x| !matches!(x.as_str(), "0" | "0s" | "0ms"))
-        || attr(a, "repeatCount")? != "indefinite"
-    {
-        return Err("Expected a repeating linear animation beginning at zero".into());
-    }
-    let dur = attr(a, "dur")?;
-    let secs = dur
-        .strip_suffix("ms")
-        .or_else(|| dur.strip_suffix('s'))
-        .unwrap_or(dur);
-    if !secs.bytes().all(|c| c.is_ascii_digit() || c == b'.') || secs.ends_with('.') {
-        return Err("Expected a decimal duration in s or ms".into());
-    }
-    let d = decimal(dur)?;
-    if d <= Q::zero() {
-        return Err("Expected positive duration".into());
-    }
-    Ok(d)
-}
-fn read_circle(n: &Node) -> Check<Circle> {
+pub(super) fn read_circle(n: &Node) -> Check<Circle> {
     only(
         n,
         &[
@@ -135,7 +98,10 @@ fn read_circle(n: &Node) -> Check<Circle> {
     let mut period = None;
     let mut times = None;
     for a in &n.children {
-        if a.name != "animate" || !a.children.is_empty() {
+        if a.name != "animate"
+            || !a.children.is_empty()
+            || a.attrs.get("calcMode").is_some_and(|x| x != "linear")
+        {
             return Err("Only direct linear SVG animations are supported".into());
         }
         only(
@@ -150,7 +116,11 @@ fn read_circle(n: &Node) -> Check<Circle> {
                 "begin",
             ],
         )?;
-        let d = duration(a)?;
+        let clock = Clock::repeating(a)?;
+        if !clock.begin.is_zero() {
+            return Err("Dedicated circle solver requires zero begin".into());
+        }
+        let d = clock.period;
         if period.replace(d.clone()).is_some_and(|x| x != d) {
             return Err("Incompatible animation durations".into());
         }
@@ -274,12 +244,19 @@ impl Scene {
                 return Err("Ambiguous circle id".into());
             }
         }
-        Ok(Self { circles, scale })
+        Ok(Self {
+            circles,
+            scale,
+            index: None,
+        })
     }
     pub fn segments(&self, id: &str) -> Check<usize> {
         Ok(self.get(id)?.pts.len())
     }
     pub fn get(&self, id: &str) -> Check<&Circle> {
+        if let Some(scene) = &self.index {
+            return scene.circle(id);
+        }
         self.circles
             .get(id)
             .ok_or_else(|| format!("Missing circle {id}"))

@@ -1,35 +1,50 @@
-//! Compare corresponding geometry and paint in two decoded SVG states.
-//! No frame rasterization or floating-point decisions enter a proof.
-use super::*;
-use num_traits::Signed;
-use serde_json::{json, Value};
-mod paint;
-mod sample;
-mod shape;
-mod velocity;
-use paint::Paint;
-use sample::{Frame, Sample};
+use crate::verify::{animation::*, diagnostic::Trace, number::*, svg::*, trajectory, Check};
+use crate::Node;
+use num_traits::{One, Zero};
 
-pub(in crate::verify) enum Limit {
+mod anchor;
+mod frame;
+pub(super) mod paint;
+mod pose;
+mod velocity;
+mod visibility;
+pub(super) use crate::verify::animation::Instant;
+use frame::Frame;
+use num_traits::Signed;
+use paint::Paint;
+use serde_json::{json, Value};
+pub(super) enum Limit {
     Approx,
     Exact,
     Geometry(Q, bool),
 }
-pub(in crate::verify) struct Instant(pub Q, pub bool);
-impl Instant {
-    fn phase(&self, t: &Q, d: &Q) -> Q {
-        let u = (t % d) / d;
-        if self.1 && u.is_zero() {
-            Q::one()
-        } else {
-            u
-        }
-    }
-}
 struct Step {
     track: Track,
-    rows: [Vec<Q>; 2],
-    rates: [Vec<Q>; 2],
+    rows: [Vec<Range>; 2],
+    rates: [Vec<Range>; 2],
+    same_input: bool,
+}
+fn equal_values(a: &[Range], b: &[Range]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(l, r)| l.lo == l.hi && r.lo == r.hi && l.lo == r.lo)
+}
+impl Step {
+    fn same(&self) -> bool {
+        self.same_input
+            || equal_values(&self.rows[0], &self.rows[1])
+                && equal_values(&self.rates[0], &self.rates[1])
+    }
+    fn exact_rows(&self) -> Check<[Vec<&Q>; 2]> {
+        let exact = |i: usize| {
+            self.rows[i]
+                .iter()
+                .map(Range::singleton)
+                .collect::<Check<_>>()
+        };
+        Ok([exact(0)?, exact(1)?])
+    }
 }
 #[derive(Default)]
 struct Chain {
@@ -40,31 +55,31 @@ impl Chain {
     fn push(&mut self, node: &Node, times: &[Instant; 2], fuel: &mut usize) -> Check<()> {
         for track in read_tracks(node, node.name == "svg", true)? {
             charge(fuel, track.keys.len() * 4)?;
-            let sample = |t: &Instant| -> Check<(Vec<Q>, Vec<Q>)> {
-                let phase = track
-                    .period
-                    .as_ref()
-                    .map_or_else(Q::zero, |d| t.phase(&t.0, d));
-                let mut v = track.row(&phase);
+            let phases = times.each_ref().map(|t| track.phase(&t.0, t.1));
+            let same_input = phases[0] == phases[1] && (!self.velocity || times[0].1 == times[1].1);
+            let mut sample = |i: usize| -> Check<(Vec<Range>, Vec<Range>)> {
+                let (mut v, rate) = track.at(&phases[i], times[i].1, self.velocity, fuel)?;
                 if track.kind == Kind::Rotate {
-                    v[0] = &v[0] - (&v[0] / int(360)).floor() * int(360)
+                    let shift = (&v[0].lo / int(360)).floor() * int(360);
+                    v[0].lo -= &shift;
+                    v[0].hi -= shift;
                 }
-                if matches!(track.kind, Kind::SkewX | Kind::SkewY) {
-                    v[0] = skew_angle(&v[0])?;
+                if matches!(track.kind, Kind::SkewX | Kind::SkewY) && v[0].lo == v[0].hi {
+                    v[0] = Range::point(skew_angle(&v[0].lo)?);
                 }
-                let rate = if self.velocity {
-                    track.slope(&phase, t.1)
-                } else {
-                    vec![]
-                };
                 Ok((v, rate))
             };
-            let (a, da) = sample(&times[0])?;
-            let (b, db) = sample(&times[1])?;
+            let (a, da) = sample(0)?;
+            let (b, db) = if same_input {
+                (a.clone(), da.clone())
+            } else {
+                sample(1)?
+            };
             self.steps.push(Step {
                 track,
                 rows: [a, b],
                 rates: [da, db],
+                same_input,
             });
         }
         if self.steps.len() > 256 {
@@ -73,9 +88,7 @@ impl Chain {
         Ok(())
     }
     fn same(&self) -> bool {
-        self.steps
-            .iter()
-            .all(|s| s.rows[0] == s.rows[1] && s.rates[0] == s.rates[1])
+        self.steps.iter().all(Step::same)
     }
     fn compare_widths(&self, w: [&Q; 2], ctx: &mut Comparison) -> Check<()> {
         if self.same() && w[0] == w[1] {
@@ -86,12 +99,17 @@ impl Chain {
             for (n, r) in widths.iter_mut().zip(&step.rows) {
                 match step.track.kind {
                     Kind::Rotate | Kind::Translate => (),
-                    Kind::Scale if r[0].abs() == r[1].abs() => *n *= r[0].abs(),
+                    Kind::Scale if r[0].singleton()?.abs() == r[1].singleton()?.abs() => {
+                        *n *= r[0].lo.abs()
+                    }
                     _ => return self.bound_widths(w, ctx),
                 }
             }
         }
         ctx.length("stroke-width", &(&widths[0] - &widths[1]).abs());
+        if let Some(failure) = &mut ctx.failure {
+            failure["values"] = json!(widths.map(|v| show(&(v * &ctx.scale))));
+        }
         Ok(())
     }
 
@@ -103,21 +121,24 @@ impl Chain {
         let mut radius = w[1].abs();
         for step in self.steps.iter().rev() {
             charge(ctx.fuel, 4)?;
-            let [x, y] = &step.rows;
+            if step.track.kind == Kind::Translate {
+                continue;
+            }
+            let [x, y] = step.exact_rows()?;
             let (a, b, d) = match step.track.kind {
                 Kind::Translate => continue,
                 Kind::Rotate => {
-                    let angle = (&x[0] - &y[0]).abs();
+                    let angle = (x[0] - y[0]).abs();
                     let short = (&int(360) - &angle).min(angle);
                     (Q::one(), Q::one(), short * trajectory::pi().hi / int(180))
                 }
                 Kind::Scale => (
                     x[0].abs().max(x[1].abs()),
                     y[0].abs().max(y[1].abs()),
-                    (&x[0] - &y[0]).abs().max((&x[1] - &y[1]).abs()),
+                    (x[0] - y[0]).abs().max((x[1] - y[1]).abs()),
                 ),
                 Kind::Matrix => {
-                    let n: Q = x[..4].iter().map(Signed::abs).sum();
+                    let n: Q = x[..4].iter().map(|v| v.abs()).sum();
                     (n.clone(), n, Q::zero())
                 }
                 Kind::SkewX | Kind::SkewY => {
@@ -144,14 +165,17 @@ impl Chain {
         }
         Ok(())
     }
-    fn delta(&self, a: &shape::Motion, b: &shape::Motion, fuel: &mut usize) -> Check<Point> {
+    fn delta(&self, a: &pose::Motion, b: &pose::Motion, fuel: &mut usize) -> Check<Point> {
         charge(
             fuel,
             1 + self.steps.len() * if self.velocity { 10 } else { 4 },
         )?;
-        let same_position =
-            a.position == b.position && self.steps.iter().all(|s| s.rows[0] == s.rows[1]);
-        if a == b && self.same() {
+        let same_position = equal_values(&a.position, &b.position)
+            && self
+                .steps
+                .iter()
+                .all(|s| s.same_input || equal_values(&s.rows[0], &s.rows[1]));
+        if same_position && equal_values(&a.rate, &b.rate) && self.same() {
             return Ok([scalar(0), scalar(0)]);
         }
         // A common rotating frame cancels from a velocity difference only
@@ -160,34 +184,33 @@ impl Chain {
             .steps
             .iter()
             .take_while(|s| {
-                s.rows[0] == s.rows[1]
-                    && s.rates[0] == s.rates[1]
+                s.same()
                     && match s.track.kind {
                         Kind::Translate => true,
-                        Kind::Rotate => !self.velocity || same_position || s.rates[0][0].is_zero(),
+                        Kind::Rotate => {
+                            !self.velocity
+                                || same_position
+                                || s.rates[0][0].singleton().is_ok_and(Zero::is_zero)
+                        }
                         _ => false,
                     }
             })
             .count();
-        let apply = |a: &shape::Motion, i: usize| -> Check<Point> {
-            let mut p = a.position.clone().map(Range::point);
-            let mut speed = a.rate.clone().map(Range::point);
-            for step in self.steps[start..].iter().rev() {
-                let args = step.rows[i]
-                    .iter()
-                    .cloned()
-                    .map(Range::point)
-                    .collect::<Vec<_>>();
-                let mapped = step.track.apply_piece(&p, &args)?;
-                if self.velocity {
-                    speed = step.derivative(i, &p, &speed, &mapped, &args)?
-                }
-                p = mapped;
-            }
-            Ok(if self.velocity { speed } else { p })
-        };
-        let (x, y) = (apply(a, 0)?, apply(b, 1)?);
+        let (x, y) = (self.map_point(a, 0, start)?, self.map_point(b, 1, start)?);
         Ok([x[0].op("-", &y[0])?, x[1].op("-", &y[1])?])
+    }
+    fn map_point(&self, a: &pose::Motion, i: usize, start: usize) -> Check<Point> {
+        let mut p = a.position.clone();
+        let mut speed = a.rate.clone();
+        for step in self.steps[start..].iter().rev() {
+            let args = &step.rows[i];
+            let mapped = step.track.apply_piece(&p, args)?;
+            if self.velocity {
+                speed = step.derivative(i, &p, &speed, &mapped, args)?
+            }
+            p = mapped;
+        }
+        Ok(if self.velocity { speed } else { p })
     }
 }
 
@@ -204,15 +227,12 @@ struct Comparison<'a> {
     path: String,
     route: Vec<usize>,
     failure: Option<Value>,
+    measurement: Option<Value>,
+    parameter: Option<Q>,
     clipped: usize,
 }
-fn reference(s: &str) -> Check<&str> {
-    s.strip_prefix("url(#")
-        .and_then(|v| v.strip_suffix(')'))
-        .ok_or_else(|| "Expected an internal SVG reference".into())
-}
 impl Scene {
-    pub(in crate::verify) fn compare_states(
+    pub(super) fn compare_states(
         &self,
         id: &str,
         times: [Instant; 2],
@@ -244,33 +264,7 @@ impl Scene {
             _ => root.attrs.contains_key("width") && root.attrs.contains_key("height"),
         };
         let scale = if pixels {
-            let dimension = |key: &str| {
-                let raw = get(root, key);
-                Sample::constant(raw.strip_suffix("px").unwrap_or(raw))
-                    .scalar()
-                    .map_err(|_| "Expected a fixed viewport for px(...)".to_owned())
-            };
-            let w = dimension("width")?;
-            let h = dimension("height")?;
-            if w <= Q::zero() || h <= Q::zero() {
-                return Err("Expected positive viewport dimensions".into());
-            }
-            if root.attrs.contains_key("viewBox") {
-                let v = numbers(get(root, "viewBox"))?;
-                if v.len() != 4
-                    || v[2] <= Q::zero()
-                    || v[3] <= Q::zero()
-                    || !matches!(
-                        get(root, "preserveAspectRatio"),
-                        "" | "xMidYMid" | "xMidYMid meet"
-                    )
-                {
-                    return Err("Expected a uniform SVG viewport".into());
-                }
-                (w / &v[2]).min(h / &v[3])
-            } else {
-                Q::one()
-            }
+            Viewport(root).pose_scale()?
         } else {
             Q::one()
         };
@@ -298,14 +292,11 @@ impl Scene {
             path: String::new(),
             route: vec![],
             failure: None,
+            measurement: None,
+            parameter: None,
             clipped: 0,
         };
-        let mut ancestors = vec![];
-        let mut parent = self.elements[index].parent;
-        while let Some(i) = parent {
-            ancestors.push(i);
-            parent = self.elements[i].parent;
-        }
+        let mut ancestors: Vec<_> = self.ancestors(&self.elements[index]).collect();
         ancestors.reverse();
         let mut chain = Chain {
             steps: vec![],
@@ -328,10 +319,16 @@ impl Scene {
             }
         }
         ctx.visit(index, &mut chain, paint, 0).inspect_err(|_| {
+            trace.state = ctx.measurement.take();
             trace.blocked_element = Some(ctx.path.clone());
             trace.local_objects = ctx.local_targets();
         })?;
         if let Some(v) = &mut ctx.failure {
+            if let Some(ids) = v["gradient_chain"].as_array() {
+                for name in ids.iter().filter_map(Value::as_str) {
+                    trace.object(name);
+                }
+            }
             v["object"] = json!(id);
             v["times"] = json!(ctx.times.each_ref().map(|t| format!(
                 "{}{}",
@@ -420,26 +417,6 @@ impl<'a> Comparison<'a> {
             .copied()
             .ok_or_else(|| format!("Unresolved reference {id}"))
     }
-    fn static_gradient(&mut self, s: &str) -> Check<()> {
-        let e = &self.scene.elements[self.lookup(reference(s)?)?];
-        charge(self.fuel, 1 + e.children.len())?;
-        if !matches!(e.node.name.as_str(), "linearGradient" | "radialGradient")
-            || !e.node.children.is_empty()
-            || e.node
-                .attrs
-                .keys()
-                .any(|k| k.ends_with("href") || k == "style")
-            || e.children.iter().any(|&i| {
-                let stop = &self.scene.elements[i];
-                stop.node.name != "stop"
-                    || !stop.node.children.is_empty()
-                    || !stop.children.is_empty()
-            })
-        {
-            return Err("Unverified paint server".into());
-        }
-        Ok(())
-    }
     fn enter(
         &mut self,
         n: &'a Node,
@@ -497,6 +474,31 @@ impl<'a> Comparison<'a> {
                     return Err("Unsupported clipping units".into())
                 }
                 "svg" | "g" | "clipPath" => {
+                    // Check immediate dependencies before solving expensive
+                    // siblings. Descendants of hidden groups remain unvisited.
+                    for &i in &e.children {
+                        let child = &self.scene.elements[i].node;
+                        if matches!(
+                            child.name.as_str(),
+                            "g" | "rect"
+                                | "path"
+                                | "circle"
+                                | "ellipse"
+                                | "use"
+                                | "polygon"
+                                | "polyline"
+                                | "line"
+                        ) {
+                            charge(self.fuel, 1)?;
+                            Frame::supported(child).inspect_err(|_| {
+                                self.route.push(i);
+                                self.path.push_str(&format!("/{}[{}]", child.name, i));
+                                if let Some(id) = child.attrs.get("id") {
+                                    self.path.push_str(&format!("#{id}"))
+                                }
+                            })?;
+                        }
+                    }
                     for &i in &e.children {
                         if matches!(
                             self.scene.elements[i].node.name.as_str(),
@@ -517,24 +519,24 @@ impl<'a> Comparison<'a> {
                     }
                 }
                 "use" => {
-                    let href = n
-                        .attrs
-                        .get("href")
-                        .or_else(|| n.attrs.get("xlink:href"))
+                    let href = href(n)
                         .and_then(|v| v.strip_prefix('#'))
                         .ok_or("Expected a local use reference")?;
                     let f = &frame;
-                    let offset = |i, rate| -> Check<Vec<Q>> {
+                    let offset = |i, rate| -> Check<Vec<Range>> {
                         Ok(vec![f.num("x", i, rate)?, f.num("y", i, rate)?])
                     };
                     chain.steps.push(Step {
                         track: Track {
                             kind: Kind::Translate,
                             keys: vec![],
-                            period: None,
+                            clock: None,
+                            before: vec![],
+                            splines: vec![],
                         },
                         rows: [offset(0, false)?, offset(1, false)?],
                         rates: [offset(0, true)?, offset(1, true)?],
+                        same_input: frame.unchanged(),
                     });
                     self.visit(self.lookup(href)?, chain, paint, depth + 1)?;
                 }
@@ -544,11 +546,15 @@ impl<'a> Comparison<'a> {
                     let line = n.name == "line";
                     let check_paint = self.appearance && self.clipped == 0;
                     let hidden = check_paint && paint.iter().all(|p| p.invisible(line));
-                    if !hidden && (!chain.same() || !frame.same_geometry()) {
+                    if !hidden
+                        && (!chain.same()
+                            || !frame
+                                .same_geometry(self.velocity && self.times[0].1 != self.times[1].1))
+                    {
                         self.shape(&frame, chain)?
                     }
                     if check_paint && !hidden && self.failure.is_none() {
-                        paint[0].compare(&paint[1], self, chain, line)?
+                        paint[0].compare(&paint[1], self, chain, &frame)?
                     }
                 }
                 _ => return Err(format!("Unsupported SVG state on {}", n.name)),

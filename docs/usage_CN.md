@@ -52,6 +52,8 @@ vela export examples/verification/ring.vela --format assets -o ring
 
 使用相同的构建选项配合 `--baseline checks.json` 可复核先前的清单。`--max-verification-steps 2M` 设置每轮证明的独立预算。
 
+`check` 在 SVG 断言失败时会尽量给出反例时刻、对象 ID 和源码位置。用 `--json-errors` 读取结构化诊断。
+
 ## 编译多文件项目
 
 用入口文件编译完整作品。示例[夜风铃](../examples/modules/main.vela)用 `import { chime } from chimes;` 导入[绘图宏](../examples/modules/chimes.vela)，用 `import { play as melody } from music;` 导入[配乐](../examples/modules/music.vela)。两者共享同一张音符表。

@@ -52,6 +52,8 @@ Repeat `--param NAME=NUMBER` for multiple inputs. In Python use `Compiler(source
 
 Use `--baseline checks.json` to recheck a previous manifest with the same build options. `--max-verification-steps 2M` sets the independent budget per proof pass.
 
+`check` reports counterexample times, object IDs and source locations for failed SVG claims when available. Use `--json-errors` for structured diagnostics.
+
 ## Multi-file projects
 
 Compile the entry file. [Night Chimes](../examples/modules/main.vela) imports a [drawing macro](../examples/modules/chimes.vela) with `import { chime } from chimes;` and a [score](../examples/modules/music.vela) with `import { play as melody } from music;`. Both use the same note table.

@@ -9,6 +9,13 @@ fn call<'a>(t: &'a Term, name: &str) -> Option<&'a [Term]> {
         _ => None,
     }
 }
+fn frame(t: &Term) -> Option<(&Term, bool)> {
+    let left = call(t, "@leftFrame");
+    let [time] = left.or_else(|| call(t, "@frame"))? else {
+        return None;
+    };
+    Some((time, left.is_some()))
+}
 fn difference(t: &Term) -> Option<(&Term, &Term)> {
     let [a, b] = call(t, "-").or_else(|| call(t, "−"))? else {
         return None;
@@ -78,6 +85,166 @@ fn coordinates(v: Val) -> Check<artifact::Point> {
 }
 
 impl Eval<'_> {
+    // Revisit only ambiguous distances and failures. In particular keep
+    // inexpensive separating-axis proofs on their original fast path.
+    pub(super) fn refine_gap(
+        &mut self,
+        pair: &[Term],
+        op: &str,
+        vars: &Vars,
+        a: &mut Val,
+        b: &mut Val,
+    ) -> Check<Option<Json>> {
+        let (measure, cmp, _) = ordered(&pair[0], op, &pair[1]);
+        let Some([left, right]) = call(measure, "dist") else {
+            return Ok(None);
+        };
+        if ![left, right]
+            .iter()
+            .all(|v| matches!(v,Term::Apply(k,_) if matches!(k.as_str(),"@disk"|"@painted")))
+        {
+            return Ok(None);
+        }
+        let (value, limit) = if std::ptr::eq(measure, &pair[0]) {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        let Val::N(value) = value else {
+            return Ok(None);
+        };
+        let threshold = match limit {
+            Val::N(n) => n.clone(),
+            Val::Pixels(n) => n.op("/", &Range::point(self.evidence.scene()?.scale()?))?,
+            _ => return Ok(None),
+        };
+        let coarse = value.compare(cmp, &threshold);
+        if coarse == Ok(true)
+            || coarse.is_err()
+                && self
+                    .trace
+                    .span
+                    .as_ref()
+                    .is_some_and(|(_, depth)| *depth < 6)
+        {
+            return Ok(None);
+        }
+        // Decode in root coordinates even when the first pass cancelled
+        // a common reference frame. Diagnostics use SVG user coordinates.
+        let (Val::Set(x), Val::Set(y)) = (self.value(left, vars)?, self.value(right, vars)?) else {
+            return Ok(None);
+        };
+        let Some((bounds, mut info)) = x.proximity(&y, self.fuel)? else {
+            return Ok(None);
+        };
+        if bounds.lo > value.hi || bounds.hi < value.lo {
+            return Err("Inconsistent contour bounds".into());
+        }
+        if bounds.lo > value.lo {
+            value.lo = bounds.lo;
+        }
+        if bounds.hi < value.hi {
+            value.hi = bounds.hi;
+        }
+        info["distance"] = super::super::diagnostic::enclosure(value);
+        if let (Term::Apply(_, l), Term::Apply(_, r)) = (left, right) {
+            let (_, a, _) = self.anchor(l, vars)?;
+            let (_, b, _) = self.anchor(r, vars)?;
+            if a == b && a.lo == a.hi {
+                info["time"] = json!(super::super::diagnostic::exact(&a.lo));
+            } else if a != b {
+                return Ok(None);
+            }
+        }
+        Ok(Some(info))
+    }
+
+    pub(super) fn bounded_subset(
+        &mut self,
+        a: &Term,
+        op: &str,
+        b: &Term,
+        vars: &Vars,
+    ) -> Check<bool> {
+        let (a, b) = match op {
+            "⊆" => (a, b),
+            "⊇" => (b, a),
+            _ => return Ok(false),
+        };
+        let (Term::Apply(x, u), Term::Apply(y, v)) = (a, b) else {
+            return Ok(false);
+        };
+        if !matches!(
+            (x.as_str(), y.as_str()),
+            ("@visible" | "@disk" | "@painted", "@disk")
+                | ("@leftVisible" | "@leftDisk" | "@leftPainted", "@leftDisk")
+        ) {
+            return Ok(false);
+        }
+        let (id, t, _) = self.anchor(u, vars)?;
+        let (other, s, _) = self.anchor(v, vars)?;
+        if t.lo < int(0)
+            || x.starts_with("@left") && t.lo.is_zero()
+            || t != s
+            || (t.lo != t.hi && !matches!((&u[1],&v[1]),(Term::Name(a),Term::Name(b)) if a==b))
+        {
+            return Ok(false);
+        }
+        let scene = self.evidence.scene()?;
+        if self
+            .trace
+            .span
+            .as_ref()
+            .is_none_or(|(_, depth)| *depth == 0)
+            && scene.synchronized_subset(&id, &other, x != y, self.fuel) == Ok(true)
+        {
+            return Ok(true);
+        }
+        if matches!(x.as_str(), "@visible" | "@leftVisible") {
+            return scene.clip_subset(&id, &other, &t, x == "@leftVisible", self.fuel);
+        }
+        Ok(false)
+    }
+
+    // Preserve the exact relative-motion solver for compatible circles only.
+    // All other operands use the region algebra, including mixed scenes.
+    pub(super) fn disk_relation(
+        &mut self,
+        a: &Term,
+        op: &str,
+        b: &Term,
+        local: &Vars,
+    ) -> Check<Option<Term>> {
+        let Some(expr) = disk_relation(a, op, b) else {
+            return Ok(None);
+        };
+        // A zero gap is valid even with intersecting disks. Only positive
+        // non-strict thresholds reduce to center separation.
+        if matches!(op, "≥" | ">=") && self.value(b, local)?.length()?.0 <= Q::zero() {
+            return Ok(None);
+        }
+        if op == "∈" && uses_point(a) {
+            return Ok(None);
+        }
+        let terms = match op {
+            "∈" => std::slice::from_ref(b),
+            "⊆" => &[a.clone(), b.clone()],
+            _ => match a {
+                Term::Apply(_, args) => args.as_slice(),
+                _ => return Ok(None),
+            },
+        };
+        for t in terms {
+            let Some((id, _, _, _)) = object(t) else {
+                return Ok(None);
+            };
+            let id = self.circle_id(id, local)?;
+            if self.evidence.circles().and_then(|s| s.get(&id)).is_err() {
+                return Ok(None);
+            }
+        }
+        Ok(Some(expr))
+    }
     fn circle_id(&mut self, t: &Term, local: &Vars) -> Check<String> {
         let Val::Text(id) = self.value(t, local)? else {
             return Err("Expected a circle ID".into());
@@ -108,7 +275,11 @@ impl Eval<'_> {
             return Ok(None);
         };
         let id = self.circle_id(id, local)?;
-        let time = self.value(time, local)?.exact()?.clone();
+        let value = self.value(time, local)?;
+        if self.evidence.scene()?.shifted_circle(&id) || value.range()?.lo != value.range()?.hi {
+            return Ok(None);
+        }
+        let time = value.exact()?.clone();
         let target = match q {
             Some(t) => coordinates(self.value(t, local)?)?,
             None => [Q::zero(), Q::zero()],
@@ -214,7 +385,7 @@ impl Eval<'_> {
         (lhs, op, rhs): (&Term, &str, &Term),
         local: &Vars,
     ) -> Check<Option<bool>> {
-        if let Some(expr) = disk_relation(lhs, op, rhs) {
+        if let Some(expr) = self.disk_relation(lhs, op, rhs, local)? {
             return self.circle_cycle(name, end, closed, &expr, local);
         }
         let (length, radial) = if let Some([error]) = call(lhs, "abs") {
@@ -229,6 +400,14 @@ impl Eval<'_> {
             return Ok(None);
         };
         let (p, q) = norm_terms(v, Some(name));
+        for term in [Some(p), q].into_iter().flatten() {
+            if let Some([id, _]) = call(term, "@center").or_else(|| call(term, "@speedCenter")) {
+                let id = self.circle_id(id, local)?;
+                if self.evidence.scene()?.shifted_circle(&id) {
+                    return Ok(None);
+                }
+            }
+        }
         // Center velocity is constant on each right-open linear segment.
         // A closed period adds the reset value, already checked at zero.
         if let Some([id, t]) = call(v, "@speedCenter") {
@@ -367,11 +546,19 @@ pub(super) fn disk_relation(a: &Term, op: &str, b: &Term) -> Option<Term> {
         if let Some(g) = gap {
             limit = apply("+", vec![limit, apply("@gap", vec![g.clone()])]);
         }
-        Some(compare(distance(p, q), ">", limit))
+        Some(compare(
+            distance(p, q),
+            if matches!(op, "≥" | ">=") {
+                "≥"
+            } else {
+                ">"
+            },
+            limit,
+        ))
     };
     match op {
         "=" | "==" if call(b, "@empty").is_some() => apart(call(a, "∩")?, None),
-        ">" => apart(call(a, "dist")?, Some(b)),
+        ">" | "≥" | ">=" => apart(call(a, "dist")?, Some(b)),
         "⊆" => {
             let (p, r) = disk(a)?;
             let (q, s) = disk(b)?;
@@ -405,7 +592,7 @@ impl Eval<'_> {
         rhs: &Term,
         local: &Vars,
     ) -> Check<Option<bool>> {
-        use super::super::points::state::{Instant, Limit};
+        use super::super::observation::{Instant, Limit};
         let (a, b, limit) = match op {
             "=" | "==" | "≈" => (
                 lhs,
@@ -431,6 +618,30 @@ impl Eval<'_> {
             }
             _ => return Ok(None),
         };
+        if let (Some((t, left)), Some((u, right))) = (frame(a), frame(b)) {
+            if self.scope != Scope::Artifact || matches!(limit, Limit::Geometry(..)) {
+                return Err("Compare composited frames with = or ≈ in an artifact claim".into());
+            }
+            let times = [
+                Instant(self.value(t, local)?.exact()?.clone(), left),
+                Instant(self.value(u, local)?.exact()?.clone(), right),
+            ];
+            self.trace.object("svg");
+            let (result, summary) = self.evidence.scene()?.compare_frames(
+                times,
+                matches!(limit, Limit::Approx),
+                self.fuel,
+                &mut self.trace,
+            )?;
+            if self.state_checks.len() < 64 {
+                self.state_checks.push(summary);
+            }
+            if let Some(reason) = result {
+                self.detail = reason;
+                return Ok(Some(false));
+            }
+            return Ok(Some(true));
+        }
         let (Some((a, t, left, velocity)), Some((b, u, right, other_velocity))) =
             (object(a), object(b))
         else {
@@ -450,7 +661,7 @@ impl Eval<'_> {
             Instant(self.value(t, local)?.exact()?.clone(), left),
             Instant(self.value(u, local)?.exact()?.clone(), right),
         ];
-        let (result, summary) = self.evidence.points()?.compare_states(
+        let (result, summary) = self.evidence.scene()?.compare_states(
             &id,
             times,
             limit,

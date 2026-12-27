@@ -2,22 +2,6 @@
 //! Keep angles unwrapped when computing slopes, even on a 360° loop.
 use super::*;
 
-impl Track {
-    pub(super) fn slope(&self, phase: &Q, left: bool) -> Vec<Q> {
-        let Some(period) = &self.period else {
-            return vec![Q::zero(); self.keys[0].1.len()];
-        };
-        let i = self
-            .keys
-            .partition_point(|(t, _)| t < phase || (!left && t == phase))
-            .clamp(1, self.keys.len() - 1);
-        let (a, x) = &self.keys[i - 1];
-        let (b, y) = &self.keys[i];
-        let dt = (b - a) * period;
-        x.iter().zip(y).map(|(l, r)| (r - l) / &dt).collect()
-    }
-}
-
 impl Step {
     // Differentiate A(t)p(t)+b(t), propagating the child's velocity through
     // A and adding the motion of the parent frame, including a moving pivot.
@@ -30,7 +14,7 @@ impl Step {
         args: &[Range],
     ) -> Check<Point> {
         let rate = &self.rates[i];
-        let d = |j: usize| Range::point(rate[j].clone());
+        let d = |j: usize| rate[j].clone();
         let axis = |j: usize| -> Check<Range> {
             match self.track.kind {
                 Kind::Translate => speed[j].op("+", &d(j)),
