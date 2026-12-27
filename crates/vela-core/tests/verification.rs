@@ -2324,6 +2324,11 @@ fn gradient_pose_checks_the_effective_mapping() {
     }
     check(&src.replace("@a(0) = @a(1⁻)", "‖@a(0)-@a(1⁻)‖ ≤ 0"), &[]).unwrap();
     check(&src.replace("1⁻", "1"), &[]).unwrap();
+    // Rigid motion carries the paint and geometry together. Its displacement
+    // is allowed by the approximate pose comparison, but not by exact equality.
+    let rigid = src.replace("0;60", "0;0").replace("60 0;0 0", "0.1 0;0 0");
+    check(&rigid.replace(" = ", " ≈ "), &[]).unwrap();
+    fails(&rigid, "E_VERIFY");
 }
 
 #[test]

@@ -171,11 +171,11 @@ impl<'a> Paint<'a> {
                     }
                 } else {
                     let gradient = ctx.scene.static_gradient(a.from, ctx.fuel)?;
-                    // A stable URL does not fix the sampled colour. Local motion
-                    // can cancel the transform of the shape but move the ramp.
-                    if gradient.coverage(false) != gradient::Coverage::Empty
-                        && (!chain.same() || !same_geometry)
-                    {
+                    // Geometry comparison already bounds displacement of corresponding
+                    // points. With unchanged local geometry the gradient follows them
+                    // through the same transform. Local deformation can instead cancel
+                    // that transform in root space while sliding along the gradient.
+                    if gradient.coverage(false) != gradient::Coverage::Empty && !same_geometry {
                         return Err("Changing SVG gradient mapping".into());
                     }
                 }
