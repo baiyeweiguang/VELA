@@ -123,7 +123,7 @@ impl Eval<'_> {
                             && !self.trace.objects.is_empty() =>
                     {
                         if knots.is_none() {
-                            knots = Some(self.evidence.points()?.events(
+                            knots = Some(self.evidence.scene()?.events(
                                 &self.trace.objects,
                                 &domain,
                                 self.fuel,

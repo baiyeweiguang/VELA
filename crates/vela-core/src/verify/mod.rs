@@ -1,16 +1,19 @@
 //! Read-only contracts. The normal VM owns no proof values. Only selected
 //! scalar bindings cross the boundary, never a live closure or a JS handle.
 mod algebra;
+mod animation;
 mod artifact;
 mod compact;
 mod component;
 mod diagnostic;
 mod evaluate;
+mod geometry;
 mod ideal;
 mod linear;
 mod number;
-mod points;
+mod observation;
 mod proof;
+mod svg;
 mod trajectory;
 mod writes;
 use crate::{

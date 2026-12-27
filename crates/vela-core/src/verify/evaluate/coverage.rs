@@ -3,7 +3,7 @@ use super::{geometry, Term, Val};
 use crate::verify::{
     diagnostic::{decimal, enclosure, exact},
     number::{Range, Q},
-    points::Point,
+    svg::Point,
 };
 use serde_json::{json, Value as Json};
 

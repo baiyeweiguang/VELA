@@ -1,7 +1,7 @@
 mod coverage;
 mod geometry;
 mod search;
-use super::points::regions::Region;
+use super::geometry::Region;
 use super::{
     artifact,
     ideal::{Definition, Definitions, JS_ADD, JS_SUB},
@@ -20,7 +20,7 @@ use std::{cell::OnceCell, collections::BTreeMap};
 pub(super) struct Evidence<'a> {
     svg: Option<&'a [u8]>,
     wav: Option<&'a [u8]>,
-    points: OnceCell<Check<std::rc::Rc<super::points::Scene>>>,
+    scene: OnceCell<Check<std::rc::Rc<super::svg::Scene>>>,
     circles: OnceCell<Check<artifact::Scene>>,
     wave: OnceCell<Check<artifact::Wav>>,
 }
@@ -29,15 +29,15 @@ impl<'a> Evidence<'a> {
         Self {
             svg,
             wav,
-            points: OnceCell::new(),
+            scene: OnceCell::new(),
             circles: OnceCell::new(),
             wave: OnceCell::new(),
         }
     }
-    fn points(&self) -> Check<&std::rc::Rc<super::points::Scene>> {
-        self.points
+    fn scene(&self) -> Check<&std::rc::Rc<super::svg::Scene>> {
+        self.scene
             .get_or_init(|| {
-                super::points::Scene::read(self.svg.ok_or("No exported SVG")?).map(std::rc::Rc::new)
+                super::svg::Scene::read(self.svg.ok_or("No exported SVG")?).map(std::rc::Rc::new)
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -46,8 +46,8 @@ impl<'a> Evidence<'a> {
         self.circles
             .get_or_init(|| {
                 Ok(artifact::Scene {
-                    index: Some(self.points()?.clone()),
-                    scale: self.points()?.scale()?,
+                    index: Some(self.scene()?.clone()),
+                    scale: self.scene()?.scale()?,
                     circles: Default::default(),
                 })
             })
@@ -196,11 +196,7 @@ fn uses_point(t: &Term) -> bool {
     }
 }
 impl Eval<'_> {
-    fn anchor(
-        &mut self,
-        args: &[Term],
-        local: &Vars,
-    ) -> Check<(String, Range, super::points::Point)> {
+    fn anchor(&mut self, args: &[Term], local: &Vars) -> Check<(String, Range, super::svg::Point)> {
         let [id, t, rest @ ..] = args else {
             return Err("Expected svg.point(id,t[,x,y])".into());
         };
@@ -241,7 +237,7 @@ impl Eval<'_> {
         }
         let (left, time, _) = self.anchor(x, local)?;
         let (right, _, _) = self.anchor(y, local)?;
-        let scene = self.evidence.points()?;
+        let scene = self.evidence.scene()?;
         let skip = scene.shared_frame([&left, &right], self.fuel)?;
         Ok(Some([
             scene.region(&left, a, &time, skip, self.fuel, &mut self.trace)?,
@@ -270,7 +266,7 @@ impl Eval<'_> {
             if matches!(self.depth, 2 | 3) && self.trace.probing.is_none() {
                 self.coverage.anchors(&a, &p, &b, &q);
             }
-            Ok(Val::N(self.evidence.points()?.distance(
+            Ok(Val::N(self.evidence.scene()?.distance(
                 (&a, p, op_a),
                 (&b, q, op_b),
                 &t,
@@ -396,7 +392,7 @@ impl Eval<'_> {
                     }
                 }
                 if self.scope == Scope::Artifact && s == "svg.viewport" {
-                    return Ok(Val::Set(self.evidence.points()?.viewport()?));
+                    return Ok(Val::Set(self.evidence.scene()?.viewport()?));
                 }
                 if self.scope == Scope::Artifact && s.starts_with("wav.") {
                     let wav = self.evidence.wav()?;
@@ -480,7 +476,7 @@ impl Eval<'_> {
                             if self.scope == Scope::Artifact && length(&pair[0]) =>
                         {
                             Some((
-                                x.op("*", &Range::point(self.evidence.points()?.scale()?))?,
+                                x.op("*", &Range::point(self.evidence.scene()?.scale()?))?,
                                 y.clone(),
                             ))
                         }
@@ -489,7 +485,7 @@ impl Eval<'_> {
                         {
                             Some((
                                 x.clone(),
-                                y.op("*", &Range::point(self.evidence.points()?.scale()?))?,
+                                y.op("*", &Range::point(self.evidence.scene()?.scale()?))?,
                             ))
                         }
                         _ => None,
@@ -567,7 +563,7 @@ impl Eval<'_> {
                 if self.scope == Scope::Artifact {
                     if matches!(op.as_str(), "@start" | "@end" | "@leftStart" | "@leftEnd") {
                         let (id, t, _) = self.anchor(args, local)?;
-                        let p = self.evidence.points()?.endpoint_at(
+                        let p = self.evidence.scene()?.endpoint_at(
                             &id,
                             op,
                             &t,
@@ -578,7 +574,7 @@ impl Eval<'_> {
                     }
                     if op == "@leftPoint" {
                         let (id, t, p) = self.anchor(args, local)?;
-                        let point = self.evidence.points()?.left_point(
+                        let point = self.evidence.scene()?.left_point(
                             &id,
                             &t,
                             p,
@@ -589,13 +585,10 @@ impl Eval<'_> {
                     }
                     if op == "svg.point" {
                         let (id, t, p) = self.anchor(args, local)?;
-                        let point = self.evidence.points()?.point(
-                            &id,
-                            &t,
-                            p,
-                            self.fuel,
-                            &mut self.trace,
-                        )?;
+                        let point =
+                            self.evidence
+                                .scene()?
+                                .point(&id, &t, p, self.fuel, &mut self.trace)?;
                         return Ok(Val::Vector(point.into_iter().map(Val::N).collect()));
                     }
                     let pair = coverage::distance_terms(op, args);
@@ -770,7 +763,7 @@ impl Eval<'_> {
             ("@empty", []) if self.scope == Scope::Artifact => Ok(Set(Region::empty())),
             ("@visible" | "@leftVisible", [Text(id), time]) if self.scope == Scope::Artifact => {
                 self.trace.object(id);
-                Ok(Set(self.evidence.points()?.visible(
+                Ok(Set(self.evidence.scene()?.visible(
                     id,
                     time.range()?,
                     op == "@leftVisible",
@@ -782,7 +775,7 @@ impl Eval<'_> {
                 if self.scope == Scope::Artifact =>
             {
                 self.trace.object(id);
-                Ok(Set(self.evidence.points()?.region(
+                Ok(Set(self.evidence.scene()?.region(
                     id,
                     op,
                     time.range()?,
@@ -964,8 +957,8 @@ impl Eval<'_> {
                         );
                     }
                 }
-                if self.evidence.points()?.shifted_circle(id) {
-                    return Ok(N(self.evidence.points()?.circle_observation(
+                if self.evidence.scene()?.shifted_circle(id) {
+                    return Ok(N(self.evidence.scene()?.circle_observation(
                         id,
                         "@radius",
                         &Range::point(int(0)),
@@ -977,13 +970,13 @@ impl Eval<'_> {
             }
             ("@speedCenter" | "@leftSpeedCenter" | "@center" | "@leftCenter", [Text(id), time])
                 if self.scope == Scope::Artifact
-                    && (self.evidence.points()?.shifted_circle(id)
+                    && (self.evidence.scene()?.shifted_circle(id)
                         || time.range()?.lo != time.range()?.hi) =>
             {
                 self.trace.object(id);
                 let xy =
                     self.evidence
-                        .points()?
+                        .scene()?
                         .circle_observation(id, op, time.range()?, self.fuel)?;
                 Ok(Vector(xy.into_iter().map(N).collect()))
             }

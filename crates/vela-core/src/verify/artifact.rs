@@ -1,6 +1,10 @@
 //! Validate the actual encoded media, under an intentionally narrow SVG profile.
 //! Coordinates and times are rational. No dependency on the renderer's sampler.
-use super::{number::*, Check};
+use super::{
+    animation::{keyframes::key_times, Clock},
+    number::*,
+    Check,
+};
 use crate::{media, Node};
 use num_traits::{One, ToPrimitive, Zero};
 use std::collections::HashMap;
@@ -47,11 +51,11 @@ pub(super) struct Circle {
 pub struct Scene {
     // Whole-scene optimizations still require the strict all-circle decoder.
     // Verification can instead resolve individual circles through the SVG index.
-    pub(super) index: Option<std::rc::Rc<super::points::Scene>>,
+    pub(super) index: Option<std::rc::Rc<super::svg::Scene>>,
     pub circles: HashMap<String, Circle>,
     pub scale: Q,
 }
-fn attr<'a>(n: &'a Node, k: &str) -> Check<&'a str> {
+pub(super) fn attr<'a>(n: &'a Node, k: &str) -> Check<&'a str> {
     n.attrs
         .get(k)
         .map(String::as_str)
@@ -71,73 +75,6 @@ pub(super) fn coord(s: &str) -> Check<Q> {
         return Err("Expected unitless SVG coordinates".into());
     }
     decimal(s)
-}
-pub(super) fn key_times(a: &Node, n: usize) -> Check<Vec<Q>> {
-    if !(2..=2049).contains(&n) {
-        return Err("Unsupported keyframe count".into());
-    }
-    let Some(t) = a.attrs.get("keyTimes") else {
-        return Ok((0..n).map(|i| int(i) / int(n - 1)).collect());
-    };
-    let times = t
-        .split(';')
-        .take(2050)
-        .map(|s| coord(s.trim()))
-        .collect::<Check<Vec<_>>>()?;
-    if times.len() != n
-        || !times[0].is_zero()
-        || !times[n - 1].is_one()
-        || times.windows(2).any(|p| p[0] >= p[1])
-    {
-        return Err("Expected increasing keyTimes from 0 to 1".into());
-    }
-    Ok(times)
-}
-#[derive(Clone, PartialEq)]
-pub(super) struct Clock {
-    pub begin: Q,
-    pub period: Q,
-}
-impl Clock {
-    pub fn read(a: &Node) -> Check<Self> {
-        fn seconds(s: &str) -> Check<Q> {
-            let n = s
-                .strip_suffix("ms")
-                .or_else(|| s.strip_suffix('s'))
-                .unwrap_or(s);
-            if !n
-                .bytes()
-                .all(|b| b.is_ascii_digit() || b".+-eE".contains(&b))
-                || n.ends_with('.')
-            {
-                return Err("Unsupported SVG clock".into());
-            }
-            decimal(s)
-        }
-        let begin = a
-            .attrs
-            .get("begin")
-            .map_or_else(|| Ok(Q::zero()), |v| seconds(v))?;
-        let period = seconds(attr(a, "dur")?)?;
-        if period <= Q::zero() {
-            return Err("Expected positive duration".into());
-        }
-        Ok(Self { begin, period })
-    }
-    pub fn repeating(a: &Node) -> Check<Self> {
-        if attr(a, "repeatCount")? != "indefinite" {
-            return Err("Expected an indefinitely repeating animation".into());
-        }
-        Self::read(a)
-    }
-    // None denotes the underlying value before activation, including begin⁻.
-    pub fn phase(&self, t: &Q, left: bool) -> Option<Q> {
-        if t < &self.begin || left && t == &self.begin {
-            return None;
-        }
-        let u = ((t - &self.begin) % &self.period) / &self.period;
-        Some(if left && u.is_zero() { Q::one() } else { u })
-    }
 }
 pub(super) fn read_circle(n: &Node) -> Check<Circle> {
     only(

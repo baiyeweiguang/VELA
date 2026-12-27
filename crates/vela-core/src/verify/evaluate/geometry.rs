@@ -115,7 +115,7 @@ impl Eval<'_> {
         };
         let threshold = match limit {
             Val::N(n) => n.clone(),
-            Val::Pixels(n) => n.op("/", &Range::point(self.evidence.points()?.scale()?))?,
+            Val::Pixels(n) => n.op("/", &Range::point(self.evidence.scene()?.scale()?))?,
             _ => return Ok(None),
         };
         let coarse = value.compare(cmp, &threshold);
@@ -190,7 +190,7 @@ impl Eval<'_> {
         {
             return Ok(false);
         }
-        let scene = self.evidence.points()?;
+        let scene = self.evidence.scene()?;
         if self
             .trace
             .span
@@ -276,7 +276,7 @@ impl Eval<'_> {
         };
         let id = self.circle_id(id, local)?;
         let value = self.value(time, local)?;
-        if self.evidence.points()?.shifted_circle(&id) || value.range()?.lo != value.range()?.hi {
+        if self.evidence.scene()?.shifted_circle(&id) || value.range()?.lo != value.range()?.hi {
             return Ok(None);
         }
         let time = value.exact()?.clone();
@@ -403,7 +403,7 @@ impl Eval<'_> {
         for term in [Some(p), q].into_iter().flatten() {
             if let Some([id, _]) = call(term, "@center").or_else(|| call(term, "@speedCenter")) {
                 let id = self.circle_id(id, local)?;
-                if self.evidence.points()?.shifted_circle(&id) {
+                if self.evidence.scene()?.shifted_circle(&id) {
                     return Ok(None);
                 }
             }
@@ -592,7 +592,7 @@ impl Eval<'_> {
         rhs: &Term,
         local: &Vars,
     ) -> Check<Option<bool>> {
-        use super::super::points::state::{Instant, Limit};
+        use super::super::observation::{Instant, Limit};
         let (a, b, limit) = match op {
             "=" | "==" | "≈" => (
                 lhs,
@@ -627,7 +627,7 @@ impl Eval<'_> {
                 Instant(self.value(u, local)?.exact()?.clone(), right),
             ];
             self.trace.object("svg");
-            let (result, summary) = self.evidence.points()?.compare_frames(
+            let (result, summary) = self.evidence.scene()?.compare_frames(
                 times,
                 matches!(limit, Limit::Approx),
                 self.fuel,
@@ -661,7 +661,7 @@ impl Eval<'_> {
             Instant(self.value(t, local)?.exact()?.clone(), left),
             Instant(self.value(u, local)?.exact()?.clone(), right),
         ];
-        let (result, summary) = self.evidence.points()?.compare_states(
+        let (result, summary) = self.evidence.scene()?.compare_states(
             &id,
             times,
             limit,
