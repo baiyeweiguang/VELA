@@ -3,7 +3,8 @@ import base64
 import json
 import sys
 import xml.etree.ElementTree as ET
-from collections import defaultdict
+from bisect import bisect_right
+from collections import Counter, defaultdict
 from pathlib import Path
 
 # Collect evidence, not layout policy. Limit pairwise comparisons to rendered
@@ -74,9 +75,44 @@ def seconds(raw):
             return t
 
 
+def spread_phases(times, end, periods, events):
+    """Fill the remaining seeks by splitting gaps in time and in each cycle."""
+    # Bound the work even for thousands of unrelated clocks or keyframes.
+    knots = sorted(t for t in events if 0 <= t <= end)
+    candidates = set(knots[::max(1, math.ceil(len(knots)/512))])
+    candidates.update(end*i/128 for i in range(1, 128))
+    for d in periods:
+        # A uniform grid alone can alias a fast cycle, e.g. 128 revolutions.
+        for i in range(16):
+            t = end*(i+.5)/16
+            candidates.add(t - t % d + d*i/16)
+    while len(times) < 16:
+        clocks = []
+        for d in [end, *periods]:
+            phases = sorted((t % d)/d for t in times)
+            clocks.append((d, phases + [1.]))
+
+        def score(t):
+            # Splitting a gap of size a+b reduces the sum of squared gaps
+            # by 2ab. Use normalized phases so fast clocks also get a vote.
+            gain = 0.
+            for d, phases in clocks:
+                u = (t % d)/d
+                i = bisect_right(phases, u, hi=len(phases)-1)
+                gain += (u-phases[i-1])*(phases[i]-u)
+            return gain, t in events, t
+
+        choices = (t for t in candidates if 0 < t < end and all(abs(t-u) >= 1e-6 for u in times))
+        best = max(choices, key=score, default=None)
+        if best is None:
+            break
+        times.add(best)
+
+
 def schedule(root, css):
-    """Reserve budget for resets and the narrowest keyframe neighborhoods."""
+    """Reserve budget for resets, short events and distinct motion phases."""
     periods, events, windows = set(), set(), set()
+    repeating = Counter()
     end = total = skipped = 0
     loop = True
     for e in root.iter():
@@ -98,12 +134,15 @@ def schedule(root, css):
             start = start % d - d if start % d else 0.
         end = max(end, d if repeated and start<=0 else start+d)
         periods.add(d)
+        if repeated and start <= 0:
+            repeating[d] += 1
         loop &= start <= 0 and repeated
         events.update([max(0,start), max(0,start+d)])
         if start > 0:
-            windows.add((min(.001, start, d/2), start))
+            windows.add((min(.001, start, d/2), start, False))
         raw = e.get("keyTimes")
-        n = min(2049, e.get("values", "").rstrip(";").count(";")+1)
+        values = e.get("values", "").rstrip(";")
+        n = min(2049, values.count(";")+1)
         try:
             knots = ([float(k) for k in raw.split(";", 2049)[:2049]] if raw
                      else [i/(n-1) for i in range(n)] if n > 1 else [0, 1])
@@ -118,29 +157,46 @@ def schedule(root, css):
             skipped += 1
             continue
         events.update(times)
-        for a, b, c in zip(times, times[1:], times[2:]):
-            windows.add((min(b-a, c-b), b))
+        # Preserve an isolated out-and-back frame even on a uniform clock.
+        # Don't duplicate large animated path tables just to compare strings.
+        rows = values.split(";") if start >= 0 and len(values) <= 65536 and n == len(times) else []
+        for i, (a, b, c) in enumerate(zip(times, times[1:], times[2:])):
+            # A short excursion needs the peak and both neighboring frames.
+            # Uniform resampling of a long track is not a series of flashes.
+            peak = (rows and rows[i] != rows[i+1] and rows[i] == rows[i+2]
+                    and (i == 0 or rows[i-1] == rows[i])
+                    and (i+3 == len(times) or rows[i+3] == rows[i]))
+            dense = not peak and len(knots) > 4 and max(b-a, c-b) >= .99*d/(len(knots)-1)
+            windows.add((min(b-a, c-b), b, dense))
         if e.get("calcMode") == "discrete" or e.tag.endswith("set"):
             for switch in times[1:-1]:
-                windows.add((min(.001,switch,d/2),switch))
+                windows.add((min(.001,switch,d/2),switch,False))
             for a, b in zip(times, times[1:]):
-                windows.add(((b-a)/2, (a+b)/2))
-    for first, d in css:
+                windows.add(((b-a)/2, (a+b)/2, False))
+    for first, d, infinite in css:
         if d and 0 < d <= 3600:
             end = max(end, first+d)
             events.update([max(0, first), first+d])
+            if infinite and first <= 0:
+                repeating[d] += 1
     end = min(end, 3600)
     loop = loop and bool(periods) and not css and all(abs(end/d-round(end/d)) < 1e-8 for d in periods)
     times = {0.0}
     triples = []
     if end:
-        times.update([end/2, end/4, 3*end/4, end])
+        clocks = sorted((d for d in repeating if 1e-6 <= d < end),
+                        key=lambda d: (-repeating[d], d))[:12]
+        times.add(end)
+        if not clocks:
+            times.update([end/2, end/4, 3*end/4])
         if loop:
             epsilon = min(.001, end/10)
             times.update([end-epsilon*2, end-epsilon, epsilon])
         # Prefer isolated switches, then spread seeks across the work. An
         # ordinary dense linear sequence is already covered by layout samples.
-        for gap, t in sorted(windows, key=lambda pair: (round(pair[0],6), pair[1])):
+        for gap, t, dense in sorted(windows, key=lambda w: (w[2], round(w[0],6), w[1])):
+            if clocks and dense:
+                continue
             if gap < 1e-6 or gap > .06 or t+gap > end or t-gap < -1e-8:
                 continue
             group = (round(t-gap, 8), t, round(t+gap, 8))
@@ -148,8 +204,10 @@ def schedule(root, css):
             if len(times.union(group)) <= 16:
                 times.update(group)
                 triples.append(group)
-            if len(times) >= 15 or len(triples) >= 4:
+            if len(times) >= 15 or len(triples) >= (2 if clocks else 4):
                 break
+        if clocks:
+            spread_phases(times, end, clocks, events)
         candidates = {t for t in events if 0<=t<=end}
         while candidates and len(times)<16:
             gap,t = max((min(abs(t-u) for u in times),t) for t in candidates)
@@ -196,7 +254,7 @@ def inspect(svg, crops):
     with playback([svg], size) as ([page], info):
         matched = names == page.evaluate('() => [...document.querySelectorAll("*")].map(e=>e.nodeName)')
         css = page.evaluate("""() => document.getAnimations().map(a=>{
-            const t=a.effect.getComputedTiming();return [t.delay/1000,t.duration/1000]})""")
+            const t=a.effect.getComputedTiming();return [t.delay/1000,t.duration/1000,t.iterations===Infinity]})""")
         times, triples, coverage = schedule(root, css)
         # Full-resolution layout and text probes. Keep a bounded, downscaled
         # copy for temporal comparisons, including alpha on transparent works.

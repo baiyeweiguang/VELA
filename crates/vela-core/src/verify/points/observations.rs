@@ -9,7 +9,7 @@ use crate::{
 use num_traits::Signed;
 use std::collections::BTreeSet;
 
-type Samples<'a> = (Option<Q>, Vec<(Q, &'a str)>);
+type Samples<'a> = (Option<Q>, Vec<(Q, &'a str)>, Vec<Spline>);
 pub(super) fn samples<'a>(n: &'a Node, key: &str, default: &'a str) -> Check<Samples<'a>> {
     let mut anim = n
         .children
@@ -19,6 +19,7 @@ pub(super) fn samples<'a>(n: &'a Node, key: &str, default: &'a str) -> Check<Sam
         return Ok((
             None,
             vec![(Q::zero(), n.attrs.get(key).map_or(default, String::as_str))],
+            vec![],
         ));
     };
     if anim.next().is_some()
@@ -31,6 +32,7 @@ pub(super) fn samples<'a>(n: &'a Node, key: &str, default: &'a str) -> Check<Sam
                     | "to"
                     | "dur"
                     | "keyTimes"
+                    | "keySplines"
                     | "calcMode"
                     | "begin"
                     | "repeatCount"
@@ -38,7 +40,7 @@ pub(super) fn samples<'a>(n: &'a Node, key: &str, default: &'a str) -> Check<Sam
             )
         })
     {
-        return Err(format!("Expected one linear animation of {key}"));
+        return Err(format!("Expected one animation of {key}"));
     }
     let d = artifact::duration(a)?;
     let rows = match (
@@ -51,17 +53,18 @@ pub(super) fn samples<'a>(n: &'a Node, key: &str, default: &'a str) -> Check<Sam
         _ => return Err("Expected values or from/to".into()),
     };
     let times = artifact::key_times(a, rows.len())?;
-    Ok((Some(d), times.into_iter().zip(rows).collect()))
+    let splines = spline::read(a, rows.len())?;
+    Ok((Some(d), times.into_iter().zip(rows).collect(), splines))
 }
 
 pub(super) fn axis(n: &Node, key: &str, fuel: &mut usize) -> Check<Track> {
-    let (d, rows) = samples(n, key, "0")?;
+    let (d, rows, splines) = samples(n, key, "0")?;
     charge(fuel, rows.len())?;
     let rows = rows
         .into_iter()
         .map(|(u, s)| Ok((u, vec![coord(s.trim())?])))
         .collect::<Check<_>>()?;
-    Ok(Track::new(Kind::Translate, rows, d))
+    Ok(Track::new(Kind::Translate, rows, d, splines))
 }
 
 fn line(n: &Node, x: &str, y: &str, fuel: &mut usize) -> Check<Track> {
@@ -69,6 +72,33 @@ fn line(n: &Node, x: &str, y: &str, fuel: &mut usize) -> Check<Track> {
     let b = axis(n, y, fuel)?;
     if a.period.is_some() && b.period.is_some() && a.period != b.period {
         return Err("Expected matching line coordinate periods".into());
+    }
+    if !a.splines.is_empty() || !b.splines.is_empty() {
+        // A single interpolation parameter can drive both axes only when
+        // one is constant or their knot grids and timing functions agree.
+        if a.period.is_some()
+            && b.period.is_some()
+            && (a.splines != b.splines
+                || a.keys.iter().map(|k| &k.0).ne(b.keys.iter().map(|k| &k.0)))
+        {
+            return Err("Expected matching spline clocks on line coordinates".into());
+        }
+        let track = if a.splines.is_empty() { &b } else { &a };
+        let rows = track
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(i, (u, _))| {
+                let axis = |t: &Track| t.keys[if t.period.is_some() { i } else { 0 }].1[0].clone();
+                (u.clone(), vec![axis(&a), axis(&b)])
+            })
+            .collect();
+        return Ok(Track::new(
+            Kind::Translate,
+            rows,
+            track.period.clone(),
+            track.splines.clone(),
+        ));
     }
     let knots: BTreeSet<_> = a
         .keys
@@ -79,11 +109,16 @@ fn line(n: &Node, x: &str, y: &str, fuel: &mut usize) -> Check<Track> {
     let rows = knots
         .into_iter()
         .map(|u| {
-            let v = vec![a.row(&u)[0].clone(), b.row(&u)[0].clone()];
+            let v = vec![a.linear_row(&u)[0].clone(), b.linear_row(&u)[0].clone()];
             (u, v)
         })
         .collect();
-    Ok(Track::new(Kind::Translate, rows, a.period.or(b.period)))
+    Ok(Track::new(
+        Kind::Translate,
+        rows,
+        a.period.or(b.period),
+        vec![],
+    ))
 }
 
 fn endpoints(n: &Node, fuel: &mut usize) -> Check<[Track; 2]> {
@@ -93,7 +128,7 @@ fn endpoints(n: &Node, fuel: &mut usize) -> Check<[Track; 2]> {
         "path" => "d",
         _ => return Err("Endpoints require a line, polyline or single open path".into()),
     };
-    let (d, rows) = samples(n, key, "")?;
+    let (d, rows, splines) = samples(n, key, "")?;
     let (mut start, mut end) = (vec![], vec![]);
     let mut template = None;
     for (u, s) in rows {
@@ -149,8 +184,8 @@ fn endpoints(n: &Node, fuel: &mut usize) -> Check<[Track; 2]> {
         end.push((u, p.to_vec()));
     }
     Ok([
-        Track::new(Kind::Translate, start, d.clone()),
-        Track::new(Kind::Translate, end, d),
+        Track::new(Kind::Translate, start, d.clone(), splines.clone()),
+        Track::new(Kind::Translate, end, d, splines),
     ])
 }
 
@@ -189,14 +224,8 @@ impl Scene {
                     u
                 }
             });
-            let v = tr.row(&u);
-            self.left_point(
-                id,
-                time,
-                [Range::point(v[0].clone()), Range::point(v[1].clone())],
-                fuel,
-                trace,
-            )
+            let v = tr.row(&u, fuel)?;
+            self.left_point(id, time, [v[0].clone(), v[1].clone()], fuel, trace)
         } else {
             let p = tr.apply([scalar(0), scalar(0)], time, fuel)?;
             self.point(id, time, p, fuel, trace)

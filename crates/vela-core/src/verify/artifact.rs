@@ -94,13 +94,12 @@ pub(super) fn key_times(a: &Node, n: usize) -> Check<Vec<Q>> {
     Ok(times)
 }
 pub(super) fn duration(a: &Node) -> Check<Q> {
-    if a.attrs.get("calcMode").is_some_and(|x| x != "linear")
-        || a.attrs
-            .get("begin")
-            .is_some_and(|x| !matches!(x.as_str(), "0" | "0s" | "0ms"))
+    if a.attrs
+        .get("begin")
+        .is_some_and(|x| !matches!(x.as_str(), "0" | "0s" | "0ms"))
         || attr(a, "repeatCount")? != "indefinite"
     {
-        return Err("Expected a repeating linear animation beginning at zero".into());
+        return Err("Expected a repeating animation beginning at zero".into());
     }
     let dur = attr(a, "dur")?;
     let secs = dur
@@ -138,7 +137,10 @@ pub(super) fn read_circle(n: &Node) -> Check<Circle> {
     let mut period = None;
     let mut times = None;
     for a in &n.children {
-        if a.name != "animate" || !a.children.is_empty() {
+        if a.name != "animate"
+            || !a.children.is_empty()
+            || a.attrs.get("calcMode").is_some_and(|x| x != "linear")
+        {
             return Err("Only direct linear SVG animations are supported".into());
         }
         only(

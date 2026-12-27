@@ -46,7 +46,7 @@ pub fn show(q: &Q) -> String {
         .filter(|n| n.is_finite())
         .map_or_else(|| q.to_string(), |n| n.to_string())
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Range {
     pub lo: Q,
     pub hi: Q,

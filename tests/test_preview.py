@@ -304,6 +304,40 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(report["times"], [0])
         self.assertEqual(report["risks"], [])
 
+    def assert_phase_coverage(self, report, periods):
+        self.assertEqual(report["evidence"], "sampled")
+        self.assertLessEqual(len(report["times"]), 16)
+        self.assertEqual(report["browser_starts"], 1)
+        for period in periods:
+            phases = sorted(t % period / period for t in report["times"])
+            gap = max(b - a for a, b in zip(phases, phases[1:] + [1 + phases[0]]))
+            self.assertLessEqual(gap, .26, (period, phases))
+
+    def test_express_spreads_seeks_over_six_cycles(self):
+        path = Path(__file__).parent / "fixtures/verification/express.vela"
+        report = self.check_visual(path.read_text(encoding="utf-8"))
+        self.assert_phase_coverage(report, (.5, 1, 1.6, 2, 4, 8))
+        self.assertEqual(report["coverage"]["seam"]["reset"]["times"], [8, 0])
+        # Narrow blinks remain candidates alongside the faster pedal phases.
+        self.assertTrue(any(abs(t - 5.432) < .001 for t in report["times"]))
+
+    def test_fast_period_without_knots_and_short_flash(self):
+        report = self.check_visual("""!vela 0.8;
+        svg "0 0 200 90" {
+            rect 5 5 30 30 id=blink {
+                animate opacity values="1;1;0;1;1" keyTimes="0;.5001;.5004;.5007;1"
+                    dur=16s repeatCount=indefinite;
+            }
+            g {
+                animateTransform transform rotate from="0 120 45" to="360 120 45"
+                    dur=125ms repeatCount=indefinite;
+                rect 120 42 30 6;
+            }
+        }""")
+        self.assert_phase_coverage(report, (.125, 16))
+        self.assertTrue(report["coverage"]["loop"])
+        self.assertIn("disappearance", {r["kind"] for r in report["risks"]})
+
     def test_loop_reset_and_periodic_translation(self):
         src = """!vela 0.8;
         svg "0 0 180 90" {

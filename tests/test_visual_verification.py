@@ -88,6 +88,108 @@ class Geometry(unittest.TestCase):
         for path in ["M1 2L3 4Z", "M1 2L3 4M5 6L7 8"]:
             self.refuse(f'path "{path}" id=a;', "@a(0).start = [1,2];", "E_VERIFY_UNKNOWN")
 
+    def test_spline_time_inversion_and_shared_motion(self):
+        body = """
+          g id=p {
+            animateTransform transform translate values="0 0;20 0;40 0"
+              calcMode=spline keySplines=".25 0 .75 0;.5 1 .8 1" dur=2s repeatCount=indefinite;
+            rect 10 10 12 8 rx=3 id=car;
+          }
+          path "M0 0L0 0" id=lead {
+            animate d values="M0 0L0 0;M0 0L20 0;M0 0L40 0"
+              calcMode=spline keySplines=".25 0 .75 0;.5 1 .8 1" dur=2s repeatCount=indefinite;
+          }
+          line 0 0 0 4 id=bar {
+            animate x2 values="0;20;40" calcMode=spline keySplines=".25 0 .75 0;.5 1 .8 1"
+              dur=2s repeatCount=indefinite;
+          }
+        """
+        # The first interval has y(u)=u³, x(.5)=.5, x(.25)=.2265625.
+        self.prove(body, """
+            @p(.5)*[0,0] = [2.5,0];
+            @lead(.2265625).end = [.3125,0];
+            @bar(.5).end = [2.5,4];
+            @p(2⁻)*[0,0] = [40,0];
+            @p(2)*[0,0] = [0,0];
+            ∀ t ∈ [0,2) {
+                @car.painted ⊆ svg.viewport;
+                ‖@lead.end-@p*[0,0]‖ = 0;
+            }
+            ‖@p(.3)*[0,0]-[.646,0]‖ < .1;
+            ‖@lead(.3).end-[.646,0]‖ < .1;
+            ‖@p(.3)-@p(0)‖ ≤ 1;
+            ‖@lead(.3)-@lead(0)‖ ≤ 1;
+            @p(.3) = @p(2.3);
+            @p′(.3) = @p′(2.3);
+            @lead(.3) = @lead(2.3);
+            @lead′(.3) = @lead′(2.3);
+        """)
+        self.refuse(body, "@p(.5)*[0,0] = [10,0];")
+        self.refuse(body, "‖@lead(.3)-@lead(0)‖ ≤ .2;")
+        # Different inputs can fall inside the same inverse bracket.
+        for target in ("lead", "p"):
+            self.refuse(body, f"@{target}(.3) = @{target}(.300000000000001);", "E_VERIFY_UNKNOWN")
+        # Identical knots on independent clocks must not cancel.
+        changed = body.replace(".25 0 .75 0", ".25 1 .75 1", 1)
+        self.refuse(changed, "∀ t ∈ [0,2), ‖@lead.end-@p*[0,0]‖ ≤ .1;")
+
+    def test_one_sided_spline_velocity_and_degenerate_tangents(self):
+        body = """
+          g id=drive {
+            animateTransform transform rotate values="0 20 10;90 20 10;360 20 10"
+              keyTimes="0;.25;1" calcMode=spline keySplines=".25 0 .75 .5;.25 .5 .75 1"
+              dur=2s repeatCount=indefinite;
+            rect 1 1 30 12 rx=4;
+          }
+          rect 0 0 12 8 id=box {
+            animate x values="0;10;0" calcMode=spline keySplines="0 0 .5 .25;.5 .75 1 1"
+              dur=2s repeatCount=indefinite;
+          }
+        """
+        self.prove(body, """
+            @drive(0) = @drive(2⁻);
+            @drive′(0) = @drive′(2⁻);
+            @drive′(.5⁻) = @drive′(.5);
+            svg(0) = svg(2⁻);
+            ‖@box′(0)-@box′(2⁻)‖ ≤ 10;
+        """)
+        self.refuse(body, "‖@box′(0)-@box′(2⁻)‖ ≤ 9.99;")
+        self.refuse(body.replace(".25 .5 .75 1", ".25 .25 .75 1"),
+                    "@drive′(.5⁻) = @drive′(.5);")
+        singular = body.replace(".25 0 .75 .5", "0 .5 .75 .5")
+        self.prove(singular, "@drive(0) = @drive(2⁻);")
+        self.refuse(singular, "@drive′(0) = @drive′(2⁻);", "E_VERIFY_UNKNOWN")
+
+    def test_rounded_rectangle_uses_arcs_for_bounds_and_witnesses(self):
+        body = """
+          rect 0 0 20 20 id=tile rx=5 {
+            animateTransform transform rotate from=0 to=180 dur=1s repeatCount=indefinite;
+          }
+        """
+        # Farthest displacement is 2*(15√2+5). Straight edge endpoints
+        # only reach 50, and the absent square corner would reach 40√2.
+        self.prove(body, "‖@tile(0)-@tile(1⁻)‖ ≤ 52.5;")
+        with self.assertRaises(VelaError) as error:
+            Compiler(scene(body, "‖@tile(0)-@tile(1⁻)‖ ≤ 52;")).check()
+        self.assertEqual(error.exception.code, "E_VERIFY")
+        failure = error.exception.details["verification"]["witness"]["comparison"]
+        x, y = map(float, failure["local_points"][0])
+        self.assertAlmostEqual((x-15)**2+(y-15)**2, 25)
+        self.assertGreater(4*(x*x+y*y), 52**2)
+        self.assertTrue(0 < float(failure["parameter"]) < 1)
+        # A radius supplied on only one axis is copied before clamping.
+        self.prove(body.replace("rx=5", "ry=25"), "‖@tile(0)-@tile(1⁻)‖ ≤ 48.3;")
+        self.refuse(body.replace("rx=5", "ry=25"), "‖@tile(0)-@tile(1⁻)‖ ≤ 48;")
+
+    def test_corner_radius_clamp_has_one_sided_rates(self):
+        body = """
+            rect 0 0 20 30 rx=5 ry=3 id=box {
+              animate rx from=5 to=15 dur=2s repeatCount=indefinite;
+            }
+        """
+        self.prove(body, "@box(1) = @box(2⁻); @box′(1) = @box′(2⁻);")
+        self.refuse(body, "@box′(1⁻) = @box′(1);")
+
     def test_touching_is_not_empty_and_complement_is_planar(self):
         self.prove("rect 1 2 10 8 id=a; rect 11 2 10 8 id=b;", """
             ∀ t ∈ [0,1) {
@@ -292,6 +394,30 @@ class PelicanRegression(unittest.TestCase):
     fixtures = Path(__file__).parent / "fixtures/verification"
     source = (fixtures / "saltwind.vela").read_text(encoding="utf-8")
     tandem = (fixtures / "tandem.vela").read_text(encoding="utf-8")
+    express = (fixtures / "express.vela").read_text(encoding="utf-8")
+
+    def test_express_spline_head_and_rounded_pedals(self):
+        vm = Compiler(self.express)
+        claims = vm.manifest(vm.check())["verification"]["claims"]
+        self.assertEqual(len(claims), 13)
+        self.assertEqual(claims[0]["claim"].count(";"), 4)
+        self.assertTrue(all(c["status"] == "proved" for c in claims))
+        body = self.express.split("!verify artifact")[0]
+        for old, new, target in [
+            ("1.6 742 335;0 742 335", "1.6 742 335;2 742 335", "head"),
+            ("fix(k.toe-a-360*i/n)", "fix(k.toe-a-357*i/n)", "otherPedal"),
+        ]:
+            with self.subTest(target=target):
+                self.assertIn(old, body)
+                source = body.replace(old, new) + f"!verify artifact {{ @{target}(0) ≈ @{target}(T⁻); }}"
+                with self.assertRaises(VelaError) as error:
+                    Compiler(source).check()
+                self.assertEqual(error.exception.code, "E_VERIFY")
+                detail = error.exception.details["verification"]["witness"]["comparison"]
+                self.assertEqual(detail["object"], target)
+                self.assertEqual(detail["times"], ["0", "8⁻"])
+                if target == "otherPedal":
+                    self.assertIn("/rect[", detail["element"])
 
     def test_tandem_painted_head_and_pedal_connections(self):
         vm = Compiler(self.tandem)

@@ -35,14 +35,14 @@ pub(in crate::verify::points) fn color(s: &str) -> Check<Color> {
 }
 
 fn rgba(s: &Sample, alpha: &Q) -> Check<Color> {
-    let mut c = color(s.0)?;
-    if !s.2.is_zero() {
-        let end = color(s.1)?;
-        if c[3] != end[3] || s.0 == "none" || s.1 == "none" {
+    let mut c = color(s.from)?;
+    if !s.progress.lo.is_zero() {
+        let end = color(s.to)?;
+        if c[3] != end[3] || s.from == "none" || s.to == "none" {
             return Err("Unsupported paint interpolation".into());
         }
         for (x, y) in c.iter_mut().zip(end) {
-            *x += (y - &*x) * &s.2;
+            *x += (y - &*x) * &s.progress.lo;
         }
     }
     c[3] *= alpha;
@@ -116,8 +116,9 @@ impl<'a> Paint<'a> {
             (j == 0 && line)
                 || (j == 1 && self.width.is_zero())
                 || self.alpha[j].is_zero()
-                || (s.0 == s.1 && matches!(s.0, "none" | "transparent"))
-                || (s.0.starts_with('#') && rgba(s, &self.alpha[j]).is_ok_and(|c| c[3].is_zero()))
+                || (s.from == s.to && matches!(s.from, "none" | "transparent"))
+                || (s.from.starts_with('#')
+                    && rgba(s, &self.alpha[j]).is_ok_and(|c| c[3].is_zero()))
         })
     }
     pub(super) fn compare(
@@ -133,11 +134,11 @@ impl<'a> Paint<'a> {
             let z = &b.colors[j];
             let aa = &self.alpha[j] * &self.opacity;
             let ab = &b.alpha[j] * &b.opacity;
-            if a.0.starts_with("url(") || z.0.starts_with("url(") {
-                if a != z || a.0 != a.1 || aa != ab {
+            if a.from.starts_with("url(") || z.from.starts_with("url(") {
+                if a != z || a.from != a.to || aa != ab {
                     return Err("Changing paint server".into());
                 }
-                ctx.scene.static_gradient(a.0, ctx.fuel)?;
+                ctx.scene.static_gradient(a.from, ctx.fuel)?;
             } else {
                 if a != z || aa != ab {
                     let x = rgba(a, &aa)?;
@@ -158,7 +159,7 @@ impl<'a> Paint<'a> {
                         break;
                     }
                 }
-                if a.0 == "none" && z.0 == "none" {
+                if a.from == "none" && z.from == "none" {
                     continue;
                 }
             }

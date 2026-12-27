@@ -45,9 +45,9 @@ fn lengths(s: &str, fuel: &mut usize) -> Check<Vec<Q>> {
     Ok(items)
 }
 fn pattern(s: &Sample, fuel: &mut usize) -> Check<Vec<Q>> {
-    let mut a = lengths(s.0, fuel)?;
-    if !s.2.is_zero() {
-        let b = lengths(s.1, fuel)?;
+    let mut a = lengths(s.from, fuel)?;
+    if !s.progress.lo.is_zero() {
+        let b = lengths(s.to, fuel)?;
         if a.is_empty() || b.is_empty() {
             return Err("Cannot interpolate a dash list with none".into());
         }
@@ -62,7 +62,7 @@ fn pattern(s: &Sample, fuel: &mut usize) -> Check<Vec<Q>> {
             .cycle()
             .zip(b.iter().cycle())
             .take(n)
-            .map(|(x, y)| x + (y - x) * &s.2)
+            .map(|(x, y)| x + (y - x) * &s.progress.lo)
             .collect();
     }
     if a.iter().all(Q::is_zero) {
@@ -86,9 +86,14 @@ impl<'a> Dash<'a> {
         }
     }
     fn phase(&self, period: &Q) -> Check<Q> {
-        let Sample(a, b, t, _) = &self.offset;
+        let Sample {
+            from: a,
+            to: b,
+            progress: t,
+            ..
+        } = &self.offset;
         let start = length(a)?;
-        let offset = &start + (length(b)? - &start) * t;
+        let offset = &start + (length(b)? - &start) * &t.lo;
         Ok(&offset - (&offset / period).floor() * period)
     }
     pub(super) fn compare(&self, b: &Self, ctx: &mut Comparison) -> Check<()> {

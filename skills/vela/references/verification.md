@@ -1,5 +1,7 @@
 # VELA · Verification
 
+Verification can prove geometric relationships throughout an animation, reducing the need for visual checks with Playwright or similar tools.
+
 ## Scope
 
 | Form | Evidence |
@@ -82,13 +84,13 @@ svg "0 0 100 60" {
 
 | Form | Meaning |
 |---|---|
-| `.start .end` | Root points of lines, polylines or one open path, including matching linear morphs |
+| `.start .end` | Root points of lines, polylines or one open path, including matching morphs |
 | `@a`, `@a.painted` | Geometry, or fill and stroke before clipping, including local static linear and radial gradients. Groups form unions |
 | `@a.visible` | Paint inside the viewport after user-space clips and opaque covers. Translucent overlays preserve it |
 | `∩ ∪ ∖ ᶜ ∈ ∉ ⊆ ⊇ ⊂ ⊃` | Planar sets. `svg.viewport ∖ @a` stays in frame |
 | `area(A ∩ B)` | Fixed rectilinear regions. Touching may have zero area |
 
-Béziers, compound paths and matching linear morphs support conservative bounds. Filters and masks can yield `unknown`.
+Béziers, compound paths and matching morphs support conservative bounds. Filters and masks can yield `unknown`.
 
 ```text
 ∀ t ∈ [0,T) {
@@ -104,20 +106,26 @@ Béziers, compound paths and matching linear morphs support conservative bounds.
 !vela 0.8;
 svg "0 0 80 80" width=80 height=80 {
   g id=drive {
-    animateTransform transform rotate from="0 40 40" to="360 40 40" dur=2s repeatCount=indefinite;
+    animateTransform transform rotate from="0 40 40" to="360 40 40" dur=2s
+      calcMode=spline keySplines=".42 0 .58 1" repeatCount=indefinite;
     g id=arm { line 40 40 70 40 stroke=teal; }
-    g id=pin transform="translate(70 40)" { circle 0 0 3; }
+    g id=pin transform="translate(70 40)" { rect -4 -2 8 4 rx=1; }
   }
 }
 !verify artifact {
-  ∀ t ∈ [0,2), ‖@arm*[70,40]-@pin*[0,0]‖ ≤ .01;
+  ∀ t ∈ [0,2) {
+    ‖@arm*[70,40]-@pin*[0,0]‖ ≤ .01;
+    ‖@pin*[0,0]-@drive*[40,40]‖ = 30;
+  }
   @drive(0) ≈ @drive(2⁻);
   @drive′(0) = @drive′(2⁻);
   svg(0) = svg(2⁻);
 }
 ```
 
-`@id*[x,y]` maps a local anchor to root coordinates. At knots `T⁻` reads the left limit, `T` the right side.
+`@id*[x,y]` maps a local anchor to root coordinates. Expressing the pivot as `@drive*[40,40]` lets the verifier cancel the shared rotation and prove the radius stays exactly 30.
+
+At knots `T⁻` reads the left limit, `T` the right side. Pose and velocity checks include spline easing and rounded corners.
 
 | Quantity | Bounds |
 |---|---|

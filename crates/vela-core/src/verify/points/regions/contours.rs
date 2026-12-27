@@ -15,7 +15,8 @@ pub(in crate::verify::points) struct Contours {
 impl Contours {
     pub(super) fn read(n: &Node, fuel: &mut usize) -> Check<Self> {
         let path = n.name == "path";
-        let (period, rows) = observations::samples(n, if path { "d" } else { "points" }, "")?;
+        let (period, rows, splines) =
+            observations::samples(n, if path { "d" } else { "points" }, "")?;
         let mut layout: Vec<Layout> = vec![];
         let mut template = None;
         let mut keys = Vec::new();
@@ -74,6 +75,7 @@ impl Contours {
                 kind: Kind::Translate,
                 keys,
                 period,
+                splines,
             },
         })
     }

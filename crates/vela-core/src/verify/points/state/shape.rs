@@ -3,14 +3,14 @@
 use super::*;
 use crate::model::path_commands::Commands;
 type XY = [Q; 2];
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub(super) struct Motion {
-    pub position: XY,
-    pub rate: XY,
+    pub position: Point,
+    pub rate: Point,
 }
 impl Motion {
     fn read(f: &Frame, i: usize, x: &str, y: &str) -> Check<Self> {
-        let pair = |d| -> Check<XY> { Ok([f.num(x, i, d)?, f.num(y, i, d)?]) };
+        let pair = |d| -> Check<Point> { Ok([f.num(x, i, d)?, f.num(y, i, d)?]) };
         Ok(Self {
             position: pair(false)?,
             rate: pair(true)?,
@@ -18,6 +18,7 @@ impl Motion {
     }
 }
 type Segment = Vec<XY>;
+type Curve = Vec<Motion>;
 type Parse = fn(&str, &mut usize) -> Check<Vec<Segment>>;
 
 pub(in crate::verify::points) fn path(s: &str, fuel: &mut usize) -> Check<Vec<Segment>> {
@@ -101,67 +102,191 @@ pub(in crate::verify::points) fn points(s: &str, fuel: &mut usize) -> Check<Vec<
         .map(|v| vec![[v[0].clone(), v[1].clone()]])
         .collect())
 }
-fn matching(a: &[Segment], b: &[Segment]) -> Check<()> {
+fn matching<T>(a: &[Vec<T>], b: &[Vec<T>]) -> Check<()> {
     if a.len() != b.len() || a.iter().zip(b).any(|(x, y)| x.len() != y.len()) {
         return Err("Path segment correspondence is unknown".into());
     }
     Ok(())
 }
-fn segments(f: &Frame, i: usize, rate: bool, fuel: &mut usize) -> Check<Vec<Segment>> {
-    let xy = |x, y| -> Check<XY> { Ok([f.num(x, i, rate)?, f.num(y, i, rate)?]) };
-    match f.node.name.as_str() {
-        "line" => Ok(vec![vec![xy("x1", "y1")?, xy("x2", "y2")?]]),
-        "rect" => {
-            if f.has("rx") || f.has("ry") {
-                return Err("Changing rounded rectangles are unsupported".into());
+
+impl Motion {
+    fn radii(f: &Frame, i: usize) -> Check<Self> {
+        // An omitted radius follows the other axis, including its rate.
+        Self::read(
+            f,
+            i,
+            if f.active("rx", i) { "rx" } else { "ry" },
+            if f.active("ry", i) { "ry" } else { "rx" },
+        )
+    }
+    fn offset(&mut self, axis: usize, op: &str, v: &Self) -> Check<()> {
+        self.position[axis] = self.position[axis].op(op, &v.position[axis])?;
+        self.rate[axis] = self.rate[axis].op(op, &v.rate[axis])?;
+        Ok(())
+    }
+
+    fn clamp_radii(&mut self, size: &Motion, left: bool) -> Check<()> {
+        for j in 0..2 {
+            let r = &self.position[j];
+            let max = size.position[j].op("/", &scalar(2))?;
+            if r.lo < int(0) || max.lo <= int(0) {
+                return Err("Expected nonnegative radii and positive rectangle dimensions".into());
             }
-            let [x, y] = xy("x", "y")?;
-            let [w, h] = xy("width", "height")?;
-            Ok(vec![
-                vec![[x.clone(), y.clone()], [&x + &w, y.clone()]],
-                vec![[x.clone(), &y + &h], [x + w, y + h]],
-            ])
-        }
-        _ => {
-            let (key, parse): (&str, Parse) = if f.node.name == "path" {
-                ("d", path)
-            } else {
-                ("points", points)
-            };
-            let Sample(a, b, u, du) = f.value(key, i, "");
-            let mut start = parse(a, fuel)?;
-            if rate && du.is_zero() {
-                for x in start.iter_mut().flatten().flatten() {
-                    *x = Q::zero()
-                }
-            } else if rate || !u.is_zero() {
-                let end = parse(b, fuel)?;
-                matching(&start, &end)?;
-                for (x, y) in start
-                    .iter_mut()
-                    .flatten()
-                    .flatten()
-                    .zip(end.iter().flatten().flatten())
-                {
-                    let d = y - &*x;
-                    if rate {
-                        *x = d * &du
-                    } else {
-                        *x += d * &u
+            let dmax = size.rate[j].op("/", &scalar(2))?;
+            if r.lo > max.hi {
+                self.rate[j] = dmax;
+            } else if r.hi >= max.lo {
+                let dr = &self.rate[j];
+                // At a tie min(r,w/2) takes the greater left slope and
+                // smaller right slope. If unsure, enclose both possibilities.
+                self.rate[j] = if r.lo == r.hi && max.lo == max.hi {
+                    let select = |a: Q, b: Q| if left { a.max(b) } else { a.min(b) };
+                    Range {
+                        lo: select(dr.lo.clone(), dmax.lo),
+                        hi: select(dr.hi.clone(), dmax.hi),
                     }
-                }
+                } else {
+                    Range {
+                        lo: dr.lo.clone().min(dmax.lo),
+                        hi: dr.hi.clone().max(dmax.hi),
+                    }
+                };
             }
-            Ok(start)
+            self.position[j] = Range {
+                lo: r.lo.clone().min(max.lo),
+                hi: r.hi.clone().min(max.hi),
+            };
         }
+        if self.position.iter().any(|r| r.lo.is_zero()) {
+            if self.position.iter().zip(&self.rate).any(|(r, d)| {
+                r.lo.is_zero() && (!r.hi.is_zero() || !d.lo.is_zero() || !d.hi.is_zero())
+            }) {
+                return Err("Unresolved transition to a square corner".into());
+            }
+            self.position = [scalar(0), scalar(0)];
+            self.rate = [scalar(0), scalar(0)];
+        }
+        Ok(())
     }
 }
+
+fn rectangle(f: &Frame, i: usize, left: bool) -> Check<Vec<Curve>> {
+    let origin = Motion::read(f, i, "x", "y")?;
+    let size = Motion::read(f, i, "width", "height")?;
+    let rounded = f.has("rx") || f.has("ry");
+    let mut radii = Motion::radii(f, i)?;
+    if rounded {
+        radii.clamp_radii(&size, left)?;
+    }
+    let mut curves = vec![];
+    for (right, bottom) in [(false, false), (true, false), (true, true), (false, true)] {
+        let mut corner = origin.clone();
+        if right {
+            corner.offset(0, "+", &size)?;
+        }
+        if bottom {
+            corner.offset(1, "+", &size)?;
+        }
+        if rounded {
+            // Exact quarter ellipse with rational quadratic weights 1,1,2.
+            // The adjacent straight edges are bounded by these same endpoints.
+            let mut a = corner.clone();
+            let mut b = corner.clone();
+            a.offset(1, if bottom { "-" } else { "+" }, &radii)?;
+            b.offset(0, if right { "-" } else { "+" }, &radii)?;
+            curves.push(vec![a, corner, b]);
+        } else {
+            curves.push(vec![corner]);
+        }
+    }
+    Ok(curves)
+}
+
+fn segments(f: &Frame, i: usize, left: bool, fuel: &mut usize) -> Check<Vec<Curve>> {
+    let (key, parse): (&str, Parse) = match f.node.name.as_str() {
+        "line" => {
+            return Ok(vec![vec![
+                Motion::read(f, i, "x1", "y1")?,
+                Motion::read(f, i, "x2", "y2")?,
+            ]])
+        }
+        "rect" => return rectangle(f, i, left),
+        "path" => ("d", path),
+        _ => ("points", points),
+    };
+    let Sample {
+        from: a,
+        to: b,
+        progress: u,
+        rate: du,
+        ..
+    } = f.value(key, i, "");
+    let start = parse(a, fuel)?;
+    if a == b {
+        return Ok(start
+            .into_iter()
+            .map(|row| {
+                row.into_iter()
+                    .map(|p| Motion {
+                        position: p.map(Range::point),
+                        rate: [scalar(0), scalar(0)],
+                    })
+                    .collect()
+            })
+            .collect());
+    }
+    let end = parse(b, fuel)?;
+    matching(&start, &end)?;
+    start
+        .iter()
+        .zip(&end)
+        .map(|(x, y)| {
+            x.iter()
+                .zip(y)
+                .map(|(p, q)| {
+                    let axis = |j: usize| interpolate(&p[j], &(&q[j] - &p[j]), &u);
+                    let rate = |j: usize| interpolate(&Q::zero(), &(&q[j] - &p[j]), &du);
+                    Ok(Motion {
+                        position: [axis(0)?, axis(1)?],
+                        rate: [rate(0)?, rate(1)?],
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
 fn squared(p: &Point) -> Check<Range> {
     p[0].op("^", &scalar(2))?
         .op("+", &p[1].op("^", &scalar(2))?)
 }
-fn midpoint(a: &Point, b: &Point) -> Check<Point> {
-    let mid = |i: usize| a[i].op("+", &b[i])?.op("/", &scalar(2));
-    Ok([mid(0)?, mid(1)?])
+fn blend(a: &Point, b: &Point, t: &Q) -> Check<Point> {
+    let x = Range::point(int(1) - t);
+    let y = Range::point(t.clone());
+    let axis = |i: usize| a[i].op("*", &x)?.op("+", &b[i].op("*", &y)?);
+    Ok([axis(0)?, axis(1)?])
+}
+
+// Positive weights preserve the convex hull certificate. Subdivide the
+// weights alongside the points and replay the same rule for a witness.
+fn fraction(a: &Q, b: &Q, t: &Q) -> (Q, Q) {
+    let w = a + (b - a) * t;
+    (b * t / &w, w)
+}
+fn replay(points: &[Motion], weights: &[Q], t: &Q) -> Check<Motion> {
+    let mut row = points.to_vec();
+    let mut w = weights.to_vec();
+    for n in (1..row.len()).rev() {
+        for j in 0..n {
+            let (v, next) = fraction(&w[j], &w[j + 1], t);
+            row[j] = Motion {
+                position: blend(&row[j].position, &row[j + 1].position, &v)?,
+                rate: blend(&row[j].rate, &row[j + 1].rate, &v)?,
+            };
+            w[j] = next;
+        }
+    }
+    Ok(row.remove(0))
 }
 impl Comparison<'_> {
     // Only replay a point if it blocked the proof. The proof cancels common
@@ -184,7 +309,9 @@ impl Comparison<'_> {
             vectors.push(format!("[{x}, {y}]"));
             pair.push(scaled.each_ref().map(crate::verify::diagnostic::enclosure));
         }
-        let local = points.each_ref().map(|p| p.position.each_ref().map(show));
+        let local = points
+            .each_ref()
+            .map(|p| p.position.each_ref().map(Range::describe));
         let at = |i: usize| format!("[{}, {}]", local[i][0], local[i][1]);
         let which = if local[0] == local[1] {
             at(0)
@@ -243,7 +370,14 @@ impl Comparison<'_> {
         );
         Err("Geometry bounds overlap tolerance".into())
     }
-    fn curve(&mut self, v: &[Point], depth: usize, start: u32, end: u32) -> Check<()> {
+    fn curve(
+        &mut self,
+        v: &[Point],
+        weights: &[Q],
+        depth: usize,
+        start: u32,
+        end: u32,
+    ) -> Check<()> {
         charge(self.fuel, 4 * v.len())?;
         for (point, u) in [(&v[0], start), (v.last().unwrap(), end)] {
             let result = self.test_point(point);
@@ -266,20 +400,25 @@ impl Comparison<'_> {
             return Err("Inconclusive Bézier displacement bound".into());
         }
         let mut row = v.to_vec();
-        let (mut l, mut r) = (vec![], vec![]);
-        while !row.is_empty() {
+        let mut w = weights.to_vec();
+        let (mut l, mut r, mut lw, mut rw) = (vec![], vec![], vec![], vec![]);
+        for n in (0..row.len()).rev() {
             l.push(row[0].clone());
-            r.push(row.last().unwrap().clone());
-            row = row
-                .windows(2)
-                .map(|p| midpoint(&p[0], &p[1]))
-                .collect::<Check<_>>()?;
+            r.push(row[n].clone());
+            lw.push(w[0].clone());
+            rw.push(w[n].clone());
+            for j in 0..n {
+                let (t, next) = fraction(&w[j], &w[j + 1], &(int(1) / int(2)));
+                row[j] = blend(&row[j], &row[j + 1], &t)?;
+                w[j] = next;
+            }
         }
         r.reverse();
+        rw.reverse();
         let mid = (start + end) / 2;
-        self.curve(&l, depth + 1, start, mid)?;
+        self.curve(&l, &lw, depth + 1, start, mid)?;
         if self.failure.is_none() {
-            self.curve(&r, depth + 1, mid, end)?
+            self.curve(&r, &rw, depth + 1, mid, end)?
         }
         Ok(())
     }
@@ -291,14 +430,7 @@ impl Comparison<'_> {
             let r = if f.node.name == "circle" {
                 Motion::read(f, i, "r", "r")?
             } else {
-                // An omitted axis follows the other axis (including its rate)
-                // until its own animation becomes active, and again after removal.
-                Motion::read(
-                    f,
-                    i,
-                    if f.active("rx", i) { "rx" } else { "ry" },
-                    if f.active("ry", i) { "ry" } else { "rx" },
-                )?
+                Motion::radii(f, i)?
             };
             radii.push(r);
         }
@@ -308,8 +440,7 @@ impl Comparison<'_> {
             for sign in [1, -1] {
                 let mut p = center.clone();
                 for i in 0..2 {
-                    p[i].position[j] += int(sign) * &radii[i].position[j];
-                    p[i].rate[j] += int(sign) * &radii[i].rate[j];
+                    p[i].offset(j, if sign == 1 { "+" } else { "-" }, &radii[i])?;
                 }
                 let v = chain.delta(&p[0], &p[1], self.fuel)?;
                 let result = self.test_point(&v);
@@ -344,7 +475,7 @@ impl Comparison<'_> {
     // current error. Rotations with a small angle difference move any point
     // by at most its radius times that angle. If the bound is too coarse,
     // fall through to the full pointwise comparison and witness search.
-    fn near_pose(&mut self, chain: &Chain, a: &[Segment], b: &[Segment]) -> Check<bool> {
+    fn near_pose(&mut self, chain: &Chain, a: &[Curve], b: &[Curve]) -> Check<bool> {
         if self.velocity
             || self.limit.is_zero()
             || chain
@@ -354,25 +485,30 @@ impl Comparison<'_> {
         {
             return Ok(false);
         }
-        let length = |p: &[Q]| p[0].abs() + p[1].abs();
-        let delta = |x: &[Q], y: &[Q]| (&x[0] - &y[0]).abs() + (&x[1] - &y[1]).abs();
+        let length = |p: &[Range]| p[0].abs().hi + p[1].abs().hi;
+        let delta = |x: &[Range], y: &[Range]| -> Check<Q> {
+            Ok(x[0].op("-", &y[0])?.abs().hi + x[1].op("-", &y[1])?.abs().hi)
+        };
         let mut error = Q::zero();
         let mut radius = Q::zero();
         for (x, y) in a.iter().flatten().zip(b.iter().flatten()) {
             charge(self.fuel, 2)?;
-            error = error.max(delta(x, y));
-            radius = radius.max(length(y));
+            error = error.max(delta(&x.position, &y.position)?);
+            radius = radius.max(length(&y.position));
         }
         for step in chain.steps.iter().rev() {
             let [x, y] = &step.rows;
             if step.track.kind == Kind::Translate {
                 radius += length(y);
-                error += delta(x, y);
+                error += delta(x, y)?;
             } else {
                 let pivot = length(&y[1..]);
-                let gap = (&x[0] - &y[0]).abs();
-                let radians = gap.clone().min(int(360) - gap) * trajectory::pi().hi / int(180);
-                error += radians * (&radius + &pivot) + int(2) * delta(&x[1..], &y[1..]);
+                let gap = x[0].op("-", &y[0])?;
+                // Use a single turn offset even if the enclosure crosses a wrap.
+                let shift = ((&gap.lo + &gap.hi) / int(720)).round() * int(360);
+                let radians =
+                    gap.op("-", &Range::point(shift))?.abs().hi * trajectory::pi().hi / int(180);
+                error += radians * (&radius + &pivot) + int(2) * delta(&x[1..], &y[1..])?;
                 radius += int(2) * pivot;
             }
             Range {
@@ -388,53 +524,25 @@ impl Comparison<'_> {
         if matches!(f.node.name.as_str(), "circle" | "ellipse") {
             return self.ellipse(f, chain);
         }
-        let a = segments(f, 0, false, self.fuel)?;
-        let b = segments(f, 1, false, self.fuel)?;
-        let rates = if self.velocity {
-            let da = segments(f, 0, true, self.fuel)?;
-            let db = segments(f, 1, true, self.fuel)?;
-            matching(&a, &da)?;
-            matching(&b, &db)?;
-            Some([da, db])
-        } else {
-            None
-        };
+        let a = segments(f, 0, self.times[0].1, self.fuel)?;
+        let b = segments(f, 1, self.times[1].1, self.fuel)?;
         matching(&a, &b)?;
         if self.near_pose(chain, &a, &b)? {
             return Ok(());
         }
-        for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
-            let point = |k: usize, side: usize| Motion {
-                position: if side == 0 {
-                    x[k].clone()
-                } else {
-                    y[k].clone()
-                },
-                rate: rates
-                    .as_ref()
-                    .map_or_else(|| [Q::zero(), Q::zero()], |r| r[side][i][k].clone()),
-            };
-            let delta = (0..x.len())
-                .map(|k| chain.delta(&point(k, 0), &point(k, 1), self.fuel))
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            let mut weights = vec![Q::one(); x.len()];
+            if f.node.name == "rect" && x.len() == 3 {
+                weights[2] = int(2);
+            }
+            let delta = x
+                .iter()
+                .zip(y)
+                .map(|(a, b)| chain.delta(a, b, self.fuel))
                 .collect::<Check<Vec<_>>>()?;
-            let result = self.curve(&delta, 0, 0, 1 << 16);
-            if let Some(u) = self.parameter.clone() {
-                // Reconstruct the corresponding point on the original curve,
-                // not an off-curve control point.
-                let pair = [0, 1].map(|side| {
-                    let mut row = (0..x.len()).map(|k| point(k, side)).collect::<Vec<_>>();
-                    let lerp =
-                        |a: &XY, b: &XY| std::array::from_fn(|j| &a[j] + (&b[j] - &a[j]) * &u);
-                    for n in (1..row.len()).rev() {
-                        for j in 0..n {
-                            row[j] = Motion {
-                                position: lerp(&row[j].position, &row[j + 1].position),
-                                rate: lerp(&row[j].rate, &row[j + 1].rate),
-                            };
-                        }
-                    }
-                    row.remove(0)
-                });
+            let result = self.curve(&delta, &weights, 0, 0, 1 << 16);
+            if let Some(u) = &self.parameter {
+                let pair = [replay(x, &weights, u)?, replay(y, &weights, u)?];
                 self.explain_point(chain, &pair, Some(i));
                 return result;
             }

@@ -31,7 +31,7 @@ pub(super) struct Query<'a> {
     transforms: std::cell::RefCell<HashMap<*const Track, Transform>>,
 }
 impl Query<'_> {
-    fn sample(&self, t: &Track) -> Check<Vec<Range>> {
+    fn sample(&self, t: &Track, fuel: &mut usize) -> Check<Vec<Range>> {
         let time = self.time.singleton()?;
         let u = t.period.as_ref().map_or_else(Q::zero, |d| {
             let u = (time % d) / d;
@@ -41,13 +41,13 @@ impl Query<'_> {
                 u
             }
         });
-        Ok(t.row(&u).into_iter().map(Range::point).collect())
+        t.row(&u, fuel)
     }
     pub(super) fn ranges(&self, t: &Track, fuel: &mut usize) -> Check<Vec<Range>> {
         let size = t.keys[0].1.len();
         charge(fuel, size.saturating_mul(t.keys.len()))?;
         if self.left {
-            return self.sample(t);
+            return self.sample(t, fuel);
         }
         let mut result: Vec<Range> = vec![];
         t.segments(self.time, fuel, |a, b| {
@@ -66,7 +66,7 @@ impl Query<'_> {
     fn axis(&self, n: &Node, key: &str, fuel: &mut usize) -> Check<Range> {
         let t = axis(n, key, fuel)?;
         if self.left {
-            return Ok(self.sample(&t)?.remove(0));
+            return Ok(self.sample(&t, fuel)?.remove(0));
         }
         let mut result: Option<Range> = None;
         t.segments(self.time, fuel, |a, b| {

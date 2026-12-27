@@ -43,7 +43,10 @@ fn accumulate(terms: &mut Terms, (chain, p): Anchor<'_>, start: &Q, end: &Q, sig
     for t in chain.iter().rev() {
         let (a, b) = if let Some(d) = &t.period {
             let cycle = (start / d).floor();
-            (t.row(&(start / d - &cycle)), t.row(&(end / d - cycle)))
+            (
+                t.linear_row(&(start / d - &cycle)),
+                t.linear_row(&(end / d - cycle)),
+            )
         } else {
             (t.keys[0].1.clone(), t.keys[0].1.clone())
         };
@@ -122,7 +125,8 @@ pub(super) fn distance(
 ) -> Check<Option<Range>> {
     let tracks = || left.0.iter().chain(right.0).copied();
     if left.1.iter().chain(right.1).any(|v| v.lo != v.hi)
-        || tracks().any(|t| !matches!(t.kind, Kind::Translate | Kind::Rotate))
+        || tracks()
+            .any(|t| !t.splines.is_empty() || !matches!(t.kind, Kind::Translate | Kind::Rotate))
     {
         return Ok(None);
     }

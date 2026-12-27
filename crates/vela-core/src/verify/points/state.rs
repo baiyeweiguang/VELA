@@ -28,8 +28,31 @@ impl Instant {
 }
 struct Step {
     track: Track,
-    rows: [Vec<Q>; 2],
-    rates: [Vec<Q>; 2],
+    rows: [Vec<Range>; 2],
+    rates: [Vec<Range>; 2],
+    same_input: bool,
+}
+fn equal_values(a: &[Range], b: &[Range]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(l, r)| l.lo == l.hi && r.lo == r.hi && l.lo == r.lo)
+}
+impl Step {
+    fn same(&self) -> bool {
+        self.same_input
+            || equal_values(&self.rows[0], &self.rows[1])
+                && equal_values(&self.rates[0], &self.rates[1])
+    }
+    fn exact_rows(&self) -> Check<[Vec<&Q>; 2]> {
+        let exact = |i: usize| {
+            self.rows[i]
+                .iter()
+                .map(Range::singleton)
+                .collect::<Check<_>>()
+        };
+        Ok([exact(0)?, exact(1)?])
+    }
 }
 #[derive(Default)]
 struct Chain {
@@ -40,31 +63,36 @@ impl Chain {
     fn push(&mut self, node: &Node, times: &[Instant; 2], fuel: &mut usize) -> Check<()> {
         for track in read_tracks(node, node.name == "svg", true)? {
             charge(fuel, track.keys.len() * 4)?;
-            let sample = |t: &Instant| -> Check<(Vec<Q>, Vec<Q>)> {
-                let phase = track
+            let phases = times.each_ref().map(|t| {
+                track
                     .period
                     .as_ref()
-                    .map_or_else(Q::zero, |d| t.phase(&t.0, d));
-                let mut v = track.row(&phase);
+                    .map_or_else(Q::zero, |d| t.phase(&t.0, d))
+            });
+            let same_input = phases[0] == phases[1] && (!self.velocity || times[0].1 == times[1].1);
+            let mut sample = |i: usize| -> Check<(Vec<Range>, Vec<Range>)> {
+                let (mut v, rate) = track.sample(&phases[i], times[i].1, self.velocity, fuel)?;
                 if track.kind == Kind::Rotate {
-                    v[0] = &v[0] - (&v[0] / int(360)).floor() * int(360)
+                    let shift = (&v[0].lo / int(360)).floor() * int(360);
+                    v[0].lo -= &shift;
+                    v[0].hi -= shift;
                 }
-                if matches!(track.kind, Kind::SkewX | Kind::SkewY) {
-                    v[0] = skew_angle(&v[0])?;
+                if matches!(track.kind, Kind::SkewX | Kind::SkewY) && v[0].lo == v[0].hi {
+                    v[0] = Range::point(skew_angle(&v[0].lo)?);
                 }
-                let rate = if self.velocity {
-                    track.slope(&phase, t.1)
-                } else {
-                    vec![]
-                };
                 Ok((v, rate))
             };
-            let (a, da) = sample(&times[0])?;
-            let (b, db) = sample(&times[1])?;
+            let (a, da) = sample(0)?;
+            let (b, db) = if same_input {
+                (a.clone(), da.clone())
+            } else {
+                sample(1)?
+            };
             self.steps.push(Step {
                 track,
                 rows: [a, b],
                 rates: [da, db],
+                same_input,
             });
         }
         if self.steps.len() > 256 {
@@ -73,9 +101,7 @@ impl Chain {
         Ok(())
     }
     fn same(&self) -> bool {
-        self.steps
-            .iter()
-            .all(|s| s.rows[0] == s.rows[1] && s.rates[0] == s.rates[1])
+        self.steps.iter().all(Step::same)
     }
     fn compare_widths(&self, w: [&Q; 2], ctx: &mut Comparison) -> Check<()> {
         if self.same() && w[0] == w[1] {
@@ -86,7 +112,9 @@ impl Chain {
             for (n, r) in widths.iter_mut().zip(&step.rows) {
                 match step.track.kind {
                     Kind::Rotate | Kind::Translate => (),
-                    Kind::Scale if r[0].abs() == r[1].abs() => *n *= r[0].abs(),
+                    Kind::Scale if r[0].singleton()?.abs() == r[1].singleton()?.abs() => {
+                        *n *= r[0].lo.abs()
+                    }
                     _ => return self.bound_widths(w, ctx),
                 }
             }
@@ -106,21 +134,24 @@ impl Chain {
         let mut radius = w[1].abs();
         for step in self.steps.iter().rev() {
             charge(ctx.fuel, 4)?;
-            let [x, y] = &step.rows;
+            if step.track.kind == Kind::Translate {
+                continue;
+            }
+            let [x, y] = step.exact_rows()?;
             let (a, b, d) = match step.track.kind {
                 Kind::Translate => continue,
                 Kind::Rotate => {
-                    let angle = (&x[0] - &y[0]).abs();
+                    let angle = (x[0] - y[0]).abs();
                     let short = (&int(360) - &angle).min(angle);
                     (Q::one(), Q::one(), short * trajectory::pi().hi / int(180))
                 }
                 Kind::Scale => (
                     x[0].abs().max(x[1].abs()),
                     y[0].abs().max(y[1].abs()),
-                    (&x[0] - &y[0]).abs().max((&x[1] - &y[1]).abs()),
+                    (x[0] - y[0]).abs().max((x[1] - y[1]).abs()),
                 ),
                 Kind::Matrix => {
-                    let n: Q = x[..4].iter().map(Signed::abs).sum();
+                    let n: Q = x[..4].iter().map(|v| v.abs()).sum();
                     (n.clone(), n, Q::zero())
                 }
                 Kind::SkewX | Kind::SkewY => {
@@ -152,9 +183,12 @@ impl Chain {
             fuel,
             1 + self.steps.len() * if self.velocity { 10 } else { 4 },
         )?;
-        let same_position =
-            a.position == b.position && self.steps.iter().all(|s| s.rows[0] == s.rows[1]);
-        if a == b && self.same() {
+        let same_position = equal_values(&a.position, &b.position)
+            && self
+                .steps
+                .iter()
+                .all(|s| s.same_input || equal_values(&s.rows[0], &s.rows[1]));
+        if same_position && equal_values(&a.rate, &b.rate) && self.same() {
             return Ok([scalar(0), scalar(0)]);
         }
         // A common rotating frame cancels from a velocity difference only
@@ -163,11 +197,14 @@ impl Chain {
             .steps
             .iter()
             .take_while(|s| {
-                s.rows[0] == s.rows[1]
-                    && s.rates[0] == s.rates[1]
+                s.same()
                     && match s.track.kind {
                         Kind::Translate => true,
-                        Kind::Rotate => !self.velocity || same_position || s.rates[0][0].is_zero(),
+                        Kind::Rotate => {
+                            !self.velocity
+                                || same_position
+                                || s.rates[0][0].singleton().is_ok_and(Zero::is_zero)
+                        }
                         _ => false,
                     }
             })
@@ -176,17 +213,13 @@ impl Chain {
         Ok([x[0].op("-", &y[0])?, x[1].op("-", &y[1])?])
     }
     fn map_point(&self, a: &shape::Motion, i: usize, start: usize) -> Check<Point> {
-        let mut p = a.position.clone().map(Range::point);
-        let mut speed = a.rate.clone().map(Range::point);
+        let mut p = a.position.clone();
+        let mut speed = a.rate.clone();
         for step in self.steps[start..].iter().rev() {
-            let args = step.rows[i]
-                .iter()
-                .cloned()
-                .map(Range::point)
-                .collect::<Vec<_>>();
-            let mapped = step.track.apply_piece(&p, &args)?;
+            let args = &step.rows[i];
+            let mapped = step.track.apply_piece(&p, args)?;
             if self.velocity {
-                speed = step.derivative(i, &p, &speed, &mapped, &args)?
+                speed = step.derivative(i, &p, &speed, &mapped, args)?
             }
             p = mapped;
         }
@@ -532,7 +565,7 @@ impl<'a> Comparison<'a> {
                         .and_then(|v| v.strip_prefix('#'))
                         .ok_or("Expected a local use reference")?;
                     let f = &frame;
-                    let offset = |i, rate| -> Check<Vec<Q>> {
+                    let offset = |i, rate| -> Check<Vec<Range>> {
                         Ok(vec![f.num("x", i, rate)?, f.num("y", i, rate)?])
                     };
                     chain.steps.push(Step {
@@ -540,9 +573,11 @@ impl<'a> Comparison<'a> {
                             kind: Kind::Translate,
                             keys: vec![],
                             period: None,
+                            splines: vec![],
                         },
                         rows: [offset(0, false)?, offset(1, false)?],
                         rates: [offset(0, true)?, offset(1, true)?],
+                        same_input: frame.unchanged(),
                     });
                     self.visit(self.lookup(href)?, chain, paint, depth + 1)?;
                 }
@@ -552,7 +587,11 @@ impl<'a> Comparison<'a> {
                     let line = n.name == "line";
                     let check_paint = self.appearance && self.clipped == 0;
                     let hidden = check_paint && paint.iter().all(|p| p.invisible(line));
-                    if !hidden && (!chain.same() || !frame.same_geometry()) {
+                    if !hidden
+                        && (!chain.same()
+                            || !frame
+                                .same_geometry(self.velocity && self.times[0].1 != self.times[1].1))
+                    {
                         self.shape(&frame, chain)?
                     }
                     if check_paint && !hidden && self.failure.is_none() {

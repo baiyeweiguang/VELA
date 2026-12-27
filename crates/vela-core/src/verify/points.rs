@@ -10,7 +10,9 @@ mod gradient;
 mod motion;
 mod observations;
 pub(super) mod regions;
+mod spline;
 pub(super) mod state;
+use spline::Spline;
 
 pub(super) type Point = [Range; 2];
 fn include(r: &mut Range, v: &Q) {
@@ -117,6 +119,7 @@ struct Track {
     kind: Kind,
     keys: Vec<(Q, Vec<Q>)>,
     period: Option<Q>,
+    splines: Vec<Spline>,
 }
 fn get<'a>(node: &'a Node, k: &str) -> &'a str {
     node.attrs.get(k).map_or("", String::as_str)
@@ -139,12 +142,26 @@ fn reference(s: &str) -> Check<&str> {
 impl Track {
     // Only the decoded verifier representation is canonicalized. Preserve the
     // winding of each segment by subtracting one offset from the entire track.
-    fn new(kind: Kind, mut rows: Vec<(Q, Vec<Q>)>, mut period: Option<Q>) -> Self {
+    fn new(
+        kind: Kind,
+        mut rows: Vec<(Q, Vec<Q>)>,
+        mut period: Option<Q>,
+        splines: Vec<Spline>,
+    ) -> Self {
         if kind == Kind::Rotate {
             let offset = (&rows[0].1[0] / int(360)).floor() * int(360);
             for (_, v) in &mut rows {
                 v[0] -= &offset;
             }
+        }
+        // Equal chord slopes do not imply equal motion under easing.
+        if !splines.is_empty() {
+            return Self {
+                kind,
+                keys: rows,
+                period,
+                splines,
+            };
         }
         let mut keys: Vec<(Q, Vec<Q>)> = Vec::with_capacity(rows.len());
         for (t, v) in rows {
@@ -166,7 +183,12 @@ impl Track {
             keys.pop();
             period = None;
         }
-        Self { kind, keys, period }
+        Self {
+            kind,
+            keys,
+            period,
+            splines,
+        }
     }
 
     fn animated(a: &Node) -> Check<Self> {
@@ -180,6 +202,7 @@ impl Track {
                     | "to"
                     | "dur"
                     | "keyTimes"
+                    | "keySplines"
                     | "calcMode"
                     | "begin"
                     | "repeatCount"
@@ -192,7 +215,7 @@ impl Track {
                 .is_some_and(|v| !matches!(v.as_str(), "replace" | "sum"))
             || !a.children.is_empty()
         {
-            return Err("Expected a linear repeating animateTransform starting at zero".into());
+            return Err("Expected a repeating animateTransform starting at zero".into());
         }
         let kind = Kind::parse(get(a, "type"))?;
         if kind == Kind::Matrix {
@@ -209,16 +232,18 @@ impl Track {
             _ => return Err("Expected values or from/to".into()),
         };
         let times = super::artifact::key_times(a, rows.len())?;
+        let splines = spline::read(a, rows.len())?;
         let keys = times
             .into_iter()
             .zip(rows)
             .map(|(t, v)| Ok((t, kind.args(v)?)))
             .collect::<Check<_>>()?;
-        Ok(Self::new(kind, keys, Some(period)))
+        Ok(Self::new(kind, keys, Some(period), splines))
     }
 
     // At phase 1 return the left limit. A reset to phase 0 is a separate point.
-    fn row(&self, u: &Q) -> Vec<Q> {
+    fn linear_row(&self, u: &Q) -> Vec<Q> {
+        debug_assert!(self.splines.is_empty());
         let i = self.keys.partition_point(|(t, _)| t <= u) - 1;
         let (t0, v0) = &self.keys[i];
         if self.period.is_none() || u == t0 {
@@ -227,6 +252,67 @@ impl Track {
         let (t1, v1) = &self.keys[i + 1];
         let f = (u - t0) / (t1 - t0);
         v0.iter().zip(v1).map(|(x, y)| x + (y - x) * &f).collect()
+    }
+
+    // The two bounds are ordered by progress, not per coordinate. A negative
+    // component may decrease. This keeps both ends on the same spatial chord.
+    fn edge(&self, u: &Q, upper: bool, fuel: &mut usize) -> Check<Vec<Q>> {
+        if self.splines.is_empty() {
+            return Ok(self.linear_row(u));
+        }
+        let i = self.keys.partition_point(|(t, _)| t <= u) - 1;
+        let (a, x) = &self.keys[i];
+        if u == a {
+            return Ok(x.clone());
+        }
+        let (b, y) = &self.keys[i + 1];
+        let (f, _) = spline::progress(self.splines.get(i), (u - a) / (b - a), false, fuel)?;
+        let f = if upper { f.hi } else { f.lo };
+        Ok(x.iter().zip(y).map(|(l, r)| l + (r - l) * &f).collect())
+    }
+
+    fn sample(
+        &self,
+        u: &Q,
+        left: bool,
+        moving: bool,
+        fuel: &mut usize,
+    ) -> Check<(Vec<Range>, Vec<Range>)> {
+        let Some(d) = self.period.as_ref() else {
+            let v = &self.keys[0].1;
+            return Ok((
+                v.iter().cloned().map(Range::point).collect(),
+                if moving {
+                    vec![scalar(0); v.len()]
+                } else {
+                    vec![]
+                },
+            ));
+        };
+        let i = self
+            .keys
+            .partition_point(|(t, _)| t < u || (!left && t == u))
+            .clamp(1, self.keys.len() - 1)
+            - 1;
+        let (a, x) = &self.keys[i];
+        let (b, y) = &self.keys[i + 1];
+        let span = b - a;
+        let (f, rate) =
+            spline::progress(self.splines.get(i), (u - a) / &span, moving && x != y, fuel)?;
+        let mut row = Vec::with_capacity(x.len());
+        let mut slopes = vec![];
+        for (l, r) in x.iter().zip(y) {
+            let diff = r - l;
+            row.push(interpolate(l, &diff, &f)?);
+            if moving {
+                slopes.push(interpolate(&Q::zero(), &(diff / (&span * d)), &rate)?);
+            }
+        }
+        Ok((row, slopes))
+    }
+
+    fn row(&self, u: &Q, fuel: &mut usize) -> Check<Vec<Range>> {
+        Ok(self.sample(u, false, false, fuel)?.0)
     }
 
     fn segments(
@@ -241,7 +327,7 @@ impl Track {
         };
         phases(time, d, |lo, hi| {
             let first = self.keys.partition_point(|(t, _)| *t <= lo);
-            let mut prev = self.row(&lo);
+            let mut prev = self.edge(&lo, false, fuel)?;
             for (t, v) in &self.keys[first..] {
                 if *t >= hi {
                     break;
@@ -251,7 +337,7 @@ impl Track {
                 prev.clone_from(v);
             }
             charge(fuel, 5)?;
-            visit(&prev, &self.row(&hi))
+            visit(&prev, &self.edge(&hi, true, fuel)?)
         })
     }
     fn apply(&self, p: Point, time: &Range, fuel: &mut usize) -> Check<Point> {
@@ -309,6 +395,19 @@ impl Track {
             }
         })
     }
+}
+fn interpolate(a: &Q, d: &Q, f: &Range) -> Check<Range> {
+    let l = a + d * &f.lo;
+    if f.lo == f.hi {
+        return Range::point(l).bounded();
+    }
+    let r = a + d * &f.hi;
+    if l <= r {
+        Range { lo: l, hi: r }
+    } else {
+        Range { lo: r, hi: l }
+    }
+    .bounded()
 }
 fn rotation(a: &Range) -> Check<(Range, Range)> {
     if a.lo == a.hi && (&a.lo / int(90)).is_integer() {
@@ -371,7 +470,12 @@ fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
         let (name, rest) = s.split_once('(').ok_or("Invalid transform")?;
         let (args, tail) = rest.split_once(')').ok_or("Invalid transform")?;
         let kind = Kind::parse(name.trim_end())?;
-        list.push(Track::new(kind, vec![(Q::zero(), kind.args(args)?)], None));
+        list.push(Track::new(
+            kind,
+            vec![(Q::zero(), kind.args(args)?)],
+            None,
+            vec![],
+        ));
         s = tail.trim_start();
         if let Some(next) = s.strip_prefix(',') {
             s = next.trim_start();
@@ -617,11 +721,7 @@ impl Scene {
                         u
                     }
                 });
-                let v = track
-                    .row(&phase)
-                    .into_iter()
-                    .map(Range::point)
-                    .collect::<Vec<_>>();
+                let v = track.row(&phase, f)?;
                 p = track.apply_piece(&p, &v)?;
             }
             Ok(p)

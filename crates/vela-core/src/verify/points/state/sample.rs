@@ -4,15 +4,29 @@ use crate::verify::artifact::key_times;
 use std::collections::BTreeMap;
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Sample<'a>(pub &'a str, pub &'a str, pub Q, pub Q);
+pub(super) struct Sample<'a> {
+    pub from: &'a str,
+    pub to: &'a str,
+    pub progress: Range,
+    pub rate: Range,
+    // Equal enclosures alone cannot certify equality. For inexact samples
+    // of this attribute, require the same input to the same timing curve.
+    phase: Option<Q>,
+}
 impl<'a> Sample<'a> {
     pub fn constant(s: &'a str) -> Self {
-        Self(s, s, Q::zero(), Q::zero())
+        Self {
+            from: s,
+            to: s,
+            progress: scalar(0),
+            rate: scalar(0),
+            phase: None,
+        }
     }
     pub fn scalar(&self) -> Check<Q> {
-        self.component(false)
+        self.component(false)?.singleton().cloned()
     }
-    pub fn component(&self, rate: bool) -> Check<Q> {
+    pub fn component(&self, rate: bool) -> Check<Range> {
         let number = |s: &str| {
             if s.bytes()
                 .all(|c| c.is_ascii_digit() || b"+-.eE".contains(&c))
@@ -22,9 +36,13 @@ impl<'a> Sample<'a> {
                 Err("Expected a unitless SVG value".into())
             }
         };
-        let x = number(self.0)?;
-        let d = number(self.1)? - &x;
-        Ok(if rate { d * &self.3 } else { x + d * &self.2 })
+        let x = number(self.from)?;
+        let d = number(self.to)? - &x;
+        if rate {
+            interpolate(&Q::zero(), &d, &self.rate)
+        } else {
+            interpolate(&x, &d, &self.progress)
+        }
     }
 }
 fn clock(s: &str) -> Check<Q> {
@@ -57,14 +75,15 @@ fn sample<'a>(
                 | "dur"
                 | "repeatCount"
                 | "keyTimes"
+                | "keySplines"
                 | "calcMode"
                 | "fill"
                 | "id"
         )
-    }) || !matches!(get(a, "calcMode"), "" | "linear")
+    }) || !matches!(get(a, "calcMode"), "" | "linear" | "spline")
         || !matches!(get(a, "fill"), "" | "remove" | "freeze")
     {
-        return Err("Expected linear SVG keyframes".into());
+        return Err("Expected linear or spline SVG keyframes".into());
     }
     let begin = if get(a, "begin").is_empty() {
         Q::zero()
@@ -103,6 +122,7 @@ fn sample<'a>(
     };
     charge(fuel, values.len())?;
     let times = key_times(a, values.len())?;
+    let curves = spline::read(a, values.len())?;
     // At a knot use the incident segment on the requested side. A frozen
     // value has zero derivative even when it equals the last keyframe.
     let i = times
@@ -112,16 +132,21 @@ fn sample<'a>(
         return Ok(Some(Sample::constant(values[i])));
     }
     let span = &times[i + 1] - &times[i];
-    Ok(Some(Sample(
-        values[i],
-        values[i + 1],
-        (phase - &times[i]) / &span,
-        if moving {
-            Q::one() / (span * dur)
-        } else {
-            Q::zero()
-        },
-    )))
+    let (progress, rate) =
+        spline::progress(curves.get(i), (&phase - &times[i]) / &span, moving, fuel)?;
+    let rate = if moving {
+        rate.op("/", &Range::point(span * dur))?
+    } else {
+        rate
+    };
+    let phase = (progress.lo != progress.hi || rate.lo != rate.hi).then_some(phase);
+    Ok(Some(Sample {
+        from: values[i],
+        to: values[i + 1],
+        progress,
+        rate,
+        phase,
+    }))
 }
 
 pub(in crate::verify::points) struct Frame<'a> {
@@ -163,6 +188,17 @@ impl<'a> Frame<'a> {
                 continue;
             }
             let key = get(a, "attributeName");
+            let paint = matches!(
+                key,
+                "fill"
+                    | "stroke"
+                    | "fill-opacity"
+                    | "stroke-opacity"
+                    | "opacity"
+                    | "stroke-width"
+                    | "stroke-dasharray"
+                    | "stroke-dashoffset"
+            );
             let supported = match key {
                 "cx" | "cy" => matches!(node.name.as_str(), "circle" | "ellipse"),
                 "r" => node.name == "circle",
@@ -172,23 +208,22 @@ impl<'a> Frame<'a> {
                 "x1" | "x2" | "y1" | "y2" => node.name == "line",
                 "points" => matches!(node.name.as_str(), "polygon" | "polyline"),
                 "d" => node.name == "path",
-                "fill" | "stroke" | "fill-opacity" | "stroke-opacity" | "opacity"
-                | "stroke-width" | "stroke-dasharray" | "stroke-dashoffset" => true,
-                _ => false,
+                _ => paint,
             };
             if a.name != "animate" || !supported {
                 return Err(format!("Unsupported animation of {key}"));
             }
-            if values
-                .insert(
-                    key,
-                    [
-                        sample(a, &times[0], velocity, fuel)?,
-                        sample(a, &times[1], velocity, fuel)?,
-                    ],
-                )
-                .is_some()
-            {
+            if paint && velocity {
+                continue;
+            }
+            let pair = [
+                sample(a, &times[0], velocity, fuel)?,
+                sample(a, &times[1], velocity, fuel)?,
+            ];
+            if paint && pair.iter().flatten().any(|s| s.phase.is_some()) {
+                return Err("Inconclusive spline paint interpolation".into());
+            }
+            if values.insert(key, pair).is_some() {
                 return Err(format!("Multiple animations of {key}"));
             }
         }
@@ -208,13 +243,25 @@ impl<'a> Frame<'a> {
     pub fn has(&self, key: &str) -> bool {
         self.values.contains_key(key) || self.node.attrs.contains_key(key)
     }
-    pub fn num(&self, key: &str, i: usize, rate: bool) -> Check<Q> {
+    pub fn num(&self, key: &str, i: usize, rate: bool) -> Check<Range> {
         self.value(key, i, "0").component(rate)
     }
     pub fn unchanged(&self) -> bool {
         self.values.values().all(|[a, b]| a == b)
     }
-    pub fn same_geometry(&self) -> bool {
+    pub fn same_geometry(&self, opposite_sides: bool) -> bool {
+        // Used radii are clipped to half the side length. The two one-sided
+        // derivatives at the clamp can differ even for identical raw samples.
+        if opposite_sides
+            && self.node.name == "rect"
+            && (self.has("rx") || self.has("ry"))
+            && self
+                .values
+                .keys()
+                .any(|k| matches!(*k, "width" | "height" | "rx" | "ry"))
+        {
+            return false;
+        }
         self.values.keys().all(|k| {
             matches!(
                 *k,

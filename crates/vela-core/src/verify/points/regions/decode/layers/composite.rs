@@ -205,14 +205,22 @@ impl Scene {
                     continue;
                 };
                 charge(fuel, track.keys.len())?;
-                let rows = times.each_ref().map(|t| {
-                    let mut row = track.row(&t.phase(&t.0, period));
+                let phases = times.each_ref().map(|t| t.phase(&t.0, period));
+                if phases[0] == phases[1] {
+                    continue;
+                }
+                let mut sample = |u: &Q| -> Check<Vec<Q>> {
+                    let mut row = track
+                        .row(u, fuel)?
+                        .iter()
+                        .map(|r| r.singleton().cloned())
+                        .collect::<Check<Vec<_>>>()?;
                     if track.kind == Kind::Rotate {
                         row[0] = &row[0] - (&row[0] / int(360)).floor() * int(360);
                     }
-                    row
-                });
-                if rows[0] != rows[1] {
+                    Ok(row)
+                };
+                if sample(&phases[0])? != sample(&phases[1])? {
                     return Ok(false);
                 }
             }
