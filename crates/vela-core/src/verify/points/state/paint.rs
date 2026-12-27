@@ -1,5 +1,6 @@
 use super::*;
 pub(super) mod dash;
+mod ramp;
 type Color = [Q; 4];
 
 pub(in crate::verify::points) fn color(s: &str) -> Check<Color> {
@@ -136,10 +137,10 @@ impl<'a> Paint<'a> {
         b: &Self,
         ctx: &mut Comparison,
         chain: &Chain,
-        line: bool,
-        same_geometry: bool,
+        frame: &Frame,
     ) -> Check<()> {
-        for j in usize::from(line)..2 {
+        let same_geometry = frame.same_geometry(false);
+        for j in usize::from(frame.node.name == "line")..2 {
             let key = ["fill", "stroke"][j];
             let a = &self.colors[j];
             let z = &b.colors[j];
@@ -175,8 +176,15 @@ impl<'a> Paint<'a> {
                     // points. With unchanged local geometry the gradient follows them
                     // through the same transform. Local deformation can instead cancel
                     // that transform in root space while sliding along the gradient.
-                    if gradient.coverage(false) != gradient::Coverage::Empty && !same_geometry {
-                        return Err("Changing SVG gradient mapping".into());
+                    if gradient.coverage(false) != gradient::Coverage::Empty
+                        && !same_geometry
+                        && !aa.is_zero()
+                    {
+                        ramp::compare(ctx, frame, chain, &gradient, key, &aa)
+                            .map_err(|e| format!("{key} {}: {e}", a.from))?;
+                        if ctx.failure.is_some() {
+                            break;
+                        }
                     }
                 }
             } else {

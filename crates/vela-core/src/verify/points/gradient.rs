@@ -10,14 +10,16 @@ pub(super) enum Coverage {
     Partial,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Gradient {
+    pub chain: std::rc::Rc<[usize]>,
+    pub singular: Option<usize>,
     coverage: [Coverage; 2],
     pub object_box: bool,
 }
 
 impl Gradient {
-    pub fn coverage(self, opaque: bool) -> Coverage {
+    pub fn coverage(&self, opaque: bool) -> Coverage {
         self.coverage[usize::from(opaque)]
     }
 }
@@ -61,7 +63,7 @@ impl Scene {
         let start = resolve(reference(paint)?)?;
         charge(fuel, 1)?;
         if let Some(result) = self.gradients.borrow().get(&start) {
-            return Ok(*result);
+            return Ok(result.clone());
         }
         let mut index = start;
         let mut seen = Vec::new();
@@ -86,7 +88,7 @@ impl Scene {
                 return Err("Unsupported animated or styled SVG gradient".into());
             }
             // Each attribute inherits independently from its nearest definition.
-            transform = transform.or(n.attrs.get("gradientTransform"));
+            transform = transform.or_else(|| n.attrs.get("gradientTransform").map(|s| (index, s)));
             if let Some(units) = n.attrs.get("gradientUnits") {
                 object_box.get_or_insert(match units.as_str() {
                     "userSpaceOnUse" => false,
@@ -123,31 +125,47 @@ impl Scene {
                     .ok_or("Expected a local SVG gradient href")?,
             )?;
         }
-        if let Some(transform) = transform {
+        let mut singular_at = None;
+        if let Some((owner, transform)) = transform {
+            let invalid = |reason: String| {
+                format!(
+                    "#{} gradientTransform={transform:?}: {reason}",
+                    get(&self.elements[owner].node, "id")
+                )
+            };
             // A product is invertible iff each factor is. Avoid approximating
             // a determinant for rotations or composing a long matrix chain.
-            for track in static_tracks(transform)? {
+            for track in static_tracks(transform).map_err(invalid)? {
                 charge(fuel, 1)?;
                 let v = &track.keys[0].1;
                 let singular = match track.kind {
                     Kind::Scale => v.iter().any(Q::is_zero),
                     Kind::Matrix => &v[0] * &v[3] == &v[1] * &v[2],
                     Kind::SkewX | Kind::SkewY => {
-                        skew_angle(&v[0])?;
+                        skew_angle(&v[0]).map_err(invalid)?;
                         false
                     }
                     Kind::Translate | Kind::Rotate => false,
                 };
                 if singular {
-                    return Err("Non-invertible SVG gradient transform".into());
+                    singular_at = Some(owner);
+                    break;
                 }
             }
         }
         let result = Gradient {
-            coverage: coverage.unwrap_or([Coverage::Empty; 2]),
+            chain: seen.into(),
+            singular: singular_at,
+            // A singular paint transform has no inverse for sampling, so the
+            // affected fill or stroke contributes no paint (including occlusion).
+            coverage: if singular_at.is_some() {
+                [Coverage::Empty; 2]
+            } else {
+                coverage.unwrap_or([Coverage::Empty; 2])
+            },
             object_box: object_box.unwrap_or(true),
         };
-        self.gradients.borrow_mut().insert(start, result);
+        self.gradients.borrow_mut().insert(start, result.clone());
         Ok(result)
     }
 }

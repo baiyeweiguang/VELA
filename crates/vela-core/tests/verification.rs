@@ -2292,7 +2292,11 @@ fn moving_fill_must_stay_nonempty_between_keyframes() {
     let err = fails(&early, "E_VERIFY");
     assert_eq!(err.details["verification"]["witness"]["time_exact"], "0.5");
     // A collapse at 2/3 cannot be sampled exactly by bisection.
-    fails(&early.replace("50,20", "50,30"), "E_VERIFY_UNKNOWN");
+    let third = early.replace("50,20", "50,30");
+    for field in ["visible", "painted"] {
+        let err = fails(&third.replace("visible", field), "E_VERIFY");
+        assert_eq!(err.details["verification"]["witness"]["time_exact"], "2/3");
+    }
     let path = src
         .replace(
             "polygon \"10,50 90,50 50,90\"",
@@ -2320,10 +2324,26 @@ fn gradient_pose_checks_the_effective_mapping() {
         }
     } !verify artifact { @a(0) = @a(1⁻); }"##;
     for op in ["=", "≈"] {
-        fails(&src.replace(" = ", &format!(" {op} ")), "E_VERIFY_UNKNOWN");
+        let err = fails(&src.replace(" = ", &format!(" {op} ")), "E_VERIFY");
+        let cmp = &err.details["verification"]["witness"]["comparison"];
+        assert_eq!(cmp["points"][0][0], "70");
+        assert_eq!(cmp["points"][1][0], "70");
+        assert_eq!(cmp["channel"], "r");
+        assert_eq!(cmp["values"][0], "0.9");
+        assert_eq!(cmp["values"][1], "0.3");
+        assert_eq!(cmp["gradient_chain"][1], "base");
     }
     check(&src.replace("@a(0) = @a(1⁻)", "‖@a(0)-@a(1⁻)‖ ≤ 0"), &[]).unwrap();
     check(&src.replace("1⁻", "1"), &[]).unwrap();
+    check(&src.replace("userSpaceOnUse", "objectBoundingBox"), &[]).unwrap();
+    check(&src.replace("blue", "red"), &[]).unwrap();
+    check(&src.replace("x1=0 x2=100", "x1=0 y1=0 x2=0 y2=100"), &[]).unwrap();
+    let transformed = src.replace("id=g href", "id=g gradientTransform=\"scale(2)\" href");
+    let err = fails(&transformed, "E_VERIFY");
+    assert_eq!(
+        err.details["verification"]["witness"]["comparison"]["values"][1],
+        "0.65"
+    );
     // Rigid motion carries the paint and geometry together. Its displacement
     // is allowed by the approximate pose comparison, but not by exact equality.
     let rigid = src.replace("0;60", "0;0").replace("60 0;0 0", "0.1 0;0 0");
@@ -2339,7 +2359,11 @@ fn clip_inherits_styles_from_definition_and_coordinates_from_instance() {
         }
         rect 0 0 20 20 id=a clip-path="url(#c)" transform="translate(40 0)";
     } !verify artifact { [50,10] ∈ @a(0).visible; }"#;
-    fails(src, "E_VERIFY");
+    let err = fails(src, "E_VERIFY");
+    let cause = &err.details["verification"]["witness"]["empty_paint"];
+    assert_eq!(cause["definition"], "c");
+    assert_eq!(cause["declared_on"], "defs");
+    assert_eq!(cause["value"], "hidden");
     check(
         &src.replace("[50,10] ∈ @a(0).visible", "@a(0).visible = ∅"),
         &[],
@@ -2353,10 +2377,11 @@ fn clip_inherits_styles_from_definition_and_coordinates_from_instance() {
         &[],
     )
     .unwrap();
-    fails(
-        &src.replace("visibility=hidden", "clip-rule=evenodd"),
-        "E_VERIFY_UNKNOWN",
-    );
+    let even = src.replace("visibility=hidden", "clip-rule=evenodd");
+    check(&even, &[]).unwrap();
+    let contour = even.replace("rect 0 0 20 20;", r#"path "M0 0H20V20H0Z";"#);
+    fails(&contour, "E_VERIFY_UNKNOWN");
+    check(&contour.replace("id=c", "id=c clip-rule=nonzero"), &[]).unwrap();
 }
 
 #[test]
@@ -2368,17 +2393,14 @@ fn gradient_transform_must_be_invertible_after_href_resolution() {
         }
         rect 0 0 20 20 id=a fill="url(#g)";
     } !verify artifact { [10,10] ∈ @a(0).visible; }"##;
-    for bad in [
-        "scale(0)",
-        "translate(2) scale(1 0)",
-        "matrix(1 2 2 4 0 0)",
-        "skewX(90)",
-    ] {
+    for bad in ["scale(0)", "translate(2) scale(1 0)", "matrix(1 2 2 4 0 0)"] {
         for field in ["painted", "visible"] {
-            fails(
-                &src.replace("scale(0)", bad).replace("visible", field),
-                "E_VERIFY_UNKNOWN",
-            );
+            let case = src.replace("scale(0)", bad).replace("visible", field);
+            let err = fails(&case, "E_VERIFY");
+            let paint = &err.details["verification"]["witness"]["empty_paint"];
+            assert_eq!(paint["definition"], "base");
+            assert_eq!(paint["gradientTransform"], bad);
+            check(&case.replace("∈", "∉"), &[]).unwrap();
         }
     }
     check(
@@ -2387,4 +2409,15 @@ fn gradient_transform_must_be_invertible_after_href_resolution() {
     )
     .unwrap();
     check(&src.replace("scale(0)", "rotate(45) scale(-1 2)"), &[]).unwrap();
+    check(
+        &src.replace("id=a", "id=a stroke=blue stroke-width=2")
+            .replace("[10,10]", "[0,10]"),
+        &[],
+    )
+    .unwrap();
+    let stroked = src.replace("id=a", "id=a stroke=blue stroke-width=2");
+    fails(&stroked, "E_VERIFY");
+    check(&stroked.replace("∈", "∉"), &[]).unwrap();
+    let err = fails(&src.replace("scale(0)", "skewX(90)"), "E_VERIFY_UNKNOWN");
+    assert!(err.message.contains("#base gradientTransform"));
 }

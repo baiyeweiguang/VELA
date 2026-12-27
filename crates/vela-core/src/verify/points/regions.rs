@@ -35,6 +35,8 @@ struct Part {
     // bounded. Never infer opacity outside that contour from a pen bound.
     filled_path: bool,
     stroke_only: bool,
+    // Inner edge of a mitered rectangle stroke, in unit-box coordinates.
+    stroke_inset: Option<Box<XY>>,
     // For an ellipse the transformed box edge midpoints are on the
     // original ellipse. Their convex hull stays inside a full fill.
     filled_ellipse: bool,
@@ -129,6 +131,7 @@ impl Part {
             uncertain_paint: false,
             filled_path: false,
             stroke_only: false,
+            stroke_inset: None,
             filled_ellipse: false,
             support: OnceCell::new(),
         }
@@ -273,6 +276,27 @@ impl Part {
             return Ok(self.winding_number(&a.points[0], fuel)? != 0);
         }
         if self.outer && a.points.len() == 1 && a.radius.is_zero() && !a.outer {
+            if let Some(inset) = &self.stroke_inset {
+                if !self.moving() && !a.moving() && !self.uncertain_paint {
+                    // Affine transforms preserve these two fractions, including
+                    // under reflection. The open interior of the ring is empty.
+                    let (o, x, y) = (
+                        exact(&self.points[0])?,
+                        exact(&self.points[1])?,
+                        exact(&self.points[3])?,
+                    );
+                    let p = exact(&a.points[0])?;
+                    let det = cross(&o, &x, &y);
+                    if !det.is_zero() {
+                        let uv = [cross(&o, &p, &y) / &det, cross(&o, &x, &p) / &det];
+                        return Ok(uv.iter().all(|u| u >= &int(0) && u <= &int(1))
+                            && uv
+                                .iter()
+                                .zip(inset.iter())
+                                .any(|(u, s)| u <= s || u + s >= int(1)));
+                    }
+                }
+            }
             let distance = self.distance(a, fuel)?;
             if distance.lo > int(0) {
                 return Ok(false);

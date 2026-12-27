@@ -389,6 +389,28 @@ class DiagnosticCLI(unittest.TestCase):
             bad = source.replace("⊆", "⊇")
             self.assertEqual(self.check(bad, ok=False)["code"], "E_VERIFY")
 
+    def test_gradient_witness_locates_shape_and_inherited_paint(self):
+        src = scene("""
+            defs {
+              linearGradient id=base gradientUnits=userSpaceOnUse x1=0 x2=100 {
+                stop 0 red; stop 1 blue;
+              }
+              linearGradient id=g href="#base";
+            }
+            rect 0 10 20 20 id=a fill="url(#g)" {
+              animate x values="0;60" dur=1s repeatCount=indefinite;
+              animateTransform transform translate values="60 0;0 0" dur=1s repeatCount=indefinite;
+            }
+        """, "@a(0) ≈ @a(1⁻);")
+        report = self.check(src, ok=False)
+        self.assertEqual(report["code"], "E_VERIFY")
+        witness = report["verification"]["witness"]
+        self.assertEqual({s["id"] for s in witness["sources"]}, {"a", "g", "base"})
+        cmp = witness["comparison"]
+        self.assertEqual(cmp["points"], [["70", "20"], ["70", "20"]])
+        self.assertEqual(cmp["values"], ["0.9", "0.3"])
+        self.assertEqual(cmp["times"], ["0", "1⁻"])
+
     def test_scalar_diagnostic_retains_sub_ulp_difference(self):
         src = "!vela 0.8; const T=8, cadence=T/6; svg{} !verify { T=6*cadence; }"
         data = self.check(src, ok=False)["verification"]["witness"]["comparison"]

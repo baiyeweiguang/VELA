@@ -53,6 +53,13 @@ impl Scene {
                     continue;
                 };
                 let mut phases = times.clone();
+                if matches!(get(a, "attributeName"), "points" | "d")
+                    && matches!(get(a, "calcMode"), "" | "linear")
+                {
+                    if let Some(Ok(contours)) = e.contours.get() {
+                        contours.collapse_phases(&mut phases, fuel)?;
+                    }
+                }
                 // Quadrant crossings of a linear rotation are extrema of
                 // projected axes. Endpoints already cover spline progress.
                 if get(a, "type") == "rotate" && matches!(get(a, "calcMode"), "" | "linear") {

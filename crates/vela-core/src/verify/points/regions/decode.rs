@@ -231,6 +231,7 @@ impl Scene {
         path: &[&Element],
         kind: PaintKind,
         fuel: &mut usize,
+        trace: &mut Trace,
     ) -> Check<bool> {
         use gradient::Coverage::{self, Empty, Full, Partial};
         let opaque = kind == PaintKind::Opaque;
@@ -316,6 +317,19 @@ impl Scene {
                     return Ok(Partial);
                 }
                 let gradient = self.static_gradient(&value, fuel)?;
+                if let Some(index) = gradient.singular {
+                    let definition = &self.elements[index].node;
+                    let id = get(definition, "id");
+                    if opaque {
+                        return Ok(Empty);
+                    }
+                    trace.empty_paint = Some(serde_json::json!({
+                        "attribute":key, "paint":value, "definition":id,
+                        "gradientTransform":get(definition, "gradientTransform"),
+                        "reason":"Non-invertible gradientTransform", "determinant":0
+                    }));
+                    return Ok(Empty);
+                }
                 // Bounding-box units need two nonzero extents. A stroke
                 // alone does not give a horizontal line a geometric height.
                 if gradient.object_box
@@ -377,6 +391,7 @@ impl Scene {
             && matches!(n.name.as_str(), "ellipse" | "circle")
             && p.points.len() == 4;
         let closed = p.closed;
+        let exact_rect = n.name == "rect" && !p.outer && !p.moving();
         if fill {
             p.closed = true
         } else if n.name != "line" {
@@ -400,6 +415,11 @@ impl Scene {
                 "rect" if style("stroke-linejoin", "miter") == "miter" => {
                     if coord(&style("stroke-miterlimit", "4"))? < int(2) {
                         return Err("Short miter limit".into());
+                    }
+                    if !fill && exact_rect && outline == Full {
+                        p.stroke_inset = Some(Box::new(std::array::from_fn(|i| {
+                            &stroke / (&p.points[2][i].lo - &p.points[0][i].lo + &stroke)
+                        })));
                     }
                     for (i, pt) in p.points.iter_mut().enumerate() {
                         let d = Range::point(r.clone());
@@ -741,6 +761,7 @@ impl Scene {
         time: &Range,
         skip: usize,
         fuel: &mut usize,
+        trace: &mut Trace,
     ) -> Check<Region> {
         let query = Query {
             time,
@@ -819,7 +840,14 @@ impl Scene {
                             if compound {
                                 p.outer = true;
                             }
-                            if !self.paint(&mut p, &e.node, &path, PaintKind::Painted, fuel)? {
+                            if !self.paint(
+                                &mut p,
+                                &e.node,
+                                &path,
+                                PaintKind::Painted,
+                                fuel,
+                                trace,
+                            )? {
                                 continue;
                             }
                         }

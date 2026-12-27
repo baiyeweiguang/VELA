@@ -28,6 +28,7 @@ impl Eval<'_> {
         t: &Q,
     ) -> Check<Option<bool>> {
         self.trace.probes += 1;
+        self.trace.empty_paint = None;
         self.detail = Json::Null;
         vars.insert(name.to_owned(), num(t.clone()));
         self.trace.probing = Some(t.clone());
@@ -119,7 +120,7 @@ impl Eval<'_> {
                     uncertain
                         if (uncertain.is_none() || depth >= 6)
                             && extras < 12
-                            && self.trace.objects.len() > 1 =>
+                            && !self.trace.objects.is_empty() =>
                     {
                         if knots.is_none() {
                             knots = Some(self.evidence.points()?.events(

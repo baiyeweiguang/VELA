@@ -43,7 +43,14 @@ impl Scene {
         });
         x?.synchronized_subset(y?, fuel, |inner, fuel| {
             if painted {
-                self.paint(inner, &a.node, &path, PaintKind::Painted, fuel)?;
+                self.paint(
+                    inner,
+                    &a.node,
+                    &path,
+                    PaintKind::Painted,
+                    fuel,
+                    &mut Trace::default(),
+                )?;
             }
             Ok(())
         })

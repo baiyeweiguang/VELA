@@ -244,8 +244,8 @@ impl Eval<'_> {
         let scene = self.evidence.points()?;
         let skip = scene.shared_frame([&left, &right], self.fuel)?;
         Ok(Some([
-            scene.region(&left, a, &time, skip, self.fuel)?,
-            scene.region(&right, b, &time, skip, self.fuel)?,
+            scene.region(&left, a, &time, skip, self.fuel, &mut self.trace)?,
+            scene.region(&right, b, &time, skip, self.fuel, &mut self.trace)?,
         ]))
     }
     fn anchor_distance(&mut self, terms: &[Term], local: &Vars) -> Option<Check<Val>> {
@@ -788,6 +788,7 @@ impl Eval<'_> {
                     time.range()?,
                     0,
                     self.fuel,
+                    &mut self.trace,
                 )?))
             }
             ("∪" | "∖" | "∩", [Set(a), Set(b)]) => Ok(Set(a.combine(op, b))),
@@ -1107,6 +1108,7 @@ impl Eval<'_> {
                     self.trace.comparison = None;
                     self.trace.sampled = None;
                     self.trace.objects.clear();
+                    self.trace.empty_paint = None;
                     if !self.quantify(all, names, set, item, local)?.truth()? {
                         return Ok(Val::Bool(false));
                     }
@@ -1741,6 +1743,12 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
                 eval.witness["mix"] = json!({
                     "peak":vm.audio.peak,"frame":frame,"channel":channel,"events":events
                 });
+            }
+            if let Some(paint) = eval.trace.empty_paint.take() {
+                if let Some(id) = paint["definition"].as_str() {
+                    eval.trace.object(id);
+                }
+                eval.witness["empty_paint"] = paint;
             }
             if !eval.trace.objects.is_empty() {
                 eval.witness["objects"] = json!(eval.trace.objects);

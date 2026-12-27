@@ -353,6 +353,11 @@ impl Scene {
             trace.local_objects = ctx.local_targets();
         })?;
         if let Some(v) = &mut ctx.failure {
+            if let Some(ids) = v["gradient_chain"].as_array() {
+                for name in ids.iter().filter_map(Value::as_str) {
+                    trace.object(name);
+                }
+            }
             v["object"] = json!(id);
             v["times"] = json!(ctx.times.each_ref().map(|t| format!(
                 "{}{}",
@@ -581,13 +586,7 @@ impl<'a> Comparison<'a> {
                         self.shape(&frame, chain)?
                     }
                     if check_paint && !hidden && self.failure.is_none() {
-                        paint[0].compare(
-                            &paint[1],
-                            self,
-                            chain,
-                            line,
-                            frame.same_geometry(false),
-                        )?
+                        paint[0].compare(&paint[1], self, chain, &frame)?
                     }
                 }
                 _ => return Err(format!("Unsupported SVG state on {}", n.name)),

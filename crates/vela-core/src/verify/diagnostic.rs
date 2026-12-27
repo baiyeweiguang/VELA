@@ -17,6 +17,7 @@ pub(super) struct Trace {
     pub span: Option<(Range, usize)>,
     pub comparison: Option<(Range, String, Range)>,
     pub state: Option<Json>,
+    pub empty_paint: Option<Json>,
     pub objects: Vec<String>,
     pub visible: bool,
     pub blocked_element: Option<String>,

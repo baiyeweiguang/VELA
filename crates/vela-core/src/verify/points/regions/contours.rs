@@ -88,6 +88,58 @@ impl Contours {
         })
     }
 
+    // The first three vertices of a collapsing contour must be collinear.
+    // Their signed double area under linear interpolation is quadratic in u.
+    // These roots only schedule exact replays, never establish a verdict.
+    pub(in crate::verify::points) fn collapse_phases(
+        &self,
+        phases: &mut Vec<Q>,
+        fuel: &mut usize,
+    ) -> Check<()> {
+        for pair in self.coordinates.keys.windows(2) {
+            let [(t0, p), (t1, q)] = pair else {
+                unreachable!()
+            };
+            if p.len() < 6 || phases.len() >= 2048 {
+                break;
+            }
+            charge(fuel, 12)?;
+            let edges = |v: &[Q]| {
+                [
+                    [&v[2] - &v[0], &v[3] - &v[1]],
+                    [&v[4] - &v[0], &v[5] - &v[1]],
+                ]
+            };
+            let [x, y] = edges(p);
+            let [u, v] = edges(q);
+            let (dx, dy) = (sub(&u, &x), sub(&v, &y));
+            let det = |a: &XY, b: &XY| &a[0] * &b[1] - &a[1] * &b[0];
+            let a = det(&dx, &dy);
+            let b = det(&dx, &y) + det(&x, &dy);
+            let c = det(&x, &y);
+            let mut push = |u: Q| {
+                if u > int(0) && u < int(1) {
+                    phases.push(t0 + u * (t1 - t0));
+                }
+            };
+            if a.is_zero() {
+                if !b.is_zero() {
+                    push(-c / b);
+                }
+            } else {
+                let d = b.pow(2) - int(4) * &a * c;
+                if d >= int(0) {
+                    let root = Range::point(d).sqrt()?;
+                    if let Ok(r) = root.singleton() {
+                        push((-&b + r) / (int(2) * &a));
+                        push((-b - r) / (int(2) * a));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn closed(&self) -> bool {
         matches!(self.layout.as_slice(),[one] if one.closed)
     }

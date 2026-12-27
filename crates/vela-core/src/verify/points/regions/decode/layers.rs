@@ -310,8 +310,22 @@ impl<'a, 'b> Layers<'a, 'b> {
         if n.name != "clipPath" || !matches!(get(n, "clipPathUnits"), "" | "userSpaceOnUse") {
             return Err("Expected a userSpaceOnUse clip path".into());
         }
+        // A hidden child need not make the whole clip empty. Keep the
+        // diagnostic only after combining the children in instance space.
+        let previous = self.trace.empty_paint.take();
         let layer = self.walk(i, Mode::Clip, Paint::default())?;
-        Ok(Some(layer.region(self.fuel)?))
+        let mask = layer.region(self.fuel)?;
+        if empty(&mask) {
+            let detail = self
+                .trace
+                .empty_paint
+                .get_or_insert_with(|| serde_json::json!({"reason":"Empty clipPath"}));
+            detail["definition"] = get(n, "id").into();
+            detail["clip-path"] = url.into();
+        } else {
+            self.trace.empty_paint = previous;
+        }
+        Ok(Some(mask))
     }
     fn walk(&mut self, index: usize, mode: Mode, paint: Paint<'a>) -> Check<Layer> {
         let e = self.enter(index)?;
@@ -391,7 +405,19 @@ impl<'a, 'b> Layers<'a, 'b> {
                         .unwrap_or("")
                 };
                 match style("visibility") {
-                    "hidden" | "collapse" => return Ok(Layer::empty()),
+                    value @ ("hidden" | "collapse") => {
+                        if let Some(owner) = clip_styles.as_ref().and_then(|path| {
+                            path.iter()
+                                .rev()
+                                .find(|p| p.node.attrs.contains_key("visibility"))
+                        }) {
+                            self.trace.empty_paint = Some(serde_json::json!({
+                                "reason":"Hidden clip content", "attribute":"visibility",
+                                "value":value, "declared_on":owner.node.name
+                            }));
+                        }
+                        return Ok(Layer::empty());
+                    }
                     "" | "visible" => (),
                     _ => return Err("Unsupported visibility".into()),
                 }
@@ -425,8 +451,17 @@ impl<'a, 'b> Layers<'a, 'b> {
                     None
                 };
                 if mode == Mode::Clip {
-                    if !matches!(style("clip-rule"), "" | "nonzero") {
-                        return Err("Unsupported clip rule".into());
+                    match style("clip-rule") {
+                        "" | "nonzero" => (),
+                        "evenodd"
+                            if matches!(
+                                n.name.as_str(),
+                                "rect" | "ellipse" | "circle" | "line"
+                            ) =>
+                        {
+                            ()
+                        }
+                        rule => return Err(format!("Unsupported clip-rule={rule} on {}", n.name)),
                     }
                     if n.name == "line" {
                         return Ok(Layer::empty());
@@ -459,6 +494,7 @@ impl<'a, 'b> Layers<'a, 'b> {
                                 PaintKind::Visible
                             },
                             self.fuel,
+                            self.trace,
                         )? {
                             return Ok(Layer::empty());
                         }
@@ -500,14 +536,15 @@ impl Scene {
         left: bool,
         fuel: &mut usize,
     ) -> Check<bool> {
+        let mut trace = Trace::default();
         let outer = self.region(
             boundary,
             if left { "@leftDisk" } else { "@disk" },
             time,
             0,
             fuel,
+            &mut trace,
         )?;
-        let mut trace = Trace::default();
         let mut layers = Layers::new(self, time, left, fuel, &mut trace)?;
         for &i in path.iter().rev() {
             let e = layers.enter(i)?;
