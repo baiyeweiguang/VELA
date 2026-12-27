@@ -66,6 +66,7 @@ impl Scene {
         let mut index = start;
         let mut seen = Vec::new();
         let mut object_box = None;
+        let mut transform = None;
         let mut coverage = None;
         loop {
             if seen.len() >= 32 || seen.contains(&index) {
@@ -84,6 +85,8 @@ impl Scene {
             {
                 return Err("Unsupported animated or styled SVG gradient".into());
             }
+            // Each attribute inherits independently from its nearest definition.
+            transform = transform.or(n.attrs.get("gradientTransform"));
             if let Some(units) = n.attrs.get("gradientUnits") {
                 object_box.get_or_insert(match units.as_str() {
                     "userSpaceOnUse" => false,
@@ -119,6 +122,26 @@ impl Scene {
                 href.strip_prefix('#')
                     .ok_or("Expected a local SVG gradient href")?,
             )?;
+        }
+        if let Some(transform) = transform {
+            // A product is invertible iff each factor is. Avoid approximating
+            // a determinant for rotations or composing a long matrix chain.
+            for track in static_tracks(transform)? {
+                charge(fuel, 1)?;
+                let v = &track.keys[0].1;
+                let singular = match track.kind {
+                    Kind::Scale => v.iter().any(Q::is_zero),
+                    Kind::Matrix => &v[0] * &v[3] == &v[1] * &v[2],
+                    Kind::SkewX | Kind::SkewY => {
+                        skew_angle(&v[0])?;
+                        false
+                    }
+                    Kind::Translate | Kind::Rotate => false,
+                };
+                if singular {
+                    return Err("Non-invertible SVG gradient transform".into());
+                }
+            }
         }
         let result = Gradient {
             coverage: coverage.unwrap_or([Coverage::Empty; 2]),

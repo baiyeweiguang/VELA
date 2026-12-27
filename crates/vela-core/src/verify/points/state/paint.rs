@@ -170,7 +170,14 @@ impl<'a> Paint<'a> {
                         }
                     }
                 } else {
-                    ctx.scene.static_gradient(a.from, ctx.fuel)?;
+                    let gradient = ctx.scene.static_gradient(a.from, ctx.fuel)?;
+                    // A stable URL does not fix the sampled colour. Local motion
+                    // can cancel the transform of the shape but move the ramp.
+                    if gradient.coverage(false) != gradient::Coverage::Empty
+                        && (!chain.same() || !same_geometry)
+                    {
+                        return Err("Changing SVG gradient mapping".into());
+                    }
                 }
             } else {
                 if a != z || aa != ab {

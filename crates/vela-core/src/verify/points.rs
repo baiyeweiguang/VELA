@@ -506,24 +506,9 @@ fn phases(time: &Range, d: &Q, mut visit: impl FnMut(Q, Q) -> Check<()>) -> Chec
 fn tracks(n: &Node, root: bool) -> Check<Vec<Track>> {
     read_tracks(n, root, false)
 }
-fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
-    if !(if state && matches!(n.name.as_str(), "clipPath" | "use") {
-        true
-    } else if root {
-        n.name == "svg"
-    } else {
-        matches!(
-            n.name.as_str(),
-            "g" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "text"
-        )
-    }) || ["style", "transform-origin", "transform-box"]
-        .iter()
-        .any(|k| n.attrs.contains_key(*k))
-    {
-        return Err(format!("Unsupported coordinate system on {}", n.name));
-    }
+fn static_tracks(transform: &str) -> Check<Vec<Track>> {
     let mut list = vec![];
-    let mut s = get(n, "transform").trim();
+    let mut s = transform.trim();
     while !s.is_empty() {
         let (name, rest) = s.split_once('(').ok_or("Invalid transform")?;
         let (args, tail) = rest.split_once(')').ok_or("Invalid transform")?;
@@ -545,6 +530,26 @@ fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
             return Err("Too many transforms".into());
         }
     }
+    Ok(list)
+}
+
+fn read_tracks(n: &Node, root: bool, state: bool) -> Check<Vec<Track>> {
+    if !(if state && matches!(n.name.as_str(), "clipPath" | "use") {
+        true
+    } else if root {
+        n.name == "svg"
+    } else {
+        matches!(
+            n.name.as_str(),
+            "g" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "text"
+        )
+    }) || ["style", "transform-origin", "transform-box"]
+        .iter()
+        .any(|k| n.attrs.contains_key(*k))
+    {
+        return Err(format!("Unsupported coordinate system on {}", n.name));
+    }
+    let mut list = static_tracks(get(n, "transform"))?;
     let mut last_begin = None;
     for a in &n.children {
         match a.name.as_str() {

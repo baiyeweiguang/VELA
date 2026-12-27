@@ -178,7 +178,7 @@ fn unfilled(p: &Part, n: &Node) -> bool {
     if p.points.len() < 3 {
         return true;
     }
-    if p.points.iter().flatten().any(|v| v.lo != v.hi) {
+    if p.moving() {
         return false;
     }
     let point = |q: &Point| q.each_ref().map(|v| v.lo.clone());
@@ -187,6 +187,33 @@ fn unfilled(p: &Part, n: &Node) -> bool {
         return true;
     };
     p.points.iter().all(|q| cross(&a, &b, &point(q)).is_zero())
+}
+
+// A nonzero signed area guarantees some nonzero winding. An interval
+// containing zero may instead describe a collapsing or retraced contour.
+// Keep its outer bounds, but don't use it as evidence of occupied paint.
+fn uncertain_area(p: &Part, n: &Node, fuel: &mut usize) -> Check<bool> {
+    if !matches!(n.name.as_str(), "path" | "polygon" | "polyline")
+        || p.compound != 1
+        || !p.degrees.is_empty()
+        || p.points.len() < 3
+    {
+        return Ok(false);
+    }
+    charge(fuel, p.points.len())?;
+    let origin = &p.points[0];
+    let mut area = scalar(0);
+    let offset = |pt: &Point| -> Check<Point> {
+        Ok([pt[0].op("-", &origin[0])?, pt[1].op("-", &origin[1])?])
+    };
+    let mut a = offset(&p.points[1])?;
+    for pt in &p.points[2..] {
+        let b = offset(pt)?;
+        let term = a[0].op("*", &b[1])?.op("-", &a[1].op("*", &b[0])?)?;
+        area = area.op("+", &term)?;
+        a = b;
+    }
+    Ok(area.lo <= int(0) && area.hi >= int(0))
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -337,6 +364,11 @@ impl Scene {
             p.radius += &stroke / int(2);
             return Ok(!stroke.is_zero());
         }
+        let interior = if fill && stroke.is_zero() && uncertain_area(p, n, fuel)? {
+            Partial
+        } else {
+            interior
+        };
         p.filled_path = interior == Full
             && p.compound == 1
             && matches!(n.name.as_str(), "polygon" | "polyline" | "path");

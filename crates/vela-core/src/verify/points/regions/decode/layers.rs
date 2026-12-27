@@ -256,6 +256,43 @@ impl<'a, 'b> Layers<'a, 'b> {
             Err("Bounds overlap".into())
         }
     }
+    // Only the coordinate system comes from the referencing element.
+    // Above the nearest clipPath, styles inherit from its definition tree.
+    fn clip_styles(&mut self) -> Check<Vec<&'a Element>> {
+        let start = self
+            .path
+            .iter()
+            .rposition(|e| e.node.name == "clipPath")
+            .ok_or("Missing clip definition")?;
+        let mut ancestors = Vec::new();
+        let mut parent = self.path[start].parent;
+        while let Some(i) = parent {
+            if ancestors.len() >= 48 {
+                return Err("Clip inheritance depth limit".into());
+            }
+            let e = &self.scene.elements[i];
+            ancestors.push(e);
+            parent = e.parent;
+        }
+        ancestors.reverse();
+        ancestors.extend_from_slice(&self.path[start..]);
+        for e in &ancestors {
+            let n = &e.node;
+            charge(self.fuel, 1 + n.children.len())?;
+            if n.attrs.contains_key("class")
+                || n.attrs.contains_key("style")
+                || n.children.iter().any(|a| {
+                    matches!(
+                        get(a, "attributeName"),
+                        "visibility" | "clip-rule" | "class" | "style"
+                    )
+                })
+            {
+                return Err("Unsupported styled or animated clip inheritance".into());
+            }
+        }
+        Ok(ancestors)
+    }
     fn mask(&mut self, e: &Element) -> Check<Option<Region>> {
         let url = get(&e.node, "clip-path");
         if matches!(url, "" | "none") {
@@ -340,8 +377,13 @@ impl<'a, 'b> Layers<'a, 'b> {
                 children.push(self.walk(*target, mode, paint)?);
             }
             _ => {
+                let clip_styles = (mode == Mode::Clip)
+                    .then(|| self.clip_styles())
+                    .transpose()?;
                 let style = |key: &str| {
-                    self.path
+                    clip_styles
+                        .as_deref()
+                        .unwrap_or(&self.path)
                         .iter()
                         .rev()
                         .find_map(|p| p.node.attrs.get(key))
@@ -426,6 +468,9 @@ impl<'a, 'b> Layers<'a, 'b> {
                         }
                         if unfilled(p, n) {
                             return Ok(Layer::empty());
+                        }
+                        if uncertain_area(p, n, self.fuel)? {
+                            return Err("Bounds overlap".into());
                         }
                         p.closed = true;
                     }

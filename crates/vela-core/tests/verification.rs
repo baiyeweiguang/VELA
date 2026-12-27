@@ -2263,3 +2263,123 @@ svg "0 0 100 30" {
         "E_VERIFY_UNKNOWN",
     );
 }
+
+#[test]
+fn moving_fill_must_stay_nonempty_between_keyframes() {
+    let src = r#"!vela 0.8; svg "0 0 100 100" {
+        polygon "10,50 90,50 50,90" id=a {
+            animate points values="10,50 90,50 50,90;10,50 90,50 50,10" dur=2s repeatCount=indefinite;
+        }
+    } !verify artifact { ∀ t ∈ [0,2), @a.visible ≠ ∅; }"#;
+    for field in ["visible", "painted"] {
+        let case = src.replace("visible", field);
+        let err = fails(&case, "E_VERIFY");
+        assert_eq!(err.details["verification"]["witness"]["t"], 1);
+        check(&case.replace("50,10", "50,60"), &[]).unwrap();
+        check(&case.replace("≠ ∅", "⊆ svg.viewport"), &[]).unwrap();
+        check(
+            &case.replace("∀ t ∈ [0,2), @a.", "@a(1).").replace('≠', "="),
+            &[],
+        )
+        .unwrap();
+        check(
+            &case.replace("id=a", "id=a stroke=blue stroke-linejoin=round"),
+            &[],
+        )
+        .unwrap();
+    }
+    let early = src.replace("50,90", "50,60").replace("50,10", "50,20");
+    let err = fails(&early, "E_VERIFY");
+    assert_eq!(err.details["verification"]["witness"]["time_exact"], "0.5");
+    // A collapse at 2/3 cannot be sampled exactly by bisection.
+    fails(&early.replace("50,20", "50,30"), "E_VERIFY_UNKNOWN");
+    let path = src
+        .replace(
+            "polygon \"10,50 90,50 50,90\"",
+            "path \"M10 50L90 50L50 90Z\"",
+        )
+        .replace(
+            "points values=\"10,50 90,50 50,90;10,50 90,50 50,10\"",
+            "d values=\"M10 50L90 50L50 90Z;M10 50L90 50L50 10Z\"",
+        );
+    fails(&path, "E_VERIFY");
+}
+
+#[test]
+fn gradient_pose_checks_the_effective_mapping() {
+    let src = r##"!vela 0.8; svg "0 0 100 100" {
+        defs {
+            linearGradient id=base gradientUnits=userSpaceOnUse x1=0 x2=100 {
+                stop 0 red; stop 1 blue;
+            }
+            linearGradient id=g href="#base";
+        }
+        rect 0 10 20 20 id=a fill="url(#g)" {
+            animate x values="0;60" dur=1s repeatCount=indefinite;
+            animateTransform transform translate values="60 0;0 0" dur=1s repeatCount=indefinite;
+        }
+    } !verify artifact { @a(0) = @a(1⁻); }"##;
+    for op in ["=", "≈"] {
+        fails(&src.replace(" = ", &format!(" {op} ")), "E_VERIFY_UNKNOWN");
+    }
+    check(&src.replace("@a(0) = @a(1⁻)", "‖@a(0)-@a(1⁻)‖ ≤ 0"), &[]).unwrap();
+    check(&src.replace("1⁻", "1"), &[]).unwrap();
+}
+
+#[test]
+fn clip_inherits_styles_from_definition_and_coordinates_from_instance() {
+    let src = r#"!vela 0.8; svg "0 0 100 100" {
+        defs visibility=hidden {
+            clipPath id=c { rect 0 0 20 20; }
+        }
+        rect 0 0 20 20 id=a clip-path="url(#c)" transform="translate(40 0)";
+    } !verify artifact { [50,10] ∈ @a(0).visible; }"#;
+    fails(src, "E_VERIFY");
+    check(
+        &src.replace("[50,10] ∈ @a(0).visible", "@a(0).visible = ∅"),
+        &[],
+    )
+    .unwrap();
+    check(&src.replace("id=c", "id=c visibility=visible"), &[]).unwrap();
+    check(&src.replace("20 20;", "20 20 visibility=visible;"), &[]).unwrap();
+    check(
+        &src.replace("visibility=hidden", "")
+            .replace("id=a", "id=a clip-rule=evenodd"),
+        &[],
+    )
+    .unwrap();
+    fails(
+        &src.replace("visibility=hidden", "clip-rule=evenodd"),
+        "E_VERIFY_UNKNOWN",
+    );
+}
+
+#[test]
+fn gradient_transform_must_be_invertible_after_href_resolution() {
+    let src = r##"!vela 0.8; svg "0 0 100 100" {
+        defs {
+            linearGradient id=base gradientTransform="scale(0)" { stop 0 red; stop 1 blue; }
+            linearGradient id=g href="#base";
+        }
+        rect 0 0 20 20 id=a fill="url(#g)";
+    } !verify artifact { [10,10] ∈ @a(0).visible; }"##;
+    for bad in [
+        "scale(0)",
+        "translate(2) scale(1 0)",
+        "matrix(1 2 2 4 0 0)",
+        "skewX(90)",
+    ] {
+        for field in ["painted", "visible"] {
+            fails(
+                &src.replace("scale(0)", bad).replace("visible", field),
+                "E_VERIFY_UNKNOWN",
+            );
+        }
+    }
+    check(
+        &src.replace("id=g href", "id=g gradientTransform=\"scale(2)\" href"),
+        &[],
+    )
+    .unwrap();
+    check(&src.replace("scale(0)", "rotate(45) scale(-1 2)"), &[]).unwrap();
+}

@@ -149,8 +149,11 @@ impl Part {
     fn solid(&self) -> bool {
         self.closed && self.boundary && self.compound == 1 && self.radius.is_zero()
     }
+    fn moving(&self) -> bool {
+        self.points.iter().flatten().any(|r| r.lo != r.hi)
+    }
     fn fixed(&self) -> bool {
-        !self.outer && self.points.iter().flatten().all(|r| r.lo == r.hi)
+        !self.outer && !self.moving()
     }
     fn vertices(&self) -> Check<Vec<XY>> {
         if self.outer {

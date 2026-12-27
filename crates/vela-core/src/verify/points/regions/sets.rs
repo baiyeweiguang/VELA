@@ -101,11 +101,13 @@ impl Region {
         let (Ok(left), Ok(right)) = (self.parts(), b.parts()) else {
             return self.cell_distance(b, fuel);
         };
-        if [&left, &right]
-            .iter()
-            .any(|ps| !ps.is_empty() && ps.iter().all(|p| p.uncertain_paint))
-        {
-            return Err("Distance requires a nonempty painted region".into());
+        for ps in [&left, &right] {
+            if !ps.is_empty() && ps.iter().all(|p| p.uncertain_paint) {
+                if ps.iter().any(|p| p.moving()) {
+                    return Err("Bounds overlap".into());
+                }
+                return Err("Distance requires a nonempty painted region".into());
+            }
         }
         if left.len().saturating_mul(right.len()) > 65536 {
             return Err("Region pair limit exceeded".into());
@@ -210,6 +212,9 @@ impl Region {
     fn vacant(&self, fuel: &mut usize) -> Check<bool> {
         match self.0.as_ref() {
             Parts(v) if !v.is_empty() && v.iter().all(|p| p.uncertain_paint) => {
+                if v.iter().any(Part::moving) {
+                    return Err("Bounds overlap".into());
+                }
                 Err("Cannot establish nonempty paint".into())
             }
             Parts(v) => Ok(v.is_empty()),
