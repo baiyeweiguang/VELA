@@ -531,7 +531,7 @@ impl Eval<'_> {
                     if !verdict? {
                         if let Some((x, y)) = &pixels {
                             self.detail = json!({"left":x.describe(),"operator":op,"right":y.describe(),"unit":"px"});
-                            super::diagnostic::scalar_failure(&mut self.detail, &x, &y);
+                            super::diagnostic::scalar_failure(&mut self.detail, x, y);
                         } else if self.detail.is_null() {
                             self.detail = json!({"left":a.json(),"operator":op,"right":b.json()});
                             if let (Val::N(x), Val::N(y)) = (&a, &b) {

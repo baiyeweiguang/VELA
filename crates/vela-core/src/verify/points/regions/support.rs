@@ -82,6 +82,13 @@ fn enclose(span: &mut Span, controls: &[Span], depth: usize) {
 }
 
 type Box2 = [Span; 2];
+
+fn project([x, y]: Box2, (a, b): (i64, i64)) -> Span {
+    let i = usize::from(a < 0);
+    let j = usize::from(b < 0);
+    [a * x[i] + b * y[j], a * x[1 - i] + b * y[1 - j]]
+}
+
 fn split(points: &[Box2]) -> ([Box2; 4], [Box2; 4]) {
     let n = points.len();
     let mut left = [[[0; 2]; 2]; 4];
@@ -127,13 +134,9 @@ impl Hull {
             .map(|[x, y]| Some([bounds(x)?, bounds(y)?]))
             .collect::<Option<Vec<_>>>()?;
         let mut row = Vec::with_capacity(pts.len());
-        let axes = AXES.map(|(a, b)| {
+        let axes = AXES.map(|axis| {
             row.clear();
-            for [x, y] in &pts {
-                let i = usize::from(a < 0);
-                let j = usize::from(b < 0);
-                row.push([a * x[i] + b * y[j], a * x[1 - i] + b * y[1 - j]]);
-            }
+            row.extend(pts.iter().map(|p| project(*p, axis)));
             let mut span = row[0];
             if p.degrees.is_empty() {
                 for &pt in &row {

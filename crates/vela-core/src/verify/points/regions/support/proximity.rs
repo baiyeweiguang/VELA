@@ -47,13 +47,39 @@ impl Piece {
             Self::new(self.index, [m, r], &b[..self.n]),
         ]
     }
+    // Near parallel curves, axis-aligned boxes can overlap after many
+    // splits. The chord suggests a separating axis. Any integer direction
+    // is sound since we project *all* control boxes, including their width.
+    fn normal(&self) -> Option<(i64, i64)> {
+        let chord = |i: usize| {
+            let a = self.points[0][i];
+            let b = self.points[self.n - 1][i];
+            b[0] + b[1] - a[0] - a[1]
+        };
+        let (x, y) = (chord(0), chord(1));
+        if x == 0 || y == 0 {
+            return None;
+        }
+        // With |coordinate| ≤ 10^15, components ≤ 1024 keep projected
+        // differences in i64 and their squares in i128.
+        let scale = (x.abs().max(y.abs()) + 1023) / 1024;
+        Some((-y / scale, x / scale))
+    }
+    fn projection(&self, axis: (i64, i64)) -> Span {
+        let mut span = project(self.points[0], axis);
+        for &p in &self.points[1..self.n] {
+            extend(&mut span, project(p, axis));
+        }
+        span
+    }
     fn gap(&self, b: &Self) -> i128 {
-        (0..2)
-            .map(|i| {
-                let (a, b) = (self.bounds[i], b.bounds[i]);
-                i128::from((a[0] - b[1]).max(b[0] - a[1]).max(0)).pow(2)
-            })
-            .sum()
+        let square = |a: Span, b: Span| i128::from((a[0] - b[1]).max(b[0] - a[1]).max(0)).pow(2);
+        let mut best = square(self.bounds[0], b.bounds[0]) + square(self.bounds[1], b.bounds[1]);
+        for axis @ (x, y) in [self.normal(), b.normal()].into_iter().flatten() {
+            let d = square(self.projection(axis), b.projection(axis));
+            best = best.max(d / i128::from(x * x + y * y));
+        }
+        best
     }
     fn ends(&self) -> [(i64, Box2); 2] {
         [
@@ -128,7 +154,7 @@ impl Region {
         if left.len() * right.len() > 2048 {
             return Ok(None);
         }
-        charge(fuel, left.len() * right.len() * 4)?;
+        charge(fuel, left.len() * right.len() * 16)?;
         let mut queue = BinaryHeap::new();
         for p in &left {
             for q in &right {
@@ -140,7 +166,7 @@ impl Region {
         let mut steps = 0;
         let mut floor = 0;
         while let Some(Reverse((gap, p, q))) = queue.pop() {
-            charge(fuel, 12)?;
+            charge(fuel, 36)?;
             floor = gap.min(hi);
             if gap >= hi {
                 break;
@@ -173,11 +199,11 @@ impl Region {
             }
             if p.span() >= q.span() {
                 for sub in p.halves() {
-                    queue.push(Reverse((sub.gap(&q), sub, q)));
+                    queue.push(Reverse((gap.max(sub.gap(&q)), sub, q)));
                 }
             } else {
                 for sub in q.halves() {
-                    queue.push(Reverse((p.gap(&sub), p, sub)));
+                    queue.push(Reverse((gap.max(p.gap(&sub)), p, sub)));
                 }
             }
         }

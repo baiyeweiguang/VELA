@@ -2098,3 +2098,24 @@ svg "0 0 60 60" {
     fails(src, "E_VERIFY_UNKNOWN");
     check(&src.replace("begin=0s", "begin=1s"), &[]).unwrap();
 }
+
+#[test]
+fn oblique_clearance_uses_the_entire_curve_on_both_sides_of_the_limit() {
+    // Rotate a horizontal line and a quadratic by the same 3-4-5
+    // rotation. The unique closest pair occurs at the two midpoints.
+    let src = r#"!vela 0.8;
+svg "0 0 400 300" {
+  path "M192 164 Q172 124 128 116" id=a;
+  line 207.6 143.2 143.6 95.2 id=b;
+}
+!verify artifact {
+  dist(@a(0),@b(0)) ≥ 15.75;
+  dist(@b(0),@a(0)) ≤ 16;
+}"#;
+    check(src, &[]).unwrap();
+    let err = fails(&src.replace("≥ 15.75", "> 16"), "E_VERIFY");
+    let pair = &err.details["verification"]["witness"]["comparison"]["closest"];
+    assert_eq!(pair["distance"]["hi"], "16");
+    assert_eq!(pair["points"][0]["parameter"], 0.5);
+    assert_eq!(pair["points"][1]["parameter"], 0.5);
+}
