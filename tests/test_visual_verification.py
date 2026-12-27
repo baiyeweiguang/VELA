@@ -4,6 +4,7 @@ import json
 import os
 import unittest
 from contextlib import redirect_stderr
+from fractions import Fraction
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,6 +31,81 @@ class Geometry(unittest.TestCase):
             Compiler(scene(body, claims)).check()
         self.assertEqual(error.exception.code, code, str(error.exception))
         return str(error.exception)
+
+    def test_interval_evidence_preserves_time_units_and_direction(self):
+        src = scene("""
+            g id=a {rect 5 6 10 10 stroke=black stroke-width=2;}
+            g id=b {circle 7 7 1;}
+        """, """
+            ∀ t ∈ [1,3] {
+              @a*[4,5] = @b*[4,5];
+              @a.painted ⊆ svg.viewport;
+              10 ≤ dist(@a*[6,8], @b*[0,0]);
+              ‖@a*[3,4]-@b*[0,0]‖ ≤ px(10);
+            }
+            ∀ t ∈ [0,2), ‖@a*[t,1]-@b*[0,0]‖ ≤ 5;
+        """)
+        vm = Compiler(src)
+        block, varying = vm.manifest(vm.check())["verification"]["claims"]
+        rows = block["interval_checks"]
+        self.assertEqual([r["condition"] for r in rows], list(range(4)))
+        self.assertTrue(all((r["start"],r["end"],r["end_inclusive"]) == ("1","3",True) for r in rows))
+        self.assertEqual(rows[0]["bounds"]["hi"], "0")
+        self.assertEqual(rows[1]["margin_lower"], {"left":"4","top":"5","right":"84","bottom":"43"})
+        self.assertEqual((rows[2]["operator"], rows[2]["bounds"]["lo"]), ("≥", "10"))
+        self.assertEqual((rows[3]["unit"], rows[3]["bounds"]["hi"]), ("CSS px", "10"))
+        self.assertNotIn("anchors", varying["interval_checks"][0])
+
+    def test_only_proved_leaves_bound_motion(self):
+        src = scene("""
+            g id=a {animateTransform transform rotate from=0 to=360 dur=1s repeatCount=indefinite;}
+            g id=b {}
+        """, "∀ t ∈ [0,1), ‖@a*[5,0]-@b*[1,0]‖ ≤ 6.01;")
+        vm = Compiler(src)
+        row = vm.manifest(vm.check())["verification"]["claims"][0]["interval_checks"][0]
+        self.assertGreater(row["intervals"], 1)
+        self.assertLessEqual(Fraction(row["bounds"]["lo"]), 4)
+        self.assertTrue(6 <= Fraction(row["bounds"]["hi"]) <= Fraction("6.01"))
+        with self.assertRaises(VelaError) as err:
+            Compiler(src.replace("6.01","5.99")).check()
+        self.assertNotIn("interval_checks",err.exception.details["verification"])
+
+    def test_membership_uses_full_fill_and_respects_covering_paint(self):
+        body = """
+            g id=eye transform="translate(50 30) rotate(23) scale(1.1 .2)" {
+              ellipse 0 0 12 8 fill=white;
+              ellipse 2 0 3 5 fill=blue;
+            }
+        """
+        visible = "∀ t ∈ [0,1), @eye*[0,0] ∈ @eye.visible;"
+        self.prove(body, visible)
+        self.refuse(body+"rect 40 20 20 20;", visible)
+        self.refuse(body, "∀ t ∈ [0,1), @eye*[20,0] ∈ @eye.painted;")
+        # An outer box alone cannot establish membership at a corner.
+        self.refuse("ellipse 50 30 12 8 id=e;", "[61,37] ∈ @e(0).painted;", "E_VERIFY_UNKNOWN")
+        self.refuse("ellipse 50 30 12 8 id=e fill=none stroke=red;",
+                    "[50,30] ∈ @e(0).painted;", "E_VERIFY_UNKNOWN")
+        # An uncertain sibling cannot hide a positive membership witness.
+        for order in [True,False]:
+            parts = ["ellipse 50 30 12 8;", "rect 60 35 4 4;"]
+            self.prove("g id=e {"+"".join(parts if order else parts[::-1])+"}",
+                       "[61,37] ∈ @e(0).painted; [61,37] ∈ @e(0).visible;")
+
+    def test_round_arc_uses_sweep_and_pen(self):
+        arc = 'path "M30 30a20 20 0 0 1 40 0" fill=none stroke=red stroke-linecap=round stroke-width=4 id=arc;'
+        self.prove(arc, """
+          [50,8] ∈ @arc(0).painted;
+          [50,50] ∉ @arc(0).painted;
+          [50,30] ∉ @arc(0).painted;
+          [29,30] ∈ @arc(0).painted;
+          dist(@arc(0).painted,[50,30]) = 18;
+        """)
+        self.refuse(arc.replace("0 0 1","0 0 0"),"[50,8] ∈ @arc(0).painted;")
+        major = arc.replace("a20 20 0 0 1 40 0", "A20 20 0 1 1 50 50")
+        self.prove(major, "[70,30] ∈ @arc(0).painted; [30,50] ∉ @arc(0).painted;")
+        for unsupported in [arc.replace("a20 20","a20 15"),arc.replace("round","butt"),
+                            arc.replace("fill=none","fill=red"),arc.replace("40 0","41 0")]:
+            self.refuse(unsupported,"[50,8] ∈ @arc(0).painted;", "E_VERIFY_UNKNOWN")
 
     def test_disk_dependencies_and_exact_gap(self):
         body = """
@@ -315,6 +391,30 @@ class VisualCLI(unittest.TestCase):
             bad = source.replace("⊆", "⊇")
             self.assertEqual(self.check(bad, "--visual", ok=False)["code"], "E_VERIFY")
 
+    def test_scalar_diagnostic_retains_sub_ulp_difference(self):
+        src = "!vela 0.8; const T=8, cadence=T/6; svg{} !verify { T=6*cadence; }"
+        data = self.check(src, ok=False)["verification"]["witness"]["comparison"]
+        self.assertEqual(data["right"], "7.9999999999999998")
+        self.assertEqual(Fraction(data["left"])-Fraction(data["right"]), Fraction(data["difference"]))
+        with redirect_stderr(StringIO()) as log:
+            self.assertEqual(main(["check", str(self.scene)]), 1)
+        self.assertIn("8 vs 7.9999999999999998 · |Δ| 0.0000000000000002", log.getvalue())
+        self.assertEqual(self.check(src.replace("T/6", "T/10").replace("6*cadence","10*cadence")), {})
+        # The exact fraction must survive binary64 underflow as well.
+        data = self.check(src.replace("T=6*cadence", "0=1e-400"), ok=False)
+        comparison = data["verification"]["witness"]["comparison"]
+        self.assertEqual(Fraction(comparison["difference"]), Fraction(1,10**400))
+        self.assertNotEqual(comparison["left"], comparison["right"])
+
+    def test_normal_check_summarizes_proof_without_browser(self):
+        src = scene("g id=a {} g id=b {}", "∀ t ∈ [0,2), ‖@a*[3,4]-@b*[0,0]‖ ≤ 6;")
+        self.scene.write_text(src, encoding="utf-8")
+        with patch.dict(os.environ, VELA_PYTHON="missing"), redirect_stderr(StringIO()) as log:
+            self.assertEqual(main(["check",str(self.scene)]), 0)
+        self.assertIn("continuous [0, 2) s", log.getvalue())
+        self.assertIn("anchor distance ≤ 6 user units · bound 5", log.getvalue())
+        self.assertEqual(self.check(src), {})
+
     def test_unknown_sample_never_replaces_a_proof(self):
         src = scene("""
             g id=spin {
@@ -395,6 +495,49 @@ class PelicanRegression(unittest.TestCase):
     source = (fixtures / "saltwind.vela").read_text(encoding="utf-8")
     tandem = (fixtures / "tandem.vela").read_text(encoding="utf-8")
     express = (fixtures / "express.vela").read_text(encoding="utf-8")
+    tailwind = (fixtures / "tailwind.vela").read_text(encoding="utf-8")
+
+    def test_tailwind_full_duration_and_faults(self):
+        vm = Compiler(self.tailwind)
+        claims = vm.manifest(vm.check())["verification"]["claims"]
+        self.assertEqual(len(claims), 21)
+        self.assertTrue(all(c["status"] == "proved" for c in claims))
+        rows = [v for c in claims for v in c.get("interval_checks", [])]
+        for row in rows:
+            self.assertEqual((row["start"], row["end"], row["end_inclusive"]), ("0", "8", False))
+        cap = next(v for v in rows if v["kind"] == "painted_in_viewport")
+        self.assertEqual(cap["objects"], ["skipper"])
+        self.assertGreater(float(cap["margin_lower"]["top"]), 24)
+        anchors = [v for v in rows if v["kind"] == "anchor_distance"]
+        self.assertEqual(len(anchors), 7)
+        for row in anchors:
+            self.assertLess(Fraction(row["bounds"]["hi"]), Fraction(row["limit"]))
+        self.assertEqual(sum(v["kind"] == "point_visible" for v in rows), 3)
+        self.assertEqual(sum(v["kind"] == "point_in_paint" for v in rows), 2)
+        gaps = [v for v in rows if v["kind"] == "distance"]
+        self.assertEqual(len(gaps), 2)
+        self.assertTrue(all(Fraction(v["bounds"]["lo"]) > 1 for v in gaps))
+        for original, changed, target in [
+            ("g id=skipper ...outline", 'g id=skipper transform="translate(0 -120)" ...outline', "skipper"),
+            ('starboard-thigh")*[157,0]', 'starboard-thigh")*[158,0]', "starboard-thigh"),
+        ]:
+            with self.subTest(target=target), self.assertRaises(VelaError) as err:
+                Compiler(self.tailwind.replace(original, changed)).check()
+            self.assertEqual(err.exception.code, "E_VERIFY")
+            witness = err.exception.details["verification"]["witness"]
+            self.assertIn(target, witness["objects"])
+            self.assertIn("t",witness)
+
+    def test_tailwind_original_toe_touches_actual_fender_stroke(self):
+        body = self.tailwind.split("!verify")[0].replace("Q64 -21 54 -9", "Q68 -21 54 -9")
+        for side,t in [("port",.5), ("starboard",1.1875)]:
+            src = body+f'!verify artifact {{ ∀ t ∈ [0,T), @("{side}-sole").painted ∩ @fender.painted = ∅; }}'
+            with self.subTest(side=side), self.assertRaises(VelaError) as err:
+                Compiler(src).check()
+            self.assertEqual(err.exception.code, "E_VERIFY")
+            witness = err.exception.details["verification"]["witness"]
+            self.assertEqual(float(witness["t"]),t)
+            self.assertEqual(witness["objects"],[side+"-sole","fender"])
 
     def test_express_spline_head_and_rounded_pedals(self):
         vm = Compiler(self.express)

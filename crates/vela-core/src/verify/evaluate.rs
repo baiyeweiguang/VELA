@@ -1,3 +1,4 @@
+mod coverage;
 mod geometry;
 use super::points::regions::Region;
 use super::{
@@ -152,6 +153,7 @@ impl Val {
 }
 struct Eval<'a> {
     trace: super::diagnostic::Trace,
+    coverage: coverage::Coverage,
     scope: Scope,
     vm: Option<&'a Vm>,
     evidence: &'a Evidence<'a>,
@@ -255,6 +257,11 @@ impl Eval<'_> {
             let (op_a, op_b) = (a, b);
             let (a, t, p) = self.anchor(x, local)?;
             let (b, _, q) = self.anchor(y, local)?;
+            // Direct equality is at depth 2, the argument of a direct
+            // norm/dist at depth 3. Deeper calls are subexpressions.
+            if matches!(self.depth, 2 | 3) && self.trace.probing.is_none() {
+                self.coverage.anchors(&a, &p, &b, &q);
+            }
             Ok(Val::N(self.evidence.points()?.distance(
                 (&a, p, op_a),
                 (&b, q, op_b),
@@ -579,6 +586,12 @@ impl Eval<'_> {
                     } else {
                         self.compare(&a, op, &b)
                     };
+                    if self.depth == 2
+                        && self.trace.probing.is_none()
+                        && matches!(verdict, Ok(true))
+                    {
+                        self.coverage.accepted(&a, &b, pixels.as_ref());
+                    }
                     if self.trace.probing.is_some() && ops.len() == 1 {
                         if let Val::N(v) = &a {
                             if length(&pair[0]) {
@@ -604,8 +617,12 @@ impl Eval<'_> {
                     if !verdict? {
                         if let Some((x, y)) = pixels {
                             self.detail = json!({"left":x.describe(),"operator":op,"right":y.describe(),"unit":"px"});
+                            super::diagnostic::scalar_failure(&mut self.detail, &x, &y);
                         } else if self.detail.is_null() {
-                            self.detail = json!({"left":a.json(),"operator":op,"right":b.json()})
+                            self.detail = json!({"left":a.json(),"operator":op,"right":b.json()});
+                            if let (Val::N(x), Val::N(y)) = (&a, &b) {
+                                super::diagnostic::scalar_failure(&mut self.detail, x, y);
+                            }
                         }
                         return Ok(Val::Bool(false));
                     }
@@ -648,15 +665,7 @@ impl Eval<'_> {
                         )?;
                         return Ok(Val::Vector(point.into_iter().map(Val::N).collect()));
                     }
-                    let pair = match (op.as_str(), args.as_slice()) {
-                        ("dist", pair) => Some(pair),
-                        ("norm", [Term::Apply(diff, terms)])
-                            if matches!(diff.as_str(), "-" | "−") =>
-                        {
-                            Some(terms.as_slice())
-                        }
-                        _ => None,
-                    };
+                    let pair = coverage::distance_terms(op, args);
                     if op == "dist" {
                         if let Some([a, b]) = self.relative_regions(args, local)? {
                             return Ok(Val::N(a.distance(&b, self.fuel)?));
@@ -1226,6 +1235,12 @@ impl Eval<'_> {
                     && b.lo == b.hi
                     && uses_point(body)
                 {
+                    let record =
+                        self.depth == 1 && names == ["t"] && self.coverage.checks.len() < 64;
+                    let started = self.trace.intervals;
+                    if record {
+                        self.coverage.begin(body);
+                    }
                     let result = self.time_interval(
                         &names[0],
                         body,
@@ -1234,6 +1249,14 @@ impl Eval<'_> {
                         0,
                         *r,
                     );
+                    if record && matches!(result, Ok(Val::Bool(true))) {
+                        self.coverage.finish(json!({
+                            "kind":"interval", "condition": self.trace.condition,
+                            "start":super::diagnostic::exact(&a.hi), "end":super::diagnostic::exact(&b.lo),
+                            "end_inclusive":r, "intervals":self.trace.intervals-started,
+                            "objects": self.trace.objects
+                        }));
+                    }
                     if result.is_ok() {
                         self.trace.span = None;
                     }
@@ -1642,6 +1665,7 @@ pub(super) fn require(
 ) -> Check<bool> {
     let mut eval = Eval {
         trace: Default::default(),
+        coverage: Default::default(),
         scope: Scope::Input,
         vm: None,
         defs: &Definitions::new(),
@@ -1683,6 +1707,7 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
     }
     let mut eval = Eval {
         trace: Default::default(),
+        coverage: Default::default(),
         scope: claim.scope,
         vm: Some(vm),
         defs: &state.definitions,
@@ -1742,7 +1767,12 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
         r["induction"] = cert;
     }
     match outcome {
-        Ok(true) => r["status"] = "proved".into(),
+        Ok(true) => {
+            r["status"] = "proved".into();
+            if !eval.coverage.checks.is_empty() {
+                r["interval_checks"] = json!(eval.coverage.checks);
+            }
+        }
         Ok(false) => {
             r["status"] = "counterexample".into();
             if claim.scope == Scope::Instance && eval.observed_peak && !vm.options.svg_only {

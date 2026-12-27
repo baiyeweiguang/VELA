@@ -227,6 +227,25 @@ impl Part {
         let lo = (x.gap(y) - &radii).max(int(0));
         if lo.is_zero() {
             for (container, hull, subject, pts) in [(self, x, b, y), (b, y, self, x)] {
+                if let Some(arc) = &container.arc {
+                    if subject.boundary {
+                        for sample in pts.samples.iter().take(32) {
+                            charge(fuel, 32)?;
+                            let p = sample.map(|[lo, hi]| Range {
+                                lo: int(lo) / int(SCALE),
+                                hi: int(hi) / int(SCALE),
+                            });
+                            // A contour sample is a real pen center. Test
+                            // the sweep only if it can reach the outer disk.
+                            let center = &container.points[0];
+                            if dist2(center, &p)?.hi <= radii.pow(2)
+                                && arc.distance(center, &p, &radii)?.hi.is_zero()
+                            {
+                                return Ok(Some(scalar(0)));
+                            }
+                        }
+                    }
+                }
                 if container.solid() && subject.boundary {
                     for pt in pts.samples.iter().take(8) {
                         charge(fuel, container.points.len() * 16)?;

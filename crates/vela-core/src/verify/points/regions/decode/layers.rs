@@ -363,6 +363,9 @@ impl<'a, 'b> Layers<'a, 'b> {
                             return Ok(Layer::empty());
                         }
                     } else {
+                        if p.arc.is_some() {
+                            return Err("Unsupported circular arc fill or clip".into());
+                        }
                         if unfilled(p, n) {
                             return Ok(Layer::empty());
                         }

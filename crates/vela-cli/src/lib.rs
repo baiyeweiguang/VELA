@@ -687,6 +687,9 @@ fn build(io: &mut Io, common: Common, target: Target) -> Result<()> {
             other => report_result(io, &vm, other, as_json)?,
         }
     }
+    if vm.options.check && !as_json && failed_check.is_none() {
+        visual::proof_summary(io, vm.verification_claims())?;
+    }
     let mut meta = if visual || project.is_some() || common.manifest.is_some() {
         vm.manifest(&svg)
     } else {

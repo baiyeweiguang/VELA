@@ -321,6 +321,101 @@ class PreviewTests(unittest.TestCase):
         # Narrow blinks remain candidates alongside the faster pedal phases.
         self.assertTrue(any(abs(t - 5.432) < .001 for t in report["times"]))
 
+    def test_tailwind_rechecks_reset_and_all_seven_anchor_pairs(self):
+        path = Path(__file__).parent / "fixtures/verification/tailwind.vela"
+        # Restore the early artwork's small, fast repeating tiles. The
+        # sparse 0.917 s pose used to be flagged as a visible jump.
+        src = (path.read_text(encoding="utf-8")
+               .replace("width=1572;", "width=800;")
+               .replace("slide(width,T/(j+1))", "slide(width,T/(3+2*j))")
+               .replace("i<86;", "i<48;").replace("k=-1;k<2;", "k=-1;k<3;"))
+        # Only the anchor block is needed here. The entire contract suite
+        # runs in PelicanRegression without a browser.
+        report = self.check_visual(src.split('  @("starboard-sole")(0)')[0] + "}")
+        self.assertEqual(report["risks"], [])
+        self.assertFalse(report["truncated"])
+        self.assertEqual(report["browser_starts"], 1)
+        coverage = report["coverage"]
+        jump = next(r for r in coverage["jump_checks"] if r["id"]=="sea1")
+        gradual, reset = jump["edges"]
+        self.assertEqual(gradual["status"], "gradual")
+        self.assertEqual(reset["status"], "no-visible-jump")
+        self.assertLess(reset["times"][1], 1.6)
+        self.assertGreaterEqual(reset["times"][2], 1.6)
+        self.assertGreater(reset["displacement"], 790)
+        self.assertLess(reset["excess"]["mean_delta"], 1)
+        self.assertEqual(coverage["screenshots"], len(report["times"])+4)
+        replay = coverage["anchor_replay"]
+        self.assertEqual((replay["evidence"],replay["seeks"],replay["skipped"]), ("sampled",961,0))
+        self.assertEqual(len(replay["checks"]), 7)
+        for i, row in enumerate(replay["checks"]):
+            self.assertEqual((row["condition"],row["samples"]), (i,961))
+            self.assertLess(row["max"], [.01, .15, .15, .2, .2, .2, .2][i])
+            self.assertLess(row["max_time"], 8)
+            self.assertLessEqual(row["excess"], replay["allowance"])
+
+    def test_discrete_jump_keeps_local_evidence_and_crops_private(self):
+        src = """!vela 0.8;
+        svg "0 0 240 110" {
+          rect 20 20 40 40 id=dot {
+            animate x values="20;20;160;20;20" keyTimes="0;.38;.4;.42;1"
+                dur=1s calcMode=discrete repeatCount=indefinite;
+          }
+        }"""
+        brief, saved = self.check_visual(src,save=True)
+        self.assertNotIn("crop_png",str(brief))
+        report = saved["visual"]
+        risk = next(r for r in report["risks"] if r["kind"]=="position-jump")
+        self.assertEqual(risk["object"]["id"], "dot")
+        self.assertAlmostEqual(risk["time"], .4, places=3)
+        self.assertTrue(base64.b64decode(risk["crop_png"]).startswith(b"\x89PNG"))
+        self.assertEqual(risk["crop_times"][1],risk["time"])
+        self.assertLess(risk["crop_times"][0],risk["time"])
+        edge = report["coverage"]["jump_checks"][0]["edges"][0]
+        self.assertEqual(edge["status"], "visible")
+        self.assertEqual(edge["excess"]["max_delta"],255)
+
+    def test_anchor_replay_respects_viewbox_and_time_domain(self):
+        src = """!vela 0.8;
+        svg "10 10 100 60" width=200 height=120 {
+            g id=a {animateTransform transform translate from="0 0" to="8 0" dur=1s repeatCount=indefinite;}
+            g id=b {}
+        }
+        !verify artifact {
+          ∀ t ∈ [0,.5) {
+            ‖@a*[0,0]-@b*[0,0]‖ ≤ 4;
+            ‖@a*[0,0]-@b*[0,0]‖ ≤ px(8);
+          }
+          ∀ t ∈ [0,1], ‖@a*[t,0]-@b*[0,0]‖ ≤ 9;
+        }"""
+        r = self.check_visual(src)
+        replay = r["coverage"]["anchor_replay"]
+        self.assertEqual(replay["seeks"],61)
+        user, pixels = replay["checks"]
+        for row, peak in [(user,4),(pixels,8)]:
+            self.assertLess(row["max_time"],.5)
+            self.assertAlmostEqual(row["max"],peak,places=3)
+            self.assertLessEqual(row["excess"], replay["allowance"])
+        self.assertEqual(r["coverage"]["screenshots"], len(r["times"]))
+
+    def test_browser_rounding_risk_does_not_change_exact_proof(self):
+        # Adjacent integers at the binary64 boundary coincide as DOMPoints.
+        src = """!vela 0.8;
+        svg "0 0 200 100" width=200 height=100 {
+          rect 0 0 50 50;
+          g id=a {} g id=b {}
+        }
+        !verify artifact {
+          ∀ t ∈ [0,1), ‖@a*[9007199254740993,0]-@b*[9007199254740992,0]‖ = 1;
+        }"""
+        _, manifest = self.check_visual(src, save=True)
+        self.assertEqual(manifest["verification"]["claims"][0]["status"], "proved")
+        visual = manifest["visual"]
+        self.assertEqual(visual["coverage"]["anchor_replay"]["seeks"], 1)
+        risk = next(r for r in visual["risks"] if r["kind"] == "anchor-drift")
+        self.assertEqual(risk["objects"], ["a", "b"])
+        self.assertEqual((risk["measured"], risk["bounds"]), (0, [1, 1]))
+
     def test_fast_period_without_knots_and_short_flash(self):
         report = self.check_visual("""!vela 0.8;
         svg "0 0 200 90" {

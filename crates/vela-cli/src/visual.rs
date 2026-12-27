@@ -59,10 +59,28 @@ pub(super) fn inspect(svg: &[u8], meta: &Json, crops: bool) -> Result<Json> {
         .filter(|row| row["name"].as_str().is_some_and(|s| !s.starts_with('!')))
         .collect();
     let names: Vec<_> = origins.iter().map(|row| &row["name"]).collect();
+    let mut checks = vec![];
+    for (i, claim) in meta["verification"]["claims"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if claim["status"] != "proved" || claim["component"].is_string() {
+            continue;
+        }
+        for row in claim["interval_checks"].as_array().into_iter().flatten() {
+            if row["kind"] == "anchor_distance" {
+                let mut check = row.clone();
+                check["claim_index"] = i.into();
+                checks.push(check);
+            }
+        }
+    }
     let mut report = browser(
         svg,
         if crops { "crops" } else { "summary" },
-        &serde_json::json!(names),
+        &serde_json::json!({"names":names, "checks":checks}),
     )?;
     if report["source_map"] == true {
         if let Some(risks) = report["risks"].as_array_mut() {
@@ -83,6 +101,125 @@ pub(super) fn inspect(svg: &[u8], meta: &Json, crops: bool) -> Result<Json> {
     Ok(report)
 }
 
+// Keep terminal output bounded even for a large rig. Each manifest row
+// retains the object IDs, exact enclosure and the condition's block index.
+pub(super) fn proof_summary(io: &mut Io, claims: &[Json]) -> std::io::Result<()> {
+    let mut groups = std::collections::BTreeMap::new();
+    let mut poses = 0;
+    let mut velocities = 0;
+    for claim in claims.iter().filter(|c| c["status"] == "proved") {
+        for state in claim["state_checks"].as_array().into_iter().flatten() {
+            if state.get("velocity_limit").is_some() {
+                velocities += 1;
+            } else {
+                poses += 1;
+            }
+        }
+        for row in claim["interval_checks"].as_array().into_iter().flatten() {
+            let field = |key: &str| row[key].as_str().unwrap_or("");
+            let end = if row["end_inclusive"] == true {
+                "]"
+            } else {
+                ")"
+            };
+            let domain = format!("[{}, {}{end} s", field("start"), field("end"));
+            let op = field("operator");
+            let label = match field("kind") {
+                "anchor_distance" | "distance" => {
+                    let kind = if field("kind") == "anchor_distance" {
+                        "anchor distance"
+                    } else {
+                        "distance"
+                    };
+                    format!("{kind} {op} {} {}", field("limit"), field("unit"))
+                }
+                "point_in_paint" => "point in paint".into(),
+                "point_visible" => "point visible".into(),
+                "painted_in_viewport" => {
+                    let sides = ["left", "top", "right", "bottom"];
+                    let margins = sides.map(|k| {
+                        let v = row["margin_lower"][k].as_str().unwrap_or("");
+                        // Truncating nonnegative margins preserves a lower bound.
+                        &v[..v.find('.').map_or(v.len(), |i| (i + 3).min(v.len()))]
+                    });
+                    let id: String = row["objects"][0]
+                        .as_str()
+                        .unwrap_or("")
+                        .chars()
+                        .take(60)
+                        .collect();
+                    format!(
+                        "#{id} painted in viewport · margins L/T/R/B ≥ {} user units",
+                        margins.join("/")
+                    )
+                }
+                _ => "interval check".to_string(),
+            };
+            let (count, bound) = groups
+                .entry((domain, label))
+                .or_insert((0usize, None::<&str>));
+            *count += 1;
+            let upper = matches!(op, "≤" | "<=" | "<");
+            if upper || matches!(op, "≥" | ">=" | ">") {
+                let value = row["bounds"][if upper { "upper" } else { "lower" }].as_str();
+                if let Some(v) = value {
+                    // Normalized nonnegative decimal bounds, with no loss
+                    // of precision even for coordinates above 2^53.
+                    let cmp = |old: &str| {
+                        let digits = |s: &str| s.find('.').unwrap_or(s.len());
+                        digits(v).cmp(&digits(old)).then_with(|| v.cmp(old))
+                    };
+                    if bound.is_none_or(|old| {
+                        if upper {
+                            cmp(old).is_gt()
+                        } else {
+                            cmp(old).is_lt()
+                        }
+                    }) {
+                        *bound = Some(v);
+                    }
+                }
+            }
+        }
+    }
+    if groups.is_empty() && poses + velocities == 0 {
+        return Ok(());
+    }
+    write!(
+        io.errors,
+        "proved · claims {}",
+        claims.iter().filter(|c| c["status"] == "proved").count()
+    )?;
+    if poses + velocities > 0 {
+        write!(
+            io.errors,
+            " · pose comparisons {poses} · velocity comparisons {velocities}"
+        )?;
+    }
+    writeln!(io.errors)?;
+    let mut previous = "";
+    const MAX_GROUPS: usize = 10;
+    for ((domain, label), (count, bound)) in groups.iter().take(MAX_GROUPS) {
+        if previous != domain {
+            writeln!(io.errors, "  continuous {domain}")?;
+            previous = domain;
+        }
+        write!(io.errors, "    {count} × {label}")?;
+        if let Some(v) = bound {
+            write!(io.errors, " · bound {v}")?;
+        }
+        writeln!(io.errors)?;
+    }
+    if groups.len() > MAX_GROUPS {
+        writeln!(
+            io.errors,
+            "  … {} more groups in manifest",
+            groups.len() - MAX_GROUPS
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) fn summary(io: &mut Io, report: &Json, json: bool) -> std::io::Result<()> {
     let risks = report["risks"].as_array().unwrap();
     if json {
@@ -99,6 +236,45 @@ pub(super) fn summary(io: &mut Io, report: &Json, json: bool) -> std::io::Result
         report["times"].as_array().unwrap().len(),
         report["risk_count"]
     )?;
+    let replay = &report["coverage"]["anchor_replay"];
+    if let Some(rows) = replay["checks"].as_array() {
+        let excess = rows
+            .iter()
+            .filter(|r| r["excess"].as_f64() > replay["allowance"].as_f64())
+            .count();
+        writeln!(io.errors,"  sampled {} anchor distances · {} Chromium seeks · {excess} outside bounds beyond {} · {} skipped",
+            rows.len(),replay["seeks"],replay["allowance"],replay["skipped"])?;
+    }
+    if let Some(checks) = report["coverage"]["jump_checks"].as_array() {
+        for check in checks {
+            let edges = check["edges"].as_array().unwrap();
+            let edge = edges
+                .iter()
+                .find(|v| v["status"] == "visible" || v["status"] == "unresolved")
+                .or_else(|| edges.iter().find(|v| v["status"] == "no-visible-jump"))
+                .unwrap_or(&edges[0]);
+            write!(
+                io.errors,
+                "  sampled #{} · {}",
+                check["id"].as_str().unwrap_or(""),
+                edge["status"].as_str().unwrap_or("")
+            )?;
+            if let Some(mean) = edge["excess"]["mean_delta"].as_f64() {
+                write!(
+                    io.errors,
+                    " near {:.6}s · local excess {mean:.3}/255",
+                    edge["times"][2].as_f64().unwrap_or_default()
+                )?;
+            }
+            writeln!(io.errors)?;
+        }
+    }
+    if report["truncated"] == true {
+        writeln!(
+            io.errors,
+            "  partial inspection · see manifest for coverage"
+        )?;
+    }
     let seam = &report["coverage"]["seam"];
     if !seam.is_null() {
         writeln!(
@@ -127,6 +303,21 @@ pub(super) fn summary(io: &mut Io, report: &Json, json: bool) -> std::io::Result
                     write!(io.errors, " #{id}")?;
                 }
             }
+        }
+        if let Some(ids) = risk["objects"].as_array() {
+            for id in ids {
+                write!(io.errors, " #{}", id.as_str().unwrap_or_default())?;
+            }
+        }
+        if risk["kind"] == "anchor-drift" {
+            writeln!(
+                io.errors,
+                " · measured {} vs proved {} {}",
+                risk["measured"],
+                risk["bounds"],
+                risk["unit"].as_str().unwrap_or("")
+            )?;
+            continue;
         }
         writeln!(io.errors, " {}", risk["box"])?;
     }

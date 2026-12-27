@@ -187,6 +187,11 @@ impl DeliveryPlan {
     }
 }
 impl Vm {
+    /// Read claim results without constructing a full inspection manifest.
+    pub fn verification_claims(&self) -> &[Json] {
+        &self.verification.results
+    }
+
     pub fn delivery_plan(&self) -> Option<DeliveryPlan> {
         (self.has_artifact_claims() || self.options.baseline.is_some()).then(|| DeliveryPlan {
             definitions: if self
@@ -459,6 +464,11 @@ impl Vm {
                             // the structured report, and the pair in the human message.
                             c.remove("values");
                             c.remove("error");
+                            if c.contains_key("left") && c.contains_key("right") {
+                                c.remove("left");
+                                c.remove("right");
+                                c.remove("difference");
+                            }
                         }
                     }
                     message.push_str(&format!("\n  witness {human}"))

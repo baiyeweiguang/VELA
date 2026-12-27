@@ -1,6 +1,7 @@
 //! Evidence for inconclusive proofs. Bounds belong to a closed interval, never
 //! to a failed midpoint probe. Only a replayed point may become a witness.
 use super::number::{int, Range, Q};
+use num_traits::Signed;
 use serde_json::{json, Value as Json};
 
 pub(super) const MAX_SUBDIVISION: usize = 16;
@@ -56,7 +57,7 @@ fn category(reason: &str) -> &'static str {
 
 // Decimal summaries round outwards, including for negative coordinates.
 // Preserve the exact rational endpoints for programmatic consumers.
-fn decimal(x: &Q, upper: bool) -> String {
+pub(super) fn decimal(x: &Q, upper: bool) -> String {
     let n = x * int(1_000_000_000);
     let rounded = if upper { n.ceil() } else { n.floor() }.to_integer();
     let digits = rounded.to_string();
@@ -88,6 +89,43 @@ pub(super) fn enclosure(r: &Range) -> Json {
     let b = decimal(&r.hi, true);
     let display = if a == b { a } else { format!("[{a}, {b}]") };
     json!({"lo":r.lo.to_string(),"hi":r.hi.to_string(),"display":display})
+}
+
+// A decimal converted through f64 can hide the very difference that refutes
+// an exact comparison. Prefer a terminating decimal, then an exact fraction.
+pub(super) fn exact(q: &Q) -> String {
+    let short = super::number::show(q);
+    if super::number::decimal(&short).as_ref() == Ok(q) {
+        return short;
+    }
+    let scaled = q * int(10).pow(24);
+    if !scaled.is_integer() {
+        return q.to_string();
+    }
+    let digits = format!("{:0>25}", scaled.to_integer().abs().to_string());
+    let (whole, fraction) = digits.split_at(digits.len() - 24);
+    let sign = if q.is_negative() { "-" } else { "" };
+    format!("{sign}{whole}.{fraction}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .into()
+}
+
+pub(super) fn scalar_failure(detail: &mut Json, x: &Range, y: &Range) {
+    let (Ok(x), Ok(y)) = (x.singleton(), y.singleton()) else {
+        return;
+    };
+    if x == y {
+        return;
+    }
+    let delta = (x - y).abs();
+    detail["difference"] = json!(exact(&delta));
+    if super::number::show(x) == super::number::show(y) {
+        let (a, b) = (exact(x), exact(y));
+        detail["left"] = json!(a);
+        detail["right"] = json!(b);
+        detail["display"] = json!(format!("{a} vs {b} · |Δ| {}", exact(&delta)));
+    }
 }
 
 impl Trace {

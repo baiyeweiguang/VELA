@@ -5,6 +5,30 @@ use Expr::*;
 // One representative coordinate and the extent of its cell on each axis.
 type Grid = [Vec<(Q, Option<Q>)>; 2];
 
+// Membership in a union needs just one positive witness. An inconclusive
+// sibling cannot invalidate it. Budget and arithmetic failures still escape.
+fn any_member(results: impl Iterator<Item = Check<bool>>) -> Check<bool> {
+    let mut unresolved = None;
+    for result in results {
+        match result {
+            Ok(true) => return Ok(true),
+            Ok(false) => (),
+            Err(e)
+                if matches!(
+                    e.as_str(),
+                    "Bounds overlap" | "Containment needs an exact target region"
+                ) =>
+            {
+                if unresolved.is_none() || e == "Bounds overlap" {
+                    unresolved = Some(e);
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    unresolved.map_or(Ok(false), Err)
+}
+
 impl Region {
     pub(in crate::verify) fn empty() -> Self {
         Self(Rc::new(Parts(vec![])))
@@ -56,6 +80,14 @@ impl Region {
             }
         }
         bounds
+    }
+    // Only called after proving containment in the rectangular viewport.
+    // The control hull includes strokes and may extend past the proved
+    // boundary, so a negative hull margin contributes the known floor zero.
+    pub(in crate::verify) fn viewport_margins(&self, viewport: &Self) -> Option<[Q; 4]> {
+        let [x, y] = Self::bounds(&self.parts().ok()?)?;
+        let [u, v] = Self::bounds(&viewport.parts().ok()?)?;
+        Some([x.lo - u.lo, y.lo - v.lo, u.hi - x.hi, v.hi - y.hi].map(|q| q.max(int(0))))
     }
     pub(super) fn separated(&self, other: &Self, fuel: &mut usize) -> Check<bool> {
         let (Ok(a), Ok(b)) = (self.parts(), other.parts()) else {
@@ -146,19 +178,19 @@ impl Region {
     fn member(&self, p: &Part, fuel: &mut usize) -> Check<bool> {
         match self.0.as_ref() {
             Inter(a, b) => Ok(a.member(p, fuel)? && b.member(p, fuel)?),
-            Union(a, b) => Ok(a.member(p, fuel)? || b.member(p, fuel)?),
+            Union(a, b) => any_member([a, b].into_iter().map(|r| r.member(p, fuel))),
             Diff(a, b) => Ok(a.member(p, fuel)? && !b.member(p, fuel)?),
             Complement(a) => Ok(!a.member(p, fuel)?),
             Parts(v) => {
                 let mut rest = v.as_slice();
-                let mut unresolved = None;
-                while let Some(x) = rest.first() {
+                any_member(std::iter::from_fn(|| {
+                    let x = rest.first()?;
                     if x.compound == 0 || x.compound > rest.len() {
-                        return Err("Incomplete compound path".into());
+                        return Some(Err("Incomplete compound path".into()));
                     }
                     let (compound, tail) = rest.split_at(x.compound);
                     rest = tail;
-                    let result =
+                    Some(
                         if x.compound > 1 && compound.iter().all(|c| c.closed && c.boundary) {
                             compound
                                 .iter()
@@ -168,28 +200,10 @@ impl Region {
                                 })
                                 .map(|s| s != 0)
                         } else {
-                            let mut found = false;
-                            for c in compound {
-                                match c.contains(p, fuel) {
-                                    Ok(true) => {
-                                        found = true;
-                                        break;
-                                    }
-                                    Ok(false) => (),
-                                    Err(e) if e == "Bounds overlap" => unresolved = Some(e),
-                                    Err(e) => return Err(e),
-                                }
-                            }
-                            Ok(found)
-                        };
-                    match result {
-                        Ok(true) => return Ok(true),
-                        Ok(false) => (),
-                        Err(e) if e == "Bounds overlap" => unresolved = Some(e),
-                        Err(e) => return Err(e),
-                    }
-                }
-                unresolved.map_or(Ok(false), Err)
+                            any_member(compound.iter().map(|c| c.contains(p, fuel)))
+                        },
+                    )
+                }))
             }
         }
     }

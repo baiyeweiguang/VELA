@@ -162,15 +162,40 @@ The checker follows lines, quadratic and cubic Béziers (`Q T C S`), multiple su
 
 General Boolean comparisons need fixed rectilinear contours. Area supports disks and fixed axis-aligned polygonal combinations. Elliptical arc regions, changing path topology, dashed strokes, animated paint, fonts or inconclusive bounds may yield `unknown`. Only a replayed in-domain instant can disprove an interval claim.
 
+### Point membership and strokes
+
+For a point in a group, a single child can establish membership even if another child has only an outer bound. Filled ellipses admit an inscribed quadrilateral, including under moving affine transforms. A point outside that quadrilateral can still return `unknown`. For a filled curve the winding test accounts for the stroke when ruling out contact. Visibility also checks the viewport, clips and later opaque layers.
+
+A path consisting of one moveto and one circular arc (`M…A…` or relative commands) supports painted contact under translation. Use equal positive radii, endpoints at most a diameter apart, no fill and a solid round-capped stroke. The checker bounds the center and tests the angular sweep, the pen radius and both endpoints. A full disk can prove separation. Contact requires a point on the actual arc or its stroke. Unsupported shapes or inconclusive bounds can yield `unknown`.
+
+### Reading a continuous proof
+
+In [Tailwind](../tests/fixtures/verification/tailwind.vela), the pedals turn six times in eight seconds. The whole-scene interval `[0,T)` covers all six turns and the resets between them. An interval ending at the pedal period covers just the first turn.
+
+```text
+∀ t ∈ [0,T) {
+  ‖@("starboard-crank")*[757,706] - @("starboard-sole")*[0,0]‖ ≤ .15;
+  @skipper.painted ⊆ svg.viewport;
+}
+```
+
+`check` summarizes proved motion on stderr. Each successful artifact claim can record up to 64 top-level time conditions in `interval_checks`. The block's `condition` index is zero-based. The interval solver combines only accepted subintervals. For fixed local anchor pairs, `bounds.lo` and `bounds.hi` enclose the distance throughout the interval. The displayed endpoints round outward. The upper bound of 0.111805 user units for the first pair is conservative. For painted containment, `margin_lower` gives guaranteed clearance from each edge, including strokes, when a bounding box is available. A bound of zero still permits positive clearance.
+
+The same work checks `@blinking*[0,0] ∈ @blinking.visible` and `dist(@("port-sole").painted,@fender.painted) > 1`. The first follows a point through a blink. The second includes the toe and mudguard strokes. Reverting the toe control point from `Q64 -21` to `Q68 -21` and checking for disjoint paint gives a contact witness at 0.5 seconds.
+
 ## Automatic visual inspection
 
 ```text
 vela check --visual [--manifest <FILE>] [INPUT]
 ```
 
-The optional `render` extra and Chromium enable one offline browser session. `VELA_PYTHON` selects the interpreter. No explicit claim is needed. The checker samples up to 16 times from animation starts, keyframe neighborhoods, period boundaries and gaps, within the first hour. For multiple periods it reserves loop seam samples when the cycles align and prioritizes short events such as blinks. The remaining seeks split gaps both across the timeline and around each repeating cycle. Up to 12 shorter periods participate, favoring the most frequent durations. For example, in [Express](../tests/fixtures/verification/express.vela) an integer-second seek always gives the same pedal angle even though the scene lasts eight seconds. It compares text boxes, probes potential coverage by hiding text and checks for disappearances, sudden jumps, flashes and likely loop discontinuities. Layout is measured at the reported viewport. Temporal pixel differences use premultiplied color and alpha at up to 960 pixels on the long side. A near-end seek is a sample, distinct from `T⁻`.
+The optional `render` extra and Chromium enable one offline browser session. `VELA_PYTHON` selects the interpreter. No explicit claim is needed. The checker samples up to 16 primary poses from animation starts, keyframe neighborhoods, period boundaries and gaps, within the first hour. For multiple periods it reserves loop seam samples when the cycles align and prioritizes short events such as blinks. The remaining seeks split gaps both across the timeline and around each repeating cycle. Up to 12 shorter periods participate, favoring the most frequent durations. For example, in [Express](../tests/fixtures/verification/express.vela) an integer-second seek always gives the same pedal angle even though the scene lasts eight seconds. It compares text boxes, probes potential coverage by hiding text and checks for disappearances, sudden jumps, flashes and likely loop discontinuities. Layout is measured at the reported viewport. Temporal pixel differences use premultiplied color and alpha at up to 960 pixels on the long side for the primary poses. A near-end seek is a sample, distinct from `T⁻`.
 
 For loops, `visual.coverage.seam` compares the near-end frame with the start. `reset` compares the period boundary with the start. `excess` subtracts the larger adjacent motion per pixel and floors at zero. Each reports the changed pixel count, bounding box and mean and maximum of the largest absolute channel change per pixel (0–255) at `comparison_size`. These use the same captures as the jump detector.
+
+`visual.coverage.anchor_replay` samples Chromium's transforms for up to 32 proved fixed anchor pairs over their declared intervals. Pairs sharing a domain share seeks, targeting 120 per second with at most 961 seeks total and no extra screenshots. Static scenes need one read per domain. A high animation count reduces the seek budget. Each row identifies its claim and condition, sampled extrema and times. `anchor-drift` flags excursions beyond the proved bounds by more than 0.001 in the reported unit to allow browser rounding. This allowance affects only the advisory check.
+
+`visual.coverage.jump_checks` narrows up to four suspected position jumps by probing the moving box. For sharp changes it compares the local composite on either side against adjacent motion, with up to 16 extra screenshots in total. This distinguishes a tiled layer resetting from a visible jump. A confirmed risk can include a side-by-side crop with `crop_times` in a manifest file. Unresolved candidates remain risks. `truncated` signals incomplete inspection. The screenshot count includes additional probes and saved crops.
 
 Stderr summarizes up to three risks. `--json-errors` emits JSON lines. The separate `visual` record contains actual `times`, `requested_times`, `coverage`, browser version, truncation and candidate sources. `sampled` means no risk was flagged at the sampled times. `risk` invites review. Neither changes a contract verdict. Hit testing and hidden repaints cannot uniquely attribute translucent layers. Missing rendering support raises `E_RENDER` on a successful check. Ordinary `check` requires no browser.
 
@@ -278,6 +303,8 @@ A full baseline protects contracts, the audio schedule and delivered asset hashe
 `E_VERIFY` reports a counterexample. Unsupported expressions, inconclusive bounds or exhausted budgets yield `W_VERIFY_UNKNOWN` in development and `E_VERIFY_UNKNOWN` with `check`, `build --release` or a baseline. Verification has no default step limit. An explicit `--max-verification-steps` applies independently to input validation, instance and family proofs together, optimization trials, and delivery checks. Input validation must succeed before execution. The checker also caps arithmetic size, enumeration, paths and subdivision depth. Python accepts `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`.
 
 For SVG object failures the terminal shows the relevant condition, time or interval and object locations where available. `--json-errors` retains the whole `claim` and, for a block, the failing `condition` with its source. Only counterexamples provide a `witness`.
+
+When two unequal exact scalars display identically after rounding, `witness.comparison` retains distinct operands and the absolute `difference`. For `const T=8, cadence=T/6`, checking `T=6*cadence` compares 8 with 7.9999999999999998. The difference is 0.0000000000000002. Exact equality has no implicit tolerance.
 
 For a position or velocity mismatch, `comparison.values` gives both root vectors at corresponding local points. A curve includes its segment and parameter. `comparison.error` bounds the magnitude of the difference. For example, `velocity [2.999, 0] vs [3.001, 0] user units/s · local [1, 2] · Δ 0.002 (limit 0)` disproves exact equality. When the enclosure crosses the tolerance, `diagnostic.kind = "numeric_precision"` preserves both intervals and leaves the result open.
 

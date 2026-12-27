@@ -6,7 +6,15 @@
 vela check --visual [--manifest <FILE>] [INPUT]
 ```
 
-Offline Chromium (`vela-svg[render]`) samples up to 16 poses across motion phases, short events and loop seams for layout, coverage, flashes and jumps. `visual.risks` lists up to three findings. `visual.coverage.seam` reports loop changes, excess over adjacent motion and reset error. With a manifest file, a failed `svg(t)` comparison saves two seek times and `visual.difference`. An object failure selects one pose with available boxes and crop. Samples never decide a claim.
+Offline Chromium (`vela-svg[render]`) samples up to 16 poses for layout, occlusion, flashes and jumps. `visual.risks` lists up to three findings. Samples never decide claims.
+
+| `visual.coverage` | Automatic playback checks |
+|---|---|
+| `anchor_replay` | Browser matrices against proved local anchor distances, up to 961 seeks without screenshots |
+| `jump_checks` | Suspected jumps localized and compared with adjacent motion |
+| `seam` | Loop change, excess over adjacent motion and reset error |
+
+A manifest file saves a failed `svg(t)` pair and `visual.difference`, or an object failure’s pose, available boxes and crop.
 
 ## Source lookup
 

@@ -90,12 +90,13 @@ svg "0 0 100 60" {
 | `∩ ∪ ∖ ᶜ ∈ ∉ ⊆ ⊇ ⊂ ⊃` | Planar sets. `svg.viewport ∖ @a` stays in frame |
 | `area(A ∩ B)` | Fixed rectilinear regions. Touching may have zero area |
 
-Béziers, compound paths and matching morphs support conservative bounds. Filters and masks can yield `unknown`.
+Béziers, compound paths and matching morphs support conservative bounds. Points can prove contact with filled ellipses. A translated `M…A…` circular stroke supports `.painted` contact with `fill=none`, round caps and no dashes. Filters and masks can yield `unknown`.
 
 ```text
 ∀ t ∈ [0,T) {
   dist(@bill,@fishCap) ≥ 6;
   @wing ∩ @grip ≠ ∅;
+  @eye*[0,0] ∈ @eye.visible;
   @scarf.painted ⊆ svg.viewport;
 }
 ```
@@ -123,7 +124,7 @@ svg "0 0 80 80" width=80 height=80 {
 }
 ```
 
-`@id*[x,y]` maps a local anchor to root coordinates. Expressing the pivot as `@drive*[40,40]` lets the verifier cancel the shared rotation and prove the radius stays exactly 30.
+`@id*[x,y]` maps a local anchor to root coordinates. The shared rotation cancels, proving a fixed radius of 30. For repeated motion, `[0,T)` with the full scene duration covers every cycle, including intermediate resets.
 
 At knots `T⁻` reads the left limit, `T` the right side. Pose and velocity checks include spline easing and rounded corners.
 
@@ -155,4 +156,4 @@ svg {
 
 ## Manifest · `verification.claims`
 
-`proved`, `counterexample` (`witness`) or `unknown` (fails check, release and baseline checks). `diagnostic.sample` is a probe only. `blocked_element` and `local_objects` can narrow a check.
+`proved` covers the stated domain. `interval_checks` gives distance bounds and guaranteed viewport margins. `counterexample` has a `witness`. `unknown` fails check, release and baseline checks. `diagnostic.sample` is a probe only. `blocked_element` and `local_objects` can narrow a check.

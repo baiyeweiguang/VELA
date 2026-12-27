@@ -6,6 +6,7 @@ use crate::verify::artifact::{dot, sub, Point as XY};
 use num_traits::Signed;
 use std::rc::Rc;
 
+mod arc;
 mod contours;
 mod decode;
 mod support;
@@ -18,6 +19,7 @@ struct Part {
     closed: bool,
     // Minkowski sum with a disk, e.g. a circle or a rounded rectangle.
     radius: Q,
+    arc: Option<Rc<arc::Arc>>,
     // A Bézier control hull or other outer enclosure, not exact geometry.
     outer: bool,
     // Segment degrees index shared Bézier endpoints in points. Empty for lines.
@@ -31,6 +33,9 @@ struct Part {
     // A filled contour still certifies its interior when its stroke is only
     // bounded. Never infer opacity outside that contour from a pen bound.
     filled_path: bool,
+    // For an ellipse the transformed box edge midpoints are on the
+    // original ellipse. Their convex hull stays inside a full fill.
+    filled_ellipse: bool,
     support: OnceCell<Option<support::Hull>>,
 }
 
@@ -114,12 +119,14 @@ impl Part {
             points,
             closed,
             radius: int(0),
+            arc: None,
             outer: false,
             degrees: vec![],
             boundary: true,
             compound: 1,
             uncertain_paint: false,
             filled_path: false,
+            filled_ellipse: false,
             support: OnceCell::new(),
         }
     }
@@ -151,6 +158,14 @@ impl Part {
     fn distance(&self, b: &Self, fuel: &mut usize) -> Check<Range> {
         charge(fuel, 1 + self.points.len() + b.points.len())?;
         let radii = &self.radius + &b.radius;
+        for (stroke, other) in [(self, b), (b, self)] {
+            if let Some(arc) = &stroke.arc {
+                if !other.outer && other.points.len() == 1 {
+                    charge(fuel, 32)?;
+                    return arc.distance(&stroke.points[0], &other.points[0], &radii);
+                }
+            }
+        }
         let d = if self.points.len() == 1 && b.points.len() == 1 && !self.outer && !b.outer {
             dist2(&self.points[0], &b.points[0])?
         } else if self.fixed() && b.fixed() {
@@ -252,11 +267,41 @@ impl Part {
             return Ok(self.winding_number(&a.points[0], fuel)? != 0);
         }
         if self.outer && a.points.len() == 1 && a.radius.is_zero() && !a.outer {
-            if self.distance(a, fuel)?.lo > int(0) {
+            let distance = self.distance(a, fuel)?;
+            if distance.lo > int(0) {
                 return Ok(false);
             }
-            if self.filled_path && self.winding_number(&a.points[0], fuel)? != 0 {
+            if (self.boundary || self.arc.is_some())
+                && !self.radius.is_zero()
+                && distance.hi.is_zero()
+            {
                 return Ok(true);
+            }
+            if self.filled_ellipse {
+                let mut inner = Vec::with_capacity(4);
+                for (u, v) in self.points.iter().zip(self.points.iter().cycle().skip(1)) {
+                    inner.push(std::array::from_fn(|i| Range {
+                        lo: (&u[i].lo + &v[i].lo) / int(2),
+                        hi: (&u[i].hi + &v[i].hi) / int(2),
+                    }));
+                }
+                if Part::new(inner, true).winding_number(&a.points[0], fuel)? != 0 {
+                    return Ok(true);
+                }
+            }
+            if self.filled_path {
+                if self.winding_number(&a.points[0], fuel)? != 0 {
+                    return Ok(true);
+                }
+                // Include the pen in the query. A zero winding over this
+                // entire box also excludes contact with the stroked curve.
+                let expanded = a.points[0].each_ref().map(|axis| Range {
+                    lo: &axis.lo - &self.radius,
+                    hi: &axis.hi + &self.radius,
+                });
+                if self.winding_number(&expanded, fuel)? == 0 {
+                    return Ok(false);
+                }
             }
         }
         if self.outer {

@@ -41,7 +41,7 @@ svg "0 0 96 48" width=96 height=48 {
 !verify artifact {∀ t ∈ [0,2), dist(@sun,@sea) > 8;}
 ```
 
-`!verify` proves this gap holds between keyframes. Checks cover fixed distances, contact, visible regions (`.visible`), composited frames (`svg(t)`), poses (`≈`), velocities (`′`) and audio peaks. Failures show times, sources and values when available.
+`!verify` proves this gap even between keyframes. Checks cover anchors, contact, paint (`.painted`), visibility (`.visible`), composited frames (`svg(t)`), poses (`≈`), velocities (`′`) and audio peaks. `check --visual` also samples browser playback. A few poses can then serve for composition and taste.
 
 ## Commands
 

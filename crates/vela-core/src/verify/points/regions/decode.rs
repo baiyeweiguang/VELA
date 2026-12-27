@@ -79,6 +79,17 @@ impl Query<'_> {
     }
 
     fn parts(&self, e: &Element, fuel: &mut usize) -> Check<Vec<Part>> {
+        if self.painted
+            && e.node.name == "path"
+            && get(&e.node, "d").contains(['A', 'a'])
+            && !e
+                .node
+                .children
+                .iter()
+                .any(|a| get(a, "attributeName") == "d")
+        {
+            return Ok(vec![arc::read(get(&e.node, "d"), fuel)?]);
+        }
         Ok(
             if matches!(e.node.name.as_str(), "path" | "polyline" | "polygon") {
                 e.contours
@@ -303,7 +314,7 @@ impl Scene {
                 Full
             })
         };
-        let interior = if n.name == "line" || unfilled(p, n) {
+        let interior = if n.name == "line" || (p.arc.is_none() && unfilled(p, n)) {
             Empty
         } else {
             painted("fill", "black")?
@@ -318,9 +329,24 @@ impl Scene {
         if stroke.is_negative() {
             return Err("Negative stroke width".into());
         }
+        if p.arc.is_some() {
+            if fill
+                || outline == Partial
+                || style("stroke-linecap", "butt") != "round"
+                || style("stroke-dasharray", "none") != "none"
+            {
+                return Err("Expected an unfilled circular arc with a solid round stroke".into());
+            }
+            p.radius += &stroke / int(2);
+            return Ok(!stroke.is_zero());
+        }
         p.filled_path = interior == Full
             && p.compound == 1
             && matches!(n.name.as_str(), "polygon" | "polyline" | "path");
+        p.filled_ellipse = interior == Full
+            && p.outer
+            && matches!(n.name.as_str(), "ellipse" | "circle")
+            && p.points.len() == 4;
         let closed = p.closed;
         if fill {
             p.closed = true
@@ -426,6 +452,9 @@ impl Scene {
 }
 impl Query<'_> {
     fn map(&self, p: &mut Part, path: &[&Element], fuel: &mut usize) -> Check<bool> {
+        if p.arc.as_ref().is_some_and(|arc| p.radius == arc.radius) {
+            return Err("Expected a stroked circular arc".into());
+        }
         for e in path.iter().rev() {
             let n = &e.node;
             let tracks = e
@@ -502,6 +531,9 @@ impl Transform {
         }
     }
     fn apply(&self, tr: &Track, part: &mut Part) -> Check<()> {
+        if part.arc.is_some() && tr.kind != Kind::Translate {
+            return Err("Expected translation of a circular stroke".into());
+        }
         let v = &self.args;
         // A non-similarity maps a disk to an ellipse. Propagate the row
         // norms as coordinate padding, preserving an outer enclosure.
