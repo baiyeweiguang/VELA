@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = {
     "2d": ("reflection", "#ffedb6", lambda i: f"#ffee{i:02x}"),
     "3d": ("orbit", ".25+Math.random()", lambda i: f".{25+i}+Math.random()"),
-    "camera": ("orbit", "!intrinsic 875 875", lambda i: f"!intrinsic {875+i} 875"),
+    "camera": ("orbit", "fx:875,fy:875", lambda i: f"fx:{875+i},fy:875"),
     "animation": ("pelican", 'roll("flock",1170,3,10)', lambda i: f'roll("flock",1170,3,{10+i})'),
     "audio": ("audio/viaduct", "10.7*turn,1.24", lambda i: f"10.7*turn,{1.24+.01*i:.2f}"),
     "move": ("audio/viaduct", "10.7*turn", lambda i: f"{10.70+.01*i:.2f}*turn"),
@@ -26,7 +26,7 @@ CASES = {
 
 
 def run(folder, entry, options, full=False):
-    command = [sys.executable, "-m", "vela", "build", entry.name, "--stats", *options]
+    command = [sys.executable, "-m", "vela", "export", entry.name, "--stats", *options]
     if full:
         command.append("--no-cache")
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(map(str, sys.path))}

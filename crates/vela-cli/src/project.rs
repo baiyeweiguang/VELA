@@ -81,18 +81,12 @@ pub fn reserved(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn destinations(
-    input: &Input,
-    paths: &[&Path],
-    node: Option<&Path>,
-    project: bool,
-) -> Result<Vec<PathBuf>> {
+pub fn destinations(input: &Input, paths: &[&Path], project: bool) -> Result<Vec<PathBuf>> {
     let mut outputs: Vec<PathBuf> = Vec::new();
     let mut stdout = false;
     let src = (!input.stdin())
         .then(|| resolve(&input.input))
         .transpose()?;
-    let node = node.map(resolve).transpose()?;
     for &p in paths {
         if p.as_os_str() == "-" {
             if stdout {
@@ -107,9 +101,6 @@ pub fn destinations(
         let resolved = resolve(p)?;
         if src.as_ref().is_some_and(|x| resolved.starts_with(x)) {
             return Err("Input and output files must be distinct".into());
-        }
-        if node.as_ref().is_some_and(|x| resolved.starts_with(x)) {
-            return Err("The Node.js executable and output files must be distinct".into());
         }
         if outputs
             .iter()
@@ -159,6 +150,10 @@ impl Project {
             profile,
         }
     }
+    pub fn check_program(&self) -> Result<()> {
+        safe(&self.directory.join(RECORD))?;
+        safe(&append(&self.prefix, "vprog"))
+    }
     pub fn check(&self) -> Result<()> {
         for name in [RECORD, "objects", "dep-graph.bin"] {
             safe(&self.directory.join(name))?
@@ -186,16 +181,26 @@ impl Project {
             .iter()
             .all(|s| safe(&self.directory.join(s)).is_ok())
             && !read_record(&self.directory).is_null()
-            && vela_core::incremental::index_valid(&self.directory.join("dep-graph.bin"))
+            && vela_core::cache::index_valid(&self.directory.join("dep-graph.bin"))
     }
     pub fn record(&self, files: &[File]) -> Result<()> {
         let mut record = read_record(&self.directory);
         if record.is_null() {
             record = json!({"format":FORMAT})
         }
-        let mut current = json!({});
+        let program = files.iter().any(|f| f.kind == "program");
+        let mut current = if program && record[self.profile].is_object() {
+            record[self.profile].clone()
+        } else {
+            json!({})
+        };
+        if let Some(old) = record[self.profile].get("vprog") {
+            current["vprog"] = old.clone()
+        }
+
         for file in files {
             let key = match file.kind {
+                "program" => "vprog",
                 "svg" | "wav" => file.kind,
                 "source_map" => "map",
                 _ => continue,
@@ -203,10 +208,11 @@ impl Project {
             current[key] = json!(hash(file.data));
         }
         let previous = &record[self.profile];
-        if current["wav"].is_null() {
+        if !program && current["wav"].is_null() {
             remove(&append(&self.prefix, "wav"), &previous["wav"])?
         }
         record[self.profile] = current;
+        fs::create_dir_all(&self.directory)?;
         let mut tmp = tempfile::NamedTempFile::new_in(&self.directory)?;
         tmp.write_all(&serde_json::to_vec(&record)?)?;
         tmp.persist(self.directory.join(RECORD))?;
@@ -239,6 +245,7 @@ pub fn source_map(meta: &Json) -> Result<Vec<u8>> {
     for field in [
         "source",
         "source_sha256",
+        "program_sha256",
         "output_sha256",
         "opaque",
         "sources",
@@ -306,7 +313,7 @@ pub fn clean() -> Result<()> {
             if let Some(parent) = p.prefix.parent() {
                 safe(parent)?
             }
-            for ext in ["svg", "wav"] {
+            for ext in ["svg", "wav", "vprog"] {
                 remove(&append(&p.prefix, ext), &row[ext])?
             }
             remove(&p.mapping, &row["map"])?;
@@ -326,7 +333,7 @@ pub fn clean() -> Result<()> {
 }
 
 fn clean_cache(directory: &Path) -> Result<()> {
-    use vela_core::incremental::{index_valid, object_names};
+    use vela_core::cache::{index_valid, object_names};
     let index = directory.join("dep-graph.bin");
     if !index_valid(&index) {
         return Ok(());

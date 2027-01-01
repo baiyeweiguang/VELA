@@ -34,7 +34,7 @@ class PcmDiffTests(unittest.TestCase):
         return result
 
     def test_ignores_metadata_on_both_sides_of_pcm(self):
-        export_wav(compile_media('!vela 0.5;svg { !sound 1ms $(s=>[.5,-.5]); }'), self.left)
+        export_wav(compile_media('vela! 0.5;import {pcm} from "std:audio";svg! { sound! $(pcm(1ms,s=>[.5,-.5],2)); }'), self.left)
         wav = self.left.read_bytes()
         junk = b"JUNK\x03\0\0\0abc\0"
         body = wav[8:36] + junk + wav[36:] + junk

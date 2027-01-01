@@ -4,26 +4,42 @@
 
 [Primitives](#primitives) · [3D curves](#3d-curves) · [Profiles and surfaces](#profiles-and-surfaces) · [Projection and vector operations](#projection-and-vector-operations) · [Rendering](#rendering)
 
-Use [named imports](spec.md#111-imports-and-exports) from `std:3d` to build meshes, sample curves and project points. The [`!space3d` block](spec.md#9-3d-space), basic primitives and [`camera.project`](spec.md#96-compile-time-projection-queries) work without importing the module.
+Import projection, curve and mesh functions with `import * as d3 from "std:3d";`.
 
-Modeling functions build geometry objects at compile time. Spread an object onto a `mesh` in `!space3d` to draw it. Each use of the same object can have a separate style and transform.
+Combine a mesh and style in a record and submit it to a scene with an explicit camera.
 
 ```vela
-!vela 0.7;
+vela! 0.9;
+import * as d3 from "std:3d";
 import {lathe, box} from "std:3d";
 
 const post=lathe([[0,-1],[.32,-1],[.32,-.8],[.2,-.7],[.2,1],[0,1]],16);
-svg "0 0 320 200" {
-  !space3d eye="3 2 7" light="-2 5 4" {
+svg! "0 0 320 200" {
+  d3.scene! camera=$({eye:[3,2,7],light:[-2,5,4]}) {
     for(const x of [-2,0,2]) {
-      mesh ...post transform=$(`translate(${x} 0 0)`) fill=#a54532;
+      d3.mesh! $post $({transform:`translate(${x} 0 0)`,fill:"#a54532"});
     }
-    mesh ...(box(5,.3,1)) transform="translate(0 1.15 0)" fill=#dbad68;
+    d3.mesh! $(box(5,.3,1)) $({transform:"translate(0 1.15 0)",fill:"#dbad68"});
   }
 }
 ```
 
-Builders return ordinary arrays of XYZ triples (`vertices`) and lists of vertex indices (`faces`). Spread the whole object to preserve `edges` and keep internal triangulation diagonals out of strokes. For [external geometry](interop.md#meshes-and-pcm), supply per-face `groups` and [texture coordinates](spec.md#98-mesh-textures) `uv` on the `mesh` as needed. Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
+Builders return ordinary arrays of XYZ triples (`vertices`) and lists of vertex indices (`faces`). Spread the whole object to preserve `edges` and keep internal triangulation diagonals out of strokes. For external geometry, supply per-face `groups` and [texture coordinates](spec.md#98-mesh-textures) `uv` on the `mesh` as needed. Input coordinates and vectors are numeric arrays with finite components of absolute value at most `1e24`. Lengths and primitive radii must be positive. Segment counts are integers up to 4096 and at least 3 unless stated otherwise.
+
+## Ordered children
+
+[Twin beacons](../examples/beacon/main.vela) uses `d3.scene! camera=$left { d3.mesh! $(d3.box(2,2,2)); }` to project one mesh. Any function may accept `children` and return `d3.scene(camera,children)`.
+
+Emit `scene([options,] children)` inside the root `svg`. Options use the named fields of `d3.scene!`. The array accepts mesh data and ordinary records returned by `mesh`, `point`, `line`, `polygon` and `light`. Each takes one field object and optional overrides. Lights follow the `lights` format. Projection applies lighting and visibility to the collected scene and preserves geometry order for ties.
+
+```vela
+vela! 0.9;
+import {scene,mesh,box} from "std:3d";
+svg! "0 0 100 100" {
+    const shape=mesh(box(2,2,2),{fill:"#06c"});
+    emit! $( scene({eye:[0,0,10],fx:30,fy:30},[shape]));
+}
+```
 
 ## Primitives
 
@@ -52,13 +68,15 @@ Curves are immutable, copy their control points at construction and must have po
 | `c.getSpacedPoints(n)` | `n+1` points dividing the curve into n equal arc lengths, including both endpoints. `n` is an integer from 1 to 4096. |
 
 ```vela
-!vela 0.7;
+vela! 0.9;
+import * as d3 from "std:3d";
 import {bezier,box} from "std:3d";
+duration! 3s;
 const rail=bezier([[-3,-1,0],[0,3,1],[3,-1,0]]);
-svg "0 0 320 180" {
-  !space3d dur=3s samples=24 light="-1 2 3" {
-    polyline $(rail.getSpacedPoints(48)) stroke=#627890;
-    mesh ...(box(.4,.4,.8)) transform=$(t=>rail.getFrameAt(t)) fill=#df8732;
+svg! "0 0 320 180" {
+  d3.scene! camera=$({light:[-1,2,3]}) {
+    emit! $({kind:"polyline",points:rail.getSpacedPoints(48),stroke:"#627890"});
+    d3.mesh! $(box(.4,.4,.8)) $({transform:rail.getFrameAt(timeline(time,3).progress),fill:"#df8732"});
   }
 }
 ```
@@ -80,20 +98,20 @@ svg "0 0 320 180" {
 | `dot(a,b)` | Dot product of two three-component vectors |
 | `cross(a,b)` | Right-handed cross product |
 | `normalize(v)` | Unit vector in the direction of the three-component vector `v`. A zero vector is an error. |
-| `project(view,point)` | Projection of world `point` through an explicit camera, with the same return format and clipping rules as `camera.project` in [section 9.6](spec.md#96-compile-time-projection-queries) |
+| `project(view,point)` | Projection of world `point` through an explicit camera, with the same return format and clipping rules as `project(view,point)` in [section 9.6](spec.md#96-compile-time-projection-queries) |
 
 `project` works independently in 2D SVG without reading or changing the current 3D camera. `view` is a plain object accepting three-component arrays for `eye`, `target` and `up` along with `near`, `far`, `mode`, `fx`, `fy`, `cx` and `cy`. See [section 9.2](spec.md#92-coordinates-extrinsics-and-intrinsics) for meanings and defaults. Specify the viewport with a `viewBox` array or string, or omit it to use the root canvas. Outside a canvas, provide `viewBox` or all four `fx fy cx cy` fields. With only complete intrinsics and no canvas, clipping checks just the near and far planes.
 
 ```vela
-!vela 0.7;
+vela! 0.9;
 import {project} from "std:3d";
 
-svg "0 0 240 160" {
+svg! "0 0 240 160" {
   const view={eye:[3,2,7],fx:180,fy:180};
   for(const point of [[0,0,0],[0,1,0],[0,2,0]]) {
     const p=project(view,point);
     if(p && p[5]) {
-      circle $(p[0]) $(p[1]) $(.1*p[2]) fill=#168197;
+      circle! $(p[0]) $(p[1]) $(.1*p[2]) fill=#168197;
     }
   }
 }
@@ -101,14 +119,15 @@ svg "0 0 240 160" {
 
 ## Rendering
 
-The compiler projects `!space3d` into ordinary SVG. Geometry from `std:3d` and hand-written meshes share the same camera, lighting and visibility rules. Put objects that occlude one another in the same space. The SVG needs no 3D runtime.
+The compiler projects the objects in `d3.scene!` at the requested time. Geometry from `std:3d` and hand-written meshes share the same camera, lighting and visibility rules. Put objects that occlude one another in the same space. The SVG needs no 3D runtime.
 
 Within a mesh, the renderer groups visible face fragments by fill. Opposite edges cancel along shared boundaries, including where one edge meets several shorter edges. Two coplanar triangles with the same fill can therefore produce one outline without a seam. Strokes are separate. Use `contours="silhouette crease"` to omit flat interior edges or specify `edges` for explicit lines. See [mesh visibility and lighting](spec.md#94-mesh-visibility-and-lighting).
 
-Repeated instances can share mesh topology and transformed vertices. Each instance keeps its own material and visibility. Animation frames may run in parallel. The compiler combines results and charges budgets in frame order. Use `--jobs 1` for serial sampling.
+Repeated instances can share mesh topology and transformed vertices. Each instance keeps its own material and visibility. Use `{...view,orbit:45*time}` to turn the camera around its target at 45° per second. Choose a snapshot time with `--start`. MP4 export evaluates the camera and visibility at each frame time.
 
 ```sh
-vela build examples/orbit.vela -O1 --projection-digits 3 -o orbit.svg
+vela export examples/orbit.vela --start 2 --projection-digits 3 -o orbit.svg
+vela export examples/orbit.vela -o orbit.mp4
 ```
 
 `--projection-digits` controls output precision. Geometry and depth tests retain full precision. For brief occlusions and camera motion, see [Inspecting 3D animation](usage.md#inspecting-3d-animation).

@@ -1,7 +1,10 @@
 //! Recover only a closed, effect-free arithmetic subset. Never substitute a
 //! value observed in one run for an expression quantified over a parameter box.
-use crate::syntax::{self, Expr, ExprKind as E, Program, StmtKind as S, Term as T};
-use std::collections::HashMap;
+use crate::{
+    frontend::{self, Term as T},
+    ir::{self, Expr, ExprKind as E, Program, StmtKind as S},
+};
+use std::collections::{BTreeMap, HashMap};
 // In ordinary code these operators coerce arrays. Only the corresponding
 // contract operators may construct a vector sum, difference or chord.
 pub(super) const JS_ADD: &str = "@js+";
@@ -19,6 +22,33 @@ pub enum Definition {
         locals: Vec<(String, T)>,
         body: T,
     },
+}
+// Rational, polynomial and derivative proofs bind calls in identical order.
+impl Definition {
+    pub(super) fn invoke<V, E>(
+        &self,
+        args: impl ExactSizeIterator<Item = V>,
+        arity: impl FnOnce() -> E,
+        mut eval: impl FnMut(&T, &BTreeMap<String, V>) -> Result<V, E>,
+    ) -> Result<V, E> {
+        let Self::Function {
+            params,
+            locals,
+            body,
+        } = self
+        else {
+            return Err(arity());
+        };
+        if params.len() != args.len() {
+            return Err(arity());
+        }
+        let mut env: BTreeMap<_, _> = params.iter().cloned().zip(args).collect();
+        for (key, term) in locals {
+            let value = eval(term, &env)?;
+            env.insert(key.clone(), value);
+        }
+        eval(body, &env)
+    }
 }
 // The proof supplies each parameter explicitly. Calls with omitted
 // arguments still fail the arity check and never evaluate a default here.
@@ -38,10 +68,9 @@ fn name(expr: &Expr) -> Option<String> {
 }
 struct Lower<'s> {
     source: &'s str,
-    offsets: Vec<usize>,
     math: bool,
     file: usize,
-    types: &'s HashMap<(usize, usize), std::rc::Rc<syntax::Domain>>,
+    types: &'s HashMap<(usize, usize), std::rc::Rc<frontend::Domain>>,
     functions: std::collections::HashSet<String>,
 }
 impl Lower<'_> {
@@ -58,8 +87,8 @@ impl Lower<'_> {
         let sub = |e: &Expr| self.term(e, d + 1);
         Some(match &e.kind {
             E::Num(_) => {
-                let text = &self.source[*self.offsets.get(e.at)?..];
-                let s = syntax::token_word(text);
+                let text = self.source.get(e.byte..)?;
+                let s = frontend::token_word(text);
                 let suffix = &text[s.len()..];
                 let n = suffix.bytes().take_while(u8::is_ascii_alphabetic).count();
                 if !matches!(&suffix[..n], "" | "hz" | "s" | "ms") {
@@ -74,12 +103,12 @@ impl Lower<'_> {
             E::Get(x, y, false)
                 if self.math
                     && name(x).as_deref() == Some("Math")
-                    && matches!(&y.kind,E::Str(k) if k=="PI") =>
+                    && matches!(&y.kind,E::Str(k) if k.as_ref()=="PI") =>
             {
                 T::Name("π".into())
             }
             E::Unary(op, x) if matches!(op.as_str(), "-" | "+") => {
-                T::Apply(op.clone(), vec![sub(x)?])
+                T::Apply(op.as_str().to_owned(), vec![sub(x)?])
             }
             E::Binary(op, x, y) if matches!(op.as_str(), "+" | "-" | "*" | "/" | "**") => {
                 let op = match op.as_str() {
@@ -93,10 +122,10 @@ impl Lower<'_> {
             E::Binary(op, a, b)
                 if matches!(op.as_str(), "<" | "<=" | ">" | ">=" | "===" | "!==") =>
             {
-                T::Chain(vec![op.clone()], vec![sub(a)?, sub(b)?])
+                T::Chain(vec![op.as_str().to_owned()], vec![sub(a)?, sub(b)?])
             }
             E::Binary(op, a, b) if op == "&&" || op == "||" => {
-                T::Apply(op.clone(), vec![sub(a)?, sub(b)?])
+                T::Apply(op.as_str().to_owned(), vec![sub(a)?, sub(b)?])
             }
             E::Get(obj, key, false) => T::Apply("[]".into(), vec![sub(obj)?, sub(key)?]),
             E::Call(f, args, false) if matches!(&f.kind,E::Id(n) if self.functions.contains(n)) => {
@@ -111,16 +140,16 @@ impl Lower<'_> {
                 };
                 let E::Str(k) = &key.kind else { return None };
                 if name(obj).as_deref() != Some("Math")
-                    || !matches!(k.as_str(), "sin" | "cos" | "sqrt" | "abs" | "min" | "max")
+                    || !matches!(k.as_ref(), "sin" | "cos" | "sqrt" | "abs" | "min" | "max")
                 {
                     return None;
                 }
-                T::Apply(k.clone(), args.iter().map(sub).collect::<Option<_>>()?)
+                T::Apply(k.to_string(), args.iter().map(sub).collect::<Option<_>>()?)
             }
             _ => return None,
         })
     }
-    fn tail(&self, code: &[syntax::Stmt], depth: usize) -> Option<T> {
+    fn tail(&self, code: &[ir::Stmt], depth: usize) -> Option<T> {
         if depth > 24 {
             return None;
         }
@@ -139,7 +168,7 @@ impl Lower<'_> {
             _ => None,
         }
     }
-    fn function(&self, at: usize, args: &[Expr], stmts: &[syntax::Stmt]) -> Option<Definition> {
+    fn function(&self, at: usize, args: &[Expr], stmts: &[ir::Stmt]) -> Option<Definition> {
         let params = args
             .iter()
             .map(parameter)
@@ -165,14 +194,6 @@ impl Lower<'_> {
         }
         let body = self.guarded(at, self.tail(rest, 0)?);
         // Do not fold through a shadowed callable or an uninitialized local.
-        fn reads(t: &T, name: &str) -> bool {
-            match t {
-                T::Name(n) => n == name,
-                T::Guard(_, x) => reads(x, name),
-                T::Apply(_, args) | T::Chain(_, args) => args.iter().any(|a| reads(a, name)),
-                _ => false,
-            }
-        }
         if params
             .iter()
             .chain(locals.iter().map(|(n, _)| n))
@@ -181,7 +202,10 @@ impl Lower<'_> {
             return None;
         }
         for (i, (key, _)) in locals.iter().enumerate() {
-            if locals[..=i].iter().any(|(_, t)| reads(t, key)) {
+            if locals[..=i]
+                .iter()
+                .any(|(_, t)| t.terms().any(|v| matches!(v,T::Name(k) if k==key)))
+            {
                 return None;
             }
         }
@@ -276,7 +300,6 @@ pub fn definitions(p: &Program, source: &str, file: usize, state: &super::State)
                     .flat_map(|i| i.names.iter().map(|(_, n, _)| n.clone())),
             )
             .collect(),
-        offsets: source.char_indices().map(|(i, _)| i).collect(),
         math,
     };
     let mut defs = HashMap::new();
@@ -305,6 +328,7 @@ pub fn definitions(p: &Program, source: &str, file: usize, state: &super::State)
                 params,
                 body,
                 is_macro: false,
+                external: false,
             } => {
                 if let Some(f) = lower.function(s.at, params, &body.code) {
                     defs.insert(name.clone(), f);

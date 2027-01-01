@@ -1,41 +1,52 @@
-`!vela 0.8;` then imports. Optional `!params(N:ℕ[3,100]=12)`. `!verify{N>0;}` checks this run, `!verify ideal` all inputs, `!verify artifact` output. One svg root. Keep case, order, units, unique IDs. `tag key=value;` or `tag {children}`. Quote keywords. Macros capture xmlns:prefix.
+Start with `vela! 0.9;` then imports. Use one `svg!` root for media. Scripts export `function main(args)`. Optional `params!(N:ℕ[3,100]=12)`. `verify!{N>0;}` checks this run, `verify! ideal` all inputs, `verify! artifact` output.
 
-Bare, JSON or `"""raw"""`. XML escaped. `tag {|literal text|}` preserves whitespace and $ (style/script too). For `|}` use `{=|...|=}`. `!text $s;` !cdata !comment !pi.
-
-Optional positions first.
-svg(viewBox), circle(cx cy r), rect/image/foreignObject(x y width height), line/linearGradient(x1 y1 x2 y2), ellipse(cx cy rx ry), radialGradient(cx cy r), path(d), polygon/polyline(points), text/tspan(x y), use/mpath/textPath(href), stop(offset stop-color), animate/set(attributeName), animateTransform(attributeName type), animateMotion(path).
-
-Unquoted $x, $a[i].x, $(expr). First position, last value (...theme.pen stroke=blue).
+For SDK hosts only, `extern function add(a,b);` calls a registered host function via `add(20,22)`. Use ordinary VELA functions for standalone programs.
 
 ```vela
-!vela 0.8;
-import {sine,gain,fade} from "std:audio";
-macro hit(x,ts){
-  !timeline $ts{circle $x 10 5{animate r values=$(t=>9-4*t);}}
-  !sound $ts $(fade(gain(sine(440hz),-12db),.2));
+vela! 0.9;
+import {assert} from "std:error";
+duration! 2s;
+function dot(x, y, r=6, **attrs) {
+  assert(r>0, "Radius must be positive");
+  fragment { circle! $x $y $r ...$attrs; }
 }
-svg{hit(10,[0,50ms,200ms]);}
+const style={fill:"#567dff",opacity:.8};
+const left=dot(16,20,r:5,fill:"red");
+svg! "0 0 80 40" {
+  emit! $left;
+  g! id=wheel {
+    dot! $(40+8*time) 20 ...$style fill=blue id=hub;
+  }
+}
 ```
 
-`!sound [track] duration $fn [begin=time];` in svg outside repeats. Track 0–255 (default 0), s/ms. Default begin from timeline or 0. fn(localSeconds,index) → number or [L,R]. sampleRate Hz.
-`!timeline $ts` takes nondecreasing absolute seconds [start,...,end].
+A call like `dot(16,20)` computes a value. `dot! 16 20;` calls and submits once. `emit! $left;` submits an existing value. A final expression returns its value. Adding `;` discards it. `return;` produces undefined. Defaults apply to omissions and undefined. Use `return null;` for explicit absence.
 
-std:audio also exports noise(index,seed=0), mdct(data), sample(pcm,rate,2) for stereo.
+`function panel(children=[]){ fragment { g! { for(const f of children){ emit! $f; } } } }` accepts `panel! { dot! 3 4; }`. Children run in caller order. Only submissions contribute. Data blocks omit undefined and retain null, false, 0 and "". Visual positions require drawable content. Use `fragment {}` for an empty drawing.
 
-`import {read} from "std:image"; image href=$(read("./a.png"));`
-`import {mean} from "npm:d3-array";` (or `"./lib.mjs"`) needs `--node /abs/node`. Pass whole arrays. Trusted JS only (unsandboxed even in check).
+Positional fields precede named fields. Use `...` to spread and `**attrs` to capture extra names. A later field overrides a spread. Repeating an explicit field is an error. Bare fields are literals. Use `$x`, `$a[i].x` or `$(expr)` for values. `text! 2 8 {|literal $ text|}` preserves whitespace.
 
-JS subset with const/let, destructuring, spread, arrows, recursion, typeof, ?., ??, if/switch, loops including for...of. Functions compute, macros emit. No prototypes, regex or host globals.
+Field order follows SVG. Write `svg!` viewBox, `circle!` cx cy r, `rect!` x y width height, `line!` x1 y1 x2 y2, `ellipse!` cx cy rx ry, `path!` d, `polygon!` points, `use!` href, `stop!` offset stop-color. Groups share local coordinates and ID scope. Use `@wheel.hub` in claims.
 
-- Math PI abs min max floor ceil round sqrt pow hypot log exp sin cos tan atan2. Seed Math.random() with `!seed 42;`, reset `!seed;`.
-- Array.from/isArray. Arrays at includes join slice concat flat flatMap map filter reduce forEach find some every toSorted toReversed. push pop splice fill reverse sort mutate.
-- Number String parseInt parseFloat. Numbers toFixed toString(radix). Strings slice padStart split trim literal replace/replaceAll. JSON.parse/stringify.
-- Object.keys/values/entries/fromEntries/groupBy. new Map()/new Set() share size has delete clear. Map get/set. Set add.
+`time` is absolute seconds. `timeline(time,{duration:2,loop:true}).progress` repeats.
 
-Arrays for points, viewBox, stroke-dasharray, text positions, filter matrices, values, keyTimes, keySplines, keyPoints. Nest vectors. !timeline values/transform take (t,i) with t=i/samples or keyTimes in [0,1].
+`sound! $pcm begin=.5s;` reads PCM. `start` and `count` are in frames. For stereo, return interleaved Float32 samples (left, right). Convert an ordinary array with `float32`. VELA does not support `new Float32Array`.
 
-`new Path2D(d).getPointAtLength(s)`
+```vela
+vela! 0.9;
+import {float32} from "std:audio";
+const samples=[.5,0, 0,-.25, 0,0, -.5,.25];
+function read(start,count) {
+  return float32(samples.slice(2*start,2*(start+count)));
+}
+const pcm={sampleRate:48000,channels:2,frames:4,read};
+svg! { sound! $pcm; }
+```
 
-transform accepts SVG strings, six-number arrays or `M=matrix(array)`. `M*N` (N first), `M*[x,y]`, `M*[x,y,z]`, M.T(), M.inverse(). Local/cumulative getLocalMatrix()/getCTM().
+See [a longer reader](../examples/beacon/parts.vela).
 
-`!space3d{mesh $V $F;}` uses XYZ, zero-based indices. `import {box} from "std:3d";` enables `mesh ...(box());`. !camera, !intrinsic first. 3D transform takes 16 column-major affine numbers or matrices. camera.project([x,y,z],degrees) → [u,v,sx,depth,sy,inView] or null. Animate !camera eye, !light direction or g transform in !timeline. !orbit takes keyTimes. clipId exports visible clipPath. SVG on `plane x y z width height {...}` or `mesh $V $F uv=$UV {...}` ([u,v] per vertex, 0–1 from top left).
+Use JS expressions, destructuring, arrays, objects, arrows, closures, loops and Math. `seed! 42;` seeds Math.random(). Use `new Path2D(d).getPointAtLength(s)` to follow a path. Transform accepts SVG strings, six numbers or matrices. `M*N` applies N first.
+
+`import * as d3 from "std:3d";` then `d3.scene! camera=$view { d3.point! $({x:1,y:0,z:0,r:3}); }`. Use `d3.project(view,[1,0,0])` for an explicit camera query.
+
+`vela check a.vela` validates. `vela build a.vela` writes build/a.vprog. `vela export a.vela -o a.mp4` also accepts .png/.wav/.svg/.html. Use `--start 0` for a single SVG pose.

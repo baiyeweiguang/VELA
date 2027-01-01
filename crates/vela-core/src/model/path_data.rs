@@ -2,7 +2,7 @@
 //! paths emitted as keyframes never need quadrature.
 use super::path_commands::{coordinates, Command, Commands};
 use super::Path2D;
-use crate::{builtins::decimal, Error, Result, Value, Vm};
+use crate::{builtins::decimal, Error, Execution, Result, Value};
 use indexmap::IndexMap;
 use std::cell::OnceCell;
 
@@ -17,7 +17,7 @@ fn invalid(at: usize, msg: &str) -> Error {
     Error::new(at, "E_TYPE", msg)
 }
 
-fn append(vm: &mut Vm, out: &mut String, op: u8, args: &[f64], at: usize) -> Result<()> {
+fn append(vm: &mut Execution, out: &mut String, op: u8, args: &[f64], at: usize) -> Result<()> {
     let start = out.len();
     if start != 0 {
         out.push(' ');
@@ -29,14 +29,14 @@ fn append(vm: &mut Vm, out: &mut String, op: u8, args: &[f64], at: usize) -> Res
         }
         out.push_str(&decimal(x));
     }
-    if out.len() > vm.limits.string {
-        return Err(vm.exceeded(at, "string", out.len()));
+    if out.len() > vm.budget.limits.string {
+        return Err(vm.budget.exceeded(at, "string", out.len()));
     }
-    vm.charge(at, 1, out.len() - start)
+    vm.budget.charge(at, 1, out.len() - start)
 }
 
 impl PathData {
-    pub(crate) fn new(vm: &mut Vm, arg: &Value, at: usize) -> Result<Self> {
+    pub(crate) fn new(vm: &mut Execution, arg: &Value, at: usize) -> Result<Self> {
         let source = match arg {
             Value::Undefined => String::new(),
             Value::Str(s) => s.clone(),
@@ -61,10 +61,10 @@ impl PathData {
                     if !b"MmLlHhVvCcSsQqTtAaZz".contains(&op) {
                         return Err(err());
                     }
-                    let Value::Array(values) = obj.get("values").ok_or_else(err)? else {
-                        return Err(err());
-                    };
-                    let values = values.borrow();
+                    let values = obj
+                        .get("values")
+                        .and_then(Value::as_array)
+                        .ok_or_else(err)?;
                     if values.len() != coordinates(op.to_ascii_uppercase()).len() {
                         return Err(err());
                     }
@@ -85,14 +85,15 @@ impl PathData {
         };
         Self::parse(vm, source, at)
     }
-    fn parse(vm: &mut Vm, source: String, at: usize) -> Result<Self> {
-        vm.charge(at, 1 + source.len() / 8, source.len() + 128)?;
+    fn parse(vm: &mut Execution, source: String, at: usize) -> Result<Self> {
+        vm.budget
+            .charge(at, 1 + source.len() / 8, source.len() + 128)?;
         let mut reader = Commands::new(&source, at);
         let mut commands = Vec::new();
         let mut state = super::path::Cursor::default();
         while let Some(cmd) = reader.next()? {
-            vm.capacity(commands.len() + 1, at, 0)?;
-            vm.charge(at, 1 + cmd.len, 128)?;
+            vm.budget.capacity(commands.len() + 1, at, 0)?;
+            vm.budget.charge(at, 1 + cmd.len, 128)?;
             state.expand(&cmd, at)?;
             commands.push(cmd);
         }
@@ -102,25 +103,25 @@ impl PathData {
             metrics: OnceCell::new(),
         })
     }
-    pub(crate) fn metrics(&self, vm: &mut Vm, at: usize) -> Result<&Path2D> {
+    pub(crate) fn metrics(&self, vm: &mut Execution, at: usize) -> Result<&Path2D> {
         if let Some(m) = self.metrics.get() {
             return Ok(m);
         }
-        let m = Path2D::parse(vm, &self.source, at)?;
+        let mut commands = self.commands.iter();
+        let m = Path2D::build(vm, self.source.chars().count(), at, || {
+            Ok(commands.next().cloned())
+        })?;
         Ok(self.metrics.get_or_init(|| m))
     }
-    pub(crate) fn data(&self, vm: &mut Vm, at: usize) -> Result<Value> {
-        vm.capacity(self.commands.len(), at, self.commands.len())?;
+    pub(crate) fn data(&self, vm: &mut Execution, at: usize) -> Result<Value> {
+        vm.budget
+            .capacity(self.commands.len(), at, self.commands.len())?;
         let mut rows = Vec::with_capacity(self.commands.len());
         for cmd in &self.commands {
-            vm.capacity(cmd.len, at, cmd.len)?;
-            vm.capacity(2, at, 2)?;
-            vm.charge(at, 1, 256)?;
-            let op = if cmd.relative {
-                cmd.op.to_ascii_lowercase()
-            } else {
-                cmd.op
-            };
+            vm.budget.capacity(cmd.len, at, cmd.len)?;
+            vm.budget.capacity(2, at, 2)?;
+            vm.budget.charge(at, 1, 256)?;
+            let op = cmd.letter();
             let args = Value::array(
                 cmd.args[..cmd.len]
                     .iter()
@@ -135,7 +136,40 @@ impl PathData {
         }
         Ok(Value::array(rows))
     }
-    pub(crate) fn map_points(&self, vm: &mut Vm, f: &Value, at: usize) -> Result<Self> {
+    /// Mismatched command streams and arc flags select discrete motion.
+    /// Interpolating the original commands keeps H/V, arcs and subpaths intact.
+    pub(crate) fn interpolate(
+        &self,
+        other: &Self,
+        vm: &mut Execution,
+        p: f64,
+        at: usize,
+    ) -> Result<Option<Self>> {
+        if self.commands.len() != other.commands.len() {
+            return Ok(None);
+        }
+        let pairs = self.commands.iter().zip(&other.commands);
+        vm.budget.charge(at, self.commands.len(), 0)?;
+        if pairs.clone().any(|(a, b)| {
+            a.letter() != b.letter() || (a.op == b'A' && a.args[3..=4] != b.args[3..=4])
+        }) {
+            return Ok(None);
+        }
+        let mut out = String::new();
+        for (a, b) in pairs {
+            let mut coords = [0.; 7];
+            for (i, x) in coords.iter_mut().enumerate().take(a.len) {
+                *x = vela_stdlib::motion::lerp(a.args[i], b.args[i], p);
+                if !x.is_finite() {
+                    return Err(invalid(at, "Interpolated path coordinate must be finite"));
+                }
+            }
+            let op = a.letter();
+            append(vm, &mut out, op, &coords[..a.len], at)?;
+        }
+        Self::parse(vm, out, at).map(Some)
+    }
+    pub(crate) fn map_points(&self, vm: &mut Execution, f: &Value, at: usize) -> Result<Self> {
         if !f.callable() {
             return Err(invalid(at, "mapPoints expects a function"));
         }

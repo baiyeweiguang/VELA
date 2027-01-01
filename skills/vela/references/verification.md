@@ -6,21 +6,21 @@ Verification can prove geometric relationships throughout an animation, reducing
 
 | Form | Evidence |
 |---|---|
-| `!verify { … }` | Current bindings, structure, schedule and selected mix |
-| `!verify ideal { … }` | Pure expressions across admissible inputs or bounded library arguments |
-| `!verify artifact { … }` | Decoded SVG or PCM16 WAV of this build |
+| `verify! { … }` | Current bindings, structure, schedule and selected mix |
+| `verify! ideal { … }` | Pure expressions across admissible inputs or bounded library arguments |
+| `verify! artifact { … }` | Decoded SVG or PCM16 WAV of this build |
 
 ### Inputs and operators
 
-One optional `!params` after imports. Defaults and [CLI](cli.md) overrides must satisfy domains (`ℕ` includes 0, `ℤ`, `ℝ`) and `where`.
+One optional `params!` after imports. Defaults and [CLI](cli.md) overrides must satisfy domains (`ℕ` includes 0, `ℤ`, `ℝ`) and `where`.
 
 ```vela
-!vela 0.8;
-!params (N: ℕ[3,100]=12, R: ℝ[2,10]=5) where { R < N*2; }
+vela! 0.9;
+params! (N: ℕ[3,100]=12, R: ℝ[2,10]=5) where { R < N*2; }
 const r: ℝ(0,2] = R/(2*N);
-svg { circle 0 0 $r; }
-!verify { 0 < r < R; }
-!verify ideal { N ≥ 10 → r ≤ R/20; }
+svg! { circle! 0 0 $r; }
+verify! { 0 < r < R; }
+verify! ideal { N ≥ 10 → r ≤ R/20; }
 ```
 
 Symbols include `= ≠ < ≤ > ≥ ∧ ∨ ¬ → ↔ π ‖v‖`. In claims `^` takes integer powers 0–32 and `%` gives nonnegative residues for positive integer moduli.
@@ -28,10 +28,10 @@ Symbols include `= ≠ < ≤ > ≥ ∧ ∨ ¬ → ↔ π ‖v‖`. In claims `^`
 ## Quantifiers
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const a=[3,5,8], N=a.length;
-svg {}
-!verify {
+svg! {}
+verify! {
   ∀ i,j:Fin(N), i ≠ j → a[i] ≠ a[j];
   ∃ i:Fin(N), a[i] > 0;
 }
@@ -42,15 +42,13 @@ svg {}
 ### Moving disks
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const T=2;
-svg "0 0 100 60" width=100 height=60 {
-  circle 20 30 5 id=a {
-    animate cx values="20;50;20" dur=$T repeatCount=indefinite;
-  }
-  circle 80 30 5 id=b;
+svg! "0 0 100 60" width=100 height=60 {
+  circle! $(keyframes(time,[[0,20],[1,50],[2,20]])) 30 5 id=a;
+  circle! 80 30 5 id=b;
 }
-!verify artifact {
+verify! artifact {
   ∀ t ∈ [0,T), dist(@a,@b) > 8;
   ∀ t ∈ [0,T) {
     let A = @a.center;
@@ -67,12 +65,12 @@ Fixed-viewport circles expose `.center .x .y .r`. Touching counts as intersectio
 ## Regions and endpoints
 
 ```vela
-!vela 0.8;
-svg "0 0 100 60" {
-  line 5 20 40 20 id=tow stroke=blue;
-  rect 40 10 20 20 id=boat stroke=red;
+vela! 0.9;
+svg! "0 0 100 60" {
+  line! 5 20 40 20 id=tow stroke=blue;
+  rect! 40 10 20 20 id=boat stroke=red;
 }
-!verify artifact {
+verify! artifact {
   ∀ t ∈ [0,2) {
     @tow.end ∈ @boat;
     dist(@tow.start,@boat) ≥ 30;
@@ -108,19 +106,20 @@ Containment permits empty paint. The last line rules out total occlusion.
 ## Anchors and loop seams
 
 ```vela
-!vela 0.8;
-svg "0 0 80 80" width=80 height=80 {
-  g id=drive {
-    animateTransform transform rotate from="0 40 40" to="360 40 40" dur=2s
-      calcMode=spline keySplines=".42 0 .58 1" repeatCount=indefinite;
-    g id=arm { line 40 40 70 40 stroke=teal; }
-    g id=pin transform="translate(70 40)" { rect -4 -2 8 4 rx=1; }
+vela! 0.9;
+duration! 2s;
+svg! "0 0 80 80" width=80 height=80 {
+  g! transform="translate(40 40)" {
+    g! id=drive transform=$(rotate(180*time)) {
+      g! id=arm { line! 0 0 30 0 stroke=teal; }
+      g! id=pin transform="translate(30 0)" { rect! -4 -2 8 4 rx=1; }
+    }
   }
 }
-!verify artifact {
+verify! artifact {
   ∀ t ∈ [0,2) {
-    ‖@arm*[70,40]-@pin*[0,0]‖ ≤ .01;
-    ‖@pin*[0,0]-@drive*[40,40]‖ = 30;
+    ‖@drive.arm*[30,0]-@drive.pin*[0,0]‖ ≤ .01;
+    ‖@drive.pin*[0,0]-@drive*[0,0]‖ = 30;
   }
   @drive(0) ≈ @drive(2⁻);
   @drive′(0) = @drive′(2⁻);
@@ -143,14 +142,18 @@ svg "0 0 80 80" width=80 height=80 {
 
 ## Structure and audio
 
+This track-selection regression requires a PCM sink with a named track argument. Keep the track claim when testing a provider that supports it.
+
 ```vela
-!vela 0.8;
-svg {
-  circle 8 8 4 id=dot;
-  !sound 1 50ms $(s=>.1*Math.sin(2*Math.PI*440*s));
+vela! 0.9;
+import {sample} from "std:audio";
+const tone=sample(Array.from({length:2400},(_,i)=>.1*Math.sin(2*Math.PI*440*i/48000)),48000);
+svg! {
+  circle! 8 8 4 id=dot;
+  sound! $tone track=1;
 }
-!verify { svg.has("dot"); audio.events[0].track = 1; mix.preClipPeak ≤ .9; }
-!verify artifact { wav.frames > 0; wav[0,0] = 0; }
+verify! { svg.has("dot"); audio.events[0].track = 1; mix.preClipPeak ≤ .9; }
+verify! artifact { wav.frames > 0; wav[0,0] = 0; }
 ```
 
 - `svg` · `count(tag) unresolved duplicateIds`

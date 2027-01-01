@@ -28,49 +28,52 @@ from .test_space import document, space
 from .test_svg_reuse import PORTABLE, TILES
 from .test_uvmesh import CARD, UV
 
-SOUND = "!sound 1ms $(s=>.125);"
-PROGRAM = f'!vela 0.4; svg "0 0 100 50" {{ {SOUND} }}'
+SOUND = "sound! $(pcm(1ms,s=>.125));"
+PROGRAM = f'vela! 0.4; import {{pcm}} from "std:audio"; svg! "0 0 100 50" {{ {SOUND} }}'
 
 
 class IntegrationTests(unittest.TestCase):
     def test_noise_shadowing_and_silent_output(self):
-        src = '!vela 0.4; import {noise} from "std:audio"; svg {const noise=42; rect $noise 0 1 1;}'
+        src = 'vela! 0.4; import {noise,pcm} from "std:audio"; svg! {const noise=42; rect! $noise 0 1 1;}'
         self.assertIn(b'x="42"', compile_svg(src))
         self.assertIsNone(compile_media(src).audio)
 
-    def test_geometry_and_sound_share_a_timeline(self):
+    def test_geometry_and_sound_share_the_declared_duration(self):
         with self.assertRaises(ValueError):
             Compiler(PROGRAM, audio=44100)
-        source = """!vela 0.4; import {noise} from "std:audio"; const p=new Path2D("M0 0L3 4");
-        svg $([0,0,40,40]) {
-            !timeline dur=1s samples=2 {
-                g transform=$(t=>matrix([1,0,0,1,t*p.getTotalLength(),0])) {
-                    !sound 1ms $((s,n)=>noise(n)*.2);
-                }
+        source = """vela! 0.9; import {noise,pcm} from "std:audio";
+        duration! 1s;
+        const p=new Path2D("M0 0L3 4");
+        svg! $([0,0,40,40]) {
+            g! transform=$(matrix([1,0,0,1,p.getTotalLength(),0])) {
+                circle! $time 3 1;
+                sound! $(pcm(1ms,(s,n)=>noise(n)*.2));
             }
         }"""
         media = compile_media(source, audio=AudioOptions(sample_rate=44100))
-        self.assertEqual(media.timing, VisualTiming("finite", 1))
+        self.assertEqual(media.timing, VisualTiming("finite", 1, declared=True))
         self.assertEqual(media.audio.frames, 44)
         self.assertIn(b'viewBox="0 0 40 40"', media.svg)
         self.assertEqual(media.svg, serialize(parse(source)))
 
     def test_sound_in_2d_content_only(self):
-        for code in (f"!vela 0.4; {SOUND} svg;", space(SOUND)):
+        for code, expected in (
+            (f'vela! 0.4; import {{pcm}} from "std:audio"; {SOUND} svg!;', "E_AUDIO_CONTEXT"),
+            (space(SOUND), "E_FRAGMENT"),
+        ):
             with self.subTest(code=code), self.assertRaises(VelaError) as cm:
                 compile_media(code)
-            self.assertEqual(cm.exception.code, "E_AUDIO_CONTEXT")
+            self.assertEqual(cm.exception.code, expected)
 
     def test_3d_texture_instances_and_hidden_panel(self):
         # The plane is behind the camera. UV triangles share a single declaration.
         body = f"""
-        !timeline samples=3 dur=1s {{
-            !space3d {{
-                !camera 0 0 10 0 0 0; !intrinsic 100 100;
-                plane 0 0 20 1 1 {{ {SOUND} rect 0 0 1 1; }}
-                {CARD}{UV}transform=$(t=>"rotateY("+30*t+")") {{
-                    {SOUND} circle .5 .5 .2;
-                }}
+        {{
+            stage! eye=$([0,0,10]) fx=100 fy=100 {{
+                plane3! 0 0 20 1 1 texture=$(fragment {{ {SOUND} rect! 0 0 1 1; }});
+                {CARD}{UV}transform="rotateY(30)" texture=$(fragment {{
+                    {SOUND} circle! .5 .5 .2;
+                }});
             }}
         }}
         """
@@ -83,9 +86,10 @@ class IntegrationTests(unittest.TestCase):
                 self.assertEqual(media.manifest["audio"]["peak"], .25)
 
     def test_svg_reuse_keeps_event_multiplicity(self):
-        source = TILES.replace("circle 0 0 4", """
-            !sound .05ms $(s=>.001);
-            circle 0 0 4""")
+        source = TILES.replace("vela! 0.3;", 'vela! 0.3; import {sample} from "std:audio";')
+        source = source.replace("circle! 0 0 4", """
+            sound! $(sample([.001,.001],48000));
+            circle! 0 0 4""")
         original = compile_media(source)
         optimized = compile_media(source, **PORTABLE)
         self.assertLess(len(optimized.svg), len(original.svg))
@@ -99,7 +103,7 @@ class IntegrationTests(unittest.TestCase):
             compact = optimize(PROGRAM)
             self.assertEqual(compact, format_source(PROGRAM, compact=True))
             self.assertEqual(compile_media(compact).audio, compile_media(PROGRAM).audio)
-            for changed in (PROGRAM.replace(".125", ".25"), PROGRAM.replace("!sound ", "!sound 2 ")):
+            for changed in (PROGRAM.replace(".125", ".25"), PROGRAM.replace("));", ")) track=2;")):
                 with (
                     patch("vela.tools.optimizer.format_source", return_value=changed),
                     self.assertRaisesRegex(VelaError, "Formatting changed the output"),
@@ -112,8 +116,8 @@ class IntegrationTests(unittest.TestCase):
                 source = document(f"""
                 macro hit() {{
                     for (const i of [0]) {{
-                        !space3d {{
-                            plane 0 0 0 1 1 {{ {SOUND} {jump}; }}
+                        stage! {{
+                            plane3! 0 0 0 1 1 texture=$(fragment {{ for(const j of [0]) {{ {SOUND} {jump}; }} }});
                         }}
                     }}
                 }}
@@ -123,9 +127,9 @@ class IntegrationTests(unittest.TestCase):
                 self.assertEqual(media.audio.frames, 48)
                 self.assertEqual(media.manifest["audio"]["event_count"], 1)
         failed = document(f"""
-            !space3d {{
-                plane 0 0 0 1 1 {{ {SOUND} }}
-                circle 0 0 0 -1;
+            stage! {{
+                plane3! 0 0 0 1 1 texture=$(fragment {{ {SOUND} }});
+                circle3! 0 0 0 -1;
             }}
         """)
         vm = Compiler(failed)
@@ -137,37 +141,22 @@ class IntegrationTests(unittest.TestCase):
     def test_event_and_visual_duration_share_the_export_grid(self):
         for unit in ("175ms", ".175s"):
             body = f"""
-            !timeline dur={unit} {{
-                circle 0 0 1 {{animate cx values="0;1";}}
-                !sound {unit} $(s=>0);
-            }}"""
-            media = compile_media(document(body), audio=AudioOptions(44100), optimization=1)
+            circle! $time 0 1;
+            sound! $(pcm({unit},s=>0));"""
+            media = compile_media(f'vela! 0.9; import {{pcm}} from "std:audio"; duration! {unit}; svg! {{{body}}}', audio=AudioOptions(44100), optimization=1)
             self.assertEqual(media.timing.end, .175)
             self.assertEqual(media.audio.frames, 7718)
         for rate, channels in [(0, 2), (48000, 1), (44100, 3)]:
             with self.assertRaises(ValueError):
                 AudioBuffer(rate, channels, 1, bytes(4 * channels))
 
-    def test_smil_bound(self):
-        for attrs, expected in [
-            ("dur=500ms begin=.75s repeatCount=3", 2.25),
-            ("dur=1s repeatDur=1.5s", 1.5),
-            ("dur=1s repeatCount=indefinite end=2s", 2.0),
-            ('dur="01:00" begin=-1s', 59.0),
-            ('dur="00:01:10" end=1min', 60.0),
-            ("dur=1s repeatCount=indefinite", "indefinite"),
-            ("dur=2s begin=click", "unknown"),
-            ('dur=2s begin="0;5"', "unknown"),
-        ]:
-            with self.subTest(attrs=attrs):
-                code = document(f'circle 0 0 1 {{ animate r values="1;2" {attrs}; }}')
-                if isinstance(expected, str):
-                    self.assertEqual(compile_media(code).timing, VisualTiming(expected))
-                else:
-                    self.assertEqual(compile_media(code).timing, VisualTiming("finite", expected))
+    def test_delivery_timing(self):
+        for t in (0.5, 1, 2.25):
+            src = document(f"circle! $(keyframes(time,[[0,1],[{t},2]])) 0 1;")
+            self.assertEqual(compile_media(src).timing, VisualTiming("finite", t))
         self.assertEqual(compile_media(PROGRAM).timing, VisualTiming("static"))
-        for body in ('g style="animation: move 1s";', 'style { !text "@keyframes x {}"; }',
-                     'script { !text "alert(1)"; }'):
+        for body in ('g! style="animation: move 1s";', 'style! { characters! "@keyframes x {}"; }',
+                     'script! { characters! "alert(1)"; }'):
             self.assertEqual(compile_media(document(body)).timing, VisualTiming("unknown"))
 
 
@@ -190,7 +179,7 @@ class MediaCliTests(unittest.TestCase):
 
     def test_svg_warning_check_and_event_log(self):
         dst = self.root / "output.svg"
-        _, errors = self.run_command("build", "-o", dst, "--manifest", self.manifest)
+        _, errors = self.run_command("export", "-o", dst, "--manifest", self.manifest)
         self.assertEqual(json.loads(errors)["code"], "W_AUDIO_OMITTED")
         self.assertIn("Use vela export to include audio", json.loads(errors)["message"])
         self.assertEqual(dst.read_bytes(), compile_svg(PROGRAM))
@@ -207,9 +196,9 @@ class MediaCliTests(unittest.TestCase):
         events = [json.loads(row) for row in out.splitlines()]
         self.assertEqual([r["frames"] for r in events if r["kind"] == "sound"], [48])
 
-    def test_visual_build_does_not_validate_samples_but_check_and_export_do(self):
-        self.src.write_text("!vela 0.4; svg { !sound 1ms $(s=>NaN); }", encoding="utf-8")
-        _, warning = self.run_command("build", "-o", self.root / "ok.svg", "--max-audio-samples", 0,
+    def test_svg_skips_samples_but_check_and_wav_validate(self):
+        self.src.write_text('vela! 0.4; import {pcm} from "std:audio"; svg! { sound! $(pcm(1ms,s=>NaN)); }', encoding="utf-8")
+        _, warning = self.run_command("export", "-o", self.root / "ok.svg", "--max-audio-samples", 0,
                                       "--manifest", self.manifest)
         self.assertEqual(json.loads(warning)["code"], "W_AUDIO_OMITTED")
         info = json.loads(self.manifest.read_bytes())["audio"]
@@ -235,10 +224,10 @@ class MediaCliTests(unittest.TestCase):
             self.assertEqual(manifest["export"]["files"][fmt]["bytes"], path.stat().st_size)
 
     def test_export_selected_tracks(self):
-        self.src.write_text("""!vela 0.4; svg {
-            !sound $(44/sampleRate) $(s=>.25);
-            !sound 1 1ms $(s=>[.5,-.5]);
-            !sound 2 1ms $(s=>.25) begin=1ms;
+        self.src.write_text("""vela! 0.4; import {pcm} from "std:audio"; svg! {
+            sound! $(pcm(44/sampleRate,s=>.25));
+            sound! $(pcm(1ms,s=>[.5,-.5],2)) track=1;
+            sound! $(pcm(1ms,s=>.25)) track=2 begin=1ms;
         }""", encoding="utf-8")
         path = self.root / "tracks.wav"
         self.run_command("export", "-o", path, "--sample-rate", 44100, "--track", 1,
@@ -290,7 +279,7 @@ class MediaCliTests(unittest.TestCase):
         self.src.write_text(PROGRAM.replace("1ms", "-1ms"), encoding="utf-8")
         svg = self.root / "output.svg"
         svg.write_bytes(b"keep")
-        _, err = self.run_command("build", "-o", svg, status=1)
+        _, err = self.run_command("export", "-o", svg, status=1)
         self.assertEqual(json.loads(err)["code"], "E_AUDIO_TIME")
         self.assertEqual(svg.read_bytes(), b"keep")
 

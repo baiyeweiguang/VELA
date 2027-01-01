@@ -1,0 +1,15 @@
+vela! 0.9;
+duration! 2s;
+macro rail(color) {
+  line! 0 0 120 0 stroke=#d4deea stroke-width=4 stroke-linecap=round;
+  circle! $(keyframes(time,[[0,0],[1,120],[2,0]])) 0 10 id=lamp fill=$color;
+}
+svg! "0 0 180 100" width=360 height=200 {
+  g! id=upper transform="translate(30 30)" { rail("#2873bb"); }
+  g! id=lower transform="translate(150 70) rotate(180)" { rail("#ee6131"); }
+}
+verify! artifact {
+  ∀ t ∈ [0,2), dist(@upper.lamp,@lower.lamp) > 12;
+  @upper.lamp(1).x = 150;
+  @lower.lamp(1).x = 30;
+}

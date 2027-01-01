@@ -74,16 +74,14 @@ impl Piece {
     }
 }
 fn pieces(h: &Hull, p: &Part) -> Vec<Piece> {
-    let mut start = 0;
-    let mut out = vec![];
     let v = &h.controls;
-    while start + 1 < v.len() {
-        let d = p.degrees.get(out.len()).copied().unwrap_or(1);
-        out.push(Piece::new(out.len(), [0, DEN], &v[start..=start + d]));
-        start += d;
-    }
-    if p.closed && start > 0 {
-        out.push(Piece::new(out.len(), [0, DEN], &[v[start], v[0]]));
+    let mut out: Vec<_> = p
+        .segments(v)
+        .enumerate()
+        .map(|(i, segment)| Piece::new(i, [0, DEN], segment))
+        .collect();
+    if p.closed && v.len() > 1 {
+        out.push(Piece::new(out.len(), [0, DEN], &[v[v.len() - 1], v[0]]));
     }
     if out.is_empty() {
         out.push(Piece::new(0, [0, DEN], v));

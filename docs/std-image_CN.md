@@ -2,17 +2,17 @@
 
 [English](std-image.md) · **简体中文**
 
-用 `read(path)` 将 PNG、JPEG 或 WebP 嵌入 SVG。分享 SVG 或[导出离线 HTML](usage_CN.md#音画导出) 时无需附带原图。嵌入图像无需 Node.js。
+用 `read(path)` 将 PNG、JPEG 或 WebP 嵌入 SVG。分享 SVG 或[导出离线 HTML](usage_CN.md#音画导出) 时无需附带原图。
 
-把 `card.vela` 和 `img.png` 放在同一目录，运行 `vela build card.vela -o card.svg`。
+把 `card.vela` 和 `img.png` 放在同一目录，运行 `vela export card.vela -o card.svg`。
 
 ```vela
-!vela 0.7;
+vela! 0.7;
 import {read} from "std:image";
 const data=read("./img.png");
-svg "0 0 176 106" {
-  rect 0 0 176 106 fill=#173f52;
-  image 8 8 160 90 href=$data;
+svg! "0 0 176 106" {
+  rect! 0 0 176 106 fill=#173f52;
+  image! 8 8 160 90 href=$data;
 }
 ```
 
@@ -23,13 +23,13 @@ svg "0 0 176 106" {
 - `href=$data` 将图片以 Base64 数据 URI 嵌入 SVG。`image` 和 `feImage` 的 `href` 或 `xlink:href` 都接受图片字节。
 - `href="./img.png"` 保留外部链接。查看器相对于 SVG 解析这个路径。
 
-VELA 根据文件内容检查格式、结构和尺寸，不解码像素。每张图片最多 1 亿像素。即使检查通过，查看器解码时仍可能出错。若要在嵌入前缩放或处理图片，参见[用 sharp 处理图片](interop_CN.md#用-sharp-处理图片)。
+VELA 根据文件内容检查格式、结构和尺寸，不解码像素。每张图片最多 1 亿像素。即使检查通过，查看器解码时仍可能出错。
 
 ## 路径与构建
 
 路径以 `./` 或 `../` 开头，相对于写下 `read` 调用的源文件解析。库可以把配套图片放在自己的目录。
 
-文件必须位于[项目根目录](usage_CN.md#编译多文件项目)内，默认是入口文件所在目录。若图片由多个目录共享，可用 `vela build art/card.vela --module-root .` 指定共同的上级目录。从标准输入编译时，读取图片须显式指定 `--module-root`。使用 `--no-imports` 时仍能导入 `read`，但调用会报错。
+文件必须位于[项目根目录](usage_CN.md#编译多文件项目)内，默认是入口文件所在目录。若图片由多个目录共享，可用 `vela export art/card.vela --module-root .` 指定共同的上级目录。从标准输入编译时，读取图片须显式指定 `--module-root`。使用 `--no-imports` 时仍能导入 `read`，但调用会报错。
 
 [增量构建](usage_CN.md#修改导入的模块)会重新读取图片。构建清单的 `images` 列表记录每张图片的路径、SHA-256 摘要、字节数、格式和尺寸。[执行预算](usage_CN.md#执行预算)中的 `--max-export-bytes` 限制单张图片的文件大小，`--max-output` 限制 Base64 编码后整个 SVG 的大小。
 

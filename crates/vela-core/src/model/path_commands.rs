@@ -10,6 +10,16 @@ pub(crate) struct Command {
     pub len: usize,
 }
 
+impl Command {
+    pub(super) fn letter(&self) -> u8 {
+        if self.relative {
+            self.op.to_ascii_lowercase()
+        } else {
+            self.op
+        }
+    }
+}
+
 pub(super) fn coordinates(op: u8) -> &'static [&'static str] {
     match op {
         b'M' | b'L' | b'T' => &["x", "y"],

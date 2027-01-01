@@ -47,11 +47,11 @@ impl Motion {
     fn clamp_radii(&mut self, size: &Motion, left: bool) -> Check<()> {
         for j in 0..2 {
             let r = &self.position[j];
-            let max = size.position[j].op("/", &scalar(2))?;
+            let max = size.position[j].div(&scalar(2))?;
             if r.lo < int(0) || max.lo <= int(0) {
                 return Err("Expected nonnegative radii and positive rectangle dimensions".into());
             }
-            let dmax = size.rate[j].op("/", &scalar(2))?;
+            let dmax = size.rate[j].div(&scalar(2))?;
             if r.lo > max.hi {
                 self.rate[j] = dmax;
             } else if r.hi >= max.lo {
@@ -176,13 +176,12 @@ fn segments(f: &Frame, i: usize, left: bool, fuel: &mut usize) -> Check<Vec<Curv
 }
 
 fn squared(p: &Point) -> Check<Range> {
-    p[0].op("^", &scalar(2))?
-        .op("+", &p[1].op("^", &scalar(2))?)
+    p[0].square()?.add(&p[1].square()?)
 }
 fn blend(a: &Point, b: &Point, t: &Q) -> Check<Point> {
     let x = Range::point(int(1) - t);
     let y = Range::point(t.clone());
-    let axis = |i: usize| a[i].op("*", &x)?.op("+", &b[i].op("*", &y)?);
+    let axis = |i: usize| a[i].mul(&x)?.add(&b[i].mul(&y)?);
     Ok([axis(0)?, axis(1)?])
 }
 
@@ -275,7 +274,7 @@ impl Comparison<'_> {
         } else {
             "geometry"
         };
-        let error = d.sqrt()?.op("*", &Range::point(self.scale.clone()))?;
+        let error = d.sqrt()?.mul(&Range::point(self.scale.clone()))?;
         let bounds = crate::verify::diagnostic::enclosure(&error);
         if d.lo > q {
             self.fail(attribute, &error.lo, &self.limit.clone(), self.unit);
@@ -368,18 +367,14 @@ impl Comparison<'_> {
                     return result.map(|_| ());
                 }
                 if sign == 1 {
-                    cols.push([v[0].op("-", &d[0])?, v[1].op("-", &d[1])?]);
+                    cols.push([v[0].sub(&d[0])?, v[1].sub(&d[1])?]);
                 }
             }
         }
         // The difference is d + M(cos θ, sin θ). Bound the spectral norm
         // using the largest absolute row sum of MᵀM.
         let (x, y) = (&cols[0], &cols[1]);
-        let cross = x[0]
-            .op("*", &y[0])?
-            .op("+", &x[1].op("*", &y[1])?)?
-            .abs()
-            .hi;
+        let cross = x[0].mul(&y[0])?.add(&x[1].mul(&y[1])?)?.abs().hi;
         let norm = squared(x)?.hi.max(squared(y)?.hi) + cross;
         let c = squared(&d)?.hi;
         let limit = (&self.limit / &self.scale).pow(2);
@@ -406,7 +401,7 @@ impl Comparison<'_> {
         }
         let length = |p: &[Range]| p[0].abs().hi + p[1].abs().hi;
         let delta = |x: &[Range], y: &[Range]| -> Check<Q> {
-            Ok(x[0].op("-", &y[0])?.abs().hi + x[1].op("-", &y[1])?.abs().hi)
+            Ok(x[0].sub(&y[0])?.abs().hi + x[1].sub(&y[1])?.abs().hi)
         };
         let mut error = Q::zero();
         let mut radius = Q::zero();
@@ -422,11 +417,11 @@ impl Comparison<'_> {
                 error += delta(x, y)?;
             } else {
                 let pivot = length(&y[1..]);
-                let gap = x[0].op("-", &y[0])?;
+                let gap = x[0].sub(&y[0])?;
                 // Use a single turn offset even if the enclosure crosses a wrap.
                 let shift = ((&gap.lo + &gap.hi) / int(720)).round() * int(360);
                 let radians =
-                    gap.op("-", &Range::point(shift))?.abs().hi * trajectory::pi().hi / int(180);
+                    gap.sub(&Range::point(shift))?.abs().hi * trajectory::pi().hi / int(180);
                 error += radians * (&radius + &pivot) + int(2) * delta(&x[1..], &y[1..])?;
                 radius += int(2) * pivot;
             }

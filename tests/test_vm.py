@@ -8,10 +8,10 @@ from .examples import EXAMPLES
 from .test_compile_time import CASES as LANGUAGE_CASES
 from .test_drawing_js import CASES as DRAWING_CASES
 from .test_execution import CALCULATIONS
-from .test_space import CUBE, space
+from .test_space import CUBE, VIEW, space
 
-HEADER = "!vela 0.3;\n"
-SAMPLE = HEADER + "const xs=[2,3,5];svg n=$(xs.reduce((a,b)=>a+b,0));"
+HEADER = "vela! 0.3;\n"
+SAMPLE = HEADER + "const xs=[2,3,5];svg! n=$(xs.reduce((a,b)=>a+b,0));"
 
 
 class VMSelectionTests(unittest.TestCase):
@@ -60,7 +60,7 @@ class VMParityTests(unittest.TestCase):
             result = raised.exception.diagnostic(source)
             output = serialize(vm.document) if vm.document.nodes else b""
         else:
-            output = vm.compile()
+            output = vm.check() if "duration! " in source else vm.compile()
             result = vm.manifest(output)
             self.assertEqual(result["vm"]["used"], "rust")
             result.pop("numeric")
@@ -88,7 +88,7 @@ class VMParityTests(unittest.TestCase):
         return expected
 
     def test_host_can_interrupt_after_step(self):
-        source = HEADER + "let x=0; const y=x+2; svg;"
+        source = HEADER + "let x=0; const y=x+2; svg!;"
         seen = []
 
         def hook(event, doc):
@@ -110,8 +110,8 @@ class VMParityTests(unittest.TestCase):
                 for(let i=0;i<n;i++){ if(i%2){v+=i;} }
                 return v;
             }
-            macro draw(n){ circle $(total(n)) 1 2; }
-            svg {draw(9);}
+            macro draw(n){ circle! $(total(n)) 1 2; }
+            svg! {draw(9);}
         """
         )
         vm = Compiler(source)
@@ -123,11 +123,11 @@ class VMParityTests(unittest.TestCase):
         depth = 1500
         src = (
             HEADER
-            + "svg { for(const x of [1,2]) {"
-            + "g {" * depth
-            + "circle r=$x;break;"
+            + "svg! { for(const x of [1,2]) {"
+            + "g! {" * depth
+            + "circle! r=$x;break;"
             + "}" * depth
-            + "rect; } line; }"
+            + "rect!; } line!; }"
         )
         out = compile_svg(src)
         self.assertTrue(out.endswith(b'<circle r="1"/>' + b"</g>" * depth + b"<line/></svg>"))
@@ -151,7 +151,7 @@ class VMParityTests(unittest.TestCase):
         for case in [*CALCULATIONS, *DRAWING_CASES, *LANGUAGE_CASES]:
             code, expression, _ = case[-3:]
             with self.subTest(case=case[0] if len(case) == 4 else expression):
-                self.compare("!vela 0.2;\n" + code + f"svg result=$(String({expression}));")
+                self.compare("vela! 0.2;\n" + code + f"svg! result=$(String({expression}));")
 
     def test_control_flow_closures_and_macro_commit(self):
         self.compare(
@@ -173,11 +173,11 @@ class VMParityTests(unittest.TestCase):
             }
             macro marks({r=1,...pen},...xs){
                 for(const [i,x] of xs.entries()){
-                    g { circle $x $i $r ...pen; if(i===2){return;} }
+                    g! { circle! $x $i $r ...$pen; if(i===2){return;} }
                 }
             }
             const xs=readers.map(f=>f());
-            svg total=$(sum(xs)) { marks({fill:"red"},...xs); rect; }
+            svg! total=$(sum(xs)) { marks({fill:"red"},...xs); rect!; }
         """
         )
 
@@ -185,16 +185,16 @@ class VMParityTests(unittest.TestCase):
         result = self.compare(
             HEADER
             + """
-            !seed 11;
+            seed! 11;
             const xs=[{n:1}]; let i=0;
             const a=null?.[i++]?.(Math.random());
             xs[i++].n+=xs[0].n++;
             xs[0].n ||= Math.random();
             const k=(xs?.slice)?.(0)[0].n;
-            const v=Math.random(); !seed 11;
-            svg a=$(String(a)) i=$i k=$k v=$v w=$(Math.random()) {
-                !seed;
-                !text $(String(Math.random()));
+            const v=Math.random(); seed! 11;
+            svg! a=$(String(a)) i=$i k=$k v=$v w=$(Math.random()) {
+                seed!;
+                characters! $(String(Math.random()));
             }
         """
         )
@@ -210,10 +210,10 @@ class VMParityTests(unittest.TestCase):
                 self.compare(
                     HEADER
                     + """
-                    svg xmlns:p="urn:outer" {
-                        macro usePaint(id) { g p:attr=$id fill=$(`url(#${id})`); }
-                        g xmlns:p="urn:inner" { usePaint("ink"); usePaint("missing"); }
-                        defs { linearGradient id=ink; }
+                    svg! xmlns:p="urn:outer" {
+                        macro usePaint(id) { g! p:attr=$id fill=$(`url(#${id})`); }
+                        g! xmlns:p="urn:inner" { usePaint("ink"); usePaint("missing"); }
+                        defs! { linearGradient! id=ink; }
                     }
                 """,
                     strict_refs=strict,
@@ -222,34 +222,33 @@ class VMParityTests(unittest.TestCase):
 
     def test_3d_backend_combinations(self):
         source = space(
-            "!orbit -360 samples=5;"
-            + CUBE
+            CUBE
             + """
-            mesh $V $F fill=navy;
-            macro label(x){text $x 1 2 { !text $(String(x)); }}
-            g transform="rotateY(20)" {
+            mesh3! $V $F fill=navy;
+            macro label(x){text3! $x 1 2 $(String(x));}
+            group3! transform="rotateY(20)" {
                 for(const i of [-2,2]) { label(i+Math.random()); }
             }
-        """
+        """, VIEW + "orbit=-360"
         )
         self.compare(source, projection_digits=3)
 
     def test_failure_location_and_rollback(self):
         for code, body in (
-            ("E_UNINITIALIZED", "function f(){return typeof a;let a;}svg x=$(f());"),
-            ("E_MACRO_CONTEXT", "macro draw(){g;}svg x=$(draw());"),
-            ("E_TYPE", "function f(){const x=0;x++;}svg n=$(f());"),
-            ("E_TYPE", "svg n=$(Math.max(...null,missing()));"),
-            ("E_TYPE", "svg n=$((null?.f).x);"),
-            ("E_UNSUPPORTED", "svg n=$(({x:1})['__proto__']);"),
-            ("E_DUP_ATTR", "macro draw(){g;circle 1 cx=2;}svg{rect;draw();}"),
-            ("E_3D", "svg{rect; !space3d{point 0 0 0;unknown;}}"),
+            ("E_UNINITIALIZED", "function f(){return typeof a;let a;}svg! x=$(f());"),
+            ("E_MACRO_CONTEXT", "macro draw(){g!;}svg! x=$(draw());"),
+            ("E_TYPE", "function f(){const x=0;x++;}svg! n=$(f());"),
+            ("E_TYPE", "svg! n=$(Math.max(...null,missing()));"),
+            ("E_TYPE", "svg! n=$((null?.f).x);"),
+            ("E_UNSUPPORTED", "svg! n=$(({x:1})['__proto__']);"),
+            ("E_DUP_ATTR", "macro draw(){g!;circle! 1 cx=2;}svg!{rect!;draw();}"),
+            ("E_3D", 'import * as d from "std:3d";svg!{rect!; d.scene! {d.point! $({x:0,y:0,z:0});emit! $({kind:"unknown"});}}'),
             (
                 "E_NAME",
                 """
                 function bad(x){return [x].map(y=>missing(y));}
-                macro m(i){g id=$(`a${i}`);if(i){circle r=$(bad(Math.random()));}}
-                svg { for(let i=0;i<3;i++){m(i);} }
+                macro m(i){g! id=$(`a${i}`);if(i){circle! r=$(bad(Math.random()));}}
+                svg! { for(let i=0;i<3;i++){m(i);} }
             """,
             ),
         ):
@@ -258,7 +257,7 @@ class VMParityTests(unittest.TestCase):
 
     def test_spread_reserves_slots_before_side_effects(self):
         # Run without hooks to exercise the VM's direct counter updates too.
-        source = HEADER + "const xs=[4];svg n=$(Math.max(Math.random(), ...xs));"
+        source = HEADER + "const xs=[4];svg! n=$(Math.max(Math.random(), ...xs));"
 
         def observe(numeric, **limits):
             vm = Compiler(source, numeric=numeric, limits=Limits(**limits), seed=4)
@@ -283,8 +282,8 @@ class VMParityTests(unittest.TestCase):
             HEADER
             + """
             const xs=[1,2];
-            macro point(x){ circle $x 1 $(Math.random()); }
-            svg { for(const x of xs){point(x+1);} }
+            macro point(x){ circle! $x 1 $(Math.random()); }
+            svg! { for(const x of xs){point(x+1);} }
         """
         )
         baseline = self.compare(src)
@@ -307,9 +306,9 @@ class VMParityTests(unittest.TestCase):
             with self.subTest(cancel_after=check):
                 self.compare(src, cancel_after=check, error="E_BUDGET")
         for body, limit in (
-            ("function rec(){return rec();}svg n=$(rec());", Limits(depth=8)),
-            ("svg x=$('😀😀');", Limits(string=3)),
-            ("while(true){}svg;", Limits(steps=25)),
+            ("function rec(){return rec();}svg! n=$(rec());", Limits(depth=8)),
+            ("svg! x=$('😀😀');", Limits(string=3)),
+            ("while(true){}svg!;", Limits(steps=25)),
         ):
             with self.subTest(body=body):
                 self.compare(HEADER + body, limits=limit, error="E_BUDGET")

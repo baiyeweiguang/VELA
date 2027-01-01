@@ -19,7 +19,7 @@ fn priority(comparison: Option<&Comparison>) -> Q {
     }
 }
 
-impl Eval<'_> {
+impl Eval<'_, '_> {
     fn replay_at(
         &mut self,
         name: &str,
@@ -78,7 +78,7 @@ impl Eval<'_> {
             }
             self.trace.span = Some((span.clone(), depth));
             self.trace.comparison = None;
-            self.charge(64)?;
+            charge(self.fuel, 64)?;
             vars.insert(name.to_owned(), Val::N(span.clone()));
             let result = self.value(body, vars).and_then(|v| v.truth());
             match result {

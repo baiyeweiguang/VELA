@@ -100,9 +100,14 @@ impl Scene {
         }
         Ok((view, None))
     }
-    pub(in crate::verify) fn scale(&self) -> Check<Q> {
-        self.viewport_box()?
-            .1
-            .ok_or_else(|| "Expected a fixed viewport for px(...)".into())
+    pub(in crate::verify) fn scale(&self) -> Check<&Q> {
+        self.scale
+            .get_or_init(|| {
+                self.viewport_box()?
+                    .1
+                    .ok_or_else(|| "Expected a fixed viewport for px(...)".into())
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 }

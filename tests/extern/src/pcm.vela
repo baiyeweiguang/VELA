@@ -1,0 +1,5 @@
+vela! 0.9;
+extern function source(f);
+extern function read(start,count);
+const audio=source(read);
+svg! {sound! $audio;}

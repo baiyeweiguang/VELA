@@ -2,16 +2,16 @@
 //! matching SVG commands, including relative ones. Reuse the anchor solver by
 //! representing the endpoint as the innermost translation of the origin.
 use super::*;
-use crate::verify::artifact::{self, coord};
+use crate::verify::artifact::{self, coord, CircleRead};
 use num_traits::Signed;
 use std::collections::BTreeSet;
 
 use keyframes::{axis, samples};
-fn line(n: &Node, x: &str, y: &str, fuel: &mut usize) -> Check<Track> {
+fn coordinates(n: &Node, x: &str, y: &str, fuel: &mut usize) -> Check<Track> {
     let a = axis(n, x, fuel)?;
     let b = axis(n, y, fuel)?;
     if a.clock.is_some() && b.clock.is_some() && a.clock != b.clock {
-        return Err("Expected matching line coordinate periods".into());
+        return Err("Expected matching coordinate clocks".into());
     }
     let underlying = |v: &mut Vec<(Q, Vec<Q>)>| {
         if !a.before.is_empty() || !b.before.is_empty() {
@@ -69,9 +69,15 @@ fn line(n: &Node, x: &str, y: &str, fuel: &mut usize) -> Check<Track> {
     ))
 }
 
-fn endpoints(n: &Node, fuel: &mut usize) -> Check<[Track; 2]> {
+fn endpoints(n: &Node, fuel: &mut usize) -> Check<Box<[Track]>> {
     let key = match n.name.as_str() {
-        "line" => return Ok([line(n, "x1", "y1", fuel)?, line(n, "x2", "y2", fuel)?]),
+        "circle" => return Ok(Box::new([coordinates(n, "cx", "cy", fuel)?])),
+        "line" => {
+            return Ok(Box::new([
+                coordinates(n, "x1", "y1", fuel)?,
+                coordinates(n, "x2", "y2", fuel)?,
+            ]))
+        }
         "polyline" => "points",
         "path" => "d",
         _ => return Err("Endpoints require a line, polyline or single open path".into()),
@@ -93,15 +99,18 @@ fn endpoints(n: &Node, fuel: &mut usize) -> Check<[Track; 2]> {
         start.push((u.clone(), first.to_vec()));
         end.push((u, p.to_vec()));
     }
-    Ok([
+    Ok(Box::new([
         Track::new(Kind::Translate, start, d.clone(), splines.clone()),
         Track::new(Kind::Translate, end, d, splines),
-    ])
+    ]))
 }
 
 impl Scene {
     fn endpoint(&self, id: &str, op: &str, fuel: &mut usize) -> Check<&Track> {
         let e = &self.elements[self.index(id)?];
+        if (op == "@center") != (e.node.name == "circle") {
+            return Err("Use center on circles and start or end on open curves".into());
+        }
         let pair = e
             .endpoints
             .get_or_init(|| endpoints(&e.node, fuel))
@@ -133,10 +142,7 @@ impl Scene {
     }
 
     pub(in crate::verify) fn circle(&self, id: &str) -> Check<&artifact::Circle> {
-        let e = &self.elements[*self
-            .ids
-            .get(id)
-            .ok_or_else(|| format!("Missing circle {id}"))?];
+        let e = &self.elements[self.index(id)?];
         e.circle
             .get_or_init(|| {
                 if e.node.name != "circle" {
@@ -149,16 +155,7 @@ impl Scene {
                 n.attrs.shift_remove("class");
                 let mut c = artifact::read_circle(&n)?;
                 for track in chain {
-                    let row = &track.keys[0].1;
-                    if track.clock.is_some() {
-                        return Err("Moving circle coordinate system".into());
-                    }
-                    match track.kind {
-                        Kind::Translate => (),
-                        Kind::Scale if row[0].abs() == row[1].abs() => c.r *= row[0].abs(),
-                        Kind::Rotate if (&row[0] / int(90)).is_integer() => (),
-                        _ => return Err("Unsupported circle coordinate system".into()),
-                    }
+                    c.r *= circle_scale(track)?.singleton()?;
                     charge(&mut fuel, c.pts.len())?;
                     for p in &mut c.pts {
                         let [x, y] =
@@ -173,11 +170,35 @@ impl Scene {
     }
 }
 
+// Matrix-valued VELA expressions and SVG transform lists must agree on
+// which maps preserve a circle. Orthogonal columns of equal length include
+// rotations, reflections and uniform scales. Translation does not alter r.
+fn circle_scale(track: &Track) -> Check<Range> {
+    if track.clock.is_some() {
+        return Err("Moving circle coordinate system".into());
+    }
+    let row = &track.keys[0].1;
+    match track.kind {
+        Kind::Translate => return Ok(scalar(1)),
+        Kind::Scale if row[0].abs() == row[1].abs() => return Ok(Range::point(row[0].abs())),
+        Kind::Rotate if (&row[0] / int(90)).is_integer() => return Ok(scalar(1)),
+        Kind::Matrix => {
+            let (a, b, c, d) = (&row[0], &row[1], &row[2], &row[3]);
+            let length = a * a + b * b;
+            if (a * c + b * d).is_zero() && length == c * c + d * d {
+                return Range::point(length).bounded()?.sqrt();
+            }
+        }
+        _ => (),
+    }
+    Err("Unsupported circle coordinate system".into())
+}
+
 // Offset axes cannot be handed to the synchronized circle solver. Reuse
 // the same clocks and bounds as every other moving shape instead.
 impl Scene {
     pub(in crate::verify) fn shifted_circle(&self, id: &str) -> bool {
-        self.ids.get(id).is_some_and(|&i| {
+        self.index(id).is_ok_and(|i| {
             let n = &self.elements[i].node;
             n.name == "circle"
                 && n.children.iter().any(|a| {
@@ -190,12 +211,12 @@ impl Scene {
     pub(in crate::verify) fn circle_observation(
         &self,
         id: &str,
-        op: &str,
+        read: CircleRead,
         time: &Range,
         fuel: &mut usize,
     ) -> Check<Point> {
         self.scale()?;
-        let n = &self.elements[*self.ids.get(id).ok_or("Missing circle")?].node;
+        let n = &self.elements[self.index(id)?].node;
         if n.name != "circle"
             || n.children
                 .iter()
@@ -203,12 +224,13 @@ impl Scene {
         {
             return Err("Expected fixed-radius circle with animated coordinates".into());
         }
-        let left = op.starts_with("@left");
+        let (left, speed, radius) = match read {
+            CircleRead::Radius => (false, false, true),
+            CircleRead::Center(motion) => (motion.left(), motion.velocity(), false),
+        };
         if time.lo < int(0) || left && time.lo.is_zero() {
             return Err("Invalid SVG time".into());
         }
-        let speed = op.to_ascii_lowercase().contains("speed");
-        let radius = op.to_ascii_lowercase().contains("radius");
         let r = coord(get(n, "r"))?;
         if r < int(0) {
             return Err("Negative circle radius".into());
@@ -233,12 +255,13 @@ impl Scene {
                     }
                     // The rate is constant until the next change. Include
                     // only knots actually visited in this interval.
-                    for (u, _) in &track.keys[..track.keys.len() - 1] {
-                        let first = &c.begin + u * &c.period;
-                        let t = &first
-                            + ((&time.lo - &first) / &c.period).ceil().max(int(0)) * &c.period;
-                        if t <= time.hi {
-                            let (_, rate) = track.at(&Some(u.clone()), false, true, fuel)?;
+                    for (u, _) in &track.keys {
+                        let mut t = &c.begin + u * &c.period;
+                        if c.repeats() {
+                            t += ((&time.lo - &t) / &c.period).ceil().max(int(0)) * &c.period;
+                        }
+                        if t >= time.lo && t <= time.hi {
+                            let (_, rate) = track.at(&track.phase(&t, false), false, true, fuel)?;
                             include(&mut v, &rate[0].lo);
                             include(&mut v, &rate[0].hi);
                         }
@@ -253,32 +276,23 @@ impl Scene {
             [value("cx")?, value("cy")?]
         };
         for t in self.chain(id, time, fuel)? {
-            let row = &t.keys[0].1;
-            if t.clock.is_some() {
-                return Err("Moving circle coordinate system".into());
-            }
-            match t.kind {
-                Kind::Translate if speed || radius => continue,
-                Kind::Translate => (),
-                Kind::Scale if row[0].abs() == row[1].abs() => (),
-                Kind::Rotate if (&row[0] / int(90)).is_integer() => {
-                    if radius {
-                        continue;
-                    }
-                    if speed {
-                        p = t.apply_piece(
-                            &p,
-                            &[Range::point(row[0].clone()), scalar(0), scalar(0)],
-                        )?;
-                        continue;
-                    }
+            let scale = circle_scale(t)?;
+            if radius {
+                p[0] = p[0].mul(&scale)?;
+            } else if speed {
+                // A velocity is a vector. Discard all translations, including
+                // the center of rotation and a matrix's last two components.
+                let mut params: Vec<_> = t.keys[0].1.iter().cloned().map(Range::point).collect();
+                match t.kind {
+                    Kind::Translate => continue,
+                    Kind::Rotate => params[1..].fill(scalar(0)),
+                    Kind::Matrix => params[4..].fill(scalar(0)),
+                    _ => (),
                 }
-                _ => return Err("Unsupported circle coordinate system".into()),
+                p = t.apply_piece(&p, &params)?;
+            } else {
+                p = t.apply(p, time, fuel)?;
             }
-            p = t.apply(p, time, fuel)?;
-        }
-        if radius {
-            p[0] = p[0].abs();
         }
         Ok(p)
     }
@@ -406,9 +420,9 @@ impl Scene {
             }
             let [x, y] = transform(&left, a.1, time, fuel)?;
             let [u, v] = transform(&right, b.1, time, fuel)?;
-            let dx = x.op("-", &u)?.op("^", &scalar(2))?;
-            let dy = y.op("-", &v)?.op("^", &scalar(2))?;
-            dx.op("+", &dy)?.sqrt()
+            let dx = x.sub(&u)?.square()?;
+            let dy = y.sub(&v)?.square()?;
+            dx.add(&dy)?.sqrt()
         })
     }
 }

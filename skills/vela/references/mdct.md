@@ -18,13 +18,13 @@ Indices are nonnegative safe integers, gains finite. Frame i spans one hop each 
 ## Example · Two frames at bin 27
 
 ```vela
-!vela 0.8;
-import {mdct} from "std:audio";
+vela! 0.9;
+import {mdct,sample} from "std:audio";
 const frames=[[0,[27,9]],[-6,[27,-9]]];
 const data=[[16000,512,9],[1,-16,frames]];
 const tone=mdct(data);
-svg "0 0 80 40" {
-  circle 40 20 8 fill=#168197;
-  !sound 96ms $tone;
+svg! "0 0 80 40" {
+  circle! 40 20 8 fill=#168197;
+  sound! $(sample(Array.from({length:Math.round(.096*sampleRate)},(_,n)=>tone(n/sampleRate,n))));
 }
 ```

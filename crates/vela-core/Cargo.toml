@@ -5,28 +5,130 @@ edition.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["spatial", "scene", "mdct"]
+spatial = ["media", "vela-stdlib/spatial"]
+media = ["vela-stdlib/media"]
+mdct = ["media", "vela-stdlib/mdct"]
+scene = ["media", "dep:data-url", "dep:png", "dep:tiny-skia", "dep:resvg"]
+
 [dependencies]
+vela-stdlib.workspace = true
+png = { version = "0.17", optional = true }
+tiny-skia = { optional = true, version = "0.11", default-features = false, features = ["std"] }
+resvg = { optional = true, version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+svgtypes = "0.16"
 quick-xml = "0.38"
 encoding_rs = "0.8"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
-crc32fast = "1"
 same-file = "1"
 percent-encoding = "2"
 base64 = "0.22"
+data-url = {version = "0.3", optional = true}
 indexmap = { version = "2", features = ["serde"] }
 libm = "0.2"
 num-bigint = "0.4"
 num-traits = "0.2"
 num-rational = "0.4"
-rayon = "1.10"
 regex = "1"
-rustfft = "6.4"
-ryu-js = "1"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 stacker = "0.1"
 dunce = "1"
 
-[target.'cfg(windows)'.dependencies]
-getrandom = "0.3"
+[target.'cfg(all(any(target_arch = "x86_64", target_arch = "aarch64"), any(target_os = "linux", target_os = "macos"), target_pointer_width = "64", target_endian = "little"))'.dependencies]
+dynasmrt = { version = "=4.0.2", default-features = false }
+
+# These targets use the retained scene or session APIs.
+[[example]]
+name = "workload"
+required-features = ["scene"]
+
+[[test]]
+name = "audio_window"
+required-features = ["scene"]
+
+[[test]]
+name = "demand"
+required-features = ["scene"]
+
+[[test]]
+name = "engine"
+required-features = ["scene"]
+
+[[test]]
+name = "fragments"
+required-features = ["scene"]
+
+[[test]]
+name = "groups"
+required-features = ["scene"]
+
+[[test]]
+name = "incremental_3d"
+required-features = ["scene"]
+
+[[test]]
+name = "incremental_frontend"
+required-features = ["scene"]
+
+[[test]]
+name = "library_sources"
+required-features = ["scene"]
+
+[[test]]
+name = "media_children"
+required-features = ["media"]
+
+[[test]]
+name = "projection_origin"
+required-features = ["media"]
+
+[[test]]
+name = "qualified_calls"
+required-features = ["scene"]
+
+[[test]]
+name = "linked"
+required-features = ["scene"]
+
+[[test]]
+name = "observations"
+required-features = ["scene"]
+
+[[test]]
+name = "pipeline"
+required-features = ["scene"]
+
+[[test]]
+name = "replay"
+required-features = ["scene"]
+
+[[test]]
+name = "scene_objects"
+required-features = ["scene"]
+
+[[test]]
+name = "spatial"
+required-features = ["scene"]
+
+[[test]]
+name = "staging"
+required-features = ["scene"]
+
+[[test]]
+name = "svg_demand"
+required-features = ["scene"]
+
+[[test]]
+name = "svg_layers"
+required-features = ["scene"]
+
+[[test]]
+name = "time_values"
+required-features = ["scene"]
+
+[[test]]
+name = "wave_clock"
+required-features = ["scene"]

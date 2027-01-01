@@ -4,26 +4,32 @@
 
 [执行模型](#1-执行模型) · [SVG 结构与值](#2-svg-结构与值) · [名称与引用](#3-名称命名空间与引用) · [数据与表达式](#4-数据与表达式) · [绑定与控制流](#5-绑定与控制流) · [函数与宏](#6-函数与宏) · [内置 API](#7-内置-api) · [JavaScript 兼容边界](#8-javascript-兼容边界) · [三维空间](#9-三维空间) · [声音事件](#10-声音事件) · [模块](#11-模块) · [编译期验证](#12-编译期验证) · [文法摘要](#附录-文法摘要)
 
+只读的 `time` 表示观察时刻，单位为秒。对同一份源码按时间和视口取帧，见[原生取帧与多版本协作](scene_CN.md)。
+
 ## 1 执行模型
 
-VELA 是生成 SVG/XML 和可选音轨的编译期语言。解析器先检查整个文件的语法，包括未执行的分支，再构造语法树。解释器依次执行语句、求值并生成节点和声音事件。序列化器按生成顺序写出 XML，不添加排版空白。生成的 SVG 动画、CSS 和字面脚本留给浏览器执行。音轨与 SVG 分开生成，详见[音画导出](usage_CN.md#音画导出)。
+编译器将项目链接成可复用的程序。场景的构造阶段绑定常量、创作参数和资源，观察阶段按输入计算属性及有限的结构选择。普通变量、函数、闭包与控制条件都传递依赖。作者使用同一套语法，无需标注求值阶段。
+
+- `time`、`state`、`viewport` 和 `camera` 是只读的观察输入。宿主提供 JSON 对象 `state`，缺省为空对象。读取缺失字段得到 `undefined`。视口宽高以设备像素表示，裁剪不改变视口。未指定时取可静态读取的画布尺寸，否则为 300 × 150。相机见第 9 节。
+- 观察条件下的分支都会检查名称和作用，求值仍遵循短路规则。函数可使用局部临时值，动态计算不能改写外部捕获或发起外部调用。只读输入数组可直接用 `for(const p of state.points)` 遍历。其他动态循环须有可证明的上限或指定有限步数预算（`--max-steps`）。超出预算报 `E_BUDGET`，不会截断结果。递归和集合规模仍须有限界。
+- `check` 校验程序，`build` 生成可复用的 `.vprog`，保留观察输入和参数供后续绑定。`export` 可从源码或已构建的程序导出作品。详见[音画导出](usage_CN.md#音画导出)。
 
 文件使用 UTF-8 和 `.vela` 扩展名。开头可有一个 BOM。标识符和 XML 名称区分大小写。
 
-每个文件的第一条语句是版本声明，例如 `!vela 0.8;`。版本号由两组连续的十进制数字组成，中间用一个点分隔。编译器对所有文件应用当前语言规则，声明的版本号不影响语法、可用功能或执行语义。
+每个文件的第一条语句是版本声明，例如 `vela! 0.9;`。版本号由两组连续的十进制数字组成，中间用一个点分隔。编译器对所有文件应用当前语言规则，声明的版本号不影响语法、可用功能或执行语义。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const r=8;
-svg "0 0 100 40" {
-  circle 20 20 $r fill=#197b92;
-  text 40 24 {|VELA|}
+svg! "0 0 100 40" {
+  circle! 20 20 $r fill=#197b92;
+  text! 40 24 {|VELA|}
 }
 ```
 
 结构化文档展开后恰有一个 SVG 命名空间的 `svg` 根元素。根外可放处理指令、XML 注释和仅含空格、制表符、回车或换行的文本。
 
-另一种文档形式是版本声明后仅有 `!raw-svg "整份文档";`。它要求一个双引号或三双引号字符串，不解析内部结构。
+另一种文档形式是版本声明后仅有 `raw-svg! "整份文档";`。它要求一个双引号或三双引号字符串，不解析内部结构。
 
 文件顶层、元素的普通子块和宏体是视觉上下文，可以混写计算语句与节点。函数体是计算上下文。分支、循环和内层块继承所在的上下文。只有实际执行到的视觉语句才会产生节点，循环每次迭代和宏每次调用的结果都插入当前位置。
 
@@ -33,7 +39,7 @@ svg "0 0 100 40" {
 
 ### 2.1 元素头
 
-`tag key=value;` 表示叶节点，`tag key=value { … }` 表示有子节点的元素，`tag key=value {|…|}` 表示内容为原文的元素（见第 2.3 节）。任意元素和属性均可按 XML 名称书写。在视觉语句起点，关键字、函数调用和赋值等会进入计算语法。给有歧义的 XML 名称加双引号，如 `"function" "class"=item;`。独立的计算表达式可以加括号。
+`tag attr=value;` 表示叶节点，`tag attr=value { … }` 表示有子节点的元素，`tag attr=value {|…|}` 表示内容为原文的元素（见第 2.3 节）。元素和属性采用 XML 名称，保留的 SVG 动画元素见第 2.5 节。在视觉语句起点，关键字、函数调用和赋值等会进入计算语法。给有歧义的 XML 名称加双引号，如 `"function" "class"=item;`。独立的计算表达式可以加括号。
 
 元素名之后可先写位置参数，再按任意顺序写具名属性和属性展开。名称和各字段之间以空白分隔。写出 N 个位置参数时，它们依次对应下表中该元素的前 N 个字段。位置参数可以全部省略。要跳过某个字段，后面的字段就按名称指定。表外元素只支持具名属性和属性展开。
 
@@ -49,115 +55,107 @@ svg "0 0 100 40" {
 | `path` | `d` |
 | `polygon`、`polyline` | `points` |
 | `text`、`tspan` | `x y` |
-| `use`、`mpath`、`textPath` | `href` |
+| `use`、`textPath` | `href` |
 | `stop` | `offset stop-color` |
 | `linearGradient` | `x1 y1 x2 y2` |
 | `radialGradient` | `cx cy r` |
-| `animate`、`set` | `attributeName` |
-| `animateTransform` | `attributeName type` |
-| `animateMotion` | `path` |
 
 ### 2.2 字面量与计算插入
 
 - 裸值仅含 ASCII 字母、数字或 `-+_./:#%@`。`#197b92`、`2.5s`、`http://example.org` 均按原文写入。以注释起始符或 `...` 开头的值须加引号。
 - 双引号字符串按 JSON 解码。三双引号字符串保留内部原文，遇到下一组三双引号结束。两者内部的 `$` 均为普通字符。
 - 计算插入占据一个完整值。`$name` 后可紧接任意多个 `.key` 或 `[expr]`，如 `$points[i+1].x` 等价于 `$(points[i+1].x)`。调用函数、使用可选链或对结果做运算时写 `$(expr)`。`$` 后须紧接标识符或左括号。空格结束读取，例如 `$p.x .5` 是两个字段。
-- 普通字段的结果限字符串或有限数。数组、矩阵和函数的适用字段见第 2.4、2.5 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
+- 普通字段的结果限字符串或有限数。数组和矩阵的适用字段见第 2.4 和 9 节。数值转成 JavaScript 十进制文本。`r=1+2` 写入 `1+2`，`r=$(1+2)` 写入 `3`。保留 `.10`、`-0.00`、单位或路径的原始拼写时用字面量。
 - `image` 和 `feImage` 的 `href=$data` 可接收[图片字节](#113-图片字节)，输出 Base64 数据 URI。字符串 `href` 原样保留。
-- `...` 后的写法与 `$` 相同，如 `...pen`、`...theme.panel`、`...(expr)`，将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
+- `...` 后的写法与 `$` 相同，如 `...$pen`、`...$theme.panel`、`...$(expr)`，将普通对象的自有字段展开为属性。每个键须是合法 QName，每个值遵循插入规则。`undefined` 不表示省略，需先移除该键。
 
 元素或指令头中的表达式从左到右各求值一次，包括结果随后被覆盖的表达式。编译器在读取字段时立即固定静态值，之后修改数组或对象不会改变已读取的值。
 
-具名字段和展开项按同一顺序处理。名称完全相同的字段保留首次出现的顺序，采用最后一次赋值及其源码位置。例如 `g ...({stroke:"red",fill:"none"}) stroke=blue;` 输出 `<g stroke="blue" fill="none"/>`。未给出的图形属性保持缺省。
+具名字段和展开项按同一顺序处理。名称完全相同的字段保留首次出现的顺序，采用最后一次赋值及其源码位置。例如 `g! ...$({stroke:"red",fill:"none"}) stroke=blue;` 输出 `<g stroke="blue" fill="none"/>`。未给出的图形属性保持缺省。
 
-编译器按最终值检查字段格式、取值范围和字段间的约束。只有最终生效的回调才按该字段原有的时刻采样。例如 `!timeline ...({samples:0}) samples=48 { … }` 按 48 个区间采样。涉及整个网格或投影的错误可能指向图元或相机。
+编译器按最终值检查字段格式、取值范围和字段间的约束。涉及整个网格或投影的错误可能指向图元或相机。
 
-即使字段随后被覆盖，表达式出错、超出预算、展开项或名称非法、SVG 插入值非法仍会报错。普通 SVG 属性以及 `samples` 等时间轴标量字段在插入时就需要字符串或有限数值。与位置参数冲突、重复声明命名空间、不同前缀指向同一 XML 属性也会报错（见第 3 节）。
+即使字段随后被覆盖，表达式出错、超出预算、展开项或名称非法、SVG 插入值非法仍会报错。普通 SVG 属性在插入时就需要字符串或有限数值。与位置参数冲突、重复声明命名空间、不同前缀指向同一 XML 属性也会报错（见第 3 节）。
 
 ### 2.3 文本、转义与特殊节点
 
-文本和属性内容按实际字符书写，序列化器负责 XML 转义。VELA 语句之间的缩进不产生文本节点。用 `!text " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
+文本和属性内容按实际字符书写，序列化器负责 XML 转义。VELA 语句之间的缩进不产生文本节点。用 `characters! " ";` 显式写出一个空格。混合内容中的前后空白和各类节点的相对次序都会保留。
 
-**原文块** `{|…|}` 可以替代元素的整个子块，生成一个普通的 `!text` 节点。空原文块 `{||}` 也生成一个空文本节点。块内保留所有空白、引号、反斜杠、注释、花括号和美元符号。VELA 不解析块内内容，也不执行插值。输出时仍按 XML 规则转义，因此块内的 `<circle/>` 是文本。需要计算文本或混排子元素时，在普通子块内使用 `!text $value;`。
+**原文块** `{|…|}` 可以替代元素的整个子块，生成一个普通的 `characters!` 节点。空原文块 `{||}` 也生成一个空文本节点。块内保留所有空白、引号、反斜杠、注释、花括号和美元符号。VELA 不解析块内内容，也不执行插值。输出时仍按 XML 规则转义，因此块内的 `<circle/>` 是文本。需要计算文本或混排子元素时，在普通子块内使用 `characters! $value;`。
 
 遇到第一个完整的 `|}` 即结束原文块，即使它位于字符串或注释中。若正文含有该序列，可用 `{=|…|=}`、`{==|…|==}` 等形式。两端的等号数量须相同，分隔符内部不能插入空白。原文块不嵌套，末尾不加分号。
 
 ```vela
-!vela 0.8;
-svg {
-  style {|.label { fill: navy; }|}
-  script {=|const marker = "|}";|=}
-  text 5 20 "class"=label {
-    !text "Hello ";
-    tspan font-weight=bold {|VELA|}
-    !text "!";
+vela! 0.9;
+svg! {
+  style! {|.label { fill: navy; }|}
+  script! {=|const marker = "|}";|=}
+  text! 5 20 "class"=label {
+    characters! "Hello ";
+    tspan! font-weight=bold {|VELA|}
+    characters! "!";
   }
 }
 ```
 
 | 节点 | 规则 |
 | --- | --- |
-| `!text value;` | 普通文本。根外只允许 XML 空白 |
-| `!cdata value;` | CDATA 只能位于元素内，不能含 `]]>` |
-| `!comment value;` | XML 注释不能含 `--` 或以 `-` 结尾 |
-| `!pi target value;` | 处理指令的目标是静态 XML 名称，不能是任意大小写的 `xml`，数据不能含 `?>` |
+| `characters! value;` | 普通文本。根外只允许 XML 空白 |
+| `cdata! value;` | CDATA 只能位于元素内，不能含 `]]>` |
+| `comment! value;` | XML 注释不能含 `--` 或以 `-` 结尾 |
+| `pi! target value;` | 处理指令的目标是静态 XML 名称，不能是任意大小写的 `xml`，数据不能含 `?>` |
 
-结构化内容遵循 XML 1.0 字符范围。CDATA、注释和处理指令的数据不能含回车。`style`、`script` 等元素可用原文块，也可在普通子块内使用 `!text` 或 `!cdata`。输出的 CSS 和 JavaScript 由浏览器解释。
+结构化内容遵循 XML 1.0 字符范围。CDATA、注释和处理指令的数据不能含回车。`style`、`script` 等元素可用原文块，也可在普通子块内使用 `text!` 或 `cdata!`。输出的 CSS 和 JavaScript 由浏览器解释。
 
 ### 2.4 动画与数组
 
-`animate`、`animateTransform`、`animateMotion`、`mpath` 和 `set` 直接生成同名 SVG 元素。字符串按原值写出。SVG 命名空间中还允许以下数组插入，位置参数、具名属性和属性包遵循相同规则。
+**按观察时刻求值**
+
+同一帧中的表达式读取同一个只读的 `time`（秒）。文件顶层可声明一次 `duration! 4s;`，用正的有限秒数、`s` 或 `ms` 设置默认播放时长。时长可以依赖实例参数，在实例确定后固定。指定时刻取帧无需声明时长，也不受播放区间限制。帧率只决定取样时刻。
+
+```vela
+vela! 0.9;
+duration! 4s;
+const cycle=timeline(time,{duration:2,loop:true});
+const x=keyframes(cycle.progress,[[0,20],[.5,100],[1,20]],{easing:"ease-in-out"});
+const pose=translate(x,30)*rotate(360*cycle.progress);
+svg! "0 0 120 60" {
+  rect! -10 -5 20 10 transform=$pose fill=teal;
+}
+```
+
+`timeline(source,duration)` 等价于 `timeline(source,{begin:0,duration,loop:false})`。输入和起点是有限秒数，允许负值。周期为正的有限秒数。返回的只读对象含局部秒数 `time`、进度 `progress`、从 0 起的周期编号 `iteration` 和布尔值 `active`。起点前前三项为 0。单次播放在 `[begin,begin+duration)` 内有效，结束后保持终值和进度 1，编号始终为 0。循环从起点起一直有效，每到新周期编号加一，局部时间与进度归零。用 `if (cycle.active) { … }` 控制可见性。
+
+`keyframes(t,[[时刻,值],…],options?)` 接受至少一个关键帧，时刻有限且非递减，与 `t` 使用同一坐标。范围外保持两端值。多个关键帧具有相同时刻时，前一段趋近该组首值，到达该时刻即采用该组末值。
+
+- 默认 `mode:"linear"`。数值和等维向量按分量插值，颜色在预乘透明度的 sRGB 空间插值。路径字符串或 `Path2D` 的命令、相对或绝对坐标形式以及弧标志均一致时，对几何参数插值。其他结构离散切换。
+- `easing` 对每个非零区间单独生效，可用 `"linear"`、`"ease-in"`、`"ease-out"`、`"ease-in-out"`、三次贝塞尔控制点 `[x1,y1,x2,y2]`（两个 x 均在 [0,1] 内）或纯函数。纯函数在 [0,1] 内返回有限数，端点分别返回 0 和 1。
+- `mode:"discrete"` 保持当前值至下个关键时刻，不能同时设置 `easing`。
+
+**数组属性**
+
+下列 SVG 字段可在位置参数、具名属性和展开项中接收数组。直接计算当前值即可，例如 `points=$(keyframes(time,keys))`。
 
 | 元素 | 字段 | 输入及输出 |
 | --- | --- | --- |
 | 支持该属性的 SVG 元素 | `viewBox` | 四元数组 `[x,y,width,height]`，宽高非负 |
 | 同上 | `stroke-dasharray` | 非负长度列表，如 `[4,2,"1%"]` |
 | 同上 | `transform`、`gradientTransform`、`patternTransform` | 六元数组 `[a,b,c,d,e,f]` 或二维仿射矩阵，输出 `matrix(...)` |
-| `text`、`tspan` | `x`、`y`、`dx`、`dy`、`rotate` | 逐字长度列表，`rotate` 为角度数值列表。动画中每一帧可传列表 |
+| `text`、`tspan` | `x`、`y`、`dx`、`dy`、`rotate` | 逐字长度列表，`rotate` 为角度数值列表。 |
 | `feColorMatrix` | `values` | `type=matrix` 或省略类型时用 4 行 5 列或 20 个数。`saturate`、`hueRotate` 用一个数。`luminanceToAlpha` 忽略该属性 |
 | `feConvolveMatrix` | `order`、`kernelMatrix` | `order` 为宽、高，单值表示正方形，默认 3×3。核矩阵用高×宽的二维数组或等长的一维数组 |
 | `polygon`、`polyline` | `points` | `[[0,0],[5,8],[10,0]]` 或 `[0,0,5,8,10,0]` 写为 `0 0 5 8 10 0` |
-| `animateTransform`、`animateMotion`、列表属性的 `animate` | `from`、`to`、`by` | 每项一个向量，如 `from=$([0,10,20]) to=$([360,10,20])`。多帧使用 `values` |
-| `animate`、`animateTransform`、`animateMotion` | `values` | 外层每项为一个关键值，向量分量以空格连接。如 `[[0,10,20],[90,10,20]]` 写为 `0 10 20;90 10 20` |
-| 同上 | `keyTimes`、`keySplines` | 时间为一维数组，样条每段有四个控制点坐标。各项或各段以分号连接 |
-| `animateMotion` | `keyPoints` | 路径进度的一维数组，长度与 `keyTimes` 相同 |
 
-数组非空。静态列表用空格连接，滤镜矩阵按行展开。数值字段接受有限数或单个数值的字符串，长度还允许单位。动画序列分量为有限数或不含分号的非空字符串。数值使用第 2.2 节的十进制规则。可直接传入颜色和路径的字符串数组。每个数组在其字段求值时固定。普通 SVG 属性不隐式展开任意数组。
+数组不能为空。列表以空格分隔，滤镜矩阵按行展开。数值字段接收有限数或表示单个数值的字符串，长度可带单位。字段求值时固定数组内容。其他属性需显式格式化。
 
-`keyTimes` 在 [0,1] 内，从 0 开始且非递减。线性和样条动画有多个时间点时以 1 结束。按时间插值时，关键值数和时间点数相同。`calcMode=spline` 为每一相邻区间提供一组 `keySplines`。在连续插值区间内，路径 `d` 的命令结构和点列 `points` 的点数须分别保持一致。切换不同结构可用 `calcMode=discrete`。相邻关键值的时间相同时直接切换。
+### 2.5 动画交付
 
-### 2.5 时间轴与函数采样
+图形属性接收观察时刻的值。可写 `transform=$(rotate(90*time))`，也可调用函数 `transform=$(pose(time))`。结构化 VELA 拒绝把回调当作属性值，也禁止直接书写时钟驱动的 `animate` 和 `animateColor`、`animateTransform`、`animateMotion`、`mpath`、`discard`。已有的 SVG 动画可通过 `import-svg` 整份保留。
 
-`!timeline` 是用于根 `svg` 内二维内容的视觉块。它创建块作用域，节点按原顺序输出，不生成额外的 XML 元素。声音事件如何使用 `begin` 见[第 10 节](#10-声音事件)。
-
-```vela
-!vela 0.8;
-svg "0 0 120 60" {
-  !timeline dur=3s samples=60 repeatCount=indefinite {
-    circle 60 30 6 fill=#197b92 {
-      animate cx values=$(t=>60-48*Math.cos(2*Math.PI*t));
-      animate cy values=$(t=>30-20*Math.sin(2*Math.PI*t));
-      animate r values=$([6,10,6]) keyTimes=$([0,.35,1]);
-    }
-  }
-}
-```
-
-- `!timeline $ts` 可直接使用绝对时间标记。数组 `ts` 含 2 至 2049 个非负有限秒数，按非递减顺序排列，末项大于首项。读取该位置参数时固定所有值。首项为 `begin`，首尾之差为 `dur`，各项减去首项再除以时长得到 `keyTimes`。例如 `[1,1.25,1.75,2.25]` 对应 `begin=1 dur=1.25 keyTimes=$([0,.2,.6,1])`。此时不能再指定 `begin`、`dur`、`samples` 或 `keyTimes`。
-- 具名字段和展开项在进入块时求值一次。可用 `begin`、`dur`、`end`、`repeatCount`、`repeatDur`、`fill`、`restart` 为块内的 SVG 动画元素及 `set` 提供默认属性。元素显式给出的同名属性优先。时间轴的 `dur` 可用正的 SVG 时长、`media` 或 `indefinite`，`repeatCount` 可用正数或 `indefinite`。省略的属性保持缺省。
-- 后代元素、视觉循环及调用的宏使用当前时间轴。内层时间轴独立设置，退出后恢复外层。时间轴也可包围根画布下的 `!space3d`，详见第 9.5 节。它不改变 CSS 或脚本。
-- `samples=N` 将一个周期等分为 N 个区间，默认为 48，取 1 至 2048 的整数。采样点为 `t=i/N`，`i` 从 0 到 N，包含两个端点。
-- `!timeline keyTimes=$([0,.2,.5,1])` 也可写为 `!timeline keyTimes="0;.2;.5;1"`。时间表有 2 至 2049 项，首尾为 0 和 1，按非递减顺序排列。每项对应周期中的一个采样时刻。同一声明中同时给出的 `samples` 和 `keyTimes` 均须合法，按 `keyTimes` 采样。
-- 函数形式的 `values`、二维 `transform` 和三维运动按时间轴采样。`values` 数组与 `!timeline $ts` 或 `!timeline keyTimes=…` 的显式时间点等长时，自动继承这些时间点。元素自身的 `keyTimes` 优先。字符串、长度不同的数组和 `paced` 动画沿用 SVG 计时规则。`animateMotion` 使用数组时默认为 `paced`。
-- 若 `ts=[0,8.4,12]`，可用 `animate opacity calcMode=discrete values=$(ts.map(s=>s<8.4?0:1));` 在 8.4 秒切换透明度。用归一化进度乘以时长可能因舍入误差错过切换点。数组和采样时间表保持不变时，变换或三维回调也可用 `ts[i]` 读取原始时刻。
-- 时间轴内的三种 `animate*` 元素都接受 `values=$(fn)`。元素自身的 `keyTimes` 优先于时间轴，并按第 2.4 节检查。元素头求值完成后，按顺序调用 `fn(t,i)`，`i` 是从 0 开始的采样索引。重复时刻也逐项调用。每次返回一个标量、字符串或向量，立即固定。闭环动画由函数自行保证首尾连续。
-- 回调使用普通函数的作用域和执行预算。函数只在编译期运行。函数采样不接受 `calcMode=paced`。`animateMotion` 使用函数且未指定插值模式时写入 `linear`。函数使用 `discrete` 且未指定 `keyTimes` 时写入实际采样时间。
-
-**二维变换采样**
-
-时间轴中的 `transform=$(fn)` 按相同的时钟调用 `fn(t,i)`。返回值可以是 SVG 变换字符串、六元数组或二维仿射矩阵。初始 `transform` 使用首帧矩阵，动画使用标准 SVG `animateTransform` 子节点，排在显式子节点之前。时长默认 8 秒，须为有限时长。各分量共用时间轴的计时属性，首个变换替换基础值，其余按顺序叠加。静态序列只保留基础值。
-
-各帧使用相同的简短变换列表时，可直接插值平移、角度、缩放和错切。矩阵序列按变换分量插值。分解时反三角函数推算的角度取 13 位有效数字，直接写出的角度不受影响。两个矩阵无法区分相差整圈的转角。旋转较快时应增加采样，让相邻帧转角小于 180°。需要明确指定多圈旋转时可直接返回 `rotate(...)` 字符串。SVG 的 `animateTransform` 不接受 `type=matrix`。
+- 单帧 SVG 用 `export --start` 指定时刻，如 `--start 0` 取首帧。
+- 省略 `--start` 导出完整 SVG。编译器优先生成精确的数值和旋转轨道。对其余有时长的运动，编译器在多个时刻执行程序，对变化的二维属性生成矢量关键帧。相邻采样间的相容几何可插值。路径结构改变只在相关区间切换。若相邻图形能确定共享顶点的对应关系，这些顶点可持续移动到切换时刻。遮挡导致的显隐仍离散切换。短于采样间隔的变化可能遗漏。
+- `duration! 4s repeatCount=indefinite;` 让独立 SVG 每四秒重播。默认播放一次并保持终态。观察时刻仍是绝对秒数。采样无法表达动画时报告 `E_EXPORT_UNSUPPORTED`。MP4 按指定帧率逐帧求值。
+- 点击事件可写在目标元素内，如 `animate! cx from=1 to=9 dur=2s begin=click;` 或 `set! attributeName=fill to=red begin=button.click dur=1s;`。数值动画默认结束后恢复原值，可加 `fill=freeze`。事件字段限字面量。单帧与原生场景没有点击事件，忽略这些元素及明确要求 SVG 1.1 Script 或 Animation 特性的脚本与样式。
 
 ## 3 名称、命名空间与引用
 
@@ -173,7 +171,9 @@ svg "0 0 120 60" {
 
 ### 3.2 ID 与本地引用
 
-宏展开保留原始 ID。重复生成渐变、裁剪路径或蒙版时，应为每份定义生成不同的 ID，并在引用处使用对应值。
+`g` 的子元素使用局部坐标，共享组变换。给 `g` 命名后，子元素的 ID 也有了局部作用域。例如同一个宏可以在 `g id=rear` 和 `g id=front` 里各画一个 `circle 0 0 6 id=hub;`。后轮组内用 `#hub` 引用本组的圆，组外用 `#rear.hub`，验证时写 `@rear.hub`，定位时写 `--id rear.hub`。重名时导出的 SVG ID 为 `rear--hub`。全局唯一的 ID 在具名组内也保留原名。局部引用和样式选择器跟随 ID 改名。参见[接力灯示例](../examples/verification/relay.vela)。
+
+引用从最近的命名组逐层向外查找，直到根节点。其他位置的短名只有在唯一时才能使用。同一层中，字面 ID 优先于点分路径。匿名组沿用外层 ID 作用域。宏在调用处展开。
 
 编译器登记 `id` 和 `xml:id`，识别 `href="#id"`、`xlink:href`、常见绘制属性及样式中的 `url(#id)`，以及 SVG `begin`、`end` 中的常见 SMIL 时间引用。尚未见到定义时先记为待解析，定义出现后解除。文档结束时统一报告重复 ID 和未解析引用。形如 `#svgView(viewBox(0,0,50,50))` 的 SVG 视图说明无需同名 ID。静态检查不加载外部资源，也不推算脚本动态构造的引用。
 
@@ -187,6 +187,12 @@ svg "0 0 120 60" {
 - 计算字符串可用单引号或双引号，支持常见反斜杠转义及 `\xHH`、`\uHHHH`、`\u{码点}`。反引号模板可跨行，用 `${expr}` 插值。字符串的 `length`、下标、切片和匹配位置按 UTF-16 码元计算，越界读取为 `undefined`。迭代按 Unicode 码点进行，因此 `"a😀".length` 为 3，`Array.from("a😀").length` 为 2。
 - 布尔值为 `true` 和 `false`。`null` 和 `undefined` 是不同的空值。条件判断中，空值、`false`、正负零、`NaN` 和空字符串为假，其余值为真，包括空数组和空对象。
 - 严格相等要求类型相同。对象、数组、集合和函数按引用比较。`NaN` 与自身不相等，正负零相等。`includes`、Map 的键和 Set 的值采用 SameValueZero，额外将两个 `NaN` 视为相同。
+
+#### 对象身份
+
+`&obj` 返回不可变的逻辑身份。对象、数组、TypedArray、闭包、片段、图元构造结果和库对象都可取身份。别名共享身份，修改字段不改变身份，独立构造的相同内容有不同身份。基础值没有身份。身份可传递，用 `==`、`!=` 比较，不能算术运算或直接写成 SVG 属性。`(&obj).child("1")` 和 `(&obj).child(1)` 不同。参数限字符串或安全整数。中缀 `&` 和 `&&` 保持原义。
+
+同一已链接程序按调用路径、构造位置和出现次序分配身份。结构稳定时，乱序观察各帧所得身份一致。重建或重载程序不承诺相同身份。按新顺序重建列表时，自动身份跟随构造位置。要让关联跟随数据，请从稳定父对象派生，例如 `const id=(&catalog).child(item.code);`。
 
 ### 4.2 数组和对象
 
@@ -207,7 +213,7 @@ svg "0 0 120 60" {
 | 输入 | 依次产生 |
 | --- | --- |
 | 数组 | 从下标 0 开始的值，每步读取当前长度和当前项 |
-| [类型化数组](#114-javascript-函数) | 按下标顺序读取的数值 |
+| [类型化数组](#114-类型化数组) | 按下标顺序读取的数值 |
 | 字符串 | 各码点对应的字符串 |
 | Map | `[key,value]` |
 | Set | 去重后的值 |
@@ -218,13 +224,13 @@ svg "0 0 120 60" {
 | 从高到低 | 运算 |
 | --- | --- |
 | 访问、调用、后缀更新 | `.key`、`[expr]`、`(args)`、`?.key`、`?.[expr]`、`?.(args)`、`++`、`--` |
-| 前缀 | `typeof`、`!`、`~`、`+`、`-`、`++`、`--` |
+| 前缀 | `&`、`typeof`、`!`、`~`、`+`、`-`、`++`、`--` |
 | 幂 | `**`，右结合，左侧一元表达式须加括号 |
 | 乘除与余数 | `* / %` |
 | 加减与字符串连接 | `+ -` |
 | 移位 | `<< >> >>>` |
 | 关系 | `< <= > >=` |
-| 严格相等 | `=== !==` |
+| 相等 | `=== !== !=`，身份比较还可用 `==` |
 | 按位与、异或、或 | `&` 高于 `^`，`^` 高于 `\|` |
 | 短路运算 | `&&` 高于 `\|\|`。`??` 与这两者混用时必须加括号 |
 | 条件 | `condition ? yes : no` |
@@ -264,24 +270,24 @@ svg "0 0 120 60" {
 
 ### 5.4 随机序列
 
-每次编译有一条独立的伪随机序列。变量初始化、函数、宏和回调按执行顺序共享这条序列。只有实际调用 `Math.random()` 才取样。生成的 SVG 保留求值结果，浏览器播放动画时不会重新取样。
+固定构造中的函数、宏与回调按执行顺序共享伪随机序列。观察输入控制的分支、短路右侧和循环迭代按调用位置与实例分流，退出后恢复外层序列。只有实际调用 `Math.random()` 才取样。重复观察或改变观察顺序不会推进随机序列。
 
-- `!seed 42;` 将序列重置到种子 42 的起点。插入种子时，如 `!seed $config.seed;` 或 `!seed $(expr);`，先在当前状态下计算种子，再重置序列。种子必须是 0 至 9007199254740991 之间的整数。
-- `!seed;` 回到本次编译的初始种子。若调用方指定了种子，就用该值作为初始种子。否则，在首次取样前执行的第一条带参 `!seed` 确定初始种子。两者均未指定时，首次取样自动选择种子。
-- `!seed` 是编译期语句，可在顶层、元素、函数或宏中执行。它不生成 XML 节点。重置后的状态在离开代码块时保留。相同算法和种子产生相同序列，重置不返还执行预算。
+- `seed! 42;` 将序列重置到种子 42 的起点。插入种子时，如 `seed! $config.seed;` 或 `seed! $(expr);`，先在当前状态下计算种子，再重置序列。种子必须是 0 至 9007199254740991 之间的整数。
+- `seed!;` 回到本次编译的初始种子。若调用方指定了种子，就用该值作为初始种子。否则，在首次取样前执行的第一条带参 `seed!` 确定初始种子。两者均未指定时，每次独立编译在首次取样时选择新的 53 位种子。同一已准备程序的重放和各帧共用该种子。传入记录的种子即可复现，显式传入 0 也有效。
+- `seed!` 是编译期语句，可在顶层、元素、函数或宏中执行。它不生成 XML 节点。重置后的状态在离开代码块时保留。采样期间的重置只影响[当前声音事件](#102-波形采样)。相同算法和种子产生相同序列，重置不返还执行预算。
 
 下面两行圆点的横坐标和半径逐项相同。每次调用宏都从同一位置开始取样。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 macro row(y) {
-  !seed 42;
+  seed! 42;
   for (let i=0;i<8;i++) {
     const x=10+i*20+Math.random()*6,r=2+Math.random()*5;
-    circle $x $y $r fill=#197b92;
+    circle! $x $y $r fill=#197b92;
   }
 }
-svg "0 0 166 60" { row(15); row(45); }
+svg! "0 0 166 60" { row(15); row(45); }
 ```
 
 ## 6 函数与宏
@@ -289,15 +295,15 @@ svg "0 0 166 60" { row(15); row(45); }
 函数计算并返回数据，可以接收和返回函数。回调遵守同一规则，`forEach` 回调也不能直接输出节点或声音事件。宏在视觉上下文中作为语句调用，原位展开零个或多个节点，也可只生成声音事件。宏可接收计算函数、相互组合和递归，须在声明执行后调用，不能作为值传递。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const ink={stroke:"#145764","stroke-width":2};
 function angle(i,n) { return i*360/n; }
 macro ticks(n) {
   for (let i=0;i<n;i++) {
-    line 0 90 0 $(i%5===0?78:85) ...ink transform=$(`rotate(${angle(i,n)})`);
+    line! 0 90 0 $(i%5===0?78:85) ...$ink transform=$(`rotate(${angle(i,n)})`);
   }
 }
-svg "-100 -100 200 200" { ticks(60); }
+svg! "-100 -100 200 200" { ticks(60); }
 ```
 
 函数可用声明、函数表达式或箭头函数，如 `function(x){return x*x;}`、`x=>x*x`、`(x,i)=>{return x+i;}`。闭包读取定义环境中绑定的当前值。函数的 `return` 表达式须从同一行开始。无返回值时结果为 `undefined`。宏只能用 `return;` 提前结束。
@@ -307,13 +313,13 @@ svg "-100 -100 200 200" { ticks(60); }
 形参和解构模式从左到右初始化。只有缺失或值为 `undefined` 时才计算默认值，可读取已经初始化的参数。`null`、`false` 和 `0` 均原样保留。`...rest` 将剩余实参或迭代项收集到数组中，在对象模式中收集剩余字段。剩余项必须位于末尾，不能带默认值或尾逗号。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 macro dots({r=3,...attrs}={},...points) {
   for (const [x,y] of points) {
-    circle $x $y $r ...attrs;
+    circle! $x $y $r ...$attrs;
   }
 }
-svg "0 0 60 60" {
+svg! "0 0 60 60" {
   dots({fill:"navy"},...[[10,20],[30,40]]);
 }
 ```
@@ -372,12 +378,12 @@ svg "0 0 60 60" {
 替换串中的 `$$` 输出美元符，`$&` 插入匹配内容，<code>$&#96;</code> 和 `$'` 分别插入匹配前后的文本。回调的返回值直接作为替换文本。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const xs=[4,255,128];
 const hex=x=>x.toString(16).padStart(2,"0");
 const fill="#"+xs.map(hex).join("");
-svg "0 0 100 100" {
-  circle 50 50 $(Math.max(...xs)/6) fill=$fill;
+svg! "0 0 100 100" {
+  circle! 50 50 $(Math.max(...xs)/6) fill=$fill;
 }
 ```
 
@@ -409,12 +415,12 @@ svg "0 0 100 100" {
 连接两条边界时，在副本上反转下边界就能保留原始点序。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const upper=[[4,18],[32,4],[60,12]];
 const lower=[[4,28],[32,14],[60,22]];
 const boundary=upper.concat(lower.toReversed());
-svg "0 0 64 32" {
-  polygon $(boundary.map(p=>p.join(",")).join(" ")) fill=#197b92;
+svg! "0 0 64 32" {
+  polygon! $(boundary.map(p=>p.join(",")).join(" ")) fill=#197b92;
 }
 ```
 
@@ -449,16 +455,16 @@ svg "0 0 64 32" {
 下例过滤未设置的属性，按点阵顺序生成圆。`entries()` 提供的索引用于计算半径。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const key="stroke-width";
 const options={fill:"navy",stroke:undefined,[key]:2};
 const attrs=Object.fromEntries(
   Object.entries(options).filter(([,v])=>v!==undefined)
 );
 const points=[10,30,50].flatMap(x=>[10,30].map(y=>[x,y]));
-svg "0 0 60 40" {
+svg! "0 0 60 40" {
   for (const [i,[x,y]] of points.entries()) {
-    circle $x $y $(3+i) ...attrs;
+    circle! $x $y $(3+i) ...$attrs;
   }
 }
 ```
@@ -481,13 +487,13 @@ svg "0 0 60 40" {
 | `iterator.next()` | 消费一项并返回 `{value,done:false}`，耗尽后返回 `{value:undefined,done:true}` |
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const colors=new Map(Object.entries({sea:"#197b92",sun:"#ffb247"}));
 const bands=new Set(["sea","sun","sea"]);
-svg "0 0 120 40" {
+svg! "0 0 120 40" {
   let x=0;
   for (const band of bands) {
-    rect $x 0 60 40 fill=$(colors.get(band)??"gray");
+    rect! $x 0 60 40 fill=$(colors.get(band)??"gray");
     x+=60;
   }
 }
@@ -505,6 +511,8 @@ svg "0 0 120 40" {
 
 ### 7.8 矩阵和坐标系
 
+`translate(x,y=0)`、`rotate(angle[,cx,cy])` 和 `scale(x,y=x)` 返回不可变二维矩阵。旋转使用度数，默认绕原点。乘积从右向左作用，`translate(10,20)*rotate(90)*[1,2]` 得到 `[8,21]`。
+
 直接指定变换时，二维用 SVG 变换字符串或六元数组，三维用第 9.3 节的字符串或 16 元数组。需要组合变换、求逆或变换坐标时，用 `matrix(array)` 由同一数组构造不可变矩阵。构造时复制数值，之后修改数组不影响矩阵。
 
 - `matrix([a,b,c,d,e,f])` 表示二维 3×3 矩阵，三行依次为 `[a,c,e]`、`[b,d,f]`、`[0,0,1]`，顺序与 SVG 的 `matrix(a b c d e f)` 一致。
@@ -518,31 +526,31 @@ svg "0 0 120 40" {
 | `M.T()` | 完整矩阵的转置，保留最后一行 |
 | `M.inverse()` | 逆矩阵，矩阵不可逆时报错 |
 
-输入和结果须为有限数。矩阵运算都返回新值。作为变换属性或采样结果时，二维矩阵的最后一行须为 `[0,0,1]`，三维矩阵须满足第 9.3 节的可逆仿射条件。带平移的矩阵转置后可继续计算，不能直接用作仿射变换。
+输入和结果须为有限数。矩阵运算都返回新值。作为变换属性时，二维矩阵的最后一行须为 `[0,0,1]`，三维矩阵须满足第 9.3 节的可逆仿射条件。带平移的矩阵转置后可继续计算，不能直接用作仿射变换。
 
 下面先将局部图形旋转 90°，再平移到 `(40,20)`。圆心与线段终点重合。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const move=matrix([1,0,0,1,40,20]);
 const turn=matrix([0,1,-1,0,0,0]);
 const pose=move*turn;
 const [x,y]=pose*[12,0];
-svg "0 0 80 48" {
-  line 0 0 12 0 transform=$pose stroke=navy;
-  circle $x $y 3 fill=teal;
+svg! "0 0 80 48" {
+  line! 0 0 12 0 transform=$pose stroke=navy;
+  circle! $x $y 3 fill=teal;
 }
 ```
 
 画布内可调用 `getLocalMatrix()` 读取当前所在元素自身的变换，`getCTM()` 读取从该元素到画布或三维世界的累计变换。当前元素没有变换时，局部矩阵为单位矩阵。元素头求值期间查询的是父级，进入子块后才包含本元素。宏按调用处所在的层级查询。
 
-- 二维查询只组合沿途的 SVG `transform`，不计算 CSS、视口布局、显式动画子节点或浏览器屏幕坐标。二维贴图内容独立计算。
-- 三维查询包含当前空间中的三维变换。要投影局部点，可写 `camera.project(getCTM()*[1,2,3])`。
-- 普通语句和声音回调查询首帧。在视觉函数采样中查询当前采样帧，同一时钟的重复时间点按索引区分。二维子回调使用独立时间表时，按归一化时间对父级变换分量插值，重复时刻取最后一项。查询不重新调用父级函数。
+- 二维查询只组合沿途的 SVG `transform`，不计算 CSS、视口布局、或浏览器屏幕坐标。二维贴图内容独立计算。
+- 三维查询包含当前空间中的三维变换。要投影局部点，可写 `d3.project(view,[1,2,3])`。
+- 两个查询都读取当前观察时刻已求值的变换，不会重新计算父级表达式。
 
 ### 7.9 路径长度与弧长采样
 
-`new Path2D(d)` 接受 SVG 路径字符串或 `[{type:"M",values:[0,0]},…]` 命令数组。支持 M L H V C S Q T A Z 及其相对形式。构造时固定几何信息，首次测长时建立共享索引。可直接将对象交给 `path $p`、`animateMotion path=$p` 或 `animate d` 的端点、关键值和采样函数。
+`new Path2D(d)` 接受 SVG 路径字符串或 `[{type:"M",values:[0,0]},…]` 命令数组。支持 M L H V C S Q T A Z 及其相对形式。构造时固定几何信息，首次测长时建立共享索引。可直接将对象交给 `path $p` 或作为 `keyframes` 的关键值。
 
 - `p.getPathData()` 返回独立的命令数组。保留相对命令和子路径，展开省略的重复命令。修改副本后用 `new Path2D(data)` 构造新路径。
 - `p.mapPoints((x,y)=>[x,y+2])` 用绝对坐标映射端点和控制点，返回新路径。先将 H/V、S/T 展开为 L、C/Q，保留 M/Z。回调须返回两个有限数。含 A 的路径请用命令数组编辑，避免将半径或标志当成坐标。
@@ -552,21 +560,20 @@ svg "0 0 80 48" {
 下面的圆点按弧长等距排列，矩形沿同一条路径运动。
 
 ```vela
-!vela 0.8;
+vela! 0.9;
+duration! 3s;
 const d="M10 60 C50 -10 110 110 150 40";
 const curve=new Path2D(d), length=curve.getTotalLength();
 function pose(t) {
   const {x,y}=curve.getPointAtLength(t*length);
   return [1,0,0,1,x,y];
 }
-svg $([0,0,160,100]) {
-  path $d fill=none stroke=teal stroke-dasharray=$([4,2]);
+svg! $([0,0,160,100]) {
+  path! $d fill=none stroke=teal stroke-dasharray=$([4,2]);
   for(let i=0;i<=10;i++) {
-    circle 0 0 2 fill=teal transform=$(pose(i/10));
+    circle! 0 0 2 fill=teal transform=$(pose(i/10));
   }
-  !timeline dur=3s repeatCount=indefinite {
-    rect -4 -4 8 8 fill=coral transform=$pose;
-  }
+  rect! -4 -4 8 8 fill=coral transform=$(pose(timeline(time,3).progress));
 }
 ```
 
@@ -578,71 +585,31 @@ svg $([0,0,160,100]) {
 | --- | --- |
 | `var`、自动插入分号 | 使用 `let`、`const` 和显式分号，如 `const x=10,y=20;` |
 | `for...in` | 遍历对象用 `for (const [k,v] of Object.entries(o)) { … }` |
-| `==`、`!=`、`instanceof` | 使用 `===`、`!==`、`Array.isArray`、`Number.isFinite` 等。读取可选配置可用 `theme?.stroke?.width??2` |
+| 宽松相等、`instanceof` | 使用 `===`、`!==`、`Array.isArray`、`Number.isFinite` 等。读取可选配置可用 `theme?.stroke?.width??2` |
 | BigInt、稀疏数组、`delete` 运算符 | 数值和数组遵循第 4 节。集合可调用 `delete(k)` |
 | 类、`this`、存取器、原型、自定义构造器 | 使用普通对象和闭包。`new` 只允许直接构造内置 Map、Set 和 Path2D |
 | `Symbol.iterator`、生成器、自定义迭代协议 | 仅支持第 4 节的内置可迭代值和迭代器，带 `next` 字段的普通对象不可迭代 |
 | `thisArg`、将宏用作回调 | 回调通过参数或闭包访问数据。生成节点时在视觉块中使用 `for...of` 调用宏 |
 | 正则表达式 | `split`、`replace`、`replaceAll` 按字面字符串匹配 |
-| `try/catch`、`throw`、`async/await` | 无对应语法。VELA 自动等待[导入的 JavaScript 函数](#114-javascript-函数)返回的 Promise。编译诊断由调用方处理 |
-| `Date`、`eval`、浏览器文档树、文件和网络接口 | VELA 无对应全局对象。`std:image` 可读取项目图片，`std:audio` 可读取 WAV 录音，可信 JavaScript 模块可使用 Node.js 接口 |
+| `try/catch`、`throw`、`async/await` | 无对应语法。编译诊断由调用方处理 |
+| `Date`、`eval`、浏览器文档树、文件和网络接口 | VELA 无对应全局对象。`std:image` 可读取项目图片，`std:audio` 可读取 WAV 录音 |
 
 ## 9 三维空间
 
-使用 `!space3d` 绘制三维图元。生成基本体、拉伸轮廓、采样曲面或用独立相机投影时，可导入[三维建模标准库](std-3d_CN.md)。
+导入 `std:3d` 构造几何记录并投影为普通片段。语言核心按普通库的方式解析这个命名空间。
 
 ### 9.1 作用域和继承
 
-`!space3d { … }` 在根 `svg` 的子节点位置生成一批标准 SVG 节点。块内执行编译期语句、循环和宏，先收集世界坐标、面和样式，块结束时统一计算可见部分。同一块的图元彼此遮挡。不同块及其间的二维节点按源码展开顺序叠放，各块互不消隐。空间不能嵌套。普通 SVG 元素保留第 2 节的签名。
+场景接收显式相机和有序子项数组。可以在组内发射结果片段。重复传入视图即可复用相机，也可以展开对象生成新视图。前一次提交不会选择下一次投影使用的相机。
 
 ```vela
-!vela 0.8;
-svg "0 0 400 180" {
-  !space3d {
-    !camera 0 0 8 0 0 0 up="0 1 0" near=0.1 far=100;
-    !intrinsic 160 160 100 90;
-    line -2 0 0 2 0 0 stroke=teal stroke-width=3;
-    line -2 1 2 2 1 2 stroke=coral stroke-width=3;
-  }
-  line 200 10 200 170 stroke=silver;
-  !space3d {
-    !intrinsic ortho 20 20 300 90;
-    line -2 0 0 2 0 0 stroke=teal stroke-width=3;
-    line -2 1 2 2 1 2 stroke=coral stroke-width=3;
-  }
-  !space3d {
-    text 0 -2 0 text-anchor=middle {|Orthographic|}
-  }
-}
-```
-
-- `!camera` 和 `!intrinsic` 均可省略。每项优先取当前块的声明，其次继承上一块的值，首次使用时采用默认值。两条指令的先后不限。
-- 省略整条指令表示继承。显式声明时，未写的字段取系统默认值。空指令 `!camera;`、`!intrinsic;` 分别恢复默认相机和默认透视内参。
-- 继承依据同一文档的执行顺序，包括宏调用和循环迭代。未执行的分支不影响配置。单独一次编译不读取其他文档的设置。
-- `!light` 和 `!orbit` 只作用于当前块。每种配置指令在一个块中最多执行一次，须在第一个图元或三维 `g` 之前。配置指令本身不输出 XML。
-- 块内的计算语句遵守第 4 至 7 节。空间几何专用字段还接受数组。每个图元在收集时固定局部坐标、索引、样式和变换轨迹。后续修改数组不影响已收集的几何。
-
-#### 块头配置
-
-`!space3d` 可直接接收具名属性和属性展开。相机、内参、光照和环绕各成一组，同组只能在块头或块内声明一次。不同组可以分开声明。块头不接收位置参数。
-
-| 块头字段 | 等价的块内指令 |
-| --- | --- |
-| `eye target up near far` | `!camera` 的同名字段 |
-| `mode fx fy cx cy` | `!intrinsic` 的同名字段 |
-| `light ambient` | `!light direction=… ambient=…`，`light` 为从表面指向光源的向量 |
-| `lights` | `!light lights=…;`，使用第 9.4 节的光源数组，与 `light`、`ambient` 互斥 |
-| `orbit dur samples keyTimes repeatCount` | `!orbit angle=…` 及其计时字段，`orbit` 为角度。只写计时字段时角度为 0 |
-
-块头表达式在外层作用域按第 2.2 节的规则求值，随后按环绕、相机、内参、光照的顺序应用各组配置。这样先确定采样时刻，再调用各组的动态字段。每个采样时刻，同组回调按字段首次出现的顺序执行。未声明的组沿用原有继承和缺省规则。块内的空指令仍可用于重置继承的相机或内参。
-
-```vela
-!vela 0.8;
-import {box} from "std:3d";
-const view={eye:[4,3,9],target:[0,0,0]};
-svg "0 0 320 240" {
-  !space3d ...view light="-3 6 4" orbit=360 dur=8s {
-    mesh ...(box(3,2,1)) fill=#328bc1;
+vela! 0.9;
+import * as d3 from "std:3d";
+const view={eye:[0,0,10],fx:100,fy:100,cx:50,cy:50};
+svg! "0 0 100 100" {
+  d3.scene! camera=$view {
+    d3.point! $({x:1,y:0,z:0,r:3,fill:"red"});
+    d3.point! $({x:-1,y:1,z:0,r:3,fill:"blue"});
   }
 }
 ```
@@ -653,25 +620,13 @@ svg "0 0 320 240" {
 
 默认相机在 `(0,0,10)`，看向原点，竖直视场角为 60°。设根 `viewBox` 为 `x y W H`，默认主点为 `(x + W/2, y + H/2)`，默认透视焦距为 `fx = fy = H / (2 tan 30°)`。没有 `viewBox` 时以 `(0,0)` 为原点，分别读取无单位或带 px 的宽高。无法确定的宽、高分别按 300、150 计算内参。推定的宽高不写入 SVG，也不作为额外裁剪边界。
 
-```vela
-!vela 0.8;
-svg "0 0 400 300" {
-  !space3d {
-    mesh $([[-2,-1,0],[2,-1,0],[0,2,0],[0,0,2]]) $([[0,1,3],[1,2,3],[2,0,3],[0,2,1]])
-      fill=#197b92 stroke=white;
-  }
-}
-```
-
-配置指令沿用第 2 节的参数顺序和去重规则。`!camera 4 3 ez=8;` 使用默认观察目标，`!intrinsic ortho 20 cy=90 fy=20;` 使用默认主点横坐标。也可以只写具名字段，如 `!camera ez=6 near=0.1;`、`!intrinsic cx=100;`。`!light` 的三个方向分量都要提供，例如 `!light 1 z=2 y=3;`。
-
-| 指令 | 含义 |
+| 相机字段 | 含义 |
 | --- | --- |
-| `!camera ex ey ez tx ty tz;` | 相机位置 E 和目标 T。`up="0 1 0"`、`near=0.01`、`far=1e9` 为默认值。要求 E 与 T 不重合，up 非零且不与视线平行，`1e-15 ≤ near < far` |
-| `!intrinsic fx fy cx cy;` | 针孔透视投影。`fx fy` 为正焦距，`cx cy` 为主点，均用根画布用户坐标。可在参数前显式写 `perspective` |
-| `!intrinsic ortho fx fy cx cy;` | 正交投影。`fx fy` 表示每个世界单位对应的横纵画布单位，均为正。`!intrinsic ortho;` 使用默认透视焦距除以 10 的比例，与默认相机下 Z=0 平面的比例一致。也可用具名属性 `mode=ortho` |
-| `!light x y z ambient=0.25;` | 从表面指向光源的非零世界方向。环境光比例取 0 到 1 |
-| `!orbit 360 dur=8s samples=48 repeatCount=indefinite;` | 当前相机绕穿过 T 的 up 轴旋转，角度按右手定则。表中为默认值 |
+| `eye, target, up, near, far` | 相机位置 E 和目标 T。`up="0 1 0"`、`near=0.01`、`far=1e9` 为默认值。要求 E 与 T 不重合，up 非零且不与视线平行，`1e-15 ≤ near < far` |
+| `fx, fy, cx, cy` | 针孔透视投影。`fx fy` 为正焦距，`cx cy` 为主点，均用根画布用户坐标。可在参数前显式写 `perspective` |
+| `mode:"ortho"` | 正交投影。正数 fx 和 fy 表示每单位世界距离对应的画布长度。 |
+| `light, ambient` | 从表面指向光源的非零世界方向。环境光比例取 0 到 1 |
+| `orbit` | 相机绕穿过 T 的 up 轴旋转指定角度，单位为度，按右手定则 |
 
 设 `F = normalize(T − E)`，`R = normalize(F × up)`，`U = R × F`。对世界坐标 P，取 `P − E` 在 R、U、F 上的点积为 X、Y、D。D 为朝前的正深度。令透视模式 `k = 1/D`、正交模式 `k = 1`。成像位置为 `u = cx + fx·X·k`、`v = cy − fy·Y·k`，纵向翻转与 SVG 坐标一致。
 
@@ -679,9 +634,9 @@ svg "0 0 400 300" {
 
 ### 9.3 几何、变换与样式
 
-三维图元也可混用位置参数、具名属性和属性展开。下表中的位置字段都必须提供，例如 `line 0 0 0 z2=1 y2=2 x2=3;` 或 `mesh $V faces=$F;`。
+几何记录使用下表的字段。将 `kind` 设为图元名称，或直接调用 `d3.point(p)` 等构造函数。
 
-| 图元 | 位置字段 | 含义 |
+| 图元 | 记录字段 | 含义 |
 | --- | --- | --- |
 | `line` | `x1 y1 z1 x2 y2 z2` | 两个端点 |
 | `polyline`、`polygon` | `points` | XYZ 三元组数组、扁平数列或坐标字符串。折线可不共面。多边形自动闭合 |
@@ -690,14 +645,13 @@ svg "0 0 400 300" {
 | `plane` | `x y z width height` | 同 `rect` 的不透明矩形，子块包含二维 SVG，详见第 9.7 节 |
 | `circle`、`ellipse` | `cx cy cz r`、`cx cy cz rx ry` | 局部 XY 平面中的圆或椭圆，半径为正。默认优先解析投影。显式指定 `segments` 时按等角度取点构成多边形，取值为 3 到 4096 的整数 |
 | `point` | `x y z` | 以投影点为圆心的标记。`r` 为正的画布半径，默认 2 |
-| `text` | `x y z` | 朝向屏幕的标签，字号使用画布单位。支持原文块，也可在普通子块内使用计算语句和 `!text` |
-| `g` | 无 | 组合变换与继承样式。需要子块，不能设置 `id` |
+| `text` | `x y z` | 朝向屏幕的标签，字号使用画布单位。支持原文块，也可在普通子块内使用计算语句和 `text!` |
 
 变换可写在组或图元上，例如 `transform="translate(1 2 0) rotateY(35) scale(2)"`。支持 `translate(x y z)`、`rotateX(deg)`、`rotateY(deg)`、`rotateZ(deg)` 和非零 `scale(s)`、`scale(sx sy sz)`。角度为度。先应用最右变换，再向左，子变换先于父变换。投影后不保留三维变换字符串。
 
 三维 `transform` 也接受 16 个数的列主序数组、三维矩阵对象，或在变换列表中使用 `matrix3d(...)`。矩阵须可逆，最后一行须为 `0 0 0 1`。透视由相机与内参决定。三维变换可以包含错切和镜像。
 
-三维 `g` 的样式在收集时按字段传递，子项可覆盖。可用 `fill`、`stroke`、`stroke-width`、`stroke-linejoin`、`stroke-linecap`、`stroke-miterlimit`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`opacity`、`color`、`class`、`vector-effect`、`font-size`、`font-family`、`font-weight`、`font-style`、`text-anchor`、`dominant-baseline`、`letter-spacing`。线和折线默认描边为 `currentColor`。宽度和虚线均在成像平面计量。`id` 只生成一次，标识图元的主输出组。图元同时产生面和描边时，主组包含填充路径，描边独立输出。除空间块外，`plane` 和带 `uv` 的 `mesh` 的子块也能容纳普通 SVG 内容。
+可将共用样式和变换展开到各个子项中。参见[轨道示例](../examples/orbit.vela)。
 
 #### 圆和椭圆的投影
 
@@ -714,21 +668,17 @@ svg "0 0 400 300" {
 ### 9.4 网格消隐和光照
 
 ```vela
-!vela 0.8;
-const V=[[-1,-1,0],[1,-1,0],[0,1,0],[0,0,2]];
-const F=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]];
-svg "0 0 300 240" {
-  !space3d {
-    !camera 4 3 6 0 0 0;
-    !intrinsic 360 360 150 120;
-    !light 1 3 2 ambient=.35;
-    !orbit 360 dur=8s samples=96;
-    mesh vertices=$V faces=$F fill=#44bbae stroke=#164052;
+vela! 0.9;
+import * as d3 from "std:3d";
+svg! "0 0 300 240" {
+  const view={eye:[4,3,8],fx:360,fy:360,light:[1,3,2],ambient:.35};
+  d3.scene! camera=$view {
+    emit! $(d3.mesh(d3.box(2,2,2),{fill:"#197b92",stroke:"white"}));
   }
 }
 ```
 
-`mesh` 各字段可混用普通数组和 [JavaScript 返回的扁平数组](interop_CN.md#网格与-pcm)。`vertices`（XYZ 三元组）和 `uv`（每个顶点一对坐标）用浮点数。`faces`（每个三角形三个索引）、`edges`（索引对）和 `groups`（每个面一个组号）用无符号整数。
+`mesh` 各字段可混用普通数组和 [类型化数组](#114-类型化数组)。`vertices`（XYZ 三元组）和 `uv`（每个顶点一对坐标）用浮点数。`faces`（每个三角形三个索引）、`edges`（索引对）和 `groups`（每个面一个组号）用无符号整数。
 
 每个面至少含三个互异的有效整数索引，末尾不重复首点。参与遮挡的面需为共面凸多边形。网格整体可以凹陷、开口、带孔或与其他网格相交。单个凹面或非平面四边形须先拆成三角形。
 
@@ -740,7 +690,7 @@ svg "0 0 300 240" {
 | `mode=hidden` | 隐去填色，保留遮挡。默认只绘制可见边，`stroke=currentColor` |
 | `mode=wireframe` | 忽略该网格的面，仅绘制边。边仍可被同一块的其他遮挡面遮住 |
 
-`rect`、`polygon`、`circle` 和 `ellipse` 设 `fill=none` 时只绘制轮廓，不遮挡其他图元。遮挡面按双面不透明处理，不支持半透明混合。样式表、渐变透明度和后续脚本不参与编译期深度计算。单方向光 `!light` 要求底色为 `#rgb` 或 `#rrggbb`。按变换后的顶点绕序求单位法线 N，光源方向归一化为 L，每个 RGB 分量乘以 `ambient + (1 − ambient)·max(0, N·L)` 后舍入。反向绕序改变亮度，不会剔除该面。
+`rect`、`polygon`、`circle` 和 `ellipse` 设 `fill=none` 时只绘制轮廓，不遮挡其他图元。遮挡面按双面不透明处理，不支持半透明混合。样式表、渐变透明度和后续脚本不参与编译期深度计算。单方向光 `light` 要求底色为 `#rgb` 或 `#rrggbb`。按变换后的顶点绕序求单位法线 N，光源方向归一化为 L，每个 RGB 分量乘以 `ambient + (1 − ambient)·max(0, N·L)` 后舍入。反向绕序改变亮度，不会剔除该面。
 
 消隐按投影重叠区逐段、逐面计算。透视使用 `1/D`，正交使用 `−D`，数值越大越靠前。两者均可在投影面内线性插值。相交处切分并移除隐藏片段，共面重合区域中后写的面优先。切分产生的辅助边不描线。同一图元的同色填充可合并公共边，贴图三角形保留各自的映射。填充和阴影之后依次绘制隐藏线、可见线、锚点未被遮挡的标记和文字。线条按中心线消隐，文字和标记按锚点整体判断。不同空间块之间仅按二维绘制顺序合成。
 
@@ -761,7 +711,7 @@ svg "0 0 300 240" {
 
 #### 光源、材质与阴影
 
-`lights` 接受光源对象数组，也可用函数逐帧返回整个数组。每个对象必须指定 `type`，可选 `color`（默认 `"#fff"`）和非负 `intensity`（默认 1）。光源和材质颜色使用 `#rgb` 或 `#rrggbb`。
+`lights` 接受光源对象数组。每个对象必须指定 `type`，可选 `color`（默认 `"#fff"`）和非负 `intensity`（默认 1）。光源和材质颜色使用 `#rgb` 或 `#rrggbb`。
 
 | `type` | 专用字段与效果 |
 | --- | --- |
@@ -775,22 +725,16 @@ svg "0 0 300 240" {
 
 `mesh` 可用非空数组 `materials` 代替 `material`。单个材质适用于所有面。多个材质按 `groups` 选择，省略 `groups` 时须按面序逐面提供。`groups` 的长度须等于面数，每项是从 0 开始的非负安全整数（最大 2⁵³−1），选择多个材质时不能越界。贴图拆分的三角形继承原面的组号。
 
-`castShadow` 和 `receiveShadow` 接受布尔值，默认均为 `false`。`castShadow=true` 让遮挡面投下阴影。`receiveShadow=true` 的接收面必须是有填充的 `rect`、`polygon`、`plane` 或单面无贴图的 `solid` 网格。有接收面时每个采样时刻都需要方向光或点光源。同一图元不向自身投影。同一接收面上的阴影取并集，裁到接收面的可见区域，用不透明度 0.25 的黑色绘制一次。
+`castShadow` 和 `receiveShadow` 接受布尔值，默认均为 `false`。`castShadow=true` 让遮挡面投下阴影。`receiveShadow=true` 的接收面必须是有填充的 `rect`、`polygon`、`plane` 或单面无贴图的 `solid` 网格。有接收面时每个观察时刻都需要方向光或点光源。同一图元不向自身投影。同一接收面上的阴影取并集，裁到接收面的可见区域，用不透明度 0.25 的黑色绘制一次。
 
 ```vela
-!vela 0.8;
-import {box} from "std:3d";
-const block=box(1.5,2,1);
-const finishes=["#258ba0",{fill:"#d58b34",specular:.5}];
-svg "0 0 320 200" {
-  !space3d eye="4 3 8" target="1 0 0"
-    lights=$([{type:"ambient",intensity:.3},{type:"directional",direction:[2,3,4]}]) {
-    rect -4 -3 -1 10 6 fill=#eff3fa receiveShadow=true;
-    for(const [i,finish] of finishes.entries()) {
-      mesh ...block transform=$(`translate(${2*i} 0 0)`) material=$finish
-        contours="silhouette crease" stroke=#263447 castShadow=true;
-    }
-  }
+vela! 0.9;
+import * as d3 from "std:3d";
+const lights=[{type:"ambient",intensity:.3},{type:"directional",direction:[1,3,2]}];
+svg! "0 0 300 240" {
+  const view={eye:[4,3,8],lights};
+  const metal={fill:"#567dff",specular:.5,shininess:12};
+  emit! $(d3.scene(view,[d3.mesh(d3.box(2,2,2),{material:metal})]));
 }
 ```
 
@@ -808,108 +752,52 @@ svg "0 0 320 200" {
 
 裁剪区域在根画布坐标中随图元和遮挡物的运动更新。它合并各可见面的填充区域，保留孔洞，忽略描边、透明度和贴图内容。完全被遮挡时区域为空。将 `clip-path="url(#...)"` 用于二维内容时，内容保持自身坐标。要让图案贴合曲面，见[网格贴图](#98-网格贴图)。
 
-下例中，立柱左右移动，白色横线上下移动。两者共用一组采样时刻。`clipId=panel` 使白线只出现在立柱没有遮挡的蓝色区域。
-
 ```vela
-!vela 0.8;
-svg "0 0 240 120" {
-  !timeline dur=4s keyTimes=$([0,.2,.5,.8,1]) repeatCount=indefinite {
-    !space3d {
-      !intrinsic ortho 48 48;
-      rect -2 -1 0 4 2 fill=#197b92 clipId=panel;
-      rect -.2 -1.25 1 .4 2.5 fill=#24364a
-        transform=$(t=>"translate("+2*Math.cos(2*Math.PI*t)+" 0 0)");
-    }
-    rect 0 58 240 4 clip-path="url(#panel)" fill=white {
-      animate y values=$(t=>58+24*Math.sin(2*Math.PI*t));
-    }
-  }
+vela! 0.9;
+import * as d3 from "std:3d";
+duration! 2s;
+svg! "0 0 300 240" {
+  const shape=d3.mesh(d3.box(2,2,2),{fill:"#246",clipId:"post"});
+  emit! $(d3.scene({mode:"ortho",fx:48,fy:48,orbit:45*time},[shape]));
+  line! 0 $(100+20*time) 300 $(100+20*time) clip-path="url(#post)" stroke=white;
 }
 ```
 
-### 9.5 时间轴与三维运动
+### 9.5 三维运动
 
-`!timeline` 可以同步二维动画和三维场景。下面的标牌随支架摆动，红柱按深度遮住标牌的一部分。标牌内的圆沿二维时间轴移动。
+每次观察都可生成新视图。用 `orbit:90*time` 表示每秒旋转 90 度。
 
 ```vela
-!vela 0.8;
-svg "0 0 320 180" {
-  !timeline dur=4s samples=60 repeatCount=indefinite {
-    !space3d {
-      !camera eye=$(t=>[Math.sin(2*Math.PI*t),1,9]) target="0 0 0";
-      !intrinsic 260 260;
-      !light direction=$(t=>[2*Math.cos(2*Math.PI*t),1,2]) ambient=.4;
-      g transform=$(t=>"rotateY("+35*Math.sin(2*Math.PI*t)+")") {
-        rect -.12 -2 0 .24 2 fill=#254562;
-        plane -2 -.25 .1 4 2 viewBox="0 0 120 60" fill=#164463 {
-          circle 30 30 12 fill=gold {
-            animate cx values=$([30,90,30]);
-          }
-        }
-      }
-      rect -.25 -2 2 .5 3 fill=#ed594e;
-    }
-  }
+vela! 0.9;
+import * as d3 from "std:3d";
+duration! 4s;
+svg! "0 0 300 240" {
+  const view={eye:[4,3,8],orbit:90*time};
+  emit! $(d3.scene(view,[d3.box(2,2,2)]));
 }
 ```
-
-**时钟与取样**
-
-- 三维函数需要外层 `!timeline` 或已经声明的 `!orbit`。仅包围静态场景不会产生运动。时间轴内的三维动画沿用第 2.5 节的计时属性和采样设置，三维轨道缺省时长为 8 秒，要求有限时长。未设置 `!orbit` 时视角不会自动旋转。
-- 单独使用 `!orbit` 时，`angle` 默认 360，可为负。`dur` 默认 8 秒，接受正数秒值或带 `s`、`ms` 的正时长。`repeatCount` 默认为 `indefinite`，也可取 1 到 1000000 的整数。有限重复后保留末帧。均匀采样的 `samples` 默认为 48，取 2 到 2048 的整数。也可直接指定第 2.5 节的 `keyTimes`，例如 `!orbit 60 dur=4s keyTimes=$([0,.2,.8,1]);`，对应角度为 0°、12°、48°、60°。
-- 两者组合时，`!orbit` 的 `dur`、`repeatCount` 可分别覆盖时间轴默认值。指定 `samples` 或 `keyTimes` 会替换所在空间块继承的采样设置，不影响块外动画。此时 `samples` 允许 1。要改变采样时刻，须在首个三维函数采样之前声明 `!orbit`。每帧先确定当前相机，再按 `angle*t` 环绕当前目标。
-- 按源码顺序收集声明。每个动态声明在每个采样时刻按字段首次出现的顺序，用 `(t,i)` 调用最终生效的回调，立即复制每次返回的向量。回调中的随机数和赋值每次调用都生效。宏、网格拓扑、静态表达式、平面内容仅按普通程序执行一次。后续空间块继承首帧相机和内参。
-
-**可动画字段**
-
-| 声明 | 每次采样的值 |
-| --- | --- |
-| 三维 `g` 或图元的 `transform` | 第 9.3 节的变换字符串、16 元数组或三维矩阵对象。相对于原始局部坐标，父子按同一时刻组合，同组子项共享父变换 |
-| `!camera` | `eye`、`target`、`up` 为三分量向量，也可用独立坐标、`near`、`far`。单个位置向量可给出眼点三分量或眼点和目标六分量 |
-| `!intrinsic` | `fx fy cx cy` 为数值，`mode` 为 `ortho` 或 `perspective` |
-| `!light` | `direction` 或单个位置向量表示光源方向，也可分别写 `x y z`。`ambient` 为环境光比例。使用 `lights` 时，回调 `(t,i)=>[…]` 返回该时刻的光源数组 |
-
-上述字段都可用常量或函数。向量和对应分量不能重复指定。每帧按变换后的面法线计算光照，反射和非等比缩放会改变法线。所有物体先定位，再在同一空间中重新裁剪、消隐和投影。相机整圈环绕时，独立运动仍按 `t=1` 的结果结束。
-
-**输出与插值**
-
-静止的属性保留单个值，运动属性使用 SVG `animate`。共用动态 `g` 变换的部件在轮廓切换时同步。在同一个 `!space3d` 内，编译器还可以根据三维共边、相对运动、分组、宏实例和描边位置识别相接的部件。识别为同一构件的图元共用采样时刻和切换边界，其他图元可独立插值。分组和宏调用本身不要求所有子图元同步。
-
-可见面、线段和裁剪来源稳定，且投影误差符合要求时，路径可连续插值。可见轮廓改变、弧线扫向反转或无法确认对应关系时，可在局部区间保留上一姿态，直到下一次采样。动画中的解析曲线使用 `A` 命令。`plane` 和带 `uv` 的 `mesh` 随物体或相机运动时，贴图与可见轮廓按给定采样时刻同步切换。
-
-在可能发生遮挡变化的区间，编译器可用已采集的姿态估算中间位置，补充可见性采样。补采样不重新执行函数，不改变 `i`、随机数序列或其他副作用。细化次数有上限，复杂场景可能只使用原采样点，短暂的交错也可能漏检。需要精确控制的时刻应显式写入 `keyTimes`。
 
 ### 9.6 编译期投影查询
 
-在根 `svg` 内容中，`camera.project(P, angle=0)` 将世界坐标 P 投影到根画布的用户坐标系。P 采用第 9.2 节的三维向量格式。可选角度以度计，沿 `!orbit` 的方向相对当前相机环绕。查询不修改相机，也不输出节点。
-
-在 `!space3d` 内，查询使用已配置的相机和内参。在三维采样函数中调用时使用当前采样时刻已生效的配置，包含此前声明的环绕角，显式 `angle` 在此基础上叠加。配置函数求值期间，其自身尚未生效。非采样语句使用首帧。块外使用最近完成的空间块配置。首次配置前使用默认值。查询不套用三维组的局部变换或外层 SVG 变换。
+用 `d3.project(view,P)` 将世界点投影到画布。显式提供视点和镜头参数，视点应包含所需的旋转。
 
 - 深度 D 小于近裁剪距离或大于远裁剪距离时返回 `null`。两个边界上的点可投影。
 - 其余点返回 `[u,v,sx,depth,sy,inView]`。`depth` 为 D，`sx=fx·k`、`sy=fy·k` 为相机横、纵方向的投影比例。返回值保留计算精度。
 - 超出画布侧面时仍返回投影坐标，`inView` 为 `false`。该布尔值只检查视锥，不能判断点是否被网格遮挡。
 
-下面在二维画布上绘制一个跟随相机运动的标记。该点始终在近远面之间。
-
 ```vela
-!vela 0.8;
-svg "0 0 240 160" {
-  !space3d { !camera 0 4 8; !intrinsic 240 240; }
-  const track=t=>camera.project([2,0,0],360*t);
-  !timeline dur=6s samples=72 repeatCount=indefinite {
-    g {
-      animateTransform transform translate values=$(t=>track(t).slice(0,2));
-      circle 0 0 6 fill=coral { animate r values=$(t=>.22*track(t)[2]); }
-    }
-  }
+vela! 0.9;
+import * as d3 from "std:3d";
+svg! "0 0 300 240" {
+  const view={eye:[0,4,8],fx:240,fy:240};
+  const p=d3.project(view,[2,0,0]);
+  if(p && p[5]) { circle! $(p[0]) $(p[1]) 3; }
 }
 ```
 
 ### 9.7 平面上的二维 SVG
 
-`plane x y z width height viewBox="u v w h" tolerance=.75 { … }` 在局部 XY 平面放置一块双面不透明的矩形。`(x,y,z)` 为左下角，`width` 和 `height` 为正的世界长度。`viewBox` 默认为 `0 0 width height`，左上角映射到 `(x,y+height,z)`。内容向右、向下延伸，两轴分别缩放至铺满矩形。背面看到镜像。
-
-子块使用普通二维 SVG 语法，支持宏、引用和动画，不能嵌套三维空间。定义在文档中只生成一次，ID 与整份文档共享。请避开内部 ID 前缀 `__vela_plane_`。图案通过 `use` 引用，依赖原始 DOM 层级的选择器和事件目标可能变化。
+平面纹理需要公开的二维片段绑定接口。提供方能复现下述行为之前，此类作品仍待迁移。
 
 底板默认白色，不接受 `fill=none`。方向光只改变底板，图案保持原有配色。图案透明处露出底板。整个矩形参与深度测试，图案和底板共用可见边界，投影后超出边界的内容被裁掉。
 
@@ -917,71 +805,45 @@ svg "0 0 240 160" {
 
 ### 9.8 网格贴图
 
-`mesh $V $F uv=$UV { … }` 把二维 SVG 贴到网格表面。`uv` 和二维子块须同时提供。贴图只支持 `mode=solid`，底色默认为白色，不接受 `fill=none`。子块、方向光、可见区域和 `tolerance` 的规则同第 9.7 节。
+网格贴图的迁移依赖同一接口。UV 坐标和纹理映射应满足以下要求。
 
 - `uv` 按顶点顺序给出坐标对，可用 `[[u,v],…]`、扁平数组或坐标字符串。每个顶点恰好对应一对坐标，两个分量都在 [0,1] 内。若同一空间位置在接缝两侧需要不同的 UV 坐标，可重复该顶点并分别索引。
 - 贴图的 `viewBox` 默认为 `0 0 1 1`。给定 `viewBox="x y w h"` 时，`[u,v]` 对应图案中的 `(x+u*w, y+v*h)`。`[0,0]` 为左上角，`[1,1]` 为右下角。
 - 每个面从首顶点开始按索引顺序拆成扇形三角形，内部新增的对角线不描边。允许镜像映射，UV 三角形不能退化。每个三角形上的图案只显示在该三角形的可见部分。
 
-下面的网格在中间向前折起。两个面共用一幅图案，纹样沿折线延续。
-
-```vela
-!vela 0.8;
-const V=[[-2,1,0],[0,1,1],[2,1,0],[-2,-1,0],[0,-1,1],[2,-1,0]];
-const F=[[0,3,4,1],[1,4,5,2]];
-const UV=[[0,0],[.5,0],[1,0],[0,1],[.5,1],[1,1]];
-svg "0 0 240 140" {
-  !space3d {
-    !intrinsic 480 480;
-    mesh $V $F uv=$UV viewBox="0 0 200 100" {
-      rect 0 0 200 100 fill=#244363;
-      circle 100 50 32 fill=#ffc46b;
-      line 0 72 200 72 stroke=white stroke-width=4;
-    }
-  }
-}
-```
-
 ## 10 声音事件
 
-`!sound [track_id] duration wave [begin=time];` 在根 `svg` 的二维内容中声明一个编译期声音事件。事件参与[音频输出](usage_CN.md#音画导出)，不会生成 SVG 节点。
+用 `std:audio` 的 `pcm(duration,wave,channels=1,begin=0)` 将波形转换成音源。用 `sound! $source track=$i begin=$at;` 指定轨道和起音时刻。
 
-传入两个位置参数时使用声轨 0，传入三个时首项为声轨编号（0 至 255 的整数）。可用 `const` 为编号命名。唯一的具名参数为 `begin`，也可用属性包传入。
+相邻事件应将起音时刻求值一次并传给两处。例如 `const at=5ms; sound! $(pcm(5ms,s=>.5,begin:at)) begin=$at;` 在 44100 Hz 下按绝对边界 221 和 441 生成 220 帧。适配器使用 `Q(begin+duration)-Q(begin)`，Q 取最近帧，半帧向上取整。省略适配器的起点会生成 221 帧，移到第 221 帧时终点为 442。音源的其他属性不改变时钟。
 
-波形函数 `wave(s,n)` 接收局部时间（秒）和采样序号。可以像下例一样直接定义，也可以用 [`std:audio`](std-audio_CN.md) 构造。
+`sound! $source begin=.5s;` 提交一个 PCM 音源。正整数 sampleRate 和 frames 决定时长。channels 为 1 或 2。read(start,count) 必须支持任意读取顺序并返回 count × channels 个有限的交错 Float32 样本。
 
 ```vela
-!vela 0.8;
-svg "0 0 40 40" {
-  const ts=[.5,.54,.66], bell=1;
-  const tone=s=>.2amp*Math.sin(2*Math.PI*660hz*s)*Math.exp(-30*s);
-  !timeline $ts {
-    circle 20 20 6 { animate r values=$([6,12,6]); }
-  }
-  !sound $bell $ts $tone;
+vela! 0.9;
+import {float32} from "std:audio";
+function read(start,count) {
+  const out=[];
+  for(let i=0;i<count;i++) out.push(start+i===0?.25:0);
+  return float32(out);
 }
+const source={sampleRate:48000,channels:1,frames:4800,read};
+svg! { sound! $source begin=.5s; }
 ```
 
 ### 10.1 开始时间与持续时间
 
-- `!sound [track_id] $ts $wave;` 在时长位置接受[第 2.5 节](#25-时间轴与函数采样)的时间标记数组。读取参数时固定首尾作为绝对起止时间，不继承时间轴的起点，也不能再指定 `begin`。中间标记不会分割声音或重置回调，可在波形函数中用 `ts[i]-ts[0]` 取得局部秒数。
-- 单独指定时长时，`duration` 是有限正时长，`begin` 是有限非负的绝对开始时间。数字以秒计，也可写 `.16s` 或 `160ms`。计算插入可返回数值或相同格式的字符串。
-- 使用单独时长且省略 `begin` 时沿用当前 `!timeline` 的开始时间，两者均省略时为 0。若时间轴的开始时间不是上述格式，须为声音显式指定 `begin`。事件上显式的值覆盖默认值。时间轴从 1 秒开始时，`begin=200ms` 仍从第 0.2 秒开始。内层时间轴独立设置。时间轴的 `dur` 不截短声音。
-- 声音所在的时间轴只允许省略 `repeatCount` 或设为 1，不接受 `repeatDur`、`end`。纯视觉时间轴仍可循环。重复声音用循环生成事件，整件作品可在播放器中循环。
-- 每次执行 `!sound` 产生一个事件，与同批次节点一起提交。`plane` 和带 `uv` 的 `mesh` 的二维子块可发声，三维几何块中不能直接发声。重复的视觉采样时刻、投影、裁剪、贴图三角形和 SVG `use` 都不会再次发声。
+- `duration` 是有限正时长。`begin` 是有限非负的绝对开始时间，默认为零。两者都接受秒数、`s` 或 `ms`，也可通过表达式插入。
+- `timeline()` 只计算局部时间，不会调度声音或改变默认开始时间。要重复事件，可在有界循环中逐个声明并指定 `begin`。
+- 每次执行 `sound!` 产生一个事件，与同批次节点一起提交。`plane` 和带 `uv` 的 `mesh` 的二维子块可发声，三维几何块中不能直接发声。重复的视觉采样时刻、投影、裁剪、贴图三角形和 SVG `use` 都不会再次发声。
 
 ### 10.2 波形采样
 
 只读全局量 `sampleRate` 表示输出采样率，单位为 Hz，默认为 48000，也可设为 44100。令 `Fs=sampleRate`，`Q(x)=floor(x×Fs+0.5)`，时间以秒计。事件占用全局帧区间 `[K,K+N)`，长度 `N` 至少为 1。
 
-- 单独指定时长时，`K=Q(begin)`，`N=Q(duration)`。开始时间和长度独立取整，相邻事件可能重叠或相隔一帧。
-- 使用时间标记时，`K=Q(ts[0])`，`N=Q(ts.at(-1))-K`。相邻事件共用同一个端点时恰好衔接。
+按绝对时刻量化每个边界。`K=Q(begin)`，`N=Q(begin+duration)−K`。相邻事件共用端点时，在同一采样帧衔接。
 
-字段从左到右求值。声明处按 `n=0…N−1` 的顺序调用 `wave(s,n)`，`s=n/Fs` 是片段内的局部秒数。返回有限数或 `[左,右]` 两个有限数，整个事件须保持同一形式。每帧立即复制为有限 float32 值。视觉回调的 `t` 是归一化时间，声音与画面可[共用一张节拍表](../examples/beats.vela)。使用绝对时间标记时，将同一个 `ts` 传给 `!timeline` 和 `!sound`。
-
-波形函数遵循现有闭包与副作用规则。更改采样率会改变调用次数，写入外层变量或使用 `Math.random()` 可能影响后面的画面。
-
-仅编译画面时，编译器仍按顺序求值并检查声音声明的参数。能够确定采样不会影响后续求值时，跳过波形回调及其采样预算。有可观察的副作用或无法判定时仍按顺序采样。画面编译不混音。项目构建、媒体导出和 `check`（含 `check --steps`）执行所有声音事件并检查采样结果及混音。
+重复读取或交叠读取同一批采样帧，结果必须一致。示例参见[PCM 音源](std-audio_CN.md)。
 
 ### 10.3 混音
 
@@ -991,66 +853,80 @@ svg "0 0 40 40" {
 
 ## 11 模块
 
-每个文件可以从标准库和其他 `.vela` 文件静态导入具名绑定，显式启用后还可导入 JavaScript 函数。入口文件负责输出文档，库文件通过声明提供可复用的计算、图形和声音。入口和各个库文件独立声明版本，版本号可以不同。
+每个文件可以从标准库和其他 `.vela` 文件静态导入具名绑定。场景入口负责输出文档。[脚本入口](usage_CN.md#脚本)遵循库的初始化规则，导出 `function main(args)`。只有 `run` 自动调用它并传入一个字符串数组。库文件通过声明提供可复用的计算、图形和声音。入口和各个库文件独立声明版本，版本号可以不同。
 
 ### 11.1 导入和导出
 
 `lights.vela`
 
 ```vela lights.vela
-!vela 0.8;
+vela! 0.9;
 const glow="#ed943f";
 export const radius=8;
 export function slot(i){return 20+30*i;}
 export macro lantern(x,y,r=radius){
-  ellipse $x $y $r $(r*1.2) fill=$glow {
-    animate opacity values=$([.6,1,.6]);
-  }
+  ellipse! $x $y $r $(r*1.2) fill=$glow opacity=$(keyframes(time,[[0,.6],[1,1],[2,.6]]));
 }
 ```
 
 `main.vela`
 
 ```vela main.vela
-!vela 0.8;
+vela! 0.9;
 import { lantern as lamp, slot } from lights;
-svg "0 0 100 40" {
-  !timeline dur=2s repeatCount=indefinite {
-    for(let i=0;i<3;i++){ lamp(slot(i),20); }
-  }
+duration! 2s;
+svg! "0 0 100 40" {
+  for(let i=0;i<3;i++){ lamp(slot(i),20); }
 }
 ```
 
-- `import` 紧接版本声明，先于其他顶层语句。导入文件模块或 npm 包时，花括号内至少有一个名称。具名列表允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
-- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](std-3d_CN.md)的 `box` 绑定为 `cuboid`。`import {sine} from "std:audio";` 导入[音频标准库](std-audio_CN.md)的正弦振荡器。`import {read} from "std:image";` 导入[图片读取函数](#113-图片字节)。`import {read as sound} from "std:audio";` 导入 [WAV 读取函数](std-audio_CN.md#导入配音)。其他以 `std:` 开头的名称报错。标准模块均允许空列表，导入时不查找文件。
+- `import` 紧接版本声明，先于其他顶层语句。用花括号导入文件模块时，至少列出一个名称。具名列表允许末尾逗号。`as` 指定本地名称，省略时沿用导出名。`as` 和 `from` 在其他语句中仍可作为标识符。
+- 标准模块名 `stdModule` 用单引号或双引号包围，禁止转义。`import {box as cuboid} from "std:3d";` 将[三维建模标准库](std-3d_CN.md)的 `box` 绑定为 `cuboid`。`import {sine} from "std:audio";` 导入[音频标准库](std-audio_CN.md)的正弦振荡器。`import {read} from "std:image";` 导入[图片读取函数](#113-图片字节)。`import {read as readWav} from "std:audio";` 导入 [WAV 读取函数](std-audio_CN.md#导入配音)。`import {println} from "std:io";` 导入脚本输出函数。其他以 `std:` 开头的名称报错。标准模块均允许空列表，导入时不查找文件。
 - `from` 后的裸标识符指定同目录的模块。`from lights` 等价于 `from "./lights.vela"`。编译器按发起导入的文件所在目录解析，不读取同名变量，也不搜索其他目录。两种写法指向同一文件时只初始化一次。
-- 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela`、`.js`、`.mjs` 或 `.cjs` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
-- 带引号的 `npmModule` 指定包名或包导出的子路径，如 `"npm:d3-array"` 或 `"npm:@scope/pkg/tools"`。不能带版本号或 URL，也不能用这种写法导入 Node 内置模块。[JavaScript 导入](#114-javascript-函数)只绑定函数。
-- `export` 可修饰顶层 `const`、`function` 和 `macro`。多绑定或解构声明导出其中的全部名称。其余声明只在本文件内可见。导入名与顶层声明共享名称空间，不得重名。内层可以遮蔽导入名。
-- 导入名为只读绑定，所指的数组或对象仍遵循第 4 节的引用语义。默认导入、命名空间导入、转导出与动态导入均不在本版语法内。
+- 跨目录导入、文件名含连字符或与保留字重名时，使用带引号的相对路径，如 `from "../lib/lights.vela"` 或 `from "./night-sky.vela"`。`modulePath` 用单引号或双引号包围，禁止转义，以 `./` 或 `../` 开头，以 `.vela` 结尾，目录分隔符为 `/`。宿主限定可访问的项目范围。
+- `export` 可修饰顶层 `const`、`function`、`extern function` 和 `macro`。多绑定或解构声明导出其中的全部名称。其余声明只在本文件内可见。导入名与顶层声明共享名称空间，不得重名。内层可以遮蔽导入名。
+- 导入名为只读绑定，所指的数组或对象仍遵循第 4 节的引用语义。默认导入、转导出与动态导入均不在本版语法内。
+- `import * as ui from panels;` 把 VELA 模块的公开值绑定到只读命名空间。标准模块同样支持，例如 `import * as d3 from "std:3d";`。可写 `ui.width`、`ui.dot(3)` 或 `ui.dot 3;`。宏仍用具名导入和语句调用。
+
+#### 函数、片段与子项
+
+`function Dot(x, **attrs){ fragment { circle! $x 5 1 ...$attrs; } }` 返回片段。`const f=Dot(3, fill:"red");` 只构造值，`emit! $f;` 提交已有值，`Dot! 3 fill=red;` 调用并提交一次。函数末尾无分号的表达式返回其值，带分号则丢弃。空函数和 `return;` 返回 `undefined`。缺省值仅用于省略和 `undefined`，保留 `null`。
+
+`function Panel(children=[]){ fragment { g! { for(const f of children){ emit! $f; } } } }` 可以写作 `Panel! { Dot! 3; circle! 7 5 1; }`。调用方按书写顺序各求值一次，再收集子块，最后按形参顺序应用默认值。无块保留缺省，空块传入空数组。普通调用不提交，数据子块只忽略 `undefined`。不能重复提供 `children`，也不能通过展开传入。显式字段不得重复，展开字段按顺序覆盖。`...rest` 收集多余位置参数，`**attrs` 收集剩余具名参数。
+
+通过 `import {assert,error} from "std:error";` 报告用户错误，例如 `error("半径无效",code:"RADIUS");`。用 `import {inspect} from "std:fragment";` 读取片段的只读快照。动态片段需要显式观察时刻。
+
+#### 放置身份
+
+每次声明式提交都在当前父级下创建独立实例。重复 `emit! $f;` 不改变 `&f`。可对图元、用户函数和标准库提交写 `key=`，如 `emit! $f key=left;`、`Dot! 3 key=$id;`、`circle! 7 5 1 key=right;`。只接受字符串、安全整数或身份。同级显式键重复报 `E_DUP_KEY`。同一父级内键随重排保留，换源后用新内容。不同父级可复用同一键。键不会写到 SVG，也不改变绘制顺序。见[两个圆交换前后顺序](../examples/identity/placements.vela)。
+
+`children[i]` 仍是原值。只读的 `children.placements[i]` 记录提交时的 `sourceIdentity`（基础值为 `undefined`）和 `instanceIdentity`。`inspect(f)` 的 `sourceIdentity` 为 `&f`，快照中的绘制节点提供这两个字段。普通对象的 `key` 字段和普通具名调用 `f(key: value)` 不变。原先把 `key=` 作为普通属性传递的声明，请改用展开 `...$({key:value})` 或重命名参数，再从源码重建离线包。
 
 ### 11.2 初始化和调用
 
 编译器先检查所有 VELA 依赖的语法和导出名，再开始求值。沿各文件中导入的书写顺序深度优先访问，先初始化依赖，最后执行入口。循环导入报错。同一模块在单次编译中只初始化一次，多条路径导入同一模块的绑定共享值。不同编译之间不共享模块状态。
 
-库顶层只接受导入及 `const`、函数和宏声明。库的初始化器及其调用的函数不能执行 `!seed`、`Math.random()`、`getCTM()`、`getLocalMatrix()` 或 `camera.project()`。将这类计算放在入口执行期间调用的函数或宏中。初始化器可以调用 [`std:audio`](std-audio_CN.md) 中的 `noise` 和 `mdct`。
+库顶层只接受导入及 `const`、函数、元素和宏声明。库的初始化器及其调用的函数不能执行 `println(value)`、`seed!`、`Math.random()`、`getCTM()`、`getLocalMatrix()` 或 `d3.project(view,p)`。将这类计算放在入口执行期间调用的函数或宏中。初始化器可以调用 [`std:audio`](std-audio_CN.md) 中的 `noise` 和 `mdct`。
 
-函数与宏捕获声明处的词法环境。例中 `lamp` 可以访问 `glow` 和 `radius`，即使入口没有导入它们。宏调用继承当前位置的时间轴、变换、三维空间和音轨上下文。直接把相互遮挡的几何宏放在同一个 `!space3d` 中。宏只在调用时产生节点或声音事件，每次调用独立展开。输出的 ID 和本地引用在整份 SVG 中统一解析，重复调用时可用参数区分 ID。
+函数与宏捕获声明处的词法环境。例中 `lamp` 可以访问 `glow` 和 `radius`，即使入口没有导入它们。需要相互遮挡的几何记录应传入同一个场景。宏只在调用时产生节点或声音事件，每次调用独立展开。重复调用时，可分别放入不同的命名组来复用局部 ID，见第 3.2 节。
+
+#### 宿主函数
+
+用 `extern function add(a,b);` 或 `export extern function add(a,b);` 声明，以分号结束，无函数体。参数规则与普通函数相同。例如 `add(b:22,a:20)` 向宿主依次传入 20 和 22。宿主通过 SDK 显式注册函数。即使导入时取了别名，绑定仍按声明模块和原名查找。短名只对应入口模块。包保存声明和源码位置，加载执行时由宿主重新提供绑定。
+
+初始化前检查所有已链接声明，包括未使用的声明。缺失绑定报 `E_BINDING`。参数数量不符或授权了未知参数名报 `E_SIGNATURE`。解构按绑定名逐项计数，剩余参数占一个位置。
+
+宿主收到的对象默认只读，可按形参名显式授权写入。可写与只读实参共享对象或字节区间交叠时，在进入宿主前报 `E_READONLY`。不可变值保持不可变。抛错前已完成的写入保留。回调 VELA 共享调用方的预算。重置或关闭实例后原句柄失效。
+
+在动态场景中可先绑定固定结果，例如先写 `const speed=add(1,2);`，再写 `circle! $(speed*time) 5 2;`。重放时可复用匹配的记录。若观察属性直接调用 `add(time,2)`，输入随时间变化，报 `E_STAGE_EFFECT`。
 
 ### 11.3 图片字节
 
 [`std:image`](std-image_CN.md) 只导出 `read(path)`，以不可变的 `Bytes` 返回 PNG、JPEG 或 WebP 文件的原始字节。路径以 `./` 或 `../` 开头，相对于写下调用表达式的源文件解析，须在项目根目录内。读取需要文件访问权限。编译器检查格式和基本结构，不解码像素。
 
-`data.byteLength` 表示字节数。`Bytes` 按引用比较，不支持索引、迭代、文本或数值转换，也不能直接序列化为 JSON。[JavaScript 函数](#114-javascript-函数)也能返回 `Bytes`。作为字段值时，只能用于 SVG `image` 和 `feImage` 的 `href` 或 `xlink:href`，且仅接受上述三种图片格式。
+`data.byteLength` 表示字节数。`Bytes` 按引用比较，不支持索引、迭代、文本或数值转换，也不能直接序列化为 JSON。作为字段值时，只能用于 SVG `image` 和 `feImage` 的 `href` 或 `xlink:href`，且仅接受上述三种图片格式。
 
-### 11.4 JavaScript 函数
-
-[显式启用 Node.js](interop_CN.md) 后，`import {mean} from "npm:d3-array";` 或 `import {thumbnail} from "./photo.mjs";` 在编译期导入具名函数。Node 从发起导入的 VELA 文件解析包。链接时加载模块可能执行其顶层代码，`check` 也一样。
-
-函数返回 Promise 时，编译器自动等待结果。参数和结果按值复制，支持 `null`、布尔值、有限数、字符串、稠密数组和普通对象。不能传递循环引用、`undefined`、回调或自定义类实例。
-
-- `Buffer` 和 `Uint8Array` 只传递字节，在 VELA 中为 `Bytes`。传回 Node 时为 `Buffer`。
-- `Float32Array`、`Float64Array`、`Uint16Array` 和 `Uint32Array` 双向传递时保留元素类型，只复制当前视图中的元素。浮点数须有限。
+### 11.4 类型化数组
 
 在 VELA 中，类型化数组不可变，按引用比较。可读取 `a.length`、`a.byteLength` 和 `a[i]`，下标从 0 开始，越界返回 `undefined`。可用 `for...of` 迭代。类型化数组不能直接转换为文本、数值或 JSON，也不能作为图片 `Bytes` 使用。要序列化元素，先转为普通数组，如 `JSON.stringify(Array.from(a))`。
 
@@ -1059,57 +935,58 @@ svg "0 0 100 40" {
 入口文件可以在导入之后、第一条创作语句之前声明一组不可变数值参数。编译器先验证默认值组合，再验证合并覆盖值后的组合。两者都必须满足定义域和全部 `where` 条件。
 
 ```vela
-!vela 0.8;
-!params (N: ℕ[3,100]=12, R: ℝ[2,10]=5)
+vela! 0.9;
+params! (N: ℕ[3,100]=12, R: ℝ[2,10]=5)
 const r: ℝ(0,2] = R/(2*N);
-svg { circle 0 0 $r; }
-!verify { 0 < r < R; }
-!verify ideal { N ≥ 10 → r ≤ R/20; }
+svg! { circle! 0 0 $r; }
+verify! { 0 < r < R; }
+verify! ideal { N ≥ 10 → r ≤ R/20; }
 ```
 
-普通代码在绑定、写入、传参和返回时检查标注。`where` 和文件级 `!verify` 块内的分号分隔独立的只读命题，`=` 表示相等，`^` 表示乘方。块外表达式规则保持不变。`!verify` 检查当前实例，`!verify ideal` 检查允许的参数族，`!verify artifact` 检查指定产物。每条命题单独报告已证明、反例或未知。定义域、量词、可证明的子集和产物语义见[编译期验证规范](verification_CN.md)。
+普通代码在绑定、写入、传参和返回时检查标注。`where` 和文件级 `verify!` 块内的分号分隔独立的只读命题，`=` 表示相等，`^` 表示乘方。块外表达式规则保持不变。`verify!` 检查当前实例，`verify! ideal` 检查允许的参数族，`verify! artifact` 检查指定产物。每条命题单独报告已证明、反例或未知。定义域、量词、可证明的子集和产物语义见[编译期验证规范](verification_CN.md)。
 
-库文件可在自身作用域内声明 `!verify ideal`。含理想验证块的文件还会自动验证形参均为有界标量且返回值有标注的函数。
+库文件可在自身作用域内声明 `verify! ideal`。含理想验证块的文件还会自动验证形参均为有界标量且返回值有标注的函数。
 
 ## 附录 文法摘要
 
 方括号表示可选项，花括号表示重复，双引号表示终结符。`expr` 的运算符和优先级见第 4 节。`computationBlock` 只包含计算语句，内部的分支和循环继承这一限制。下列模式用于声明和参数，解构赋值还允许将绑定目标替换为可写的属性或下标。形参、解构模式和跳转还须满足第 5、6 节的上下文规则。`space`、`setting` 和空间图元遵守第 9 节的位置限制。`rawText` 两端的 `=` 数量相同，`rawCharacters` 截止到第一个匹配的结束分隔符之前（见第 2.3 节）。
 
 ```ebnf
-file       = "!vela" version ";"
-             ( { import } [ params ] { visual | export | verify } | "!raw-svg" string ";" ) ;
-params     = "!params" "(" input { "," input } [ "," ] ")" [ "where" claims ] [ ";" ] ;
+file       = "vela!" version ";"
+             ( { import } [ params ] { visual | export | verify | duration } | "raw-svg!" string ";" ) ;
+params     = "params!" "(" input { "," input } [ "," ] ")" [ "where" claims ] [ ";" ] ;
 input      = identifier [ ":" domain ] "=" signedLiteral ;
 domain     = ( "ℕ" | "ℤ" | "ℝ" | "ℝ²" | "ℝ³" | "ℝ⁴" ) [ interval ] ;
 interval   = ( "[" | "(" ) signedLiteral "," signedLiteral ( "]" | ")" ) ;
-verify     = "!verify" [ "ideal" | "artifact" ] claims ;
+verify     = "verify!" [ "ideal" | "artifact" ] claims ;
 claims     = "{" proposition ";" { proposition ";" } "}" ;
 version    = digit { digit } "." digit { digit } ;
 digit      = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
-import     = "import" "{" ( names "}" "from" ( identifier | modulePath | npmModule )
-                          | [ names ] "}" "from" stdModule ) ";" ;
+import     = "import" "{" ( names "}" "from" ( identifier | modulePath )
+                          | [ names ] "}" "from" stdModule ) ";"
+           | "import" "*" "as" identifier "from" ( identifier | velaPath | stdModule ) ";" ;
+velaPath   = modulePath (* .vela *) ;
 names      = named { "," named } [ "," ] ;
 named      = identifier [ "as" identifier ] ;
-export     = "export" ( "const" initialized { "," initialized } ";" | function | macro ) ;
-visual     = statement | element | special | macro | space | setting | timeline | sound ;
-sound      = "!sound" [ value ] value value { attribute | spread } ";" ;
-timeline   = "!timeline" [ value ] { attribute | spread } block ;
-space      = "!space3d" { attribute | spread } block ;
-setting    = ( "!camera" | "!intrinsic" | "!light" | "!orbit" )
-             { value } { attribute | spread } ";" ;
-element    = name { value } { attribute | spread } ( ";" | block | rawText ) ;
+export     = "export" ( "const" initialized { "," initialized } ";" | function | external | macro ) ;
+visual     = statement | element | emit | special | macro | sound ;
+fragment   = "fragment" block ;
+emit       = "emit!" value ";" ;
+sound      = "sound!" value { ("begin" | "track") "=" value } ";" ;
+duration   = "duration!" value ";" ;
+element    = name "!" { value } { attribute | spread } ( ";" | block | rawText ) ;
 rawText    = "{" { "=" } "|" rawCharacters "|" { "=" } "}" ;
 attribute  = name "=" value ;
 spread     = "..." insertion ;
 value      = atom | string | "$" insertion ;
 insertion  = identifier { "." identifierName | "[" expr "]" } | "(" expr ")" ;
 name       = QName | quotedQName ;
-special    = ( "!text" | "!cdata" | "!comment" ) value ";"
-           | "!pi" target value ";" ;
+special    = ( "text!" | "cdata!" | "comment!" ) value ";"
+           | "pi!" target value ";" ;
 block      = "{" { visual } "}" ;
 macro      = "macro" identifier parameters block [ ";" ] ;
 parameters = "(" [ parameter { "," parameter } [ "," ] ] ")" ;
-parameter  = pattern [ "=" expr ] | "..." pattern ;
+parameter  = pattern [ "=" expr ] | "..." pattern | "**" identifier ;
 pattern    = identifier | arrayPattern | objectPattern ;
 arrayPattern  = "[" { [ parameter ] "," } [ parameter ] "]" ;
 objectPattern = "{" [ member { "," member } [ "," ] ] "}" ;
@@ -1119,17 +996,19 @@ object     = "{" [ field { "," field } [ "," ] ] "}" ;
 field      = identifier | fieldName ":" expr | "..." expr ;
 array      = "[" [ argument { "," argument } [ "," ] ] "]" ;
 arguments  = "(" [ argument { "," argument } [ "," ] ] ")" ;
-argument   = [ "..." ] expr ;
-statement  = binding ";" | expr ";" | seed | function | block | condition | loop | selection
+argument   = [ "..." ] expr | identifier ":" expr ;
+statement  = binding ";" | expr ";" | seed | function | external | block | condition | loop | selection
            | "return" [ expr ] ";" | "break" ";" | "continue" ";" ;
-seed       = "!seed" [ number | "$" insertion ] ";" ;
+seed       = "seed!" [ number | "$" insertion ] ";" ;
 binding    = "const" initialized { "," initialized } | "let" mutable { "," mutable } ;
 initialized = pattern "=" expr ;
 mutable    = initialized | identifier ;
+computationBlock = "{" { statement } [ expr ] "}" ;
+external   = "extern" "function" identifier parameters ";" ;
 function   = "function" identifier parameters computationBlock [ ";" ] ;
 body       = block | expr ";" | seed | condition | loop | selection
            | "return" [ expr ] ";" | "break" ";" | "continue" ";"
-           | element | special | space | setting | timeline | sound ;
+           | element | emit | special | sound ;
 condition  = "if" "(" expr ")" body [ "else" body ] ;
 loop       = "while" "(" expr ")" body
            | "do" body "while" "(" expr ")" ";"

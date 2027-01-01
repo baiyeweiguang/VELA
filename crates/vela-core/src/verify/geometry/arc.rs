@@ -62,14 +62,14 @@ pub(super) fn read(data: &str, fuel: &mut usize) -> Check<Part> {
     };
     let axis = |i: usize| {
         let base = Range::point(&start[i] + &half[i]);
-        base.op("+", &offset.op("*", &Range::point(normal[i].clone()))?)
+        base.add(&offset.mul(&Range::point(normal[i].clone()))?)
     };
     let center = [axis(0)?, axis(1)?];
     let relative = |p: XY| -> Check<Point> {
         let [x, y] = p;
         Ok([
-            Range::point(x).op("-", &center[0])?,
-            Range::point(y).op("-", &center[1])?,
+            Range::point(x).sub(&center[0])?,
+            Range::point(y).sub(&center[1])?,
         ])
     };
     let arc = Arc {
@@ -92,13 +92,13 @@ impl Arc {
     // If the projection may cross a sweep boundary, the full circle gives
     // a lower bound and the nearer endpoint an upper bound.
     pub(super) fn distance(&self, center: &Point, p: &Point, outer: &Q) -> Check<Range> {
-        let v = [p[0].op("-", &center[0])?, p[1].op("-", &center[1])?];
+        let v = [p[0].sub(&center[0])?, p[1].sub(&center[1])?];
         let side = |a: &Point, b: &Point| -> Check<Range> {
-            let cross = a[0].op("*", &b[1])?.op("-", &a[1].op("*", &b[0])?)?;
+            let cross = a[0].mul(&b[1])?.sub(&a[1].mul(&b[0])?)?;
             if self.sweep {
                 Ok(cross)
             } else {
-                scalar(0).op("-", &cross)
+                scalar(0).sub(&cross)
             }
         };
         let a = side(&self.start, &v)?;
@@ -115,7 +115,7 @@ impl Arc {
         };
         let mut d = dist2(center, p)?
             .sqrt()?
-            .op("-", &Range::point(self.radius.clone()))?
+            .sub(&Range::point(self.radius.clone()))?
             .abs();
         if inside.is_negative() {
             let start = dist2(&v, &self.start)?.sqrt()?;

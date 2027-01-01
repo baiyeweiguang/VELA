@@ -8,7 +8,7 @@ from vela import Compiler
 class ArithmeticParityTests(unittest.TestCase):
     def compare(self, body):
         def run(numeric):
-            vm = Compiler("!vela 0.3;" + body, numeric=numeric)
+            vm = Compiler("vela! 0.3;" + body, numeric=numeric)
             out = vm.compile()
             return out, vm.steps, vm.allocated
 
@@ -29,7 +29,7 @@ class ArithmeticParityTests(unittest.TestCase):
                         a<b,a>b,a<=b,a>=b,a===b,a!==b]);
                 }
             }
-            svg results=$(rows.join("|"));
+            svg! results=$(rows.join("|"));
         """)
 
     def test_shared_conversions_identity_and_utf16(self):
@@ -39,5 +39,5 @@ class ArithmeticParityTests(unittest.TestCase):
                 rows.push([!x,x===xs,x===obj,typeof (x||0),x+"!",+x,~x,
                     x-1,x>>>1,x<"\ue000",x>0,x===0]);
             }
-            svg results=$(rows.join("|"));
+            svg! results=$(rows.join("|"));
         """)

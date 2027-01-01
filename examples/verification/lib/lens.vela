@@ -1,4 +1,4 @@
-!vela 0.8;
+vela! 0.9;
 export function project(x, z, f) { return f*x/z; }
 
 export function ease(t: ℝ[0,1]): ℝ[0,1] {
@@ -6,7 +6,7 @@ export function ease(t: ℝ[0,1]): ℝ[0,1] {
   return 2*(1-t);
 }
 
-!verify ideal {
+verify! ideal {
   ∀ t ∈ [0,1], ease(t) = ease(1-t);
   ∀ z ∈ [4,6], 0 < project(1,z,320) ≤ 80;
 }

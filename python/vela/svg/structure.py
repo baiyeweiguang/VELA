@@ -13,13 +13,8 @@ SIGNATURES = {
     "image": ("x", "y", "width", "height"),
     "foreignObject": ("x", "y", "width", "height"),
     "use": ("href",),
-    "mpath": ("href",),
     "textPath": ("href",),
     "stop": ("offset", "stop-color"),
     "linearGradient": ("x1", "y1", "x2", "y2"),
     "radialGradient": ("cx", "cy", "r"),
-    "animate": ("attributeName",),
-    "set": ("attributeName",),
-    "animateTransform": ("attributeName", "type"),
-    "animateMotion": ("path",),
 }

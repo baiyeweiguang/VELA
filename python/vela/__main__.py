@@ -40,13 +40,6 @@ def report(exc, text, filename, level="error", as_json=False):
     for item in frames("calls"):
         print(f"  → {item['name']} ({item.get('file', filename)}:{item['line']}:{item['column']})",
               file=sys.stderr)
-    if d.get("javascript_stack"):
-        for line in d["javascript_stack"].splitlines():
-            if line.lstrip().startswith("at "):
-                print(f"  {line.strip()}", file=sys.stderr)
-                break
-    if "frame" in d and "keyframe" not in d:
-        print(f"  3D sample frame {d['frame']}", file=sys.stderr)
     if "global_frame" in d:
         print(f"  Track {d['track']}, audio event {d['event_index']}, "
               f"local sample {d['sample_index']}, global frame {d['global_frame']}",

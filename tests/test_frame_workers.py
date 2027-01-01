@@ -1,55 +1,35 @@
-"""Parallel native sampling must preserve the serial clock, budgets and diagnostics."""
+"""A revision can be observed at independent times without consuming its seed."""
 
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 from vela import Compiler
 
-from .test_dynamic3d import animated
-from .test_space import CUBE, space
+from .test_space import CUBE, VIEW, space
 
 
-class FrameWorkers(unittest.TestCase):
-    def compare(self, source):
-        expected = None
-        for jobs in (1, 4, 2):
-            vm = Compiler(source, seed=42,
-                          strict_svg=True, strict_refs=True, jobs=jobs)
-            svg = vm.compile()
-            info = vm.manifest(svg)
-            frames = info["backend3d"]["parallel_frames"]
-            self.assertEqual(frames > 0, jobs > 1)
-            actual = (svg, info["budget_used"], info["random_position"],
-                      info["backend3d"]["counters"], info["origins"])
-            if expected is None:
-                expected = actual
-            self.assertEqual(actual, expected)
-        return info
+class FrameRequests(unittest.TestCase):
+    def test_out_of_order_frames_preserve_randomness_and_geometry(self):
+        src = space(CUBE + """
+          mesh3! $V $F fill=navy contours=silhouette stroke=gold;
+          ellipse3! 0 0 2 1 .5 fill=none stroke=green
+            transform=$(`translate(${time} 0 0) rotateX(${45*time})`);
+          point3! $(Math.random()) 1 2;
+        """, VIEW + "orbit=$(360*time)")
+        program = Compiler(src, seed=42).compile(target="program")
 
-    def test_closed_orbit_and_adaptive_batches(self):
-        src = space("!orbit 360 samples=48;" + CUBE +
-                    "mesh $V $F fill=navy contours=silhouette stroke=gold;")
-        info = self.compare(src)["backend3d"]
-        self.assertEqual(info["counters"]["frames"], 48)
-        self.assertGreater(info["parallel_frames"], 48)  # includes refinement
+        def observe(t):
+            return program.evaluate("svg", at=t)[0]
 
-    def test_independent_dynamic_vertices_and_ovals(self):
-        self.compare(animated(CUBE + """
-          !camera eye=$(t=>[t,1,10]);
-          mesh $V $F fill=navy contours=silhouette stroke=gold clipId=box
-            transform=$(t=>"rotateY("+180*t+")");
-          ellipse 0 0 0 1 .5 fill=none stroke=green
-            transform=$(t=>"translate("+t+" 0 0) rotateX("+45*t+")");
-          point 1 1 1 transform=$(t=>{Math.random();return "scale(1)";});
-        """, "dur=1s keyTimes=$(Array.from({length:49},(_,i)=>(i/48)**2))"))
+        times = (0, .375, .125, 1, .5)
+        expected = {t: observe(t) for t in times}
+        self.assertEqual(len(set(expected.values())), len(times))
+        requests = (*reversed(times), *times)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            self.assertEqual(list(pool.map(observe, requests)), [expected[t] for t in requests])
 
-    def test_hooks_and_limits(self):
-        src = space("!orbit 360 samples=48;" + CUBE + "mesh $V $F fill=navy;")
-        ref = Compiler(src, jobs=1)
-        output = ref.compile()
+    def test_instrumentation_preserves_pose(self):
+        src = space(CUBE + "mesh3! $V $F fill=navy;", VIEW + "orbit=48")
+        output = Compiler(src).compile()
         for hook in (dict(cancel=lambda: False), dict(on_step=lambda *_: None)):
-            vm = Compiler(src, jobs=4, **hook)
-            self.assertEqual(vm.compile(), output)
-            self.assertEqual(vm.backend3d.parallel_frames, 0)
-        for jobs in (0, -1, True, 2.5, 65):
-            with self.assertRaises(ValueError):
-                Compiler(src, jobs=jobs)
+            self.assertEqual(Compiler(src, **hook).compile(), output)

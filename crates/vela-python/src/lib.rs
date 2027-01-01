@@ -1,5 +1,7 @@
 //! PyO3 boundary for the standalone compiler. The VM and all its callbacks
 //! belong to the invoking thread. Only the returned data crosses this boundary.
+mod scene;
+mod sdk;
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
@@ -7,7 +9,8 @@ use pyo3::{
 };
 use serde_json::{json, Value as Json};
 use std::{cell::RefCell, rc::Rc};
-use vela_core::{media, syntax, Error, Limits, Node, Options, Vm};
+use vela_core::{delivery::media, frontend, Error, Execution, Limits, Node, Options};
+use vela_stdlib::audio::export::{self, Pcm};
 
 pyo3::create_exception!(_core, NativeError, PyValueError);
 
@@ -48,7 +51,7 @@ impl Delivery {
 // A project compilation can be published after all its output files have
 // been written successfully. Failed compilations never commit the cache.
 #[pyclass(unsendable)]
-struct PendingCache(Option<Vm>);
+struct PendingCache(Option<Execution>);
 
 #[pymethods]
 impl PendingCache {
@@ -90,7 +93,7 @@ fn rows<'py>(py: Python<'py>, nodes: &[Node]) -> PyResult<Bound<'py, PyList>> {
 }
 
 #[pyfunction]
-#[pyo3(signature=(source,settings_json,cancel=None,on_step=None,observe=None,full=true))]
+#[pyo3(signature=(source,settings_json,cancel=None,on_step=None,observe=None,projection="full"))]
 fn run(
     py: Python<'_>,
     source: &str,
@@ -98,27 +101,29 @@ fn run(
     cancel: Option<Py<PyAny>>,
     on_step: Option<Py<PyAny>>,
     observe: Option<Py<PyAny>>,
-    full: bool,
+    projection: &str,
 ) -> PyResult<Py<PyDict>> {
+    let full = projection == "full";
+    let nodes = full || projection == "nodes";
     let mut options: Options = serde_json::from_str(settings_json).map_err(bad_option)?;
     options.steps = on_step.is_some();
     options.observe = observe.is_some();
     py.allow_threads(move || {
-        let mut vm = Vm::new(options);
+        let mut vm = Execution::new(options);
         let slot: Failure = Default::default();
         if let Some(check) = cancel {
             let errors = slot.clone();
-            vm.cancel = Some(Box::new(move || {
+            vm.budget.cancel = Some(Box::new(move || {
                 Python::with_gil(|py| check.call0(py)?.is_truthy(py))
                     .map_err(|err| callback_error(&errors, err))
             }));
         }
-        vm.on_event = on_step.map(|f| listener(f, slot.clone()));
-        vm.on_expansion = observe.map(|f| listener(f, slot.clone()));
-        let result = vm.compile(source);
-        vm.on_event = None;
-        vm.on_expansion = None;
-        vm.cancel = None;
+        vm.trace.on_event = on_step.map(|f| listener(f, slot.clone()));
+        vm.trace.on_expansion = observe.map(|f| listener(f, slot.clone()));
+        let result = vm.compile(vela_core::Output::SVG, source);
+        vm.trace.on_event = None;
+        vm.trace.on_expansion = None;
+        vm.budget.cancel = None;
         if let Some(err) = slot.take() {
             return Err(err);
         }
@@ -134,35 +139,35 @@ fn run(
             } else {
                 json!({})
             };
-            meta["timing"] = media::timing(&vm.nodes);
+            meta["timing"] = vm.timing();
             meta["stats"] = json!({
-                "version":vm.version,"warnings":vm.warnings,"steps":vm.steps,
-                "allocated":vm.allocated,"node_count":vm.node_count,"svg_stats":vm.svg_stats,
-                "seed":vm.seed,"active_seed":vm.active_seed,"random_calls":vm.random_calls,
-                "random_position":vm.random_position,"cache_stats":vm.cache_stats,
-                "audio_events":vm.audio.events, "panel_count":vm.space.panel_count,
+                "version":vm.version,"warnings":vm.trace.warnings,"steps":vm.budget.steps,
+                "allocated":vm.budget.allocated,"node_count":vm.budget.node_count,"svg_stats":vm.document.svg_stats,
+                "seed":vm.random.seed,"active_seed":vm.random.active_seed,"random_calls":vm.random.random_calls,
+                "random_position":vm.random.random_position,"cache_stats":vm.cache_stats,
+                "audio_events":vm.audio.events, "panel_count":vm.extension.serial,
                 "audio_sample_count":vm.audio.sample_calls, "audio_event_count":vm.audio.events.len(), "source_bytes":vm.source_bytes,
             });
         }
         if !full {
-            meta["verification_warnings"]=json!(vm.warnings.iter().filter(|w|w.code=="W_VERIFY_UNKNOWN").map(|w|&w.message).collect::<Vec<_>>());
+            meta["verification_warnings"]=json!(vm.trace.warnings.iter().filter(|w|w.code=="W_VERIFY_UNKNOWN").map(|w|&w.message).collect::<Vec<_>>());
         }
         let metadata = meta.to_string();
         Python::with_gil(|py| {
             let packet = PyDict::new(py);
             packet.set_item("metadata", metadata)?;
-            packet.set_item("svg", PyBytes::new(py, &output))?;
-            if full || meta.get("error").is_some() {
+            if full || !nodes { packet.set_item("svg", PyBytes::new(py, &output))?; }
+            if nodes || meta.get("error").is_some() {
                 packet.set_item(
                     "sources",
                     vm.sources
                         .iter()
-                        .map(|s| (&s.name, &s.text))
+                        .map(|s| (&s.name, s.text.as_ref()))
                         .collect::<Vec<_>>(),
                 )?;
             }
+            if nodes {packet.set_item("nodes", rows(py, &vm.document.nodes)?)?;}
             if full {
-                packet.set_item("nodes", rows(py, &vm.nodes)?)?;
                 packet.set_item("pcm", PyBytes::new(py, &vm.audio.pcm))?;
                 let samples = PyList::empty(py);
                 for event in &vm.audio.events {
@@ -193,7 +198,21 @@ fn run(
 
 #[pyfunction]
 fn format_source(source: &str, compact: bool) -> PyResult<String> {
-    syntax::format_source(source, compact).map_err(native)
+    frontend::format_source(source, compact).map_err(native)
+}
+
+#[pyfunction]
+#[pyo3(signature=(svg, manifest, id, index, path))]
+fn locate(
+    svg: std::path::PathBuf,
+    manifest: Option<std::path::PathBuf>,
+    id: Option<String>,
+    index: Option<isize>,
+    path: Vec<isize>,
+) -> PyResult<String> {
+    vela_cli::locate(&svg, manifest, id, index, path)
+        .map(|value| value.to_string())
+        .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 #[pyfunction]
@@ -223,9 +242,9 @@ fn optimize(
 // The parser permits many more nested statements than a JSON decoder can
 // consume recursively. Keep the AST's expression format, but represent block
 // edges as indices into a breadth-first table.
-fn syntax_tree(program: syntax::Program) -> Json {
+fn syntax_tree(program: frontend::Program) -> Json {
+    use frontend::{Block, StmtKind};
     use std::collections::VecDeque;
-    use syntax::{Block, StmtKind};
 
     let mut pending = VecDeque::from([program.block]);
     let mut blocks = Vec::new();
@@ -257,8 +276,13 @@ fn syntax_tree(program: syntax::Program) -> Json {
                     params,
                     body,
                     is_macro,
+                    external,
                 } => {
-                    json!({"Function":{"name":name,"params":params,"body":child(body),"is_macro":is_macro}})
+                    let mut value = json!({"Function":{"name":name,"params":params,"body":child(body),"is_macro":is_macro}});
+                    if external {
+                        value["Function"]["external"] = json!(true);
+                    }
+                    value
                 }
                 StmtKind::Element(name, fields, body) => {
                     json!({"Element":[name,fields,body.map(&mut child)]})
@@ -277,7 +301,7 @@ fn syntax_tree(program: syntax::Program) -> Json {
 
 #[pyfunction]
 fn parse_source(source: &str) -> PyResult<String> {
-    let program = syntax::parse(source).map_err(native)?;
+    let program = frontend::parse(source).map_err(native)?;
     Ok(syntax_tree(program).to_string())
 }
 
@@ -309,7 +333,7 @@ fn serialize<'py>(py: Python<'py>, rows: Vec<Row>) -> PyResult<Bound<'py, PyByte
     nodes.reverse();
     let text = vela_core::serialize(&nodes);
     let bytes = if nodes.first().is_some_and(|n| n.name == "!raw-svg") {
-        vela_core::svg::encode_xml(text, 0).map_err(native)?
+        vela_core::delivery::svg::encode_xml(text, 0).map_err(native)?
     } else {
         text.into_bytes()
     };
@@ -333,7 +357,20 @@ fn encode<'py>(
     let visual: Json = serde_json::from_str(timing).map_err(bad_option)?;
     let limits: Limits = serde_json::from_str(limits).map_err(bad_option)?;
     let (data, report) = py
-        .allow_threads(|| media::encode(svg, pcm, rate, &visual, &limits, format, start, duration))
+        .allow_threads(|| {
+            export::encode(
+                svg,
+                Pcm::full(pcm),
+                rate,
+                &visual,
+                &limits,
+                format,
+                start,
+                duration,
+                None,
+                media::validate_player,
+            )
+        })
         .map_err(native)?;
     Ok((PyBytes::new(py, &data), report.to_string()))
 }
@@ -375,12 +412,15 @@ fn main(py: Python<'_>, args: Vec<String>) -> PyResult<i32> {
 
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    sdk::install(m)?;
+    m.add_class::<scene::RevisionHandle>()?;
     m.add("NativeError", m.py().get_type::<NativeError>())?;
     m.add_function(wrap_pyfunction!(cli, m)?)?;
+    m.add_function(wrap_pyfunction!(locate, m)?)?;
     m.add_function(wrap_pyfunction!(needs_stdin, m)?)?;
     m.add_function(wrap_pyfunction!(arguments, m)?)?;
     m.add_function(wrap_pyfunction!(main, m)?)?;
-    m.add("VERSION", syntax::VERSION)?;
+    m.add("VERSION", frontend::VERSION)?;
     m.add_function(wrap_pyfunction!(run, m)?)?;
     m.add_function(wrap_pyfunction!(optimize, m)?)?;
     m.add_function(wrap_pyfunction!(format_source, m)?)?;

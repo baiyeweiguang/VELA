@@ -1,0 +1,21 @@
+[package]
+name = "vela-node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+vela-core.workspace = true
+serde_json.workspace = true
+napi = { version = "2.16.17", features = ["napi8"] }
+napi-derive = "2.16"
+scoped-tls-hkt = "0.1"
+
+[build-dependencies]
+napi-build = "2"

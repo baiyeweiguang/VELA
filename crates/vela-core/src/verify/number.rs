@@ -2,6 +2,7 @@
 use super::Check;
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+pub const MAX_INTEGER: i64 = (1 << 53) - 1;
 pub type Q = num_rational::BigRational;
 pub fn int(n: impl Into<BigInt>) -> Q {
     Q::from_integer(n.into())
@@ -58,22 +59,17 @@ impl Range {
             hi: v,
         }
     }
-    pub fn fits(&self, d: &crate::syntax::Domain, integral: bool) -> bool {
-        let integer = matches!(d.kind.as_str(), "ℕ" | "ℤ");
-        if integer
-            && (!(integral || self.singleton().is_ok_and(Q::is_integer))
-                || self.lo
-                    < int(if d.kind == "ℕ" {
-                        0
-                    } else {
-                        -9007199254740991i64
-                    })
-                || self.hi > int(9007199254740991i64))
-        {
+    pub fn integer(&self, natural: bool, integral: bool) -> bool {
+        (integral || self.singleton().is_ok_and(Q::is_integer))
+            && self.lo >= int(if natural { 0 } else { -MAX_INTEGER })
+            && self.hi <= int(MAX_INTEGER)
+    }
+    pub fn fits(&self, d: &crate::frontend::Domain, integral: bool) -> bool {
+        if matches!(d.kind.as_str(), "ℕ" | "ℤ") && !self.integer(d.kind == "ℕ", integral) {
             return false;
         }
         d.bounds.is_none_or(|(a, l, b, r)| {
-            let (a, b) = (crate::svg::seconds(a), crate::svg::seconds(b));
+            let (a, b) = (crate::time::seconds(a), crate::time::seconds(b));
             (self.lo > a || l && self.lo == a) && (self.hi < b || r && self.hi == b)
         })
     }
@@ -100,33 +96,65 @@ impl Range {
         }
         Ok(self)
     }
-    pub fn op(&self, op: &str, r: &Self) -> Check<Self> {
+    pub fn add(&self, r: &Self) -> Check<Self> {
+        Self {
+            lo: &self.lo + &r.lo,
+            hi: &self.hi + &r.hi,
+        }
+        .bounded()
+    }
+    pub fn sub(&self, r: &Self) -> Check<Self> {
+        Self {
+            lo: &self.lo - &r.hi,
+            hi: &self.hi - &r.lo,
+        }
+        .bounded()
+    }
+    fn enclose(values: [Q; 4]) -> Check<Self> {
+        Self {
+            lo: values.iter().min().unwrap().clone(),
+            hi: values.into_iter().max().unwrap(),
+        }
+        .bounded()
+    }
+    pub fn mul(&self, r: &Self) -> Check<Self> {
         let (a, b, c, d) = (&self.lo, &self.hi, &r.lo, &r.hi);
-        let (lo, hi) = match op {
-            "+" => (a + c, b + d),
-            "-" | "−" => (a - d, b - c),
-            "*" | "·" | "×" | "/" => {
-                let z = Q::zero();
-                let pairs = if op == "/" {
-                    if *c <= z && *d >= z {
-                        return Err("Divisor may be zero".into());
-                    }
-                    [a / c, a / d, b / c, b / d]
-                } else {
-                    [a * c, a * d, b * c, b * d]
-                };
-                (
-                    pairs.iter().min().unwrap().clone(),
-                    pairs.into_iter().max().unwrap(),
-                )
-            }
+        Self::enclose([a * c, a * d, b * c, b * d])
+    }
+    pub fn div(&self, r: &Self) -> Check<Self> {
+        if r.lo <= Q::zero() && r.hi >= Q::zero() {
+            return Err("Divisor may be zero".into());
+        }
+        let (a, b, c, d) = (&self.lo, &self.hi, &r.lo, &r.hi);
+        Self::enclose([a / c, a / d, b / c, b / d])
+    }
+    pub fn square(&self) -> Check<Self> {
+        self.power(2)
+    }
+    fn power(&self, n: i32) -> Check<Self> {
+        if n == 0 {
+            return Ok(Self::point(Q::one()));
+        }
+        let range = if n % 2 == 0 { &self.abs() } else { self };
+        Self {
+            lo: range.lo.pow(n),
+            hi: range.hi.pow(n),
+        }
+        .bounded()
+    }
+    pub fn op(&self, op: &str, r: &Self) -> Check<Self> {
+        match op {
+            "+" => self.add(r),
+            "-" | "−" => self.sub(r),
+            "*" | "·" | "×" => self.mul(r),
+            "/" => self.div(r),
             "%" => {
                 let (x, y) = (self.singleton()?, r.singleton()?);
                 if !x.is_integer() || !y.is_integer() || !y.is_positive() {
                     return Err("Modulo requires integers and a positive modulus".into());
                 }
                 let rem = ((x % y) + y) % y;
-                (rem.clone(), rem)
+                Self::point(rem).bounded()
             }
             "^" | "**" => {
                 let n = r
@@ -135,22 +163,13 @@ impl Range {
                     .to_i32()
                     .filter(|i| (0..=32).contains(i))
                     .ok_or("Expected an exponent in 0..32")?;
-                if !c.is_integer() {
+                if !r.lo.is_integer() {
                     return Err("Expected an integer exponent".into());
                 }
-                if n == 0 {
-                    return Ok(Self::point(Q::one()));
-                }
-                if n % 2 == 1 {
-                    (a.pow(n), b.pow(n))
-                } else {
-                    let range = self.abs();
-                    (range.lo.pow(n), range.hi.pow(n))
-                }
+                self.power(n)
             }
-            _ => return Err(format!("Unsupported arithmetic operator {op}")),
-        };
-        Self { lo, hi }.bounded()
+            _ => Err(format!("Unsupported arithmetic operator {op}")),
+        }
     }
     pub fn sqrt(&self) -> Check<Self> {
         if self.lo < Q::zero() {

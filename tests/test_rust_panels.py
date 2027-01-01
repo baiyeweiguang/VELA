@@ -12,7 +12,7 @@ from .test_uvmesh import ART, FOLDED
 class PanelTests(unittest.TestCase):
     def test_uv_formats_and_lazy_fan(self):
         def scene(uv):
-            return space('mesh "-2 1 0 2 1 0 2 -1 0 -2 -1 0" $([[0,1,2,3]]) '
+            return space('mesh3! "-2 1 0 2 1 0 2 -1 0 -2 -1 0" $([[0,1,2,3]]) '
                          'viewBox="-5 2 31 24" uv=' + uv + ART)
 
         first = compile_svg(scene("$([[0,0],[1,0],[1,1],[0,1]])"))
@@ -28,10 +28,10 @@ class PanelTests(unittest.TestCase):
     def test_clipping_and_adaptive_subdivision(self):
         transforms = ('', 'transform="translate(.2 0 0) rotateY(-53.130102354)"')
         counts = []
-        for ortho, transform in (("", transforms[0]), ("", transforms[1]), ("ortho", transforms[1])):
+        for ortho, transform in (("", transforms[0]), ("", transforms[1]), ("mode=ortho", transforms[1])):
             source = space(
-                'plane -2 -1 0 4 2 tolerance=.25 ' + transform + ART,
-                view=f"!camera 0 0 3 near=2 far=10;!intrinsic {ortho} 72 75 50 50;",
+                'plane3! -2 -1 0 4 2 tolerance=.25 ' + transform + ART,
+                view=f"eye=$([0,0,3]) near=2 far=10 {ortho} fx=72 fy=75 cx=50 cy=50",
             )
             svg = ET.fromstring(compile_svg(source))
             tiles = svg.findall(".//{*}use[@transform]")
@@ -44,10 +44,9 @@ class PanelTests(unittest.TestCase):
     def test_folded_mesh_keeps_its_source_and_visible_outline(self):
         source = space(FOLDED, view=PINHOLE)
         expected = compile_svg(source)
-        for jobs in (1, 4):
-            vm = Compiler(source, jobs=jobs)
-            self.assertEqual(vm.compile(), expected)
-            self.assertEqual(vm.node_count, sum(1 for _ in ET.fromstring(expected).iter()))
+        vm = Compiler(source)
+        self.assertEqual(vm.compile(), expected)
+        self.assertEqual(vm.node_count, sum(1 for _ in ET.fromstring(expected).iter()))
         root = ET.fromstring(expected)
         self.assertEqual(len(root.findall(".//*[@id='paint']")), 1)
         self.assertEqual(len(root.findall(".//*[@id='outline']/{*}path")), 4)

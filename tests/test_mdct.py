@@ -8,7 +8,7 @@ from vela import AudioOptions, Compiler, Limits, VelaError, compile_media, compi
 
 from .test_audio import BACKENDS, noise, samples
 
-HEADER = '!vela 0.4; import {mdct} from "std:audio";'
+HEADER = 'vela! 0.4; import {mdct,pcm} from "std:audio";'
 
 
 def inverse(hop, spectra):
@@ -35,7 +35,7 @@ class MDCTTests(unittest.TestCase):
         pcm = inverse(hop, spectra)
         source = HEADER + f"""
             const voice=mdct({json.dumps(data)});
-            svg {{ !sound 7 $({length}/sampleRate) $voice begin=$(2/sampleRate); }}"""
+            svg! {{ sound! $(pcm({length}/sampleRate,voice)) track=7 begin=$(2/sampleRate); }}"""
         media = compile_media(source, audio=AudioOptions(rate, tracks=(7,)))
         stereo = samples(media.audio)
         self.assertEqual(stereo[:2], [(0, 0), (0, 0)])
@@ -97,7 +97,7 @@ class MDCTTests(unittest.TestCase):
         src = HEADER + """
             const g=[7,6160,[[0,[2,1]]]];
             const f=mdct([[48000,4,1],g,g]);
-            svg;"""
+            svg!;"""
         with self.assertRaises(VelaError) as exc:
             compile_svg(src)
         self.assertEqual(exc.exception.code, "E_TYPE")
@@ -107,7 +107,7 @@ class MDCTTests(unittest.TestCase):
     def test_absolute_frame_and_combined_db_limits(self):
         maximum = 2**53 - 1
         src = HEADER + f" const f=mdct([[1,1,1],[{maximum - 1},0,[[0],[0,[0,1]]]]]);"
-        self.assertIn(b'x="-0.707', compile_svg(src + f"svg x=$(f({maximum}));"))
+        self.assertIn(b'x="-0.707', compile_svg(src + f"svg! x=$(f({maximum}));"))
         for group in (
             f"[{maximum},0,[[0],[0]]]",
             f"[{maximum},0,[],[[0,1,[1,0]]]]",
@@ -116,7 +116,7 @@ class MDCTTests(unittest.TestCase):
         ):
             with self.subTest(group=group):
                 with self.assertRaises(VelaError) as exc:
-                    compile_svg(HEADER + f" const f=mdct([[1,1,1],[0,0,[]],{group}]); svg;")
+                    compile_svg(HEADER + f" const f=mdct([[1,1,1],[0,0,[]],{group}]); svg!;")
                 self.assertEqual(exc.exception.code, "E_TYPE")
                 self.assertEqual(exc.exception.details["mdct_group"], 1)
 
@@ -142,9 +142,9 @@ class MDCTTests(unittest.TestCase):
         run[1]=-4;
         const g=mdct(data);
         data.pop();
-        svg kind=$(typeof f) empty=$(mdct(data)(0)) {
-          !sound 1 $(8/sampleRate) $f;
-          !sound 2 $(8/sampleRate) $((s,n)=>[g(s),f(s,n)]) begin=$(8/sampleRate);
+        svg! kind=$(typeof f) empty=$(mdct(data)(0)) {
+          sound! $(pcm(8/sampleRate,f)) track=1;
+          sound! $(pcm(8/sampleRate,(s,n)=>[g(s),f(s,n)],2)) track=2 begin=$(8/sampleRate);
         }"""
         baseline = None
         for backend in BACKENDS:
@@ -162,7 +162,7 @@ class MDCTTests(unittest.TestCase):
         src = HEADER + """
         const bands=[[0,3,[0,-6]],[4,8,[100000000,-12]]];
         const f=mdct([[48000,8,9],[0,-16,[],bands],[200000000,0,[[0,[0,9]]]]]);
-        svg { !sound .5ms $f; }"""
+        svg! { sound! $(pcm(.5ms,f)); }"""
         result = None
         for seed in (1, 2):
             vm = Compiler(src, seed=seed, limits=Limits(steps=2000, allocation=50000))
@@ -179,9 +179,9 @@ class MDCTTests(unittest.TestCase):
             const f=mdct([[48000,8,9],[1,-12,[[0,[3,9,-3]]]]]); """
         for backend in BACKENDS:
             media = compile_media(prefix + """
-                svg before=$(f(-1)) after=$(f(1)) {
-                  !sound $(3/sampleRate) $f;
-                  !sound $(3/sampleRate) $((s,n)=>f(s,100)) begin=$(3/sampleRate);
+                svg! before=$(f(-1)) after=$(f(1)) {
+                  sound! $(pcm(3/sampleRate,f));
+                  sound! $(pcm(3/sampleRate,(s,n)=>f(s,100))) begin=$(3/sampleRate);
                 }""", backend=backend)
             self.assertIn(b'before="0" after="0"', media.svg)
             wave = samples(media.audio)
@@ -190,13 +190,13 @@ class MDCTTests(unittest.TestCase):
             self.assertTrue(any(x for x, _ in wave))
             for arg in ("", "null", "NaN", "Infinity", "'1'"):
                 with self.subTest(backend=backend, arg=arg), self.assertRaises(VelaError) as exc:
-                    compile_svg(prefix + f"svg x=$(f({arg}));", backend=backend)
+                    compile_svg(prefix + f"svg! x=$(f({arg}));", backend=backend)
                 self.assertEqual(exc.exception.code, "E_TYPE")
 
     def test_no_implicit_peak_normalization(self):
         src = HEADER + """
             const f=mdct([[48000,8,9],[1,24,[[0,[3,9]]]]]);
-            svg { !sound 3 1ms $f; }"""
+            svg! { sound! $(pcm(1ms,f)) track=3; }"""
         with self.assertRaises(VelaError) as exc:
             compile_media(src)
         self.assertEqual(exc.exception.code, "E_AUDIO_CLIP")
@@ -205,10 +205,10 @@ class MDCTTests(unittest.TestCase):
 
     def test_shadowing_and_read_only_binding(self):
         prefix = HEADER
-        self.assertIn(b'kind="function"', compile_svg(prefix + "svg kind=$(typeof mdct);"))
-        self.assertIn(b'x="3"', compile_svg(prefix + "svg {const mdct=3; rect $mdct 0 1 1;}"))
+        self.assertIn(b'kind="function"', compile_svg(prefix + "svg! kind=$(typeof mdct);"))
+        self.assertIn(b'x="3"', compile_svg(prefix + "svg! {const mdct=3; rect! $mdct 0 1 1;}"))
         with self.assertRaises(VelaError) as exc:
-            compile_svg(prefix + "mdct=42; svg;")
+            compile_svg(prefix + "mdct=42; svg!;")
         self.assertEqual(exc.exception.code, "E_TYPE")
 
     def test_bad_data_rejected_at_construction(self):
@@ -227,7 +227,7 @@ class MDCTTests(unittest.TestCase):
         )]
         for args in invalid:
             with self.subTest(args=args), self.assertRaises(VelaError) as exc:
-                compile_svg(HEADER + f" const f=mdct({args}); svg;")
+                compile_svg(HEADER + f" const f=mdct({args}); svg!;")
             self.assertEqual(exc.exception.code, "E_TYPE")
             self.assertEqual(exc.exception.stack[-1][0], "mdct")
 
@@ -239,15 +239,15 @@ class MDCTTests(unittest.TestCase):
             (expansion, Limits(steps=200_000_000), "steps"),
         ):
             with self.subTest(metric=metric), self.assertRaises(VelaError) as exc:
-                compile_svg(HEADER + f" const wave=mdct({data}); svg;", limits=limits)
+                compile_svg(HEADER + f" const wave=mdct({data}); svg!;", limits=limits)
             self.assertEqual(exc.exception.code, "E_BUDGET")
             self.assertEqual(exc.exception.details["budget"]["metric"], metric)
 
     def test_lazy_transform_is_charged_only_when_used(self):
         src = HEADER + " const wave=mdct([[1,512,1],[0,0,[[0,[0,1]]]]]);"
         limits = Limits(allocation=50000)
-        compile_svg(src + "svg { !sound 1s $wave; }", limits=limits)
-        for body in ("svg x=$(wave(0));", "svg { !sound 1ms $wave; }"):
+        compile_svg(src + "svg! { sound! $(pcm(1s,wave)); }", limits=limits)
+        for body in ("svg! x=$(wave(0));", "svg! { sound! $(pcm(1ms,wave)); }"):
             with self.subTest(body=body), self.assertRaises(VelaError) as exc:
                 compile_media(src + body, limits=limits)
             self.assertEqual(exc.exception.details["budget"]["metric"], "allocation")
@@ -259,10 +259,10 @@ class MDCTTests(unittest.TestCase):
             const f=mdct([[48000,4,4],[1,-18,[[0,a]],bands]]);
         """
         change = "a[1]=-4; bands[0][2][1]=10;"
-        visual = "svg x=$(f(0)) y=$(f(1/48000)) { !sound 1ms $f; }"
+        visual = "svg! x=$(f(0)) y=$(f(1/48000)) { sound! $(pcm(1ms,f)); }"
         for backend in BACKENDS:
             expected = compile_media(prefix + visual, backend=backend)
-            skipped = Compiler(prefix + "svg { !sound 1ms $f; circle $sampleRate 2 3; }", backend=backend)
+            skipped = Compiler(prefix + "svg! { sound! $(pcm(1ms,f)); circle! $sampleRate 2 3; }", backend=backend)
             skipped.compile(svg_only=True)
             self.assertEqual(skipped.audio_stats["skipped_events"], 1)
             result = compile_svg(prefix + change + visual, backend=backend)

@@ -11,9 +11,9 @@ from tempfile import TemporaryDirectory
 from vela.__main__ import main
 
 
-SOURCE = """!vela 0.5;
-macro dot(x){circle $x 0 1 fill=red;}
-svg { !comment "scene"; for(let i=0;i<3;i++){dot(i);} }"""
+SOURCE = """vela! 0.5;
+macro dot(x){circle! $x 0 1 fill=red;}
+svg! { comment! "scene"; for(let i=0;i<3;i++){dot(i);} }"""
 
 
 class BuildLocateTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class BuildLocateTests(unittest.TestCase):
 
     def build(self, *args, status=0):
         with redirect_stderr(StringIO()) as err:
-            result = main(["build", str(self.entry), *args])
+            result = main(["export", str(self.entry), *args])
         self.assertEqual(result, status, err.getvalue())
 
     def locate(self, svg, *args, error=None):
@@ -94,10 +94,34 @@ class BuildLocateTests(unittest.TestCase):
         self.assertFalse(Path("release").exists())
         self.assertFalse(Path("build").exists())
 
+    def test_program_locates_scoped_ids_without_the_original_sources(self):
+        from vela.tools.locate import locate
+
+        lib = Path("parts.vela")
+        lib.write_bytes(b"vela! 0.9;\nexport macro dot(){circle! 1 2 3 id=light;}")
+        self.entry.write_bytes(b'vela! 0.9; import {dot} from "../parts.vela";\n'
+                               b'svg! {g! id=left {dot();} g! id=right {dot();}}')
+        self.assertEqual(main(["build", str(self.entry), "--module-root", ".", "-o", "one.vprog"]), 0)
+        program = Path("moved/scene.vprog")
+        program.parent.mkdir()
+        Path("one.vprog").rename(program)
+        lib.unlink()
+        self.entry.unlink()
+        self.assertEqual(main(["export", str(program), "--manifest", "test.json"]), 0)
+        svg = Path("build/moved/scene.svg")
+        result = self.locate(svg, "--id", "right.light")
+        self.assertEqual(result["program"], str(program))
+        self.assertEqual((result["file"], result["line"]), ("parts.vela", 2))
+        self.assertEqual(result["calls"][0]["file"], "src/my.art.vela")
+        self.assertEqual(locate(svg, Path("test.json"), element_id="right.light"), result)
+        self.locate(svg, "--id", "light", error="ambiguous")
+        program.write_bytes(program.read_bytes() + b" ")
+        self.locate(svg, "--id", "left.light", error="SHA-256")
+
     def test_module_hashes_and_macro_location(self):
         lib = Path("parts.vela")
-        lib.write_bytes(b"!vela 0.5;\nexport macro dot(){circle 1 2 3 id=light;}")
-        self.entry.write_bytes(b'!vela 0.5; import {dot} from "../parts.vela";\nsvg {dot();}')
+        lib.write_bytes(b"vela! 0.5;\nexport macro dot(){circle! 1 2 3 id=light;}")
+        self.entry.write_bytes(b'vela! 0.5; import {dot} from "../parts.vela";\nsvg! {dot();}')
         self.build("--module-root", ".")
         target = self.locate(self.svg, "--id", "light")
         self.assertEqual((target["file"], target["line"]), (str(lib.resolve()), 2))
@@ -107,7 +131,7 @@ class BuildLocateTests(unittest.TestCase):
 
     def test_absolute_entry_and_modified_svg(self):
         self.entry = self.entry.resolve()
-        self.entry.write_bytes(b'!vela 0.5; import {sine} from "std:audio"; svg {circle 0 0 $(sine(1)(.25));}')
+        self.entry.write_bytes(b'vela! 0.5; import {sine} from "std:audio"; svg! {circle! 0 0 $(sine(1)(.25));}')
         self.build("--no-imports")
         self.assertEqual(self.locate(self.svg, "--index", "1")["file"], str(self.entry))
         self.svg.write_bytes(self.svg.read_bytes() + b"\n")

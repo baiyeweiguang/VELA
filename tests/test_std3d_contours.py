@@ -1,19 +1,21 @@
 """Model-space feature edges and the two complementary visibility channels."""
 
-import itertools
 import unittest
+
+from .spatial import LIB
 from xml.etree import ElementTree as ET
 
 from vela import VelaError, compile_svg
 
+from .test_dynamic3d import frames
 
 FLAT_MESH = (
-    'mesh $([[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]]) '
+    'mesh3! $([[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]]) '
     '$([[0,1,2],[0,2,3]]) '
 )
 SQUARE = FLAT_MESH + 'mode=hidden stroke=blue '
 FOLDED_MESH = (
-    'mesh $([[-2,0,0],[2,0,0],[0,1,-1],[0,-1,-1]]) '
+    'mesh3! $([[-2,0,0],[2,0,0],[0,1,-1],[0,-1,-1]]) '
     '$([[0,1,2],[1,0,3]]) '
 )
 FOLD = FOLDED_MESH + 'edges=$([[0,1]]) mode=hidden stroke=blue '
@@ -21,7 +23,7 @@ DASHES = 'hiddenStyle=$({stroke:"red","stroke-width":2,"stroke-dasharray":[2,3]}
 
 
 def scene(body, view='eye="0 0 10"', **options):
-    src = '!vela 0.5;svg "0 0 100 100" { !space3d ' + view + ' mode=ortho fx=10 fy=10 { '
+    src = 'vela! 0.9;'+LIB+'svg! "0 0 100 100" { stage! ' + view + ' mode=ortho fx=10 fy=10 { '
     svg = compile_svg(src + body + " } }", strict_svg=True, **options)
     return ET.fromstring(svg)
 
@@ -72,10 +74,10 @@ class ContourTests(unittest.TestCase):
     def test_contours_ignore_texture_seams(self):
         # The fold has separate UV coordinates on either side of the shared edge.
         split = (
-            'mesh $([[-2,0,0],[2,0,0],[0,1,-1],[2,0,0],[-2,0,0],[0,-1,-1]]) '
+            'mesh3! $([[-2,0,0],[2,0,0],[0,1,-1],[2,0,0],[-2,0,0],[0,-1,-1]]) '
             '$([[0,1,2],[3,4,5]]) '
         )
-        art = 'uv="0 0 1 0 0 1 0 0 1 0 0 1" { circle .5 .5 .25 fill=teal id=motif; }'
+        art = 'uv="0 0 1 0 0 1 0 0 1 0 0 1" texture=$(fragment { circle! .5 .5 .25 fill=teal id=motif; });'
         for mode in ("border", "silhouette", "crease", "material"):
             with self.subTest(mode=mode):
                 style = f"groups=$([0,1]) stroke=red contours={mode} "
@@ -101,19 +103,18 @@ class ContourTests(unittest.TestCase):
 
     def test_changing_camera_and_nonuniform_pose_reclassify_edges(self):
         for body, view in (
-            (FOLD + "contours=silhouette;", 'eye=$(t=>[0,10*t,10-8*t])'),
-            (FOLD + 'contours=crease creaseAngle=70 transform=$(t=>"scale(1 1 "+(.25+t)+")");',
+            (FOLD + "contours=silhouette;", 'eye=$([0,10*time,10-8*time])'),
+            (FOLD + 'contours=crease creaseAngle=70 transform=$("scale(1 1 "+(.25+time)+")");',
              'eye="0 0 10"'),
         ):
             with self.subTest(view=view):
-                animation = scene(body, view + ' dur=1s samples=2')[0][0]
-                values = animation.get("values").split(";")
-                self.assertEqual((values[0], values[-1]), ("M0 0", "M30 50L70 50"))
-                times = animation.get("keyTimes").split(";")
-                self.assertTrue(any(a == b for a, b in itertools.pairwise(times)))
+                src = 'vela! 0.9;'+LIB+'svg! "0 0 100 100" { stage! mode=ortho fx=10 fy=10 '
+                first, last = frames(src + view + " {" + body + "}}", 0, 1)
+                self.assertEqual(len(first), 0)
+                self.assertEqual(last[0].get("d"), "M30 50L70 50")
 
     def test_hidden_lines_use_one_occlusion_union_and_independent_style(self):
-        masks = "rect -.5 -1 1 1 2 fill=gray; rect 0 -1 2 1 2 fill=teal;"
+        masks = "rect3! -.5 -1 1 1 2 fill=gray; rect3! 0 -1 2 1 2 fill=teal;"
         root = scene(FOLD + DASHES + ";" + masks)
         hidden, visible = root[-2:]
         self.assertEqual(hidden.get("stroke"), "red")
@@ -124,7 +125,7 @@ class ContourTests(unittest.TestCase):
         self.assertNotIn("stroke-dasharray", visible.attrib)
         self.assertEqual(visible.get("d"), "M30 50L45 50M60 50L70 50")
         self.assertEqual(len(scene(FOLD + ";" + masks)), len(root) - 1)
-        covered = scene(FOLD + DASHES + ";rect -5 -1 1 10 2 fill=gray;")
+        covered = scene(FOLD + DASHES + ";rect3! -5 -1 1 10 2 fill=gray;")
         self.assertEqual(covered[-1].get("stroke"), "red")
         self.assertEqual(covered[-1].get("d"), "M30 50L70 50")
         clipped = scene(FOLD.replace("-2,0,0", "-8,0,0") + DASHES + ";")
@@ -133,16 +134,14 @@ class ContourTests(unittest.TestCase):
 
     def test_hidden_only_style(self):
         root = scene(FOLD.replace("stroke=blue", "stroke=none") + DASHES
-                     + ";rect -.5 -1 1 1 2 fill=gray;")
+                     + ";rect3! -.5 -1 1 1 2 fill=gray;")
         self.assertEqual([node.get("stroke") for node in root], ["none", "red"])
 
-    def test_hidden_and_visible_tracks_share_endpoints(self):
-        body = FOLD + DASHES + '; rect -.5 -1 1 1 2 transform=$(t=>"translate("+t+" 0 0)");'
-        root = scene(body, 'eye="0 0 10" dur=1s samples=2')
-        hidden, visible = root[-2][0], root[-1][0]
-        self.assertEqual(hidden.get("keyTimes"), visible.get("keyTimes"))
-        pairs = zip(hidden.get("values").split(";"), visible.get("values").split(";"), strict=True)
-        for dashed, solid in pairs:
+    def test_hidden_and_visible_segments_share_endpoints(self):
+        body = FOLD + DASHES + '; rect3! -.5 -1 1 1 2 transform=$(`translate(${time} 0 0)`);'
+        src = 'vela! 0.9;'+LIB+'svg! "0 0 100 100" { stage! mode=ortho fx=10 fy=10 eye="0 0 10" {'
+        for view in frames(src + body + "}}", 0, .5, 1):
+            dashed, solid = [node.get("d") for node in view[-2:]]
             left, right = dashed[1:].split("L")
             self.assertEqual(solid, f"M30 50L{left}M{right}L70 50")
 

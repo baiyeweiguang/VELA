@@ -1,0 +1,4 @@
+vela! 0.9;
+export function greeting(names){
+    return "Hello, "+(names.length ? names.join(" & ") : "world")+"!";
+}

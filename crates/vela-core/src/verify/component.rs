@@ -2,9 +2,12 @@
 //! receives the caller's inputs or borrows its unqualified helper names.
 use super::{
     ideal::{self, Definition, Definitions},
-    Claim, Domain, Program, Result, Scope, State, StmtKind, Vm,
+    Claim, Domain, Execution, Program, Result, Scope, State, StmtKind,
 };
-use crate::syntax::{Expr, ExprKind, Set, Term as T};
+use crate::{
+    frontend::{Set, Term as T},
+    ir::{Expr, ExprKind},
+};
 use serde_json::json;
 use std::collections::HashSet;
 
@@ -91,28 +94,13 @@ fn argument(domain: &Domain, key: &str) -> super::Check<Set> {
         let number = |x: f64| Box::new(T::Number(x.to_string()));
         return Ok(Set::Range(number(a), l, number(b), h));
     }
-    if a.abs() > 9007199254740991. || b.abs() > 9007199254740991. {
+    if a.abs().max(b.abs()) > super::number::MAX_INTEGER as f64 {
         return Err(format!(
             "Integer bounds for {key} exceed the safe integer range"
         ));
     }
-    let mut lo = a.ceil() + f64::from(!l && a.fract() == 0.);
-    if domain.kind == "ℕ" {
-        lo = lo.max(0.)
-    }
-    let hi = b.floor() - f64::from(!h && b.fract() == 0.);
-    if hi < lo {
-        return Err(format!("Empty integer domain for {key}"));
-    }
-    if hi - lo > 4096. {
-        return Err(format!(
-            "Integer domain for {key} exceeds the enumeration budget"
-        ));
-    }
-    Ok(Set::Integers {
-        first: lo as i64,
-        count: (hi - lo) as usize + 1,
-    })
+    let (first, count) = domain.integers(key)?;
+    Ok(Set::Integers { first, count })
 }
 
 fn obligation(name: &str, params: &[(&str, &Domain)]) -> super::Check<T> {
@@ -192,7 +180,7 @@ impl State {
         }
     }
 }
-impl Vm {
+impl Execution {
     pub(crate) fn component(
         &mut self,
         file: usize,

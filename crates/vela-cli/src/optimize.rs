@@ -8,9 +8,9 @@ use std::{
     collections::{HashMap, HashSet},
 };
 use vela_core::{
-    media::xml::{attributes, equivalent, quote, read_xml, Group, Plan},
-    syntax::{format_source, is_identifier, parse, Block, ExprKind, Field, StmtKind},
-    Error, Node, Options, Result, Vm,
+    delivery::media::xml::{attributes, equivalent, quote, read_xml, Group, Plan},
+    frontend::{format_source, is_identifier, parse, Block, ExprKind, Field, StmtKind},
+    Error, Node, Options, Result,
 };
 
 fn is_static(block: &Block) -> bool {
@@ -21,7 +21,9 @@ fn is_static(block: &Block) -> bool {
                 StmtKind::Literal(_, _, v) if matches!(v.kind, ExprKind::Str(_)) => {}
                 StmtKind::Element(_, fields, children)
                     if fields.iter().all(|field| match field {
-                        Field::Arg(v) | Field::Named(_, _, v) => matches!(v.kind, ExprKind::Str(_)),
+                        Field::Arg(v) | Field::Named(_, _, v) => {
+                            matches!(v.kind, ExprKind::Str(_) | ExprKind::Bare(_))
+                        }
                         Field::Spread(_) => false,
                     }) =>
                 {
@@ -173,15 +175,15 @@ struct Search<'a> {
 impl<'a> Search<'a> {
     fn propose(&mut self, stage: &str, candidate: Candidate<'a>) -> Result<()> {
         let text = format!(
-            "!vela {};{}{}",
+            "vela! {};{}{}",
             self.version,
             candidate.definitions.concat(),
             candidate.plan.render(self.doc, true)
         );
         let cost = (self.count)(&text)?;
         if cost < self.cost
-            && Vm::new(Options::default())
-                .compile(&text)
+            && crate::execution(Options::default())
+                .compile(vela_core::Output::SVG, &text)
                 .and_then(|svg| read_xml(&svg))
                 .is_ok_and(|output| equivalent(self.doc, &output))
         {
@@ -302,11 +304,11 @@ pub fn optimize(
     mut opts: Options,
     mut count: impl FnMut(&str) -> Result<usize>,
 ) -> Result<(String, Json)> {
-    let mut vm = Vm::new(opts.clone());
-    let output = vm.compile(source)?;
-    opts.seed = vm.seed;
-    let mut check = Vm::new(opts);
-    if check.compile(compact)? != output
+    let mut vm = crate::execution(opts.clone());
+    let output = vm.compile(vela_core::Output::SVG, source)?;
+    opts.seed = vm.random.seed;
+    let mut check = crate::execution(opts);
+    if check.compile(vela_core::Output::SVG, compact)? != output
         || vm.audio.pcm != check.audio.pcm
         || vm.audio.events.len() != check.audio.events.len()
         || !vm
@@ -328,7 +330,7 @@ pub fn optimize(
         compact.to_string()
     };
     let program = parse(source)?;
-    if vm.opaque || !program.imports.is_empty() || !is_static(&program.block) {
+    if vm.document.opaque || !program.imports.is_empty() || !is_static(&program.block) {
         return Ok((text, Json::Array(vec![])));
     }
     let doc = read_xml(&output)?;
@@ -350,7 +352,7 @@ mod tests {
 
     #[test]
     fn saved_counts_cover_the_complete_source() {
-        let source = format!("!vela 0.6;svg{{{}}}", "circle 1 2 3 fill=red;".repeat(10));
+        let source = format!("vela! 0.6;svg!{{{}}}", "circle! 1 2 3 fill=red;".repeat(10));
         let (text, changes) =
             optimize(&source, &source, Options::default(), |s| Ok(s.len())).unwrap();
         let changes = changes.as_array().unwrap();
@@ -360,13 +362,15 @@ mod tests {
             .map(|row| row["saved"].as_u64().unwrap())
             .sum();
         assert_eq!(saved as usize, source.len() - text.len());
-        assert!(text.starts_with("!vela 0.6;"));
+        assert!(text.starts_with("vela! 0.6;"));
     }
 
+    #[cfg(feature = "media")]
     #[test]
     fn formatting_must_preserve_each_audio_track() {
-        let source = "!vela 0.6;svg{!sound 1 1ms $(s=>.125);}";
-        let changed = source.replace("!sound 1 ", "!sound 2 ");
+        let source =
+            "vela! 0.6;import {pcm} from \"std:audio\";svg!{sound! $(pcm(.001,s=>.125)) track=1;}";
+        let changed = source.replace("track=1", "track=2");
         let error = optimize(source, &changed, Options::default(), |s| Ok(s.len())).unwrap_err();
         assert_eq!(error.code, "E_XML");
     }

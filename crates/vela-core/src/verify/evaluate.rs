@@ -1,62 +1,67 @@
 mod coverage;
+use vela_stdlib::audio::observe::{self, Fact};
 mod geometry;
 mod search;
-use super::geometry::Region;
 use super::{
-    artifact,
+    artifact::{self, CenterRead, CircleRead},
     ideal::{Definition, Definitions, JS_ADD, JS_SUB},
     linear::{Aff, Solver},
     number::*,
     Check, Claim, Scope,
 };
+use super::{geometry::Region, svg::charge};
 use crate::{
-    syntax::{Set, Term},
-    Vm,
+    frontend::{Set, Term},
+    Execution,
 };
 use num_traits::{ToPrimitive, Zero};
 use serde_json::{json, Value as Json};
 use std::{cell::OnceCell, collections::BTreeMap};
 
 pub(super) struct Evidence<'a> {
-    svg: Option<&'a [u8]>,
+    pub(super) svg: Option<&'a [u8]>,
+    pub(super) svg_hash: Option<String>,
+    pub(super) wav_hash: Option<String>,
     wav: Option<&'a [u8]>,
-    scene: OnceCell<Check<std::rc::Rc<super::svg::Scene>>>,
-    circles: OnceCell<Check<artifact::Scene>>,
-    wave: OnceCell<Check<artifact::Wav>>,
+    scene: OnceCell<Check<super::svg::Scene>>,
+    isolated: OnceCell<bool>,
+    wave: OnceCell<Check<observe::Wav<'a>>>,
 }
 impl<'a> Evidence<'a> {
     pub(super) fn new(svg: Option<&'a [u8]>, wav: Option<&'a [u8]>) -> Self {
         Self {
             svg,
             wav,
+            svg_hash: svg.map(super::proof::hash),
+            wav_hash: wav.map(super::proof::hash),
             scene: OnceCell::new(),
-            circles: OnceCell::new(),
+            isolated: OnceCell::new(),
             wave: OnceCell::new(),
         }
     }
-    fn scene(&self) -> Check<&std::rc::Rc<super::svg::Scene>> {
+    pub(super) fn scene(&self) -> Check<&super::svg::Scene> {
         self.scene
             .get_or_init(|| {
-                super::svg::Scene::read(self.svg.ok_or("No exported SVG")?).map(std::rc::Rc::new)
+                super::svg::Scene::read(self.svg.ok_or("No exported SVG for this artifact claim. To check one pose, evaluate verify with an object and expected fields on the scene program")?)
             })
             .as_ref()
             .map_err(Clone::clone)
     }
-    fn circles(&self) -> Check<&artifact::Scene> {
-        self.circles
-            .get_or_init(|| {
-                Ok(artifact::Scene {
-                    index: Some(self.scene()?.clone()),
-                    scale: self.scene()?.scale()?,
-                    circles: Default::default(),
-                })
-            })
-            .as_ref()
-            .map_err(Clone::clone)
+    pub(super) fn isolated(&self) -> Option<&super::svg::Scene> {
+        self.svg.filter(|s| s.len() <= 4 << 20)?;
+        let scene = self.scene().ok()?;
+        self.isolated
+            .get_or_init(|| scene.baseline_circles().is_ok())
+            .then_some(scene)
     }
-    fn wav(&self) -> Check<&artifact::Wav> {
+    fn circles(&self) -> Check<&super::svg::Scene> {
+        let scene = self.scene()?;
+        scene.scale()?; // Circle distance proofs require a fixed viewport.
+        Ok(scene)
+    }
+    fn wav(&self) -> Check<&observe::Wav<'a>> {
         self.wave
-            .get_or_init(|| artifact::wav(self.wav.ok_or("No exported WAV")?))
+            .get_or_init(|| observe::wav(self.wav.ok_or("No exported WAV")?))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -85,7 +90,16 @@ fn n(v: usize) -> Val {
     num(int(v))
 }
 fn real(v: f64) -> Val {
-    num(crate::svg::seconds(v))
+    num(crate::time::seconds(v))
+}
+impl From<Fact> for Val {
+    fn from(f: Fact) -> Self {
+        match f {
+            Fact::Count(v) => n(v),
+            Fact::Flag(v) => Self::Bool(v),
+            Fact::Peak(v) => real(v),
+        }
+    }
 }
 impl Val {
     fn region(&self) -> Check<Region> {
@@ -152,12 +166,46 @@ impl Val {
         }
     }
 }
-struct Eval<'a> {
+// A product is visited lazily, last binding first. No materialized grid.
+struct Axis<'a> {
+    name: &'a str,
+    first: i64,
+    len: usize,
+    index: usize,
+}
+impl<'a> Axis<'a> {
+    fn new(name: &'a str, first: i64, len: usize) -> Self {
+        Self {
+            name,
+            first,
+            len,
+            index: 0,
+        }
+    }
+    fn bind(axes: &[Self], vars: &mut Vars) {
+        for axis in axes {
+            let value = i128::from(axis.first) + axis.index as i128;
+            vars.insert(axis.name.to_owned(), num(int(value)));
+        }
+    }
+    fn advance(axes: &mut [Self]) -> bool {
+        for axis in axes.iter_mut().rev() {
+            axis.index += 1;
+            if axis.index < axis.len {
+                return true;
+            }
+            axis.index = 0;
+        }
+        false
+    }
+}
+
+struct Eval<'a, 'data> {
     trace: super::diagnostic::Trace,
     coverage: coverage::Coverage,
     scope: Scope,
-    vm: Option<&'a Vm>,
-    evidence: &'a Evidence<'a>,
+    vm: Option<&'a Execution>,
+    evidence: &'a Evidence<'data>,
     defs: &'a Definitions,
     globals: Vars,
     fuel: &'a mut usize,
@@ -176,26 +224,57 @@ struct Eval<'a> {
     depth: usize,
 }
 fn uses_point(t: &Term) -> bool {
-    match t {
-        Term::Apply(op, xs) => {
-            matches!(
-                op.as_str(),
-                "svg.point"
-                    | "@start"
-                    | "@end"
-                    | "@disk"
-                    | "@painted"
-                    | "@visible"
-                    | "@center"
-                    | "@speedCenter"
-            ) || xs.iter().any(uses_point)
-        }
-        Term::Chain(_, xs) => xs.iter().any(uses_point),
-        Term::Guard(_, x) | Term::Quantify(_, _, _, x) => uses_point(x),
-        _ => false,
-    }
+    t.terms().any(|node| {
+        matches!(node,Term::Apply(op,_) if matches!(op.as_str(),
+        "svg.point"|"@start"|"@end"|"@disk"|"@painted"|"@visible"|"@center"|"@speedCenter"))
+    })
 }
-impl Eval<'_> {
+impl<'a, 'data> Eval<'a, 'data> {
+    fn new(
+        scope: Scope,
+        vm: Option<&'a Execution>,
+        defs: &'a Definitions,
+        globals: Vars,
+        evidence: &'a Evidence<'data>,
+        fuel: &'a mut usize,
+    ) -> Self {
+        Self {
+            trace: Default::default(),
+            coverage: Default::default(),
+            scope,
+            vm,
+            defs,
+            globals,
+            fuel,
+            bounds: vec![],
+            state_checks: vec![],
+            used_algebra: false,
+            observed_peak: false,
+            induction: None,
+            solver: None,
+            paths: 0,
+            slices: 0,
+            replay: false,
+            max_radial_error: None,
+            depth: 0,
+            evidence,
+            detail: Json::Null,
+            witness: Json::Null,
+        }
+    }
+    fn test(&mut self, term: &Term, local: &Vars) -> Check<bool> {
+        self.value(term, local)?.truth()
+    }
+    fn admissible(&mut self) -> Check<bool> {
+        let empty = Vars::new();
+        for c in &self.vm.unwrap().verification.spec.requires {
+            if !self.test(&c.term, &empty)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn anchor(&mut self, args: &[Term], local: &Vars) -> Check<(String, Range, super::svg::Point)> {
         let [id, t, rest @ ..] = args else {
             return Err("Expected svg.point(id,t[,x,y])".into());
@@ -248,8 +327,9 @@ impl Eval<'_> {
         let [Term::Apply(a, x), Term::Apply(b, y)] = terms else {
             return None;
         };
-        if !matches!(a.as_str(), "svg.point" | "@start" | "@end")
-            || !matches!(b.as_str(), "svg.point" | "@start" | "@end")
+        if !matches!(a.as_str(), "svg.point" | "@start" | "@end" | "@center")
+            || !matches!(b.as_str(), "svg.point" | "@start" | "@end" | "@center")
+            || a == "@center" && b == "@center"
         {
             return None;
         }
@@ -275,15 +355,8 @@ impl Eval<'_> {
             )?))
         })())
     }
-    fn charge(&mut self, n: usize) -> Check<()> {
-        *self.fuel = self
-            .fuel
-            .checked_sub(n)
-            .ok_or("Verification budget exceeded")?;
-        Ok(())
-    }
     fn value(&mut self, t: &Term, local: &Vars) -> Check<Val> {
-        self.charge(1)?;
+        charge(self.fuel, 1)?;
         if self.depth >= 96 {
             return Err("Verification call depth exceeded".into());
         }
@@ -369,41 +442,25 @@ impl Eval<'_> {
                         return Ok(Val::Array(s.clone()));
                     }
                     match s.as_str() {
-                        "svg.unresolved" if !vm.opaque => return Ok(n(vm.pending.len())),
-                        "svg.duplicateIds" if !vm.opaque => return Ok(n(vm.duplicates.len())),
-                        "audio.eventCount" => return Ok(n(vm.audio.events.len())),
-                        "preClipPeak" | "mix.preClipPeak" | "mix.clippedFrames"
-                        | "mix.peakFrame" | "mix.peakChannel" | "mix.frames" => {
-                            if vm.options.svg_only {
-                                return Err("No mix in SVG-only mode".into());
-                            }
-                            return Ok(match s.as_str() {
-                                "mix.peakFrame" => n(vm.audio.peak_position / 2),
-                                "mix.peakChannel" => n(vm.audio.peak_position % 2),
-                                "mix.clippedFrames" => n(vm.audio.clipped_frames),
-                                "mix.frames" => n(vm.audio.pcm.len() / 8),
-                                _ => {
-                                    self.observed_peak = true;
-                                    real(vm.audio.peak)
-                                }
-                            });
+                        "svg.unresolved" if !vm.document.opaque => {
+                            return Ok(n(vm.document.pending.len()))
                         }
-                        _ => {}
+                        "svg.duplicateIds" if !vm.document.opaque => {
+                            return Ok(n(vm.document.duplicates.len()))
+                        }
+                        _ => {
+                            if let Some(value) = vm.audio.fact(s, &vm.options)? {
+                                self.observed_peak |= matches!(value, Fact::Peak(_));
+                                return Ok(value.into());
+                            }
+                        }
                     }
                 }
                 if self.scope == Scope::Artifact && s == "svg.viewport" {
                     return Ok(Val::Set(self.evidence.scene()?.viewport()?));
                 }
                 if self.scope == Scope::Artifact && s.starts_with("wav.") {
-                    let wav = self.evidence.wav()?;
-                    return match s.as_str() {
-                        "wav.channels" => Ok(n(2)),
-                        "wav.frames" => Ok(n(wav.frames)),
-                        "wav.sampleRate" => Ok(n(wav.rate as usize)),
-                        "wav.peak" => Ok(num(int(wav.peak) / int(32768))),
-                        "wav.duration" => Ok(num(int(wav.frames) / int(wav.rate))),
-                        _ => Err(format!("Unknown WAV field {s}")),
-                    };
+                    return self.evidence.wav()?.field(s).map(num);
                 }
                 Err(format!("No verified value for {s}"))
             }
@@ -428,7 +485,7 @@ impl Eval<'_> {
                         let result = if self.bounded_subset(lhs, cmp, rhs, local)? {
                             Some(true)
                         } else if let Some(expr) = self.disk_relation(lhs, cmp, rhs, local)? {
-                            Some(self.value(&expr, local)?.truth()?)
+                            Some(self.test(&expr, local)?)
                         } else if matches!(cmp, "=" | "==" | "≠" | "!=")
                             && matches!(rhs,Term::Apply(s,_) if s=="@empty")
                             && matches!(lhs,Term::Apply(s,_) if s=="∩")
@@ -471,23 +528,19 @@ impl Eval<'_> {
                     let length = |t: &Term| matches!(t,Term::Apply(k,_) if k=="dist"||k=="norm");
                     // Report the very operands used by the comparison, including
                     // the viewport conversion for mixed user-space and px terms.
+                    let to_px =
+                        |v: &Range| v.mul(&Range::point(self.evidence.scene()?.scale()?.clone()));
                     let pixels = match (&a, &b) {
-                        (Val::N(x), Val::Pixels(y))
-                            if self.scope == Scope::Artifact && length(&pair[0]) =>
-                        {
-                            Some((
-                                x.op("*", &Range::point(self.evidence.scene()?.scale()?))?,
-                                y.clone(),
-                            ))
+                        (Val::N(x), Val::Pixels(y)) if length(&pair[0]) => {
+                            Some((to_px(x)?, y.clone()))
                         }
-                        (Val::Pixels(x), Val::N(y))
-                            if self.scope == Scope::Artifact && length(&pair[1]) =>
-                        {
-                            Some((
-                                x.clone(),
-                                y.op("*", &Range::point(self.evidence.scene()?.scale()?))?,
-                            ))
+                        (Val::Pixels(x), Val::N(y)) if length(&pair[1]) => {
+                            Some((x.clone(), to_px(y)?))
                         }
+                        _ => None,
+                    };
+                    let gap = match (&a, &b, &pixels) {
+                        (_, _, Some((x, y))) | (Val::N(x), Val::N(y), _) => Some((x, y)),
                         _ => None,
                     };
                     let verdict = if let Some((x, y)) = &pixels {
@@ -518,9 +571,7 @@ impl Eval<'_> {
                     if (self.trace.span.is_some() || verdict.is_err())
                         && !matches!(verdict, Ok(true))
                     {
-                        if let Some((x, y)) = &pixels {
-                            self.trace.comparison = Some((x.clone(), op.clone(), y.clone()));
-                        } else if let (Val::N(x), Val::N(y)) = (&a, &b) {
+                        if let Some((x, y)) = gap {
                             self.trace.comparison = Some((x.clone(), op.clone(), y.clone()));
                         }
                     }
@@ -537,11 +588,6 @@ impl Eval<'_> {
                         if let Some(points) = close {
                             self.detail["closest"] = points;
                         }
-                        let gap = match (&a, &b, &pixels) {
-                            (_, _, Some((x, y))) => Some((x, y)),
-                            (Val::N(x), Val::N(y), _) => Some((x, y)),
-                            _ => None,
-                        };
                         if let Some((x, y)) = gap.filter(|_| length(&pair[0]) || length(&pair[1])) {
                             let margin = match op.as_str() {
                                 "≥" | ">=" | ">" => &y.lo - &x.hi,
@@ -561,34 +607,19 @@ impl Eval<'_> {
             }
             Term::Apply(op, args) => {
                 if self.scope == Scope::Artifact {
-                    if matches!(op.as_str(), "@start" | "@end" | "@leftStart" | "@leftEnd") {
-                        let (id, t, _) = self.anchor(args, local)?;
-                        let p = self.evidence.scene()?.endpoint_at(
-                            &id,
-                            op,
-                            &t,
-                            self.fuel,
-                            &mut self.trace,
-                        )?;
-                        return Ok(Val::Vector(p.into_iter().map(Val::N).collect()));
-                    }
-                    if op == "@leftPoint" {
+                    if matches!(
+                        op.as_str(),
+                        "@start" | "@end" | "@leftStart" | "@leftEnd" | "@leftPoint" | "svg.point"
+                    ) {
                         let (id, t, p) = self.anchor(args, local)?;
-                        let point = self.evidence.scene()?.left_point(
-                            &id,
-                            &t,
-                            p,
-                            self.fuel,
-                            &mut self.trace,
-                        )?;
-                        return Ok(Val::Vector(point.into_iter().map(Val::N).collect()));
-                    }
-                    if op == "svg.point" {
-                        let (id, t, p) = self.anchor(args, local)?;
-                        let point =
-                            self.evidence
-                                .scene()?
-                                .point(&id, &t, p, self.fuel, &mut self.trace)?;
+                        let scene = self.evidence.scene()?;
+                        let point = match op.as_str() {
+                            "svg.point" => scene.point(&id, &t, p, self.fuel, &mut self.trace),
+                            "@leftPoint" => {
+                                scene.left_point(&id, &t, p, self.fuel, &mut self.trace)
+                            }
+                            _ => scene.endpoint_at(&id, op, &t, self.fuel, &mut self.trace),
+                        }?;
                         return Ok(Val::Vector(point.into_iter().map(Val::N).collect()));
                     }
                     let pair = coverage::distance_terms(op, args);
@@ -619,13 +650,12 @@ impl Eval<'_> {
                     }));
                 }
                 if op == "?" {
-                    let decision = self.value(&args[0], local)?.truth()?;
+                    let decision = self.test(&args[0], local)?;
                     return self.value(&args[if decision { 1 } else { 2 }], local);
                 }
                 if matches!(op.as_str(), "∧" | "&&" | "∨" | "||" | "→" | "↔") {
-                    let a = self.value(&args[0], local)?.truth()?;
-                    let b = || self.value(&args[1], local)?.truth();
-                    let mut b = b;
+                    let a = self.test(&args[0], local)?;
+                    let mut b = || self.test(&args[1], local);
                     return Ok(Val::Bool(match op.as_str() {
                         "∧" | "&&" => a && b()?,
                         "∨" | "||" => a || b()?,
@@ -681,8 +711,8 @@ impl Eval<'_> {
                 let (w, proof) = super::trajectory::check(
                     self.vm.unwrap(),
                     r,
-                    scene.get(&r.id)?,
-                    &scene.scale,
+                    scene.circle(&r.id)?,
+                    scene.scale()?,
                     e.singleton()?,
                     self.fuel,
                 )?;
@@ -702,29 +732,32 @@ impl Eval<'_> {
                 if e < &Q::zero() {
                     return Err("Negative tolerance".into());
                 }
-                let sample = self.evidence.circles()?.offset(id, time, target, false)?;
+                let sample =
+                    self.evidence
+                        .circles()?
+                        .offset(id, time, target, CenterRead::Position)?;
                 self.compare_center(id, sample, op, e)
             }
             (Val::Radial(id, r), Val::N(e) | Val::Pixels(e)) if matches!(op, "≤" | "<=") => {
                 let s = self.evidence.circles()?;
-                self.charge(64 * s.segments(id)?)?;
+                charge(self.fuel, 64 * s.segments(id)?)?;
                 let range = s.distances(id, None)?;
                 let observed = range
                     .approx_radial_error(r)
-                    .zip(s.scale.to_f64())
+                    .zip(s.scale()?.to_f64())
                     .map(|(a, b)| a * b);
                 if let Some(x) = observed {
                     self.max_radial_error = Some(self.max_radial_error.map_or(x, |old| old.max(x)));
                 }
-                if let Some(p) = range.radial(r, &(e.singleton()? / &s.scale))? {
+                if let Some(p) = range.radial(r, &(e.singleton()? / s.scale()?))? {
                     self.detail = artifact::evidence(&p);
                     self.detail["object"] = json!(id);
                     self.detail["radius"] = json!(show(r));
-                    self.detail["scale"] = json!(s.scale.to_string());
+                    self.detail["scale"] = json!(s.scale()?.to_string());
                     let deviation =
                         p.0.to_f64()
                             .zip(r.to_f64())
-                            .zip(s.scale.to_f64())
+                            .zip(s.scale()?.to_f64())
                             .map(|((d, r), scale)| (d.sqrt() - r).abs() * scale);
                     self.detail["deviation_px_approx"] = json!(deviation);
                     self.detail["limit"] = json!(e.describe());
@@ -759,6 +792,20 @@ impl Eval<'_> {
             JS_SUB => "-",
             _ => op,
         };
+        if self.scope == Scope::Artifact {
+            if let ([Text(id), time], Some(read)) = (args, CenterRead::parse(op)) {
+                let scene = self.evidence.scene()?;
+                let range = time.range()?;
+                if scene.shifted_circle(id) || range.lo != range.hi {
+                    self.trace.object(id);
+                    let point =
+                        scene.circle_observation(id, CircleRead::Center(read), range, self.fuel)?;
+                    return Ok(Vector(point.into_iter().map(N).collect()));
+                }
+                let (point, _) = self.evidence.circles()?.circle(id)?.at(&range.lo, read)?;
+                return Ok(Vector(point.into_iter().map(num).collect()));
+            }
+        }
         match (op, args) {
             ("@empty", []) if self.scope == Scope::Artifact => Ok(Set(Region::empty())),
             ("@visible" | "@leftVisible", [Text(id), time]) if self.scope == Scope::Artifact => {
@@ -791,8 +838,8 @@ impl Eval<'_> {
                 Ok(N(a.region()?.distance(&b.region()?, self.fuel)?))
             }
             ("@defined", [_]) => Ok(Bool(true)),
-            (".ℝ", [Linear(_)]) => Ok(Bool(true)),
-            ("+", [Linear(_)]) => Ok(args[0].clone()),
+            (".ℝ", [N(_) | Linear(_)]) => Ok(Bool(true)),
+            ("+", [N(_) | Linear(_)]) => Ok(args[0].clone()),
             ("-" | "−", [Linear(a)]) => Ok(Val::linear(a.scale(&int(-1))?)),
             ("abs" | "norm", [x @ Linear(a)]) => {
                 if self.compare(x, "<", &n(0))? {
@@ -816,23 +863,14 @@ impl Eval<'_> {
                 }
                 Ok(Val::linear(a.affine()?.op(op, &b.affine()?)?))
             }
-            (".ℝ", [N(_)]) => Ok(Bool(true)),
             (".ℕ" | ".ℤ", [N(a)]) => {
-                let v = a.singleton()?;
-                let lower = if op == ".ℕ" {
-                    Q::zero()
-                } else {
-                    int(-9007199254740991i64)
-                };
-                Ok(Bool(
-                    v.is_integer() && v >= &lower && v <= &int(9007199254740991i64),
-                ))
+                a.singleton()?;
+                Ok(Bool(a.integer(op == ".ℕ", false)))
             }
             ("¬" | "!", [a]) => Ok(Bool(!a.truth()?)),
-            ("+", [N(_)]) => Ok(args[0].clone()),
-            ("−" | "-", [N(a)]) => Ok(N(a.op("*", &Range::point(int(-1)))?)),
+            ("−" | "-", [N(a)]) => Ok(N(a.mul(&Range::point(int(-1)))?)),
             ("sin" | "cos", [N(a)]) if self.scope == Scope::Ideal => {
-                self.charge(16)?;
+                charge(self.fuel, 16)?;
                 if a.lo.is_zero() && a.hi.is_zero() {
                     return Ok(n(usize::from(op == "cos")));
                 }
@@ -850,7 +888,7 @@ impl Eval<'_> {
             ("norm", [Vector(xs)]) => {
                 let mut q = Range::point(Q::zero());
                 for x in xs {
-                    q = q.op("+", &x.range()?.op("^", &Range::point(int(2)))?)?;
+                    q = q.add(&x.range()?.square()?)?;
                 }
                 Ok(N(q.sqrt()?))
             }
@@ -866,7 +904,7 @@ impl Eval<'_> {
             // Keep CSS pixels distinct until a geometry operation knows the viewport.
             ("px", [N(n)]) if self.scope == Scope::Artifact => Ok(Pixels(n.clone())),
             ("px" | "s" | "hz", [N(_)]) => Ok(args[0].clone()),
-            ("ms", [N(a)]) => Ok(N(a.op("/", &Range::point(int(1000)))?)),
+            ("ms", [N(a)]) => Ok(N(a.div(&Range::point(int(1000)))?)),
             ("min" | "max", [N(a), N(b)]) => {
                 let f = |x: Q, y: Q| if op == "min" { x.min(y) } else { x.max(y) };
                 Ok(N(Range {
@@ -885,23 +923,36 @@ impl Eval<'_> {
             }
             ("svg.has" | "svg.count", [Text(name)]) if self.scope == Scope::Instance => {
                 let vm = self.vm.unwrap();
-                if vm.opaque {
+                if vm.document.opaque {
                     return Err("No structured SVG".into());
                 }
-                let mut stack: Vec<_> = vm.nodes.iter().collect();
+                let mut stack = vm
+                    .document
+                    .nodes
+                    .iter()
+                    .map(|n| (n, String::new()))
+                    .collect::<Vec<_>>();
                 let mut count = 0;
-                while let Some(node) = stack.pop() {
-                    self.charge(1)?;
-                    if node.namespace == crate::svg::SVG
-                        && (if op == "svg.has" {
-                            node.attrs.get("id") == Some(name)
+                let mut best = 0;
+                while let Some((node, scope)) = stack.pop() {
+                    charge(self.fuel, 1)?;
+                    if node.namespace == crate::svg::SVG {
+                        let rank = if op == "svg.has" {
+                            node.attrs
+                                .get("id")
+                                .map_or(0, |id| crate::svg::scoped_match(&scope, id, name))
                         } else {
-                            node.name == *name
-                        })
-                    {
-                        count += 1;
+                            u8::from(node.name == *name)
+                        };
+                        if rank > best {
+                            best = rank;
+                            count = 1;
+                        } else if rank != 0 && rank == best {
+                            count += 1;
+                        }
                     }
-                    stack.extend(&node.children);
+                    let scope = crate::svg::child_scope(&scope, node);
+                    stack.extend(node.children.iter().map(|n| (n, scope.clone())));
                 }
                 Ok(if op == "svg.has" {
                     Bool(count == 1)
@@ -911,38 +962,15 @@ impl Eval<'_> {
             }
             ("wav.sample", [frame, channel]) if self.scope == Scope::Artifact => {
                 let (i, c) = (frame.index()?, channel.index()?);
-                let wav = self.evidence.wav()?;
-                if i >= wav.frames || c >= 2 {
-                    return Err("WAV sample outside frame or channel range".into());
-                }
-                let offset = 44 + i * 4 + c * 2;
-                let bytes = self.evidence.wav.ok_or("Missing WAV")?;
-                let value = i16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
-                Ok(num(int(value) / int(32768)))
+                self.evidence.wav()?.sample(i, c).map(num)
             }
             ("event", [i]) if self.scope == Scope::Instance => Ok(Event(i.index()?)),
             (field, [Event(i)]) if self.scope == Scope::Instance => {
-                let e = self
-                    .vm
-                    .unwrap()
-                    .audio
-                    .events
-                    .get(*i)
-                    .ok_or("Event index outside the schedule")?;
-                Ok(n(match field {
-                    ".endFrame" => e.start + e.frames,
-                    ".selected" => {
-                        let tracks = &self.vm.unwrap().options.tracks;
-                        return Ok(Bool(tracks.is_empty() || tracks.contains(&e.track)));
-                    }
-                    ".track" => e.track,
-                    ".startFrame" => e.start,
-                    ".frames" => e.frames,
-                    _ => return Err(format!("Unsupported event field {field}")),
-                }))
+                let vm = self.vm.unwrap();
+                vm.audio.event_field(*i, field, &vm.options).map(Val::from)
             }
             ("@gap", [Pixels(n)]) if n.singleton()? >= &Q::zero() => {
-                Ok(num(n.singleton()? / &self.evidence.circles()?.scale))
+                Ok(num(n.singleton()? / self.evidence.circles()?.scale()?))
             }
             ("@gap", [n]) if n.exact()? >= &Q::zero() => Ok(n.clone()),
             ("@radius" | "@leftRadius", [Text(id), times @ ..])
@@ -960,43 +988,13 @@ impl Eval<'_> {
                 if self.evidence.scene()?.shifted_circle(id) {
                     return Ok(N(self.evidence.scene()?.circle_observation(
                         id,
-                        "@radius",
+                        CircleRead::Radius,
                         &Range::point(int(0)),
                         self.fuel,
                     )?[0]
                         .clone()));
                 }
-                Ok(num(self.evidence.circles()?.get(id)?.r.clone()))
-            }
-            ("@speedCenter" | "@leftSpeedCenter" | "@center" | "@leftCenter", [Text(id), time])
-                if self.scope == Scope::Artifact
-                    && (self.evidence.scene()?.shifted_circle(id)
-                        || time.range()?.lo != time.range()?.hi) =>
-            {
-                self.trace.object(id);
-                let xy =
-                    self.evidence
-                        .scene()?
-                        .circle_observation(id, op, time.range()?, self.fuel)?;
-                Ok(Vector(xy.into_iter().map(N).collect()))
-            }
-            ("@speedCenter" | "@leftSpeedCenter", [Text(id), time])
-                if self.scope == Scope::Artifact =>
-            {
-                let (v, _) = self
-                    .evidence
-                    .circles()?
-                    .get(id)?
-                    .velocity(time.exact()?, op == "@leftSpeedCenter")?;
-                Ok(Vector(v.into_iter().map(num).collect()))
-            }
-            ("@center" | "@leftCenter", [Text(id), time]) if self.scope == Scope::Artifact => {
-                let (p, _) = self
-                    .evidence
-                    .circles()?
-                    .get(id)?
-                    .at(time.exact()?, op == "@leftCenter")?;
-                Ok(Vector(p.into_iter().map(num).collect()))
+                Ok(num(self.evidence.circles()?.circle(id)?.r.clone()))
             }
             ("centerError", [Text(id), t, x, y]) if self.scope == Scope::Artifact => Ok(Center(
                 id.clone(),
@@ -1018,7 +1016,7 @@ impl Eval<'_> {
                 if rest.len() <= 1 && self.scope == Scope::Artifact =>
             {
                 let s = self.evidence.circles()?;
-                self.charge(64 * s.segments(a)?.max(s.segments(b)?))?;
+                charge(self.fuel, 64 * s.segments(a)?.max(s.segments(b)?))?;
                 let range = s.distances(a, Some(b))?;
                 let gap = rest
                     .first()
@@ -1049,21 +1047,12 @@ impl Eval<'_> {
             }
             _ => {
                 if self.scope == Scope::Ideal {
-                    if let Some(Definition::Function {
-                        params,
-                        locals,
-                        body,
-                    }) = self.defs.get(op)
-                    {
-                        if params.len() != args.len() {
-                            return Err(format!("Wrong arity for {op}"));
-                        }
-                        let mut env = params.iter().cloned().zip(args.iter().cloned()).collect();
-                        for (k, v) in locals {
-                            let value = self.value(v, &env)?;
-                            env.insert(k.clone(), value);
-                        }
-                        return self.value(body, &env);
+                    if let Some(def @ Definition::Function { .. }) = self.defs.get(op) {
+                        return def.invoke(
+                            args.iter().cloned(),
+                            || format!("Wrong arity for {op}"),
+                            |term, env| self.value(term, env),
+                        );
                     }
                 }
                 Err(format!("Unsupported operation {op} in this scope"))
@@ -1112,15 +1101,6 @@ impl Eval<'_> {
         }
         // Prove each independent finite instance over the entire time interval.
         // Only interchange universal binders if neither bound captures the other.
-        fn independent(t: &Term, names: &[String]) -> bool {
-            match t {
-                Term::Name(n) => !names.contains(n),
-                Term::Number(_) | Term::String(_) => true,
-                Term::Apply(_, args) => args.iter().all(|v| independent(v, names)),
-                _ => false,
-            }
-        }
-
         if all && self.scope == Scope::Artifact && names == ["t"] {
             if let (
                 Set::Range(lo, _, hi, _),
@@ -1128,9 +1108,9 @@ impl Eval<'_> {
             ) = (set, body)
             {
                 if !indices.contains(&names[0])
-                    && independent(n, names)
-                    && independent(lo, indices)
-                    && independent(hi, indices)
+                    && n.independent(|k| names.contains(k))
+                    && lo.independent(|k| indices.contains(k))
+                    && hi.independent(|k| indices.contains(k))
                 {
                     let cycle = Term::Quantify(true, names.to_vec(), set.clone(), inner.clone());
                     return self.quantify(true, indices, domain, &cycle, local);
@@ -1154,49 +1134,32 @@ impl Eval<'_> {
                     return Err("Cannot establish a nonempty interval".into());
                 }
                 // Keep t in scope for time-independent bounds such as @a(t).r.
+                let interval = Range {
+                    lo: a.lo.clone(),
+                    hi: b.hi.clone(),
+                };
                 for name in names {
-                    vars.insert(
-                        name.clone(),
-                        Val::N(Range {
-                            lo: a.lo.clone(),
-                            hi: b.hi.clone(),
-                        }),
-                    );
+                    vars.insert(name.clone(), Val::N(interval.clone()));
                 }
-                if all
-                    && self.scope == Scope::Artifact
-                    && names.len() == 1
-                    && *l
-                    && a.lo.is_zero()
-                    && a.hi.is_zero()
-                    && b.lo == b.hi
-                    && b.lo > Q::zero()
-                {
-                    if let Some(result) = self.circle_cycle(&names[0], &b.lo, *r, body, &vars)? {
-                        return Ok(Val::Bool(result));
-                    }
-                }
-                if all
+                let time = all
                     && self.scope == Scope::Artifact
                     && names.len() == 1
                     && *l
                     && a.lo == a.hi
-                    && b.lo == b.hi
-                    && uses_point(body)
-                {
+                    && b.lo == b.hi;
+                if time && a.lo.is_zero() && b.lo > Q::zero() {
+                    if let Some(result) = self.circle_cycle(&names[0], &b.lo, *r, body, &vars)? {
+                        return Ok(Val::Bool(result));
+                    }
+                }
+                if time && uses_point(body) {
                     let record =
                         self.depth == 1 && names == ["t"] && self.coverage.checks.len() < 64;
                     let started = self.trace.intervals;
                     if record {
                         self.coverage.begin(body);
                     }
-                    let result = self.time_interval(
-                        &names[0],
-                        body,
-                        &mut vars,
-                        Range { lo: a.lo, hi: b.hi },
-                        *r,
-                    );
+                    let result = self.time_interval(&names[0], body, &mut vars, interval, *r);
                     if record && matches!(result, Ok(Val::Bool(true))) {
                         self.coverage.finish(json!({
                             "kind":"interval", "condition": self.trace.condition,
@@ -1213,54 +1176,36 @@ impl Eval<'_> {
                 None
             }
         };
-        let mut indices = vec![0usize; names.len()];
+        let mut axes: Vec<_> = finite
+            .into_iter()
+            .flat_map(|(first, len)| names.iter().map(move |k| Axis::new(k, first, len)))
+            .collect();
         loop {
-            if let Some((first, _)) = finite {
-                for (k, &i) in names.iter().zip(&indices) {
-                    vars.insert(k.clone(), num(int(i128::from(first) + i as i128)));
-                }
-            }
-            let value = match self.value(body, &vars).and_then(|v| v.truth()) {
-                Ok(v) => v,
-                Err(err) => {
-                    if self.replay && all {
-                        for name in names {
-                            self.witness[name] = vars[name].json()
-                        }
-                    }
-                    return Err(err);
-                }
-            };
-            if value != all {
-                if all {
+            Axis::bind(&axes, &mut vars);
+            let verdict = self.test(body, &vars);
+            if !matches!(verdict, Ok(value) if value==all) {
+                if all && (self.replay || verdict.is_ok()) {
                     for name in names {
                         self.witness[name] = vars[name].json();
                     }
                 }
-                return Ok(Val::Bool(value));
+                return verdict.map(Val::Bool);
             }
-            let Some((_, len)) = finite else { break };
-            let Some(i) = indices.iter().rposition(|&i| i < len - 1) else {
+            if !Axis::advance(&mut axes) {
                 break;
-            };
-            indices[i] += 1;
-            indices[i + 1..].fill(0);
+            }
         }
         Ok(Val::Bool(all))
     }
     fn slice(&mut self, term: &Term) -> Check<bool> {
         let empty = Vars::new();
-        let reason = match self.value(term, &empty).and_then(|v| v.truth()) {
+        let reason = match self.test(term, &empty) {
             Ok(answer) => return Ok(answer),
             Err(reason) => reason,
         };
         let target = match term {
             Term::Apply(op, parts)
-                if op == "→"
-                    && matches!(
-                        self.value(&parts[0], &empty).and_then(|v| v.truth()),
-                        Ok(true)
-                    ) =>
+                if op == "→" && matches!(self.test(&parts[0], &empty), Ok(true)) =>
             {
                 &parts[1]
             }
@@ -1310,7 +1255,7 @@ impl Eval<'_> {
         let saved = self.globals.clone();
         let mut pending = vec![vec![]];
         while let Some(choices) = pending.pop() {
-            self.charge(1)?;
+            charge(self.fuel, 1)?;
             if self.paths >= 2048 {
                 return Err("Path budget exceeded".into());
             }
@@ -1354,11 +1299,8 @@ impl Eval<'_> {
             )?;
             self.globals.insert(p.name.clone(), Val::Linear(x));
         }
-        let empty = Vars::new();
-        for c in &spec.requires {
-            if !self.value(&c.term, &empty)?.truth()? {
-                return Ok(true);
-            }
+        if !self.admissible()? {
+            return Ok(true);
         }
         let mut local = Vars::new();
         let mut inner = term;
@@ -1389,7 +1331,7 @@ impl Eval<'_> {
         if self.solver.as_ref().unwrap().model(self.fuel)?.is_none() {
             return Ok(true);
         }
-        self.value(inner, &local)?.truth()
+        self.test(inner, &local)
     }
     fn replay_model(&mut self, term: &Term, point: &BTreeMap<String, Q>) -> Check<bool> {
         let spec = &self.vm.unwrap().verification.spec;
@@ -1406,10 +1348,8 @@ impl Eval<'_> {
         }
         let mut local = Vars::new();
         self.witness = Json::Null;
-        for c in &spec.requires {
-            if !self.value(&c.term, &local)?.truth()? {
-                return Ok(false);
-            }
+        if !self.admissible()? {
+            return Ok(false);
         }
         let mut inner = term;
         while let Term::Quantify(true, names, Set::Range(a, l, b, h), body) = inner {
@@ -1443,7 +1383,7 @@ impl Eval<'_> {
     fn refutes(&mut self, term: &Term, env: &Vars) -> bool {
         self.replay = true;
         self.detail = Json::Null;
-        let verdict = self.value(term, env).and_then(|v| v.truth());
+        let verdict = self.test(term, env);
         self.replay = false;
         matches!(verdict, Ok(false))
             || verdict
@@ -1460,18 +1400,10 @@ impl Eval<'_> {
             }
         }
         let failed = |this: &mut Self| -> Check<bool> {
-            this.charge(spec.params.len() + 1)?;
+            charge(this.fuel, spec.params.len() + 1)?;
             this.witness = Json::Null;
             this.detail = Json::Null;
-            for cond in &spec.requires {
-                if !matches!(
-                    this.value(&cond.term, &empty).and_then(|v| v.truth()),
-                    Ok(true)
-                ) {
-                    return Ok(false);
-                }
-            }
-            if !this.refutes(term, &empty) {
+            if !matches!(this.admissible(), Ok(true)) || !this.refutes(term, &empty) {
                 return Ok(false);
             }
             for p in &spec.params {
@@ -1514,7 +1446,7 @@ impl Eval<'_> {
         for p in &spec.params {
             // An unbounded input has no interval. Any expression needing it
             // remains unknown, independent claims can still be proved.
-            let Some((lo, l, hi, h)) = p.domain.bounds else {
+            let Some((lo, _, hi, _)) = p.domain.bounds else {
                 self.globals.remove(&p.name);
                 continue;
             };
@@ -1522,45 +1454,25 @@ impl Eval<'_> {
                 self.globals.insert(
                     p.name.clone(),
                     Val::N(Range {
-                        lo: crate::svg::seconds(lo),
-                        hi: crate::svg::seconds(hi),
+                        lo: crate::time::seconds(lo),
+                        hi: crate::time::seconds(hi),
                     }),
                 );
             } else {
-                let first =
-                    (lo.ceil() + f64::from(!l && lo.fract() == 0.)).max(if p.domain.kind == "ℕ" {
-                        0.
-                    } else {
-                        -9007199254740991.
-                    });
-                let last = hi.floor() - f64::from(!h && hi.fract() == 0.);
-                if last - first > 4096. || first > last || last > 9007199254740991. {
-                    return Err(format!(
-                        "Integer domain for {} exceeds the enumeration budget",
-                        p.name
-                    ));
-                }
-                discrete.push((p.name.clone(), first as i64, last as i64, first as i64));
+                let (first, len) = p.domain.integers(&p.name)?;
+                discrete.push(Axis::new(&p.name, first, len));
             }
         }
         let empty = Vars::new();
         loop {
-            self.charge(1 + discrete.len())?;
-            for (k, _, _, i) in &discrete {
-                self.globals.insert(k.clone(), num(int(*i)));
-            }
-            let mut feasible = Some(true);
-            for cond in &spec.requires {
-                match self.value(&cond.term, &empty).and_then(|v| v.truth()) {
-                    Ok(true) => (),
-                    Ok(false) => {
-                        feasible = Some(false);
-                        break;
-                    }
-                    Err(_) => feasible = None,
-                }
-            }
-            if feasible != Some(false) {
+            charge(self.fuel, 1 + discrete.len())?;
+            Axis::bind(&discrete, &mut self.globals);
+            // Only a refuted precondition excludes the entire slice.
+            if !spec
+                .requires
+                .iter()
+                .any(|c| matches!(self.test(&c.term, &empty), Ok(false)))
+            {
                 self.slices += 1;
                 match self.slice(&claim.term) {
                     Ok(true) => (),
@@ -1579,12 +1491,8 @@ impl Eval<'_> {
                     }
                 }
             }
-            let Some(i) = discrete.iter().rposition(|(_, _, last, v)| v < last) else {
+            if !Axis::advance(&mut discrete) {
                 break;
-            };
-            discrete[i].3 += 1;
-            for (_, first, _, v) in &mut discrete[i + 1..] {
-                *v = *first;
             }
         }
         Ok(true)
@@ -1611,32 +1519,22 @@ pub(super) fn require(
     rate: usize,
     fuel: &mut usize,
 ) -> Check<bool> {
-    let mut eval = Eval {
-        trace: Default::default(),
-        coverage: Default::default(),
-        scope: Scope::Input,
-        vm: None,
-        defs: &Definitions::new(),
-        globals: bindings(inputs, rate),
+    Eval::new(
+        Scope::Input,
+        None,
+        &Definitions::new(),
+        bindings(inputs, rate),
+        &Evidence::new(None, None),
         fuel,
-        bounds: vec![],
-        state_checks: vec![],
-        used_algebra: false,
-        observed_peak: false,
-        induction: None,
-        solver: None,
-        paths: 0,
-        slices: 0,
-        replay: false,
-        max_radial_error: None,
-        depth: 0,
-        evidence: &Evidence::new(None, None),
-        detail: Json::Null,
-        witness: Json::Null,
-    };
-    eval.value(&claim.term, &Vars::new())?.truth()
+    )
+    .test(&claim.term, &Vars::new())
 }
-pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut usize) -> Json {
+pub(super) fn verify(
+    vm: &Execution,
+    claim: &Claim,
+    evidence: &Evidence<'_>,
+    fuel: &mut usize,
+) -> Json {
     let state = &vm.verification;
     let mut globals = bindings(&state.inputs, vm.options.sample_rate);
     if claim.scope != Scope::Ideal {
@@ -1653,34 +1551,18 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
             globals.insert(k.clone(), value);
         }
     }
-    let mut eval = Eval {
-        trace: Default::default(),
-        coverage: Default::default(),
-        scope: claim.scope,
-        vm: Some(vm),
-        defs: &state.definitions,
+    let mut eval = Eval::new(
+        claim.scope,
+        Some(vm),
+        &state.definitions,
         globals,
-        fuel,
-        bounds: vec![],
-        state_checks: vec![],
-        used_algebra: false,
-        observed_peak: false,
-        induction: None,
-        solver: None,
-        paths: 0,
-        slices: 0,
-        replay: false,
-        max_radial_error: None,
-        depth: 0,
         evidence,
-        detail: Json::Null,
-        witness: Json::Null,
-    };
+        fuel,
+    );
     let outcome = if claim.scope == Scope::Ideal {
         eval.family(claim)
     } else {
-        eval.value(&claim.term, &Vars::new())
-            .and_then(|v| v.truth())
+        eval.test(&claim.term, &Vars::new())
     };
     let mut r = json!({"claim":claim.source,"scope":claim.scope,"method":match claim.scope{
         Scope::Ideal=>"rational_enclosure",Scope::Artifact=>"decoded_media",_=>"instance"
@@ -1724,18 +1606,9 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
         Ok(false) => {
             r["status"] = "counterexample".into();
             if claim.scope == Scope::Instance && eval.observed_peak && !vm.options.svg_only {
-                let frame = vm.audio.peak_position / 2;
-                let channel = vm.audio.peak_position % 2;
-                let events: Vec<_> = vm.audio.events.iter()
-                    .filter(|e| vm.options.tracks.is_empty() || vm.options.tracks.contains(&e.track))
-                    .filter(|e| (e.start..e.start+e.frames).contains(&frame))
-                    .filter(|e| e.channels.is_some_and(|ch| e.pcm[(frame-e.start)*ch+channel%ch]!=0.))
-                    .take(32)
-                    .map(|e| json!({"index":e.index, "track":e.track, "source":vm.sources[e.file].position(e.at)}))
-                    .collect();
-                eval.witness["mix"] = json!({
-                    "peak":vm.audio.peak,"frame":frame,"channel":channel,"events":events
-                });
+                eval.witness["mix"] = vm
+                    .audio
+                    .witness(&vm.options, |file, at| vm.sources[file].position(at));
             }
             if let Some(paint) = eval.trace.empty_paint.take() {
                 if let Some(id) = paint["definition"].as_str() {
@@ -1766,16 +1639,37 @@ pub(super) fn verify(vm: &Vm, claim: &Claim, evidence: &Evidence<'_>, fuel: &mut
     r
 }
 
-fn object_sources(vm: &Vm, ids: &[String]) -> Vec<Json> {
-    let mut origins = vec![];
-    let mut nodes = vm.nodes.iter().collect::<Vec<_>>();
-    while let Some(node) = nodes.pop() {
-        if let Some(id) = node.attrs.get("id").filter(|id| ids.contains(id)) {
-            let mut source = vm.sources[node.file].position(node.at);
-            source["id"] = json!(id);
-            origins.push(source);
+fn object_sources(vm: &Execution, ids: &[String]) -> Vec<Json> {
+    let mut matches = vec![(0, Vec::new()); ids.len()];
+    let mut nodes = vm
+        .document
+        .nodes
+        .iter()
+        .map(|n| (n, String::new()))
+        .collect::<Vec<_>>();
+    while let Some((node, scope)) = nodes.pop() {
+        if let Some(id) = node.attrs.get("id") {
+            for (target, (best, sources)) in ids.iter().zip(&mut matches) {
+                let rank = crate::svg::scoped_match(&scope, id, target);
+                if rank == 0 || rank < *best {
+                    continue;
+                }
+                if rank > *best {
+                    *best = rank;
+                    sources.clear();
+                }
+                if sources.len() < 4 {
+                    let mut source = vm.sources[node.file].position(node.at);
+                    source["id"] = json!(id);
+                    sources.push(source);
+                }
+            }
         }
-        nodes.extend(&node.children);
+        let scope = crate::svg::child_scope(&scope, node);
+        nodes.extend(node.children.iter().map(|n| (n, scope.clone())));
     }
-    origins
+    matches
+        .into_iter()
+        .flat_map(|(_, sources)| sources)
+        .collect()
 }

@@ -1,0 +1,21 @@
+vela! 0.9;
+import * as d3 from "std:3d";
+import {float32} from "std:audio";
+
+function read(start,count){
+    const out=[];
+    for(let i=0;i<count;i++){
+        const n=start+i;
+        out.push(.2*(1-n/4800)*Math.sin(2*Math.PI*800*n/48000));
+    }
+    return float32(out);
+}
+const ping={sampleRate:48000,channels:1,frames:4800,read:read};
+
+export function scene(camera,children){ fragment {
+    const at=.5;
+    const pulse=keyframes(time-at,[[-.01,0],[0,1],[.4,0]]);
+    circle! $(camera.cx) 96 $(66+18*pulse) fill=none stroke=#ffc857 opacity=$pulse;
+    emit! $(d3.scene(camera,children));
+    sound! $ping begin=$at;
+} }

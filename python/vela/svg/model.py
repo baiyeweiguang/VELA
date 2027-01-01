@@ -47,7 +47,7 @@ class Document:
     nodes: list[Element | Literal] = field(default_factory=list)
 
 
-def from_rows(rows, bases=(0,)):
+def from_rows(rows, bases=(0,), ids=None):
     """Materialize a mutable XML tree from the native preorder traversal."""
     document = Document()
     parents = [(document.nodes, len(rows), {"xml": XML})]
@@ -65,6 +65,8 @@ def from_rows(rows, bases=(0,)):
             scope = {**scope, **declarations}
         attributes = []
         for k, v, pos in attrs:
+            if ids is not None and k in ("id", "xml:id"):
+                ids.add(v)
             prefix, _, _ = k.rpartition(":")
             uri = XMLNS if k == "xmlns" or prefix == "xmlns" else scope.get(prefix, "")
             attributes.append(Attribute(k, v, pos + base, uri))

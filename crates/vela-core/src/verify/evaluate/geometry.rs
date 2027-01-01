@@ -56,7 +56,7 @@ fn norm_terms<'a>(v: &'a Term, clock: Option<&str>) -> (&'a Term, Option<&'a Ter
     let preferred = |t: &Term| match clock {
         Some(name) => center(t).is_some_and(|(_, time)| bound(time, name)),
         None => {
-            matches!(t, Term::Apply(op, _) if matches!(op.as_str(), "@center" | "@leftCenter" | "@speedCenter" | "@leftSpeedCenter"))
+            matches!(t, Term::Apply(op, _) if CenterRead::parse(op).is_some())
         }
     };
     if !preferred(a) && preferred(b) {
@@ -84,7 +84,7 @@ fn coordinates(v: Val) -> Check<artifact::Point> {
     Err("Expected a fixed two-coordinate vector".into())
 }
 
-impl Eval<'_> {
+impl Eval<'_, '_> {
     // Revisit only ambiguous distances and failures. In particular keep
     // inexpensive separating-axis proofs on their original fast path.
     pub(super) fn refine_gap(
@@ -115,7 +115,7 @@ impl Eval<'_> {
         };
         let threshold = match limit {
             Val::N(n) => n.clone(),
-            Val::Pixels(n) => n.op("/", &Range::point(self.evidence.scene()?.scale()?))?,
+            Val::Pixels(n) => n.div(&Range::point(self.evidence.scene()?.scale()?.clone()))?,
             _ => return Ok(None),
         };
         let coarse = value.compare(cmp, &threshold);
@@ -239,7 +239,7 @@ impl Eval<'_> {
                 return Ok(None);
             };
             let id = self.circle_id(id, local)?;
-            if self.evidence.circles().and_then(|s| s.get(&id)).is_err() {
+            if self.evidence.circles().and_then(|s| s.circle(&id)).is_err() {
                 return Ok(None);
             }
         }
@@ -266,12 +266,10 @@ impl Eval<'_> {
             return Ok(None);
         };
         let (p, q) = norm_terms(v, None);
-        let velocity = call(p, "@speedCenter").is_some() || call(p, "@leftSpeedCenter").is_some();
-        let left = call(p, "@leftCenter").or_else(|| call(p, "@leftSpeedCenter"));
-        let Some([id, time]) = left
-            .or_else(|| call(p, "@center"))
-            .or_else(|| call(p, "@speedCenter"))
-        else {
+        let Term::Apply(field, args) = p else {
+            return Ok(None);
+        };
+        let (Some(read), [id, time]) = (CenterRead::parse(field), args.as_slice()) else {
             return Ok(None);
         };
         let id = self.circle_id(id, local)?;
@@ -287,15 +285,9 @@ impl Eval<'_> {
         let (mut e, pixels) = self.value(rhs, local)?.length()?;
         let scene = self.evidence.circles()?;
         if !pixels {
-            e *= &scene.scale;
+            e *= scene.scale()?;
         }
-        let sample = if velocity {
-            let (v, i) = scene.get(&id)?.velocity(&time, left.is_some())?;
-            let d = artifact::sub(&v, &target);
-            (artifact::dot(&d, &d), time, i)
-        } else {
-            scene.offset(&id, &time, &target, left.is_some())?
-        };
+        let sample = scene.offset(&id, &time, &target, read)?;
         self.compare_center(&id, sample, op, &e).map(Some)
     }
 
@@ -306,7 +298,7 @@ impl Eval<'_> {
         op: &str,
         e: &Q,
     ) -> Check<bool> {
-        let scale = &self.evidence.circles()?.scale;
+        let scale = self.evidence.circles()?.scale()?;
         let order = if e < &Q::zero() {
             std::cmp::Ordering::Greater
         } else {
@@ -329,31 +321,6 @@ impl Eval<'_> {
             self.detail["operator"] = json!(op);
         }
         Ok(ok)
-    }
-
-    fn moving_id(
-        &mut self,
-        id: &Term,
-        t: &Term,
-        name: &str,
-        end: &Q,
-        local: &Vars,
-    ) -> Check<String> {
-        if !bound(t, name) {
-            return Err("Use the quantified time directly in center(t)".into());
-        }
-        let id = self.circle_id(id, local)?;
-        if self
-            .evidence
-            .circles()?
-            .get(&id)?
-            .duration
-            .as_ref()
-            .is_some_and(|d| d != end)
-        {
-            return Err("Expected one complete circle animation period".into());
-        }
-        Ok(id)
     }
 
     pub(super) fn circle_cycle(
@@ -400,36 +367,64 @@ impl Eval<'_> {
             return Ok(None);
         };
         let (p, q) = norm_terms(v, Some(name));
-        for term in [Some(p), q].into_iter().flatten() {
-            if let Some([id, _]) = call(term, "@center").or_else(|| call(term, "@speedCenter")) {
+        // A line endpoint or local anchor is a second moving track, not
+        // a constant vector. Let the shared anchor solver follow both.
+        if q.is_some_and(|t| uses_point(t) && center(t).is_none()) {
+            return Ok(None);
+        }
+        // Resolve each participating track once. The period test must
+        // precede the direct-time check so partial cycles use the general solver.
+        let mut tracks = [None, None];
+        for (slot, term) in tracks.iter_mut().zip([Some(p), q].into_iter().flatten()) {
+            if let Some([id, t]) = call(term, "@center").or_else(|| call(term, "@speedCenter")) {
                 let id = self.circle_id(id, local)?;
-                if self.evidence.scene()?.shifted_circle(&id) {
+                if self.evidence.scene()?.shifted_circle(&id)
+                    || self
+                        .evidence
+                        .circles()?
+                        .circle(&id)?
+                        .clock
+                        .as_ref()
+                        .is_some_and(|c| &c.period != end)
+                {
                     return Ok(None);
                 }
+                *slot = Some((id, t));
             }
         }
-        // Center velocity is constant on each right-open linear segment.
-        // A closed period adds the reset value, already checked at zero.
-        if let Some([id, t]) = call(v, "@speedCenter") {
-            if radial.is_some() {
-                return Err("Unsupported radial velocity expression".into());
-            }
-            let id = self.moving_id(id, t, name, end, local)?;
-            let scene = self.evidence.circles()?;
-            let circle = scene.get(&id)?;
-            let (mut e, pixels) = self.value(rhs, local)?.length()?;
-            if !pixels {
-                e *= &scene.scale
-            }
-            self.charge(32 * circle.times.len())?;
-            for u in circle
-                .times
-                .iter()
-                .take(circle.times.len().saturating_sub(1).max(1))
-            {
+        let [Some((id, t)), target_track] = tracks else {
+            return Ok(None);
+        };
+        let velocity = call(v, "@speedCenter").is_some();
+        if !velocity && center(p).is_none() {
+            return Ok(None);
+        }
+        if velocity && radial.is_some() {
+            return Err("Unsupported radial velocity expression".into());
+        }
+        if !bound(t, name) {
+            return Err("Use the quantified time directly in center(t)".into());
+        }
+        let scene = self.evidence.circles()?;
+        let (limit, pixels) = self.value(rhs, local)?.length()?;
+        let epsilon = if pixels {
+            limit.clone()
+        } else {
+            &limit * scene.scale()?
+        };
+        // Velocity is constant on each right-open linear segment. A closed
+        // end includes the frozen value, whose velocity is zero.
+        if velocity {
+            let circle = scene.circle(&id)?;
+            charge(self.fuel, 32 * circle.times.len())?;
+            for u in circle.times.iter().take(if closed {
+                circle.times.len()
+            } else {
+                circle.times.len().saturating_sub(1).max(1)
+            }) {
                 let t = u * end;
-                let (v, i) = circle.velocity(&t, false)?;
-                if !self.compare_center(&id, (artifact::dot(&v, &v), t.clone(), i), op, &e)? {
+                let (v, i) = circle.at(&t, CenterRead::Velocity)?;
+                if !self.compare_center(&id, (artifact::dot(&v, &v), t.clone(), i), op, &epsilon)? {
                     self.witness[name] = json!(show(&t));
                     self.detail["velocity"] = json!(v.each_ref().map(show));
                     return Ok(Some(false));
@@ -437,48 +432,34 @@ impl Eval<'_> {
             }
             return Ok(Some(true));
         }
-        let Some((id, t)) = center(p) else {
-            return Ok(None);
-        };
-        let id = self.moving_id(id, t, name, end, local)?;
-        let scene = self.evidence.circles()?;
-        let (limit, pixels) = self.value(rhs, local)?.length()?;
-        let epsilon = if pixels {
-            limit.clone()
-        } else {
-            &limit * &scene.scale
-        };
         let mut other = None;
         let mut origin = [Q::zero(), Q::zero()];
         if let Some(target) = q {
-            if let Some((id, t)) = center(target) {
-                if bound(t, name) {
-                    other = Some(self.moving_id(id, t, name, end, local)?);
-                } else {
-                    origin = coordinates(self.value(target, local)?)?;
-                }
-            } else if let Term::Apply(f, args) = target {
-                if self.defs.contains_key(f) && args.last().is_some_and(|v| bound(v, name)) {
-                    if closed || radial.is_some() || !matches!(op, "≤" | "<=") {
-                        return Err(
-                            "Compare trajectory error with ≤ on the half-open cycle [0,T)".into(),
-                        );
-                    }
-                    let args = args[..args.len() - 1]
-                        .iter()
-                        .map(|v| self.value(v, local)?.exact().cloned())
-                        .collect::<Check<_>>()?;
-                    let reference = super::super::trajectory::Reference {
-                        id,
-                        function: f.clone(),
-                        args,
-                    };
-                    return self
-                        .compare(&Val::Reference(reference), op, &num(epsilon))
-                        .map(Some);
-                }
-                origin = coordinates(self.value(target, local)?)?;
+            if let Some((id, _)) = target_track.filter(|(_, clock)| bound(clock, name)) {
+                other = Some(id);
             } else {
+                if let Term::Apply(f, args) = target {
+                    if self.defs.contains_key(f) && args.last().is_some_and(|v| bound(v, name)) {
+                        if closed || radial.is_some() || !matches!(op, "≤" | "<=") {
+                            return Err(
+                                "Compare trajectory error with ≤ on the half-open cycle [0,T)"
+                                    .into(),
+                            );
+                        }
+                        let args = args[..args.len() - 1]
+                            .iter()
+                            .map(|v| self.value(v, local)?.exact().cloned())
+                            .collect::<Check<_>>()?;
+                        let reference = super::super::trajectory::Reference {
+                            id,
+                            function: f.clone(),
+                            args,
+                        };
+                        return self
+                            .compare(&Val::Reference(reference), op, &num(epsilon))
+                            .map(Some);
+                    }
+                }
                 origin = coordinates(self.value(target, local)?)?;
             }
         }
@@ -499,9 +480,13 @@ impl Eval<'_> {
         if let Some(b) = &other {
             segments = segments.max(scene.segments(b)?)
         }
-        self.charge(64 * segments)?;
-        let range = scene.relative(&id, other.as_deref(), &origin)?;
-        let threshold = if pixels { limit / &scene.scale } else { limit };
+        charge(self.fuel, 64 * segments)?;
+        let range = scene.relative(&id, other.as_deref(), &origin, closed)?;
+        let threshold = if pixels {
+            limit / scene.scale()?
+        } else {
+            limit
+        };
         let failure = if let Some(r) = radius {
             range.radial(&r, &threshold)?
         } else {
@@ -584,7 +569,7 @@ fn object(t: &Term) -> Option<(&Term, &Term, bool, bool)> {
     Some((id, time, left.is_some(), false))
 }
 
-impl Eval<'_> {
+impl Eval<'_, '_> {
     pub(super) fn object_comparison(
         &mut self,
         lhs: &Term,
@@ -594,15 +579,8 @@ impl Eval<'_> {
     ) -> Check<Option<bool>> {
         use super::super::observation::{Instant, Limit};
         let (a, b, limit) = match op {
-            "=" | "==" | "≈" => (
-                lhs,
-                rhs,
-                if op == "≈" {
-                    Limit::Approx
-                } else {
-                    Limit::Exact
-                },
-            ),
+            "=" | "==" => (lhs, rhs, Limit::Exact),
+            "≈" => (lhs, rhs, Limit::Approx),
             "≤" | "<=" => {
                 let Some([v]) = call(lhs, "norm") else {
                     return Ok(None);
@@ -618,57 +596,48 @@ impl Eval<'_> {
             }
             _ => return Ok(None),
         };
-        if let (Some((t, left)), Some((u, right))) = (frame(a), frame(b)) {
-            if self.scope != Scope::Artifact || matches!(limit, Limit::Geometry(..)) {
-                return Err("Compare composited frames with = or ≈ in an artifact claim".into());
-            }
-            let times = [
-                Instant(self.value(t, local)?.exact()?.clone(), left),
-                Instant(self.value(u, local)?.exact()?.clone(), right),
-            ];
-            self.trace.object("svg");
-            let (result, summary) = self.evidence.scene()?.compare_frames(
-                times,
-                matches!(limit, Limit::Approx),
-                self.fuel,
-                &mut self.trace,
-            )?;
-            if self.state_checks.len() < 64 {
-                self.state_checks.push(summary);
-            }
-            if let Some(reason) = result {
-                self.detail = reason;
-                return Ok(Some(false));
-            }
-            return Ok(Some(true));
-        }
-        let (Some((a, t, left, velocity)), Some((b, u, right, other_velocity))) =
-            (object(a), object(b))
-        else {
-            return Ok(None);
-        };
-        if velocity != other_velocity {
-            return Err("Compare two positions or two velocities".into());
-        }
-        if velocity && matches!(limit, Limit::Approx) {
-            return Err("Give an explicit velocity tolerance with ‖@id′(0)-@id′(T⁻)‖ ≤ e".into());
-        }
-        let id = self.circle_id(a, local)?;
-        if id != self.circle_id(b, local)? {
-            return Err("Compare two states of the same SVG object".into());
-        }
+        let (object, t, left, u, right) =
+            if let (Some((t, left)), Some((u, right))) = (frame(a), frame(b)) {
+                if self.scope != Scope::Artifact || matches!(limit, Limit::Geometry(..)) {
+                    return Err("Compare composited frames with = or ≈ in an artifact claim".into());
+                }
+                (None, t, left, u, right)
+            } else {
+                let (Some((a, t, left, velocity)), Some((b, u, right, other_velocity))) =
+                    (object(a), object(b))
+                else {
+                    return Ok(None);
+                };
+                if velocity != other_velocity {
+                    return Err("Compare two positions or two velocities".into());
+                }
+                if velocity && matches!(limit, Limit::Approx) {
+                    return Err(
+                        "Give an explicit velocity tolerance with ‖@id′(0)-@id′(T⁻)‖ ≤ e".into(),
+                    );
+                }
+                let id = self.circle_id(a, local)?;
+                if id != self.circle_id(b, local)? {
+                    return Err("Compare two states of the same SVG object".into());
+                }
+                (Some((id, velocity)), t, left, u, right)
+            };
         let times = [
             Instant(self.value(t, local)?.exact()?.clone(), left),
             Instant(self.value(u, local)?.exact()?.clone(), right),
         ];
-        let (result, summary) = self.evidence.scene()?.compare_states(
-            &id,
-            times,
-            limit,
-            velocity,
-            self.fuel,
-            &mut self.trace,
-        )?;
+        let scene = self.evidence.scene()?;
+        let (result, summary) = if let Some((id, velocity)) = object {
+            scene.compare_states(&id, times, limit, velocity, self.fuel, &mut self.trace)?
+        } else {
+            self.trace.object("svg");
+            scene.compare_frames(
+                times,
+                matches!(limit, Limit::Approx),
+                self.fuel,
+                &mut self.trace,
+            )?
+        };
         if self.state_checks.len() < 64 {
             self.state_checks.push(summary);
         }

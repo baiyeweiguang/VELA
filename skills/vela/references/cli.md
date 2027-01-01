@@ -5,7 +5,7 @@
 ```text
 vela check  [OPTIONS] [INPUT]
 vela build  [OPTIONS] [INPUT]
-vela export [OPTIONS] -o <OUTPUT> [INPUT]
+vela export [OPTIONS] [INPUT] [-o <OUTPUT>]
 vela <COMMAND> --help
 ```
 
@@ -14,46 +14,50 @@ vela <COMMAND> --help
 | Command | Result |
 |---|---|
 | `check` | Validate work or library including audio. Object failures show time and source when known. `--steps` traces execution |
-| `build` | SVG and optional WAV under `build/`. `-o <SVG>` writes SVG alone and may skip audio. `-o -` for stdout (stdin default) |
-| `export` | `-o <FILE.wav>`, `-o <FILE.html>`, `-o <FILE.mp4> [--fps <N>]` or `--format assets -o <DIR>` for separate assets with scripts, interaction or external files. `--duration <SECONDS>` bounds playback |
+| `build` | Compile source to `build/NAME.vprog` or `-o FILE.vprog`. Rebind time, parameters, state and camera on export |
+| `export` | Output by extension. Without `-o`, a file gives project SVG and optional WAV. Piped input defaults to SVG stdout |
+| `serve --stdio` | Share immutable revisions and run [frame queries](scene.md) |
 | `locate` | [Trace an SVG element](inspection.md) |
 
-MP4 needs the `video` extra and Chromium. Integer fps 1–240, default 30. Set `--duration` for loops, unknown duration or silent stills.
+Use `--viewport 640,480` for PNG, SVG or MP4. Add `--roi 0,0,128,128` for pixel crops in PNG or MP4. [Frame queries](scene.md) can also bind state and camera.
+
+For [motion](motion.md), SVG without `--start` uses native tracks or automatic vector sampling. Use `--start 0` for the first pose. MP4 uses native frames and FFmpeg on PATH. Integer fps 1–240, default 30. Set length with `duration!` or `--duration`.
 
 ```sh
 vela export orbit.vela -o orbit.mp4 --duration 2 --fps 30
 ```
 
-## Common options
+## Options for `check` and `export`
 
 | Option | Effect |
 |---|---|
-| `--strict-refs`, `--strict-svg` | Check IDs and local references, or SVG geometry, paths and SMIL timing |
+| `--strict-refs`, `--strict-svg` | Check IDs and local references, or SVG geometry and paths |
 | `--json-errors` | JSON Lines diagnostics |
 | `--seed <SEED>` | Set the initial random sequence |
 | `--param <NAME=VALUE>` | Override a numeric file input. Repeatable |
+| `--state '{"speed":3}'`, `--camera '{"eye":[4,0,10]}'` | Read-only JSON objects for this observation |
 | `--manifest <FILE>` | Write compiler JSON, or `-` for stdout |
 | `--baseline <FILE>` | Read a previous manifest and recheck protected results with matching settings |
 | `--max-verification-steps <N>` | Bound verification work |
-| `-O0`, `-O1`, `-O2` | Original, compact, adaptive interpolation. See `verification.optimization` at level 2 |
+| `-O0`, `-O1`, `-O2` | SVG optimization level |
 | `--sample-rate <HZ>` | 44100, 48000 (default) |
 | `--track <ID>` | Select a track, repeatable |
 | `--clip <MODE>` | `error` (default) or `hard` |
-| `--module-root <DIR>`, `--no-imports`, `--node <PATH>` | [File access and trusted JS](interop.md) |
+| `--module-root <DIR>`, `--no-imports` | [File access](interop.md) |
 
-Build adds `--stats` (JSON on stderr), `--no-cache` and `--release` (`-O2` under `release/` by default).
+Project export adds `--stats` (JSON on stderr), `--no-cache` and `--release` (`-O2` under `release/` by default).
 
 ## Example · `ring.vela`
 
 ```vela
-!vela 0.8;
-!params (N: ℕ[3,100]=12)
-svg "0 0 60 60" { circle 30 30 $N; }
+vela! 0.9;
+params! (N: ℕ[3,100]=12)
+svg! "0 0 60 60" { circle! 30 30 $N; }
 ```
 
 ```sh
 vela check ring.vela --param N=24 --manifest checks.json
 vela check ring.vela --param N=24 --baseline checks.json
-vela build ring.vela --strict-refs --strict-svg
-vela export ring.vela -o ring.html --duration 6
+vela build ring.vela
+vela export build/ring.vprog -o ring.html --duration 6
 ```

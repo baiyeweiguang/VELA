@@ -1,39 +1,46 @@
-!vela 0.7;
+vela! 0.9;
+duration! 5s repeatCount=indefinite;
+const route=new Path2D("M42 98A138 48 0 1 1 318 98A138 48 0 1 1 42 98Z");
+const phase=timeline(state.pausedAt??time,{duration:5,loop:true});
+const {x,y}=route.getPointAtLength(phase.progress*route.getTotalLength());
 
-svg "0 0 360 220" width=360 height=220 {
-  title {|Satellite · pause or resume with the button|}
-  style {|
+svg! "0 0 360 220" width=360 height=220 {
+  title! {|Satellite · pause or resume with the button|}
+  style! {|
+    #satellite { fill:#ffc363; stroke:#fff2ce; stroke-width:2 }
+    #play, .paused #pause { display:none }
+    .paused #play { display:inline }
+    .paused #button rect { fill:#08ae94 }
+  |}
+  style! requiredFeatures="http://www.w3.org/TR/SVG11/feature#Animation" {|
     @keyframes travel { to { offset-distance:100% } }
     #satellite {
+      cx:0 !important; cy:0 !important;
       offset-path:url(#route);
       animation:travel 5s linear infinite;
     }
     .paused #satellite { animation-play-state:paused }
     #button { cursor:pointer }
-    #play, .paused #pause { display:none }
-    .paused #play { display:inline }
-    .paused #button rect { fill:#08ae94 }
   |}
-  rect 0 0 360 220 fill=#0b1b32;
-  !seed 47;
+  rect! 0 0 360 220 fill=#0b1b32;
+  seed! 47;
   for(let i=0;i<85;i++) {
-    circle $(Math.round(Math.random()*360)) $(Math.round(Math.random()*220))
+    circle! $(Math.round(Math.random()*360)) $(Math.round(Math.random()*220))
       $(i%4?.55:1) fill=#dbfbff opacity=.65;
   }
-  g transform="rotate(-15 180 98)" {
-    circle 180 98 48 fill=#163950;
-    circle 180 98 39 fill=#4dc3b5;
-    path "M154 69Q133 110 185 137A39 39 0 1 0 154 69" fill=#23789a;
-    path "M42 98A138 48 0 1 1 318 98A138 48 0 1 1 42 98Z" id=route
-      fill=none stroke=#ffdd9c stroke-opacity=.75 stroke-dasharray="4 4";
-    circle 0 0 8 id=satellite fill=#ffc363 stroke=#fff2ce stroke-width=2;
+  g! transform="rotate(-15 180 98)" {
+    circle! 180 98 48 fill=#163950;
+    circle! 180 98 39 fill=#4dc3b5;
+    path! "M154 69Q133 110 185 137A39 39 0 1 0 154 69" fill=#23789a;
+    path! $route id=route fill=none stroke=#ffdd9c stroke-opacity=.75 stroke-dasharray="4 4";
+    circle! $x $y 8 id=satellite;
   }
-  g id=button role=button tabindex=0 aria-label="Pause animation" {
-    rect 156 177 48 30 rx=15 fill=#244968;
-    path "M174 186h4v12h-4ZM182 186h4v12h-4Z" id=pause fill=white;
-    path "M176 185l11 7-11 7Z" id=play fill=white;
+  g! id=button role=button tabindex=0 aria-label="Pause animation" {
+    rect! 156 177 48 30 rx=15 fill=#244968;
+    path! "M174 186h4v12h-4ZM182 186h4v12h-4Z" id=pause fill=white;
+    path! "M176 185l11 7-11 7Z" id=play fill=white;
   }
-  script {|
+  script! requiredFeatures="http://www.w3.org/TR/SVG11/feature#Script" {|
     const button = document.getElementById("button");
     function toggle() {
       const paused = document.documentElement.classList.toggle("paused");

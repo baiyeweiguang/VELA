@@ -315,7 +315,7 @@ class DrawingTests(unittest.TestCase):
         for name, code, expr, expected in CASES:
             with self.subTest(name=name):
                 self.assertEqual(calculate(code, expr), expected)
-                source = HEADER + code + "svg result=$(String(" + expr + "));"
+                source = HEADER + code + "svg! result=$(String(" + expr + "));"
                 reference = compile_svg(source)
                 for compact in (True, False):
                     formatted = format_source(source, compact)
@@ -403,22 +403,22 @@ class DrawingTests(unittest.TestCase):
             HEADER
             + """
             macro dot([x,y], {r=3,...attrs}={},...labels) {
-              circle $x $y $r ...attrs;
-              if(labels.length){text $x $y { !text $(labels.join(" ")); }}
+              circle! $x $y $r ...$attrs;
+              if(labels.length){text! $x $y { characters! $(labels.join(" ")); }}
             }
             const points=new Map([["a",[1,2]],["b",[4,5]]]);
-            svg {
+            svg! {
               for(const [k,p] of points){
                 switch(k){
                   case "a": dot(p,{fill:"red"},"x",k);break;
                   default: dot(p);
                 }
               }
-              "switch" {g;}
+              "switch"! {g!;}
             }
         """
         )
-        expected = HEADER + 'svg{circle 1 2 3 fill=red;text 1 2{!text "x a";}circle 4 5 3;"switch"{g;}}'
+        expected = HEADER + 'svg!{circle! 1 2 3 fill=red;text! 1 2{characters! "x a";}circle! 4 5 3;"switch"!{g!;}}'
         self.assertEqual(compile_svg(src), compile_svg(expected))
 
     def test_point_grid_and_attributes(self):
@@ -431,17 +431,17 @@ class DrawingTests(unittest.TestCase):
             const grid=[10,30].flatMap(x=>[20,40].map(y=>[x,y]));
             macro dots({r=3,...pen}={},...points) {
               for (const [i,[x,y]] of points.entries()) {
-                circle $x $y $(r+i) ...pen;
+                circle! $x $y $(r+i) ...$pen;
               }
             }
-            svg { dots(attrs,...grid); }
+            svg! { dots(attrs,...grid); }
         """
         )
         expected = (
             HEADER
-            + """svg{
-            circle 10 20 3 fill=navy; circle 10 40 4 fill=navy;
-            circle 30 20 5 fill=navy; circle 30 40 6 fill=navy;
+            + """svg!{
+            circle! 10 20 3 fill=navy; circle! 10 40 4 fill=navy;
+            circle! 30 20 5 fill=navy; circle! 30 40 6 fill=navy;
         }"""
         )
         self.assertEqual(compile_svg(src, strict_refs=True), compile_svg(expected))
@@ -478,8 +478,8 @@ class DrawingTests(unittest.TestCase):
             ],
             "E_CONTROL_FLOW": ["switch(1){case 1:continue;}", "switch(0){case 1:function f(){break;}}"],
             "E_MACRO_CONTEXT": [
-                "macro dot(x){circle $x 0 3;}[1].flatMap(dot);",
-                "macro dot(x){circle $x 0 3;}[1].forEach(x=>dot(x));",
+                "macro dot(x){circle! $x 0 3;}[1].flatMap(dot);",
+                "macro dot(x){circle! $x 0 3;}[1].forEach(x=>dot(x));",
             ],
             "E_UNSUPPORTED": [
                 "const a=new Date();",
@@ -521,13 +521,13 @@ class DrawingTests(unittest.TestCase):
         }.items():
             for snippet in examples:
                 with self.subTest(snippet=snippet), self.assertRaises(VelaError) as error:
-                    compile_svg(HEADER + snippet + "svg;")
+                    compile_svg(HEADER + snippet + "svg!;")
                 self.assertEqual(error.exception.code, code, snippet)
 
     def test_reject_svg_objects(self):
         for expr in ["[1].sort()", "[1].entries()", "new Map()", "new Set()", "new Set().keys()"]:
             with self.subTest(expr=expr), self.assertRaises(VelaError) as error:
-                compile_svg(HEADER + f"svg x=$({expr});")
+                compile_svg(HEADER + f"svg! x=$({expr});")
             self.assertEqual(error.exception.code, "E_SVG_VALUE")
 
     def test_budget(self):
@@ -556,11 +556,11 @@ class DrawingTests(unittest.TestCase):
             ("const o=Object.fromEntries([[1,2],[3,4]]);o[5]=6;", {"array": 2}),
         ]:
             with self.subTest(snippet=snippet), self.assertRaises(VelaError) as error:
-                compile_svg(HEADER + snippet + "svg;", limits=Limits(**limit))
+                compile_svg(HEADER + snippet + "svg!;", limits=Limits(**limit))
             self.assertEqual(error.exception.code, "E_BUDGET")
 
     def test_loop_failure_rolls_back_nodes(self):
-        vm = Compiler(HEADER + "svg{let i=0;do{g x=$i;i++;}while(missing());}")
+        vm = Compiler(HEADER + "svg!{let i=0;do{g! x=$i;i++;}while(missing());}")
         with self.assertRaises(VelaError):
             vm.compile()
-        self.assertEqual(serialize(vm.document), compile_svg(HEADER + "svg;"))
+        self.assertEqual(serialize(vm.document), compile_svg(HEADER + "svg!;"))

@@ -5,58 +5,55 @@ description: Write, edit, check or compile VELA (.vela) for SVG, animation, 3D a
 
 # VELA
 
-VELA is a visual programming language that turns compact, editable code into layered vector illustrations, animated 2D and 3D scenes and synchronized sound, with compile-time checks for motion, geometry and audio. VELA is SVG Pro Plus; all visual expressions within the SVG+JavaScript ecosystem can be implemented even better in VELA.
+VELA describes editable vector art, 2D and 3D animation and synchronized sound. See [frame queries](references/scene.md) for native pixels, host inputs and shared edits.
 
 ## Synopsis
 
 ```text
-!vela 0.8;
-svg [<viewBox>] { <elements> }
+vela! 0.9;
+svg! [<viewBox>] { <elements> }
 ```
 
 Syntax uses `<placeholders>`, uppercase CLI arguments, `[optional parts]` and `...` for repetition.
 
 ```text
-circle $(x+12) 24 $d.r id=sun fill=red;
+circle! $(x+12) 24 $d.r id=sun fill=red;
 ```
 
-`$` inserts compile-time values. Bare attributes are literal. Stable IDs support `@sun` and source lookup.
+`$` inserts expressions. Bare attributes are literal. Use `time` in seconds to animate. Stable IDs support `@sun` and source lookup.
+
+Use `function dot(x, **attrs){ fragment { circle! $x 3 2 ...$attrs; } }`. A trailing semicolon discards a final expression. `const f=dot(1,fill:"red");` only computes. `emit! $f;` submits once. `dot! 1 fill=red;` does both. Only explicit submissions contribute children.
 
 ## Example
 
 ```vela
-!vela 0.8;
-const dots=[
-  {id:"sun",x:24,color:"#f96"},
-  {id:"sea",x:72,color:"#69e"}
-];
-macro dot(d){
-  circle $d.x 24 7 id=$d.id fill=$d.color {
-    animate cx values=$([d.x,(d.x+48)/2,d.x]) dur=2s repeatCount=indefinite;
-  }
+vela! 0.9;
+duration! 2s;
+const x=keyframes(time,[[0,20],[1,42],[2,20]]);
+svg! "0 0 96 48" width=96 height=48 {
+  circle! $x 24 7 id=sun fill=#f96;
+  circle! 72 24 7 id=sea fill=#69e;
 }
-svg "0 0 96 48" width=96 height=48 {
-  for(const d of dots) dot(d);
-}
-!verify artifact {∀ t ∈ [0,2), dist(@sun,@sea) > 8;}
+verify! artifact {∀ t ∈ [0,2), dist(@sun,@sea) > 8;}
 ```
 
-`!verify` proves this gap between keyframes and can reduce visual checks with Playwright. It covers anchors, contact, paint (`.painted`), visibility (`.visible`), poses (`≈`), velocities (`′`), composited frames (`svg(t)`) and audio peaks.
+[Verification](references/verification.md) can check the gap between keyframes. For reusable parts, `g` supplies local coordinates and a shared transform. Name nested parts with `@bike.hub`.
 
 ## Commands
 
 ```text
 vela check [OPTIONS] [INPUT]
 vela build [OPTIONS] [INPUT]
-vela export [OPTIONS] -o <FILE.wav|html|mp4> [INPUT]
+vela export [OPTIONS] -o <FILE.png|svg|wav|html|mp4> [INPUT]
 ```
 
-`INPUT` defaults to stdin. File builds write SVG and optional WAV under `build/`.
+`INPUT` defaults to stdin. Build keeps time and inputs unbound in a `.vprog` file. Export accepts source or program. For SVG, omit `--start` for a complete document or specify seconds for one pose.
 
 ### Example · `orbit.vela`
 
 ```sh
-vela build orbit.vela --strict-refs --strict-svg --json-errors
+vela check orbit.vela --strict-refs --strict-svg --json-errors
+vela export orbit.vela -o pose.png --start .5
 ```
 
 ## Reference
@@ -65,13 +62,13 @@ vela build orbit.vela --strict-refs --strict-svg --json-errors
 |---|---|
 | Elements, text, values, macros, JavaScript | [Core](references/core.md) |
 | Imports and libraries | [Modules](references/modules.md) |
-| Images, Node.js, npm, typed arrays | [Interop](references/interop.md) |
-| Keyframes, timelines, callbacks | [Motion](references/motion.md) |
+| Image files and embedded data | [Images](references/interop.md) |
+| Time, keyframes and delivery | [Motion](references/motion.md) |
 | Paths and matrices | [Geometry](references/geometry.md) |
 | Cameras, meshes, materials, surfaces | [3D](references/space3d.md) |
 | Sound, WAV input, tracks, DSP | [Audio](references/audio.md) |
 | Spectral data | [MDCT](references/mdct.md) |
-| `!params`, `!verify`, regions, endpoints and anchors (`@arm*[x,y]`) | [Verification](references/verification.md) |
+| `params!`, `verify!`, regions, endpoints and anchors (`@arm*[x,y]`) | [Verification](references/verification.md) |
 | Build, export, flags | [CLI](references/cli.md) |
 | PNG previews, pixel diffs, source lookup, SVG and PCM | [Inspection](references/inspection.md) |
 

@@ -1,22 +1,21 @@
-!vela 0.7;
+vela! 0.9;
+duration! 4.8s repeatCount=indefinite;
 const open="M-21 0C-11 -19 11 -19 21 0C11 19 -11 19 -21 0Z";
 const closed="M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z";
-const blink=[open,open,closed,closed];
+const u=timeline(time,{duration:4.8,loop:true}).progress;
+const lid=keyframes(u,[[0,open],[.284,open],[.30,closed],[.311,closed],[.328,open],
+                       [.776,open],[.792,closed],[.804,closed],[.821,open],[1,open]]);
 
-svg "-30 -20 60 40" {
-  defs {
-    path $open id=eye {
-      animate d values=$([...blink,...blink,open,open])
-        keyTimes=$([0,.284,.30,.311,.328,.776,.792,.804,.821,1])
-        dur=4.8s repeatCount=indefinite;
-    }
-    clipPath id=lid { use #eye; }
+svg! "-30 -20 60 40" {
+  defs! {
+    path! $lid id=eye;
+    clipPath! id=lid { use! #eye; }
   }
-  g clip-path="url(#lid)" {
-    use #eye fill=#edf7f5;
-    circle 0 0 12 fill=#197b92;
-    circle 0 0 6 fill=#102c42;
-    circle 3 -4 2 fill=white;
+  g! clip-path="url(#lid)" {
+    use! #eye fill=#edf7f5;
+    circle! 0 0 12 fill=#197b92;
+    circle! 0 0 6 fill=#102c42;
+    circle! 3 -4 2 fill=white;
   }
-  use #eye fill=none stroke=#102c42 stroke-width=1.5 stroke-linejoin=round;
+  use! #eye fill=none stroke=#102c42 stroke-width=1.5 stroke-linejoin=round;
 }

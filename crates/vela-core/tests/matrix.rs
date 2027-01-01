@@ -1,6 +1,6 @@
 //! Numeric contract for compile-time matrices and SVG transform parsing.
 use std::rc::Rc;
-use vela_core::{builtins::Matrix, Options, Result, Value, Vm};
+use vela_core::{runtime::builtins::Matrix, Execution, Options, Result, Value};
 
 fn matrix(values: &[f64]) -> Matrix {
     Matrix::from_array(values, 0).unwrap()
@@ -9,7 +9,7 @@ fn parse(text: &str) -> Matrix {
     Matrix::parse(text, 0).unwrap()
 }
 fn vector(matrix: &Matrix, v: &[f64]) -> Result<Vec<f64>> {
-    let mut vm = Vm::new(Options::default());
+    let mut vm = Execution::new(Options::default());
     let m = Value::Matrix(Rc::new(matrix.clone()));
     let input = Value::array(v.iter().copied().map(Value::Num).collect());
     let output = vm.matrix_product(&m, &input, 0)?;
@@ -109,10 +109,10 @@ fn invalid_values_and_singular_matrices() {
         r#"matrix(["1","1","1","1","1","1"])"#,
         "matrix([1,0,0,1,0,0])*[true,2]",
     ] {
-        let source = format!("!vela 0.7;const m={expr};svg;");
+        let source = format!("vela! 0.7;const m={expr};svg!;");
         assert_eq!(
-            Vm::new(Options::default())
-                .compile(&source)
+            Execution::new(Options::default())
+                .compile(vela_core::Output::SVG, &source)
                 .unwrap_err()
                 .code,
             "E_TYPE"

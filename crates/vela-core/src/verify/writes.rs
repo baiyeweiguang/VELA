@@ -1,7 +1,7 @@
 //! A const binding freezes a reference, not its contents. Scan every branch
 //! and module, including paths that the current parameter values did not take.
 use super::{Program, State};
-use crate::syntax::{
+use crate::ir::{
     walk::{block, walk, Item},
     Expr, ExprKind as E, StmtKind as S,
 };
@@ -83,7 +83,7 @@ fn direct_writes(p: &Program) -> Option<Vec<usize>> {
                             return true;
                         };
                         // A computed method name may select a mutator.
-                        if matches!(&key.kind, E::Str(k) if !crate::builtins::ARRAY_MUTATORS.contains(&k.as_str()))
+                        if matches!(&key.kind, E::Str(k) if !crate::builtins::ARRAY_MUTATORS.contains(&k.as_ref()))
                         {
                             return true;
                         }

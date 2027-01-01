@@ -1,59 +1,49 @@
 //! Validate the actual encoded media, under an intentionally narrow SVG profile.
 //! Coordinates and times are rational. No dependency on the renderer's sampler.
 use super::{
-    animation::{keyframes::key_times, Clock},
+    animation::{keyframes, Clock, Phase},
     number::*,
     Check,
 };
-use crate::{media, Node};
+use crate::Node;
 use num_traits::{One, ToPrimitive, Zero};
-use std::collections::HashMap;
 
-pub struct Wav {
-    pub frames: usize,
-    pub rate: u32,
-    pub peak: u32,
-}
-pub fn wav(b: &[u8]) -> Check<Wav> {
-    let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
-    if b.len() < 44
-        || &b[0..4] != b"RIFF"
-        || u32_at(4) as usize != b.len() - 8
-        || &b[8..24] != b"WAVEfmt \x10\0\0\0\x01\0\x02\0"
-        || &b[32..40] != b"\x04\0\x10\0data"
-        || u32_at(40) as usize != b.len() - 44
-        || !b.len().is_multiple_of(4)
-        || !matches!(u32_at(24), 44100 | 48000)
-        || u32_at(28) != 4 * u32_at(24)
-    {
-        return Err("Expected a complete VELA stereo PCM16 WAV".into());
-    }
-    let peak = b[44..]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| i16::from_le_bytes(*b).unsigned_abs() as u32)
-        .max()
-        .unwrap_or(0);
-    Ok(Wav {
-        frames: (b.len() - 44) / 4,
-        rate: u32_at(24),
-        peak,
-    })
-}
 pub(super) type Point = [Q; 2];
+#[derive(Clone, Copy)]
+pub(super) enum CenterRead {
+    Position,
+    LeftPosition,
+    Velocity,
+    LeftVelocity,
+}
+impl CenterRead {
+    pub fn parse(op: &str) -> Option<Self> {
+        match op {
+            "@center" => Some(Self::Position),
+            "@leftCenter" => Some(Self::LeftPosition),
+            "@speedCenter" => Some(Self::Velocity),
+            "@leftSpeedCenter" => Some(Self::LeftVelocity),
+            _ => None,
+        }
+    }
+    pub fn left(self) -> bool {
+        matches!(self, Self::LeftPosition | Self::LeftVelocity)
+    }
+    pub fn velocity(self) -> bool {
+        matches!(self, Self::Velocity | Self::LeftVelocity)
+    }
+}
+
+pub(super) enum CircleRead {
+    Radius,
+    Center(CenterRead),
+}
+
 pub(super) struct Circle {
     pub pts: Vec<Point>,
     pub times: Vec<Q>,
     pub r: Q,
-    pub duration: Option<Q>,
-}
-pub struct Scene {
-    // Whole-scene optimizations still require the strict all-circle decoder.
-    // Verification can instead resolve individual circles through the SVG index.
-    pub(super) index: Option<std::rc::Rc<super::svg::Scene>>,
-    pub circles: HashMap<String, Circle>,
-    pub scale: Q,
+    pub clock: Option<Clock>,
 }
 pub(super) fn attr<'a>(n: &'a Node, k: &str) -> Check<&'a str> {
     n.attrs
@@ -95,7 +85,7 @@ pub(super) fn read_circle(n: &Node) -> Check<Circle> {
         return Err("Negative radius".into());
     }
     let mut axes = [vec![coord(attr(n, "cx")?)?], vec![coord(attr(n, "cy")?)?]];
-    let mut period = None;
+    let mut timing = None;
     let mut times = None;
     for a in &n.children {
         if a.name != "animate"
@@ -111,19 +101,20 @@ pub(super) fn read_circle(n: &Node) -> Check<Circle> {
                 "dur",
                 "values",
                 "repeatCount",
+                "fill",
                 "calcMode",
                 "keyTimes",
                 "begin",
             ],
         )?;
-        let clock = Clock::repeating(a)?;
+        let clock = Clock::track(a)?;
         if !clock.begin.is_zero() {
             return Err("Dedicated circle solver requires zero begin".into());
         }
-        let d = clock.period;
-        if period.replace(d.clone()).is_some_and(|x| x != d) {
-            return Err("Incompatible animation durations".into());
+        if timing.as_ref().is_some_and(|x| *x != clock) {
+            return Err("Incompatible animation clocks".into());
         }
+        timing = Some(clock);
         let index = match attr(a, "attributeName")? {
             "cx" => 0,
             "cy" => 1,
@@ -132,18 +123,12 @@ pub(super) fn read_circle(n: &Node) -> Check<Circle> {
         if axes[index].len() != 1 {
             return Err("Multiple animations on one axis".into());
         }
-        let values = attr(a, "values")?
-            .split(';')
-            .take(2050)
-            .map(|x| coord(x.trim()))
-            .collect::<Check<Vec<_>>>()?;
-        let grid = key_times(a, values.len())?;
-        if times
-            .replace(grid.clone())
-            .is_some_and(|other| other != grid)
-        {
+        let values = keyframes::coordinates(attr(a, "values")?)?;
+        let grid = keyframes::key_times(a, values.len())?;
+        if times.as_ref().is_some_and(|other| other != &grid) {
             return Err("Incompatible axis clocks".into());
         }
+        times = Some(grid);
         axes[index] = values;
     }
     let count = axes[0].len().max(axes[1].len());
@@ -159,61 +144,63 @@ pub(super) fn read_circle(n: &Node) -> Check<Circle> {
     Ok(Circle {
         pts: xs.into_iter().zip(ys).map(|(x, y)| [x, y]).collect(),
         r,
-        duration: period,
+        clock: timing,
         times: times.unwrap_or_else(|| vec![Q::zero()]),
     })
 }
 impl Circle {
-    pub(super) fn at(&self, t: &Q, left: bool) -> Check<(Point, usize)> {
+    pub(super) fn at(&self, t: &Q, read: CenterRead) -> Check<(Point, usize)> {
+        let left = read.left();
         if t.is_negative() || (left && t.is_zero()) {
             return Err("Expected a nonnegative timestamp and a positive left limit".into());
         }
-        let u = self.duration.as_ref().map_or_else(Q::zero, |period| {
-            let u = (t % period) / period;
-            if left && u.is_zero() {
-                Q::one()
-            } else {
-                u
+        let phase = self
+            .clock
+            .as_ref()
+            .map(|clock| (clock.phase(t, left), &clock.period));
+        let (u, period) = match phase {
+            Some((Phase::Active(u), period)) => (u, period),
+            Some((Phase::Underlying, _)) => return Err("Expected an active circle".into()),
+            _ => {
+                let i = self.pts.len() - 1;
+                let p = if read.velocity() {
+                    [Q::zero(), Q::zero()]
+                } else {
+                    self.pts[i].clone()
+                };
+                return Ok((p, i));
             }
-        });
-        Ok(self.sample(&u))
-    }
-    pub(super) fn velocity(&self, t: &Q, left: bool) -> Check<(Point, usize)> {
-        let (_, mut i) = self.at(t, left)?;
-        let Some(period) = &self.duration else {
-            return Ok(([Q::zero(), Q::zero()], 0));
         };
-        if left && i > 0 && (&self.times[i] * period == t % period || i == self.times.len() - 1) {
-            i -= 1;
+        let mut i = self.times.partition_point(|t| t <= &u).saturating_sub(1);
+        if read.velocity() {
+            if left && i > 0 && self.times[i] == u {
+                i -= 1;
+            }
+            let dt = (&self.times[i + 1] - &self.times[i]) * period;
+            return Ok((sub(&self.pts[i + 1], &self.pts[i]).map(|v| v / &dt), i));
         }
-        let dt = (&self.times[i + 1] - &self.times[i]) * period;
-        Ok((sub(&self.pts[i + 1], &self.pts[i]).map(|v| v / &dt), i))
-    }
-    pub(super) fn sample(&self, u: &Q) -> (Point, usize) {
-        let i = self.times.partition_point(|t| t <= u).saturating_sub(1);
-        if i + 1 == self.pts.len() || self.times[i] == *u {
-            return (self.pts[i].clone(), i);
+        if i + 1 == self.pts.len() || self.times[i] == u {
+            return Ok((self.pts[i].clone(), i));
         }
         let delta = sub(&self.pts[i + 1], &self.pts[i]);
         let x = (u - &self.times[i]) / (&self.times[i + 1] - &self.times[i]);
-        (
+        Ok((
             [
                 &self.pts[i][0] + &delta[0] * &x,
                 &self.pts[i][1] + &delta[1] * x,
             ],
             i,
-        )
+        ))
     }
 }
-impl Scene {
-    pub fn read(bytes: &[u8]) -> Check<Self> {
-        if bytes.len() > 4 << 20 {
-            return Err("SVG exceeds the verification budget".into());
+// The strict baseline profile is a view of the same decoded XML used by
+// individual claims. Do not infer eligibility from rendered circles.
+impl super::svg::Scene {
+    pub(super) fn baseline_circles(&self) -> Check<&Node> {
+        if !self.circle_profile {
+            return Err("Expected isolated circles within the baseline budget".into());
         }
-        let roots = media::read_xml(bytes).map_err(|e| e.message)?;
-        let [root] = roots.as_slice() else {
-            return Err("Expected an isolated SVG".into());
-        };
+        let root = &self.elements[0].node;
         only(root, &["xmlns", "width", "height", "viewBox"])?;
         let v = attr(root, "viewBox")?
             .split_ascii_whitespace()
@@ -229,56 +216,40 @@ impl Scene {
         if scale <= Q::zero() {
             return Err("Expected a positive fixed viewport".into());
         }
-        let mut circles = HashMap::new();
         let mut count = 0;
-        for n in &root.children {
-            if n.name != "circle" {
-                return Err(format!("Unsupported SVG element {}", n.name));
-            }
-            let c = read_circle(n)?;
-            count += c.pts.len();
+        for &i in &self.elements[0].children {
+            let n = &self.elements[i].node;
+            count += self.circle(attr(n, "id")?)?.pts.len();
             if count > 65536 {
                 return Err("Too many circle keyframes".into());
             }
-            if circles.insert(attr(n, "id")?.to_owned(), c).is_some() {
-                return Err("Ambiguous circle id".into());
-            }
         }
-        Ok(Self {
-            circles,
-            scale,
-            index: None,
-        })
+        Ok(root)
     }
     pub fn segments(&self, id: &str) -> Check<usize> {
-        Ok(self.get(id)?.pts.len())
+        Ok(self.circle(id)?.pts.len())
     }
-    pub fn get(&self, id: &str) -> Check<&Circle> {
-        if let Some(scene) = &self.index {
-            return scene.circle(id);
-        }
-        self.circles
-            .get(id)
-            .ok_or_else(|| format!("Missing circle {id}"))
-    }
-    // Repeating SMIL uses a half-open period. Calculate the segment and
-    // interpolation fraction without converting a timestamp to a float.
-    pub fn offset(&self, id: &str, t: &Q, target: &Point, left: bool) -> Check<Sample> {
-        let (p, segment) = self.get(id)?.at(t, left)?;
+    // Resolve the selected instant without converting timestamps to floats.
+    pub fn offset(&self, id: &str, t: &Q, target: &Point, read: CenterRead) -> Check<Sample> {
+        let (p, segment) = self.circle(id)?.at(t, read)?;
         let diff = sub(&p, target);
         Ok((dot(&diff, &diff), t.clone(), segment))
     }
     pub fn distances(&self, id: &str, other: Option<&str>) -> Check<Extrema> {
-        self.relative(id, other, &[Q::zero(), Q::zero()])
+        self.relative(id, other, &[Q::zero(), Q::zero()], true)
     }
-    pub(super) fn relative(&self, id: &str, other: Option<&str>, target: &Point) -> Check<Extrema> {
-        let a = self.get(id)?;
-        let b = other.map(|id| self.get(id)).transpose()?;
+    pub(super) fn relative(
+        &self,
+        id: &str,
+        other: Option<&str>,
+        target: &Point,
+        closed: bool,
+    ) -> Check<Extrema> {
+        let a = self.circle(id)?;
+        let b = other.map(|id| self.circle(id)).transpose()?;
         let mut n = a.pts.len();
         if let Some(b) = b {
-            if a.duration.is_some()
-                && b.duration.is_some()
-                && (a.duration != b.duration || a.times != b.times)
+            if a.clock.is_some() && b.clock.is_some() && (a.clock != b.clock || a.times != b.times)
             {
                 return Err("Circle clocks differ".into());
             }
@@ -300,14 +271,10 @@ impl Scene {
             radii: b.map_or_else(Q::zero, |b| &a.r + &b.r),
             last: None,
         };
-        let clock = if a.duration.is_some() {
-            a
-        } else {
-            b.unwrap_or(a)
-        };
+        let clock = if a.clock.is_some() { a } else { b.unwrap_or(a) };
         let time = |i: usize, t: Q| {
             (&clock.times[i] + t * (&clock.times[i + 1] - &clock.times[i]))
-                * clock.duration.as_ref().unwrap()
+                * &clock.clock.as_ref().unwrap().period
         };
         for i in 0..n - 1 {
             for (t, q) in segment(&delta(i), &delta(i + 1)) {
@@ -320,7 +287,8 @@ impl Scene {
         }
         // Strict updates above keep the earliest occurrence in case of a tie.
         // Only a new extremum at the excluded endpoint needs special handling.
-        if let Some(end) = &clock.duration {
+        if let Some(timing) = clock.clock.as_ref().filter(|c| c.repeats() || !closed) {
+            let end = &timing.period;
             if out.min.1 == *end || out.max.1 == *end {
                 out.last = Some(LastSegment {
                     start: delta(n - 2),

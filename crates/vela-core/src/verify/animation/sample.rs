@@ -49,31 +49,16 @@ pub(in crate::verify) fn sample<'a>(
     velocity: bool,
     fuel: &mut usize,
 ) -> Check<Option<Sample<'a>>> {
-    if !keyframes::allowed(a, &["fill"])
-        || !matches!(get(a, "calcMode"), "" | "linear" | "spline")
-        || !matches!(get(a, "fill"), "" | "remove" | "freeze")
-    {
+    if !keyframes::allowed(a, &[]) || !matches!(get(a, "calcMode"), "" | "linear" | "spline") {
         return Err("Expected linear or spline SVG keyframes".into());
     }
     let clock = Clock::read(a)?;
-    let Some(local_phase) = clock.phase(&at.0, at.1) else {
-        return Ok(None);
+    let (phase, moving) = match clock.phase(&at.0, at.1) {
+        Phase::Underlying => return Ok(None),
+        Phase::Active(u) => (u, velocity),
+        Phase::Held => (Q::one(), false),
     };
-    let t = &at.0 - clock.begin;
     let dur = clock.period;
-    let mut moving = velocity;
-    let phase = match get(a, "repeatCount") {
-        "indefinite" => local_phase,
-        "" | "1" if t > dur || t == dur && !at.1 => {
-            if get(a, "fill") != "freeze" {
-                return Ok(None);
-            }
-            moving = false;
-            Q::one()
-        }
-        "" | "1" => t / &dur,
-        _ => return Err("Unsupported repeat count".into()),
-    };
     let mut values = keyframes::values(a)?;
     for value in &mut values {
         *value = value.trim();
@@ -92,7 +77,7 @@ pub(in crate::verify) fn sample<'a>(
     let (progress, rate) =
         spline::progress(curves.get(i), (&phase - &times[i]) / &span, moving, fuel)?;
     let rate = if moving {
-        rate.op("/", &Range::point(span * dur))?
+        rate.div(&Range::point(span * dur))?
     } else {
         rate
     };

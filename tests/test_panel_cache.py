@@ -30,22 +30,20 @@ class PanelCacheTests(unittest.TestCase):
         vm.store.commit()
         return vm.store.stats
 
-    def test_animated_planes_keep_current_groups_and_backings(self):
+    def test_transformed_planes_keep_current_groups_and_backings(self):
         original = document("""
             let calls=0;
             macro sign(x,color) {
-              plane $x -1 0 3 2 viewBox="0 0 30 20" transform=$(t=>"rotateY("+t*55+")") {
+              plane3! $x -1 0 3 2 viewBox="0 0 30 20" transform="rotateY(35)" texture=$(fragment {
                 calls++;
-                g {rect 0 0 30 20 fill=$color {animate opacity values=$(t=>t);}}
-                text 5 10 { !text $color; }
-              }
+                g! {rect! 0 0 30 20 fill=$color opacity=.7;}
+                text! 5 10 { characters! $color; }
+              });
             }
-            !timeline dur=2s samples=3 {
-              !space3d { !intrinsic 100 100; sign(-3,"gold"); sign(0,"green"); }
-            }
-            text { !text $calls; }
+            stage! fx=100 fy=100 { sign(-3,"gold"); sign(0,"green"); }
+            text! { characters! $calls; }
         """)
-        edited = original.replace('"gold"', '"#ffd27a"').replace("calls++;", "calls+=2; g {circle 1 1 1;}")
+        edited = original.replace('"gold"', '"#ffd27a"').replace("calls++;", "calls+=2; g! {circle! 1 1 1;}")
         opts = dict(optimization=1, strict_svg=True)
         self.build(original, **opts)
         stats = self.build("// moved\n" + edited, **opts)
@@ -62,21 +60,21 @@ class PanelCacheTests(unittest.TestCase):
 
     def test_empty_panels_and_identifier_sequence(self):
         src = document("""
-            !space3d {plane -2 -1 0 4 2 {}}
-            !space3d {plane -1 -1 0 2 2 {circle 1 1 1;}}
+            stage! {plane3! -2 -1 0 4 2 texture=$(fragment {});}
+            stage! {plane3! -1 -1 0 2 2 texture=$(fragment {circle! 1 1 1;});}
         """)
         self.build(src)
-        self.assertEqual(self.build(src.replace("{}", "{rect 0 0 1 1;}"))["projection_hits"], 0)
+        self.assertEqual(self.build(src.replace("{}", "{rect! 0 0 1 1;}"))["projection_hits"], 0)
 
     def test_artwork_is_charged_and_validated_again(self):
-        src = space("plane -2 -1 0 4 2 {circle 1 1 1 id=dot; use #dot;}")
+        src = space("plane3! -2 -1 0 4 2 texture=$(fragment {circle! 1 1 1 id=dot; use! #dot;});")
         vm = Compiler(src)
         vm.compile()
         opts = dict(strict_refs=True, limits=Limits(nodes=vm.node_count))
         self.build(src, **opts)
         for edited, code in (
-            (src.replace("use #dot", "use #missing"), "E_REFERENCE"),
-            (src.replace("use #dot", "rect 0 0 1 1; use #dot"), "E_BUDGET"),
+            (src.replace("use! #dot", "use! #missing"), "E_REFERENCE"),
+            (src.replace("use! #dot", "rect! 0 0 1 1; use! #dot"), "E_BUDGET"),
         ):
             with self.subTest(code=code):
                 with self.assertRaises(VelaError) as expected:

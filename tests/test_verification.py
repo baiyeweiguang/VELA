@@ -29,7 +29,7 @@ class VerificationTests(unittest.TestCase):
         return errors.getvalue()
 
     def test_step_limits_are_opt_in_and_diagnostics_reach_the_api(self):
-        src = "!vela 0.8; svg{} !verify { ∀ i:Fin(700000), i >= 0; }"
+        src = "vela! 0.9; svg!{} verify! { ∀ i:Fin(700000), i >= 0; }"
         vm = Compiler(src)
         svg = vm.compile()
         manifest = vm.manifest(svg)
@@ -47,11 +47,11 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(failed.exception.details["verification"]["diagnostic"]["steps"]["limit"], 15)
 
     def test_inputs_and_incremental_ideal_changes(self):
-        source = """!vela 0.8;
-        !params (R:ℝ[1,10]=3)
+        source = """vela! 0.9;
+        params! (R:ℝ[1,10]=3)
         function diameter(r) {return 2*r;}
-        svg{circle 0 0 $R;}
-        !verify ideal {diameter(R)≤20;}"""
+        svg!{circle! 0 0 $R;}
+        verify! ideal {diameter(R)≤20;}"""
         for r in (3, 5, 3):
             vm = IncrementalCompiler(source, self.root, params={"R": r})
             svg = vm.compile()
@@ -67,14 +67,14 @@ class VerificationTests(unittest.TestCase):
             Compiler(source, params={"R": True})
 
     def test_cached_proof_does_not_survive_a_write_through_an_import(self):
-        lib = """!vela 0.8;
+        lib = """vela! 0.9;
         const data=[1,2];
         export function values(){return data;}
         export function first(){return data[0];}"""
-        src = """!vela 0.8;
+        src = """vela! 0.9;
         import {values, first} from "./data.vela";
         const a=values();
-        svg{} !verify ideal {first()=1;}"""
+        svg!{} verify! ideal {first()=1;}"""
 
         def build(code):
             vm = IncrementalCompiler(code, self.root, modules={"data.vela": lib})
@@ -84,22 +84,22 @@ class VerificationTests(unittest.TestCase):
 
         self.assertEqual(build(src)[0]["status"], "proved")
         self.assertTrue(build(src)[0]["cached"])
-        claim, warnings = build(src.replace("svg{}", "a[0]=9; svg{}"))
+        claim, warnings = build(src.replace("svg!{}", "a[0]=9; svg!{}"))
         self.assertIn("W_VERIFY_UNKNOWN", [w.code for w in warnings])
         self.assertFalse(claim["cached"])
         self.assertEqual(claim["status"], "unknown")
 
     def test_unknown_is_visible_and_strict_builds_refuse_it(self):
-        src = "!vela 0.8;svg{}!verify artifact{wav.frames=1;}"
+        src = "vela! 0.9;svg!{}verify! artifact{wav.frames=1;}"
         with self.assertWarnsRegex(RuntimeWarning, "W_VERIFY_UNKNOWN"):
             compile_svg(src)
         self.scene.write_text(src, encoding="utf-8")
-        self.assertIn("W_VERIFY_UNKNOWN", self.run_cli("build"))
+        self.assertIn("W_VERIFY_UNKNOWN", self.run_cli("export"))
         self.assertIn("E_VERIFY_UNKNOWN", self.run_cli("check", ok=False))
-        self.assertIn("E_VERIFY_UNKNOWN", self.run_cli("build", "--release", ok=False))
+        self.assertIn("E_VERIFY_UNKNOWN", self.run_cli("export", "--release", ok=False))
 
     def test_export_verifies_delivered_bytes_before_publishing(self):
-        src = "!vela 0.8;svg{!sound 1ms $(t=>.25);} !verify artifact{wav.frames=48;}"
+        src = "vela! 0.9; import {pcm} from \"std:audio\";svg!{sound! $(pcm(1ms,t=>.25));} verify! artifact{wav.frames=48;}"
         self.scene.write_text(src, encoding="utf-8")
         out = self.root / "scene.wav"
         media = compile_media(src)
@@ -117,7 +117,7 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(out.stat().st_size, 44 + 96 * 4)
 
     def test_cli_manifest_and_parameter_errors(self):
-        src = "!vela 0.8; !params(N:ℕ[3,9]=4) svg{} !verify{N<8;}"
+        src = "vela! 0.9; params!(N:ℕ[3,9]=4) svg!{} verify!{N<8;}"
         self.scene.write_text(src, encoding="utf-8")
         out = self.root / "proof.json"
         self.run_cli("check", "--param", "N=6", "--manifest", out)
@@ -134,9 +134,9 @@ class VerificationTests(unittest.TestCase):
         result = vm.manifest(vm.check())["verification"]["claims"]
         self.assertEqual([c["status"] for c in result], ["proved"] * 8)
         for change, params, expected in (
-            (source, {"K": 64}, "|‖"),
+            (source.replace("R=100", "R=5"), {}, "2*radius"),
             (source.replace("i=(N-k)%N", "i=k"), {"N": 4}, "track"),
-            (source.replace("i/N+t/T", "i/N-t/T"), {"N": 4}, "(k*T/N).center"),
+            (source.replace("begin=$at", "begin=$(at+.001)"), {"N": 4}, "startFrame"),
         ):
             with self.assertRaises(VelaError) as err:
                 Compiler(change, params=params).check()
@@ -144,13 +144,13 @@ class VerificationTests(unittest.TestCase):
             self.assertIn(expected, str(err.exception))
 
     def test_component_closure_and_unused_return_contract(self):
-        src = """!vela 0.8;
+        src = """vela! 0.9;
         import {fade as weight} from "./lens.vela";
-        !params(x:ℝ[-1,1]=.5,y:ℝ[-1,1]=.25) where {0<y<x;}
+        params!(x:ℝ[-1,1]=.5,y:ℝ[-1,1]=.25) where {0<y<x;}
         const k=-5;
-        svg { circle 0 0 1 opacity=$(weight(x)); }
-        !verify ideal {0≤weight(x)≤1; x-y>0;}"""
-        lib = """!vela 0.8;
+        svg! { circle! 0 0 1 opacity=$(weight(x)); }
+        verify! ideal {0≤weight(x)≤1; x-y>0;}"""
+        lib = """vela! 0.9;
         const k=2;
         function twice(x){return k*x;}
         export function fade(x:ℝ[0,1]):ℝ[0,1] {
@@ -158,7 +158,7 @@ class VerificationTests(unittest.TestCase):
           return twice(1-x);
         }
         export function unused(x:ℝ[0,1]):ℝ[0,1] {return x;}
-        !verify ideal {∀ t ∈ [0,1], 0 ≤ fade(t) ≤ 1;}"""
+        verify! ideal {∀ t ∈ [0,1], 0 ≤ fade(t) ≤ 1;}"""
         vm = Compiler(src, modules={"lens.vela": lib})
         report = vm.manifest(vm.check())["verification"]
         self.assertEqual(len(report["components"]), 1)
@@ -174,9 +174,9 @@ class VerificationTests(unittest.TestCase):
         self.assertIn("E_VERIFY", self.run_cli("check", ok=False))
 
     def test_baseline_selective_lock_and_publication(self):
-        src = """!vela 0.8;
-        svg "0 0 10 10" width=10 height=10 {circle 1 1 1 id=a fill=red; circle 8 8 1 id=b;}
-        !verify artifact {separated("a","b");}"""
+        src = """vela! 0.9;
+        svg! "0 0 10 10" width=10 height=10 {circle! 1 1 1 id=a fill=red; circle! 8 8 1 id=b;}
+        verify! artifact {separated("a","b");}"""
         old = self.root / "old.json"
         self.scene.write_text(src, encoding="utf-8")
         self.run_cli("check", "--manifest", old)
@@ -187,7 +187,7 @@ class VerificationTests(unittest.TestCase):
         self.scene.write_text(painted, encoding="utf-8")
         output = self.root / "protected.svg"
         output.write_bytes(b"old")
-        self.assertIn("E_BASELINE", self.run_cli("build", "-o", output, "--baseline", old, ok=False))
+        self.assertIn("E_BASELINE", self.run_cli("export", "-o", output, "--baseline", old, ok=False))
         self.assertEqual(output.read_bytes(), b"old")
         subset = {k: lock[k] for k in ("version", "contracts", "geometry")}
         Compiler(painted, baseline=subset).check()
@@ -196,7 +196,7 @@ class VerificationTests(unittest.TestCase):
         for code in (
             painted.replace("8 8", "7 8"),
             painted.replace("id=b", "id=b fill=red"),
-            painted.split("!verify")[0],
+            painted.split("verify!")[0],
         ):
             with self.assertRaises(VelaError) as err:
                 Compiler(code, baseline=subset).check()
@@ -208,15 +208,14 @@ class VerificationTests(unittest.TestCase):
             Compiler(painted, max_verification_steps=1).check()
 
     def test_incremental_media_dependencies_and_replay(self):
-        src = """!vela 0.8;
-        !params (f:ℝ[1,2]=1,tone:ℝ[.1,.9]=.25)
-        function screen(t){return [f*t,0];}
-        svg "0 0 10 10" width=10 height=10 {
-          circle 0 0 1 id=a {animate cx dur=1s repeatCount=indefinite values=$([0,f]);}
-          !sound 1ms $(t=>tone);
+        src = """vela! 0.9; import {pcm} from \"std:audio\";
+        params! (f:ℝ[1,2]=1,tone:ℝ[.1,.9]=.25)
+        svg! "0 0 10 10" width=10 height=10 {
+          circle! $f 0 1 id=a;
+          sound! $(pcm(1ms,t=>tone));
         }
-        !verify {mix.preClipPeak≤1;}
-        !verify artifact {trajectoryError("a",screen)≤px(.1); wav.peak≤1;}"""
+        verify! {mix.preClipPeak≤1;}
+        verify! artifact {@a(0).center=[f,0]; wav.peak≤1;}"""
         def build(code=src, **options):
             vm = IncrementalCompiler(code, self.root, **options)
             svg = vm.compile()
@@ -234,11 +233,11 @@ class VerificationTests(unittest.TestCase):
         _, hits = build(baseline=original)
         self.assertEqual(hits, [False, False, False])
         with self.assertRaises(VelaError) as err:
-            build(src.replace("f*t", "2*f*t"))
+            build(src.replace("[f,0]", "[2*f,0]"))
         self.assertEqual(err.exception.code, "E_VERIFY")
 
     def test_wav_baseline_applies_to_post_export_bytes(self):
-        source = "!vela 0.8; svg{!sound 1ms $(t=>.25);} !verify artifact{wav.channels=2;}"
+        source = "vela! 0.9; import {pcm} from \"std:audio\"; svg!{sound! $(pcm(1ms,t=>.25));} verify! artifact{wav.channels=2;}"
         vm = Compiler(source)
         lock = vm.manifest(vm.compile())["verification"]["baseline"]
         del lock["svg"]

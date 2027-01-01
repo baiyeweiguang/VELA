@@ -1,46 +1,32 @@
 """UV coordinates, visibility and vector artwork rendered on triangle meshes."""
 
-import io
 import unittest
 from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError, compile_svg, format_source
-from vela.preview import inspect_frames
 
-from .test_dynamic3d import JOBS, animated, tracks
-from .test_preview import AVAILABLE
+from .test_dynamic3d import frames
 from .test_space import PINHOLE, document, space
 
 FOLDED = """
-mesh $([[-4,2,0],[0,2,0],[3,2,2],[-4,-2,0],[0,-2,0],[3,-2,2]])
+mesh3! $([[-4,2,0],[0,2,0],[3,2,2],[-4,-2,0],[0,-2,0],[3,-2,2]])
     $([[0,3,4,1],[1,4,5,2]]) uv=$([[0,0],[.5,0],[1,0],[0,1],[.5,1],[1,1]])
-    viewBox="10 20 200 80" id=roof clipId=outline stroke=navy {
-    rect 10 20 100 80 fill=red id=paint;
-    rect 110 20 100 80 fill=blue;
-}
+    viewBox="10 20 200 80" id=roof clipId=outline stroke=navy texture=$(fragment {
+    rect! 10 20 100 80 fill=red id=paint;
+    rect! 110 20 100 80 fill=blue;
+});
 """
-CARD = 'mesh "-3 3 0 3 3 0 3 -3 0 -3 -3 0" $([[0,1,2],[0,2,3]]) '
+CARD = 'mesh3! "-3 3 0 3 3 0 3 -3 0 -3 -3 0" $([[0,1,2],[0,2,3]]) '
 UV = "uv=$([[0,0],[1,0],[1,1],[0,1]]) "
-ART = "{ rect 0 0 1 1 fill=black opacity=.5; }"
+ART = " texture=$(fragment { rect! 0 0 1 1 fill=black opacity=.5; });"
 
 
 class TexturedMesh(unittest.TestCase):
     def compare(self, src, **opts):
-        results = []
-        for jobs in JOBS:
-            vm = Compiler(
-                src,
-                jobs=jobs,
-                strict_svg=True,
-                strict_refs=True,
-                **opts,
-            )
-            out = vm.compile()
-            self.assertEqual(vm.byte_count, len(out))
-            results.append((out, vm.steps, vm.allocated))
-        for result in results[1:]:
-            self.assertEqual(result, results[0])
-        return ET.fromstring(results[0][0])
+        vm = Compiler(src, strict_svg=True, strict_refs=True, **opts)
+        out = vm.compile()
+        self.assertEqual(vm.byte_count, len(out))
+        return ET.fromstring(out)
 
     def test_fan_preserves_uv_placement_edges_and_clip(self):
         src = space(FOLDED)
@@ -68,36 +54,22 @@ class TexturedMesh(unittest.TestCase):
         self.assertEqual(expected, svg('"0,0 1,0 1,1 0,1"'))
         self.assertIn(b"matrix(-60 0 0 60 80 20)", svg('"1 0 0 0 0 1 1 1"'))
 
-    def test_content_once_animated_poses_and_light(self):
+    def test_content_at_current_pose_and_light(self):
         src = document("""
-        let calls=0;
-        !timeline dur=4s keyTimes=$([0,.125,.6,1]) {
-            !space3d {
-                !intrinsic 100 100;
-                !light direction=$(t=>[0,0,1]) ambient=$(t=>t);
-                mesh $([[-3,3,0],[3,3,0],[3,-3,0],[-3,-3,0]]) $([[0,1,2,3]])
-                    transform=$(t=>"rotateY("+40*t+")") uv="0 0 1 0 1 1 0 1" {
-                    calls++;
-                    circle .5 .5 .4 id=dot { animate opacity values=$(t=>t); }
-                }
+            stage! fx=100 fy=100 light=$([0,0,1]) ambient=$time {
+                mesh3! $([[-3,3,0],[3,3,0],[3,-3,0],[-3,-3,0]]) $([[0,1,2,3]])
+                    transform=$(`rotateY(${40*time})`) uv="0 0 1 0 1 1 0 1" texture=$(fragment {
+                    circle! .5 .5 .4 id=dot opacity=$time;
+                });
             }
-        }
-        text { !text $calls; }
         """)
         for level in (0, 1, 2):
-            root = self.compare(src, optimization=level)
-            self.assertEqual(root[-1].text, "1")
-            self.assertEqual(len(root.findall(".//*[@id='dot']")), 1)
-            self.assertTrue(tracks(root, "fill"))
-            self.assertTrue(tracks(root, "display"))
-            self.assertIn(
-                0.125,
-                [float(t) for a in tracks(root, "display") for t in a.get("keyTimes").split(";")],
-            )
-            self.assertEqual(tracks(root, "opacity")[0].get("values"), "0;0.125;0.6;1")
+            times = (0, .125, .6, 1)
+            snapshots = frames(src, *times, optimization=level)
+            self.assertEqual(len({ET.tostring(v) for v in snapshots}), len(times))
 
     def test_hidden_mesh_still_defines_its_artwork(self):
-        root = self.compare(space(FOLDED + "rect -5 -5 3 10 10 fill=blue;"))
+        root = self.compare(space(FOLDED + "rect3! -5 -5 3 10 10 fill=blue;"))
         self.assertEqual(len(root.findall(".//*[@id='paint']")), 1)
         self.assertEqual(len(root.find(".//*[@id='outline']")), 0)
         self.assertFalse(root.findall(".//{*}use[@transform]"))
@@ -106,7 +78,7 @@ class TexturedMesh(unittest.TestCase):
         def scene(tolerance):
             return space(
                 CARD + UV + f'transform="rotateY(60)" tolerance={tolerance} ' + ART,
-                view="!camera 0 0 4 near=3;!intrinsic 42 42;",
+                view="eye=$([0,0,4]) near=3 fx=42 fy=42",
             )
 
         fine = len(self.compare(scene(0.15)).findall(".//{*}use[@transform]"))
@@ -121,72 +93,76 @@ class TexturedMesh(unittest.TestCase):
         for suffix in (
             ART,
             UV + ";",
-            UV + "fill=none {}",
-            UV + "mode=hidden {}",
-            UV + "mode=wireframe {}",
-            UV + "tolerance=0 {}",
-            UV + 'viewBox="0 0 -2 5" {}',
-            UV + "{ !space3d {} }",
-            'uv="0 0 1 0 1 1 0" {}',
-            'uv="0 0 1 0 1 1 0 -1" {}',
-            'uv="0 0 1 0 1 1 0 0" {}',
-            "uv=$([[0,0],[1,0],[1,1]]) {}",
-            "uv=$([[0,0],[1,0],[1,1],[1,1,0]]) {}",
-            "uv=$([[0,0],[1,0],[1,1],[NaN,1]]) {}",
+            UV + "fill=none texture=$(fragment {});",
+            UV + "mode=hidden texture=$(fragment {});",
+            UV + "mode=wireframe texture=$(fragment {});",
+            UV + "tolerance=0 texture=$(fragment {});",
+            UV + 'viewBox="0 0 -2 5" texture=$(fragment {});',
+            UV + "texture=$(fragment { stage! {} });",
+            'uv="0 0 1 0 1 1 0" texture=$(fragment {});',
+            'uv="0 0 1 0 1 1 0 -1" texture=$(fragment {});',
+            'uv="0 0 1 0 1 1 0 0" texture=$(fragment {});',
+            "uv=$([[0,0],[1,0],[1,1]]) texture=$(fragment {});",
+            "uv=$([[0,0],[1,0],[1,1],[1,1,0]]) texture=$(fragment {});",
+            "uv=$([[0,0],[1,0],[1,1],[NaN,1]]) texture=$(fragment {});",
         ):
             with self.subTest(suffix=suffix), self.assertRaises(VelaError) as cm:
                 compile_svg(space(CARD + suffix))
             self.assertEqual(cm.exception.code, "E_3D")
 
 
-@unittest.skipUnless(AVAILABLE, "optional render dependencies and system Chromium")
 class UVRender(unittest.TestCase):
     def frame(self, src, time=0):
-        from PIL import Image
-
         vm = Compiler(src, strict_refs=True, strict_svg=True, optimization=1)
-        data, report = inspect_frames(vm, vm.compile(), [time])
-        self.assertFalse(report["browser_messages"])
-        return Image.open(io.BytesIO(data)).convert("RGB")
+        program = vm.compile(target="program")
+        rgba, _ = program.evaluate("frame", at=time, viewport=(100, 100))
 
-    def test_art_revealed_only_during_refinement(self):
-        src = animated(
+        def pixel(x, y):
+            offset = 4 * (y * 100 + x)
+            # Composite premultiplied RGBA over white.
+            white = 255 - rgba[offset + 3]
+            return tuple(channel + white for channel in rgba[offset:offset + 3])
+
+        return pixel
+
+    def test_art_revealed_at_midpoint(self):
+        src = space(
             CARD
             + UV
             + """
-            { rect 0 0 1 1 fill=red; }
-            rect -4 -4 1 8 8 fill=blue transform=$(t=>"translate("+10*t+" 0 0)");
-            rect -4 -4 1 8 8 fill=blue transform=$(t=>"translate("+(10*t-10)+" 0 0)");
+            texture=$(fragment { rect! 0 0 1 1 fill=red; });
+            rect3! -4 -4 1 8 8 fill=blue transform=$(`translate(${5*time} 0 0)`);
+            rect3! -4 -4 1 8 8 fill=blue transform=$(`translate(${5*time-10} 0 0)`);
             """,
-            "dur=2s samples=1",
         )
-        im = self.frame(src, 1)
-        self.assertEqual(im.getpixel((50, 50)), (255, 0, 0))
-        self.assertEqual(im.getpixel((20, 50)), (0, 0, 255))
+        pixel = self.frame(src, 1)
+        self.assertEqual(pixel(50, 50), (255, 0, 0))
+        self.assertEqual(pixel(20, 50), (0, 0, 255))
 
     def test_occlusion_between_triangles_and_another_object(self):
-        im = self.frame(
+        pixel = self.frame(
             space("""
-            mesh $([[-4,4,0], [4,4,0], [4,-4,0], [-4,-4,0],
+            mesh3! $([[-4,4,0], [4,4,0], [4,-4,0], [-4,-4,0],
                     [-2,2,1], [2,2,1], [2,-2,1], [-2,-2,1]])
                 $([[4,5,6,7],[0,1,2,3]])
-                uv="0 0 .5 0 .5 1 0 1 .5 0 1 0 1 1 .5 1" {
-                rect 0 0 .5 1 fill=red;
-                rect .5 0 .5 1 fill=blue;
-            }
-            rect -.5 -4 2 1 8 fill=lime;
+                uv="0 0 .5 0 .5 1 0 1 .5 0 1 0 1 1 .5 1" texture=$(fragment {
+                rect! 0 0 .5 1 fill=red;
+                rect! .5 0 .5 1 fill=blue;
+            });
+            rect3! -.5 -4 2 1 8 fill=lime;
         """)
         )
-        self.assertEqual(im.getpixel((15, 50)), (255, 0, 0))
-        self.assertEqual(im.getpixel((35, 50)), (0, 0, 255))
-        self.assertEqual(im.getpixel((50, 50)), (0, 255, 0))
+        self.assertEqual(pixel(15, 50), (255, 0, 0))
+        self.assertEqual(pixel(35, 50), (0, 0, 255))
+        self.assertEqual(pixel(50, 50), (0, 255, 0))
 
     def test_back_and_translucent_art_across_triangle_joins(self):
-        src = animated(
-            CARD + UV + 'transform=$(t=>"rotateY("+(160+40*t)+")") ' + ART,
-            lens=PINHOLE,
+        src = space(
+            CARD + UV + 'transform=$(`rotateY(${160+20*time})`) ' + ART,
+            PINHOLE,
         )
         for t in (0, 1):
-            region = self.frame(src, t).convert("L").crop((35, 35, 65, 65))
-            lo, hi = region.getextrema()
-            self.assertLessEqual(max(abs(lo - 127), abs(hi - 127)), 1)
+            pixel = self.frame(src, t)
+            for y in range(35, 65):
+                for x in range(35, 65):
+                    self.assertTrue(all(abs(channel - 127) <= 1 for channel in pixel(x, y)))

@@ -1,25 +1,25 @@
-!vela 0.8;
-svg "0 0 320 180" {
-  defs {
-    linearGradient 0% 0% 100% 0% id=paint {
-      stop 0 #5b7cfa;
-      stop 1 #37cdb4;
+vela! 0.9;
+svg! "0 0 320 180" {
+  defs! {
+    linearGradient! 0% 0% 100% 0% id=paint {
+      stop! 0 #5b7cfa;
+      stop! 1 #37cdb4;
     }
-    g id=dot {
-      circle 0 0 6 fill=currentColor;
+    g! id=dot {
+      circle! 0 0 6 fill=currentColor;
     }
-    clipPath id=panel {
-      rect 16 16 288 148 rx=16;
+    clipPath! id=panel {
+      rect! 16 16 288 148 rx=16;
     }
   }
-  g clip-path="url(#panel)" {
-    rect 16 16 288 148 rx=16 fill="url(#paint)";
-    use #dot x=50 y=60 color=white;
-    use #dot x=90 y=60 color=white;
+  g! clip-path="url(#panel)" {
+    rect! 16 16 288 148 rx=16 fill="url(#paint)";
+    use! #dot x=50 y=60 color=white;
+    use! #dot x=90 y=60 color=white;
   }
-  text 160 140 text-anchor=middle font-size=18 fill=white {
-    !text "Hello ";
-    tspan font-weight=bold {|A|}
+  text! 160 140 text-anchor=middle font-size=18 fill=white {
+    characters! "Hello ";
+    tspan! font-weight=bold {|A|}
   }
 }
-!text "\n";
+characters! "\n";

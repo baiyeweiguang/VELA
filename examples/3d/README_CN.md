@@ -1,4 +1,4 @@
-# 三维 SVG 动画
+# VELA 三维动画
 
 [English](README.md) · **简体中文**
 
@@ -13,7 +13,7 @@
 
 **单级行星减速器 · 14 秒**　旋转截面生成轴承和齿轮。八组零件沿轴线依次分离，标注在展开后淡入，随后零件原路复位。端视图复用主图的网格。齿廓和孔位经过简化，仅供示意。
 
-[![行星减速器沿轴向展开，露出太阳轮、三颗行星轮和行星架](planetary-reducer.svg)](planetary-reducer.svg)
+[![行星减速器的分解、装配与端视图](planetary-reducer.svg)](planetary-reducer.svg)
 
 [VELA](planetary-reducer.vela) · [SVG](planetary-reducer.svg)
 
@@ -21,11 +21,12 @@
 
 [VELA](planetary-drive.vela) · [SVG](planetary-drive.svg)
 
-在仓库根目录运行 [VELA 命令行工具](../../docs/usage_CN.md#安装与首次构建)，即可重新生成四部动画。
+在仓库根目录运行 [VELA 命令行工具](../../docs/usage_CN.md#音画导出) 重新生成四份循环 SVG。加上 `--start 0` 可另存首帧。
 
 ```bash
-vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
-vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
-vela build examples/3d/planetary-reducer.vela -O2 --projection-digits 2 --max-steps 24000M --max-allocation 120000M -o examples/3d/planetary-reducer.svg
-vela build examples/3d/planetary-drive.vela -O2 --projection-digits 3 -o examples/3d/planetary-drive.svg
+vela export examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
+vela export examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
+vela export examples/3d/planetary-reducer.vela -O2 --projection-digits 2 -o examples/3d/planetary-reducer.svg
+vela export examples/3d/planetary-drive.vela -O2 --projection-digits 3 -o examples/3d/planetary-drive.svg
+vela export examples/3d/moon-jelly.vela -o moon-jelly.mp4
 ```

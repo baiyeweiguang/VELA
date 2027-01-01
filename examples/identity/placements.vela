@@ -1,0 +1,9 @@
+vela! 0.9;
+duration! 4s repeatCount=indefinite;
+// Each disc keeps its own path when the front disc changes.
+const amber={x:64,fill:"#f49c34"}, ocean={x:108,fill:"#127a98"};
+function Disc(d){fragment {circle! $(d.x) 50 36 fill=$(d.fill);}}
+svg! "0 0 172 100" width=344 height=200 {
+  const order=time<2?[amber,ocean]:[ocean,amber];
+  for(const d of order){Disc! $d key=$(&d);}
+}

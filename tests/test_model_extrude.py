@@ -11,7 +11,7 @@ from .test_std3d_extrude import HEADER
 
 class NativeExtrudeTests(unittest.TestCase):
     def build(self, profile, **options):
-        source = HEADER + f"const m=extrude({profile},1);svg data-m=$(JSON.stringify(m));"
+        source = HEADER + f"const m=extrude({profile},1);svg! data-m=$(JSON.stringify(m));"
         vm = Compiler(source, seed=17, **options)
         return json.loads(ET.fromstring(vm.compile()).get("data-m"))
 

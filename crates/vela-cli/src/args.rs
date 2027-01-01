@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use vela_core::{Limits, Options};
 
 #[derive(Parser)]
-#[command(name="vela", display_name="VELA", disable_help_subcommand=true, version=vela_core::syntax::VERSION, about="Compile VELA to SVG, WAV and HTML")]
+#[command(name="vela", display_name="VELA", disable_help_subcommand=true, version=vela_core::frontend::VERSION, about="Compile VELA programs, run scripts and export media")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -22,37 +22,74 @@ pub enum Command {
         #[arg(long, requires = "steps")]
         snapshot_dir: Option<PathBuf>,
     },
-    /// Build SVG and optional WAV in build/, or use -o for SVG only
+    /// Call an exported main(args) in a .vela script or linked .vprog
+    Run {
+        #[command(flatten)]
+        input: Input,
+        #[command(flatten)]
+        modules: Modules,
+        #[command(flatten)]
+        limits: ProgramLimits,
+        #[command(flatten)]
+        runtime: Runtime,
+        /// Strings passed to main, after --
+        #[arg(last = true, value_name = "ARG")]
+        args: Vec<String>,
+    },
+    /// Compile a reusable scene or script
     Build {
         #[command(flatten)]
+        common: Link,
+        /// Compile only this .vela file and leave its imports for vela link
+        #[arg(long, conflicts_with = "no_imports")]
+        unit: bool,
+        /// Program (.vprog) or - for stdout
+        #[arg(short, long, value_name = "PROGRAM")]
+        output: Option<PathBuf>,
+    },
+    /// Link compiled units into a program, with the entry first
+    Link {
+        #[arg(value_name = "ENTRY")]
+        entry: PathBuf,
+        #[arg(value_name = "UNIT")]
+        dependencies: Vec<PathBuf>,
+        /// Linked program (.vprog) or - for stdout
+        #[arg(short, long, value_name = "PROGRAM")]
+        output: PathBuf,
+        #[arg(long)]
+        json_errors: bool,
+        #[command(flatten)]
+        limits: ProgramLimits,
+    },
+    /// Export by extension. Without -o, write project SVG and optional WAV
+    Export {
+        #[command(flatten)]
         common: Common,
-        /// Write to release/ with -O2 by default
+        /// Write project assets under release/ with -O2 by default
         #[arg(long, conflicts_with = "output")]
         release: bool,
-        /// Write SVG only. Use - for stdout (default with stdin)
-        #[arg(short, long, value_name = "SVG")]
+        #[arg(short, long)]
         output: Option<PathBuf>,
         /// Ignore the incremental cache
         #[arg(long)]
         no_cache: bool,
-        /// Write build statistics as JSON to stderr
+        /// Write incremental statistics as JSON to stderr
         #[arg(long)]
         stats: bool,
-    },
-    /// Export WAV, HTML, MP4 or a set of media files
-    Export {
-        #[command(flatten)]
-        common: Common,
-        #[arg(short, long)]
-        output: PathBuf,
-        #[arg(long,value_parser=["wav","html","assets","mp4"])]
+        #[arg(long,value_parser=["png","svg","wav","html","assets","mp4"])]
         format: Option<String>,
-        /// MP4 frame rate, 1–240 (default 30)
+        /// Native pixel dimensions, e.g. 1920,1080
+        #[arg(long, value_delimiter = ',', value_name = "WIDTH,HEIGHT")]
+        viewport: Vec<u32>,
+        /// Device-pixel region within the viewport
+        #[arg(long, value_delimiter = ',', value_name = "X,Y,WIDTH,HEIGHT")]
+        roi: Vec<u32>,
+        /// Native MP4 frame rate, 1–240 (default 30). Requires FFmpeg
         #[arg(long,value_parser=clap::value_parser!(u16).range(1..=240))]
         fps: Option<u16>,
-        /// Start time in the source work, in seconds
-        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
-        start: f64,
+        /// Absolute seconds. For SVG, request a single pose (including zero)
+        #[arg(long, allow_negative_numbers = true)]
+        start: Option<f64>,
         /// Output duration in seconds
         #[arg(long, allow_negative_numbers = true)]
         duration: Option<f64>,
@@ -89,6 +126,10 @@ pub enum Command {
         input: Input,
         #[command(flatten)]
         modules: Modules,
+        /// Set the compile-time Math.random() seed
+        #[arg(long,value_parser=clap::value_parser!(u64).range(0..(1u64<<53)))]
+        seed: Option<u64>,
+
         #[arg(short, long)]
         output: Option<PathBuf>,
         #[arg(long, default_value = "o200k_base")]
@@ -107,6 +148,13 @@ pub enum Command {
     },
     /// Remove this project's unmodified VELA build products
     Clean,
+    /// Run the shared incremental scene engine over JSON Lines
+    #[cfg(feature = "scene")]
+    Serve {
+        /// Read requests from stdin and write responses to stdout
+        #[arg(long, required = true)]
+        stdio: bool,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -132,9 +180,9 @@ impl Input {
 
 #[derive(Args, Debug)]
 pub struct Modules {
-    /// Set the compile-time Math.random() seed
-    #[arg(long,value_parser=clap::value_parser!(u64).range(0..(1u64<<53)))]
-    seed: Option<u64>,
+    /// Limit concurrent module compilations (1 for serial, default automatic)
+    #[arg(short = 'j', long, default_value_t = 0)]
+    jobs: usize,
     /// Root directory for file imports (defaults to the entry's directory)
     #[arg(long, conflicts_with = "no_imports")]
     module_root: Option<PathBuf>,
@@ -161,9 +209,9 @@ impl Modules {
             )
         };
         Options {
+            jobs: self.jobs,
             filename: input.filename(),
             module_root: root,
-            seed: self.seed,
             ..Default::default()
         }
     }
@@ -178,14 +226,63 @@ fn budget(text: &str, m: usize) -> Result<usize, String> {
 }
 
 #[derive(Args, Debug)]
-pub struct Common {
+pub struct Link {
     #[command(flatten)]
     pub input: Input,
     #[command(flatten)]
     modules: Modules,
-    /// Run trusted JavaScript imports with this absolute Node.js executable
-    #[arg(long, value_name = "EXECUTABLE")]
-    pub node: Option<PathBuf>,
+    /// Write a JSON compiler manifest to this file, or - for stdout
+    #[arg(long)]
+    pub manifest: Option<PathBuf>,
+    #[command(flatten)]
+    limits: ProgramLimits,
+}
+
+#[derive(Args, Debug)]
+pub struct ProgramLimits {
+    #[arg(long)]
+    max_export_bytes: Option<usize>,
+    #[arg(long)]
+    max_modules: Option<usize>,
+    #[arg(long)]
+    max_module_depth: Option<usize>,
+    #[arg(long)]
+    max_source_bytes: Option<usize>,
+}
+
+impl ProgramLimits {
+    pub fn get(&self) -> Limits {
+        let d = Limits::default();
+        Limits {
+            export_bytes: self.max_export_bytes.unwrap_or(d.export_bytes),
+            modules: self.max_modules.unwrap_or(d.modules),
+            module_depth: self.max_module_depth.unwrap_or(d.module_depth),
+            source_bytes: self.max_source_bytes.unwrap_or(d.source_bytes),
+            ..d
+        }
+    }
+}
+
+impl Link {
+    pub fn options(&self) -> Options {
+        let mut opts = self.modules.options(&self.input);
+        opts.limits = self.limits.get();
+        opts
+    }
+}
+
+#[derive(Args, Debug)]
+pub struct Common {
+    #[command(flatten)]
+    pub link: Link,
+    #[command(flatten)]
+    runtime: Runtime,
+    /// Read-only state for this observation
+    #[arg(long, value_name = "JSON")]
+    state: Option<String>,
+    /// Read-only camera properties for this observation
+    #[arg(long, value_name = "JSON")]
+    camera: Option<String>,
     #[arg(long,value_parser=["44100","48000"],default_value="48000")]
     sample_rate: String,
     /// Mix only this track (0–255). Repeat to select multiple tracks
@@ -201,37 +298,43 @@ pub struct Common {
     backend: Option<String>,
     #[arg(long="3d-backend",hide=true,value_parser=["rust","auto"])]
     backend3d: Option<String>,
-    /// Maximum number of 3D sampling threads (1 to 64)
-    #[arg(long,value_name="N",value_parser=clap::value_parser!(u8).range(1..=64))]
-    jobs: Option<u8>,
-    #[arg(long)]
-    no_numeric: bool,
     /// Decimal places for projected 3D coordinates
     #[arg(long,default_value_t=6,value_parser=clap::value_parser!(u8).range(0..=6))]
     projection_digits: u8,
-    /// Original (0), compact (1), or adaptive interpolation (2)
+    /// SVG encoding level. 0 keeps original paths, 1 and 2 compact projected paths and paint
     #[arg(short='O',long,value_parser=clap::value_parser!(u8).range(0..=2))]
     optimization: Option<u8>,
-    /// -O2 tolerance in canvas units for 3D fitting or CSS px for verified circle tracks
-    #[arg(long)]
-    visual_error: Option<f64>,
-    /// Optimize 2D polylines and reuse static shapes and styles
+    /// Compact authored 2D paths and reuse static shapes and styles with -O1 or -O2
     #[arg(long)]
     optimize_2d: bool,
     #[arg(long,value_parser=["portable","chromium"],default_value="portable")]
     svg_target: String,
-    /// Write a JSON compiler manifest to this file, or - for stdout
-    #[arg(long)]
-    pub manifest: Option<PathBuf>,
     /// Recheck protected fields from a previous manifest or a selective lock
     #[arg(long)]
     pub baseline: Option<PathBuf>,
-    /// Optional step limit per verification pass (unlimited by default)
-    #[arg(long,value_parser=|s:&str|budget(s,1_000_000))]
-    max_verification_steps: Option<usize>,
     /// Override one numeric file input (repeat for multiple inputs)
     #[arg(long, value_name = "NAME=VALUE")]
     param: Vec<String>,
+    #[arg(long)]
+    max_nodes: Option<usize>,
+    #[arg(long)]
+    max_audio_events: Option<usize>,
+    #[arg(long)]
+    max_audio_samples: Option<usize>,
+    #[arg(long)]
+    max_audio_frames: Option<usize>,
+}
+
+#[derive(Args, Debug)]
+pub struct Runtime {
+    /// Set the Math.random() seed
+    #[arg(long,value_parser=clap::value_parser!(u64).range(0..(1u64<<53)))]
+    seed: Option<u64>,
+    #[arg(long)]
+    no_numeric: bool,
+    /// Optional step limit per verification pass (unlimited by default)
+    #[arg(long,value_parser=|s:&str|budget(s,1_000_000))]
+    max_verification_steps: Option<usize>,
     /// Optional execution step limit (unlimited by default, 1M = 1,000,000 steps)
     #[arg(long,value_parser=|s:&str|budget(s,1_000_000))]
     max_steps: Option<usize>,
@@ -245,32 +348,44 @@ pub struct Common {
     #[arg(long)]
     max_string: Option<usize>,
     #[arg(long)]
-    max_nodes: Option<usize>,
-    #[arg(long)]
     max_output: Option<usize>,
-    #[arg(long)]
-    max_audio_events: Option<usize>,
-    #[arg(long)]
-    max_audio_samples: Option<usize>,
-    #[arg(long)]
-    max_audio_frames: Option<usize>,
-    #[arg(long)]
-    max_export_bytes: Option<usize>,
-    #[arg(long)]
-    max_modules: Option<usize>,
-    #[arg(long)]
-    max_module_depth: Option<usize>,
-    #[arg(long)]
-    max_source_bytes: Option<usize>,
 }
-impl Common {
-    pub fn options(&self, release: bool) -> Result<Options, String> {
-        let mut opts = self.modules.options(&self.input);
-        opts.node = self.node.clone();
-        opts.strict_verification = release;
+impl Runtime {
+    pub fn apply(&self, opts: &mut Options) {
+        opts.seed = self.seed;
+        opts.numeric = !self.no_numeric;
         if let Some(n) = self.max_verification_steps {
             opts.verification_steps = n;
         }
+        let d = &opts.limits;
+        opts.limits = Limits {
+            steps: self.max_steps.unwrap_or(d.steps),
+            allocation: self.max_allocation.unwrap_or(d.allocation),
+            depth: self.max_depth.unwrap_or(d.depth),
+            array: self.max_array.unwrap_or(d.array),
+            string: self.max_string.unwrap_or(d.string),
+            output: self.max_output.unwrap_or(d.output),
+            ..opts.limits
+        };
+    }
+}
+impl Common {
+    pub fn options(&self, release: bool) -> Result<Options, String> {
+        let mut opts = self.link.options();
+        self.runtime.apply(&mut opts);
+        opts.inputs.state = self
+            .state
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| format!("--state expects a JSON object ({e})"))?;
+        opts.inputs.camera = self
+            .camera
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| format!("--camera expects a JSON object ({e})"))?;
+        opts.strict_verification = release;
         for pair in &self.param {
             let (name, raw) = pair.split_once('=').ok_or("Expected --param NAME=VALUE")?;
             let value = raw
@@ -282,7 +397,6 @@ impl Common {
                 return Err(format!("Duplicate parameter {name}"));
             }
         }
-        opts.numeric = !self.no_numeric;
         opts.sample_rate = self.sample_rate.parse().unwrap();
         opts.tracks = self.track.iter().map(|&t| usize::from(t)).collect();
         opts.tracks.sort_unstable();
@@ -291,21 +405,9 @@ impl Common {
         opts.strict_refs = self.strict_refs;
         opts.strict_svg = self.strict_svg;
         opts.projection_digits = self.projection_digits.into();
-        if let Some(jobs) = self.jobs {
-            opts.jobs = jobs.into()
-        }
         opts.optimization = self.optimization.unwrap_or(if release { 2 } else { 0 });
         opts.optimize_2d = self.optimize_2d || release && opts.optimization != 0;
         opts.svg_target = self.svg_target.clone();
-        if self
-            .visual_error
-            .is_some_and(|e| !e.is_finite() || e <= 0.0 || opts.optimization != 2)
-        {
-            return Err("--visual-error requires -O2 and a finite positive number".into());
-        }
-        opts.visual_error = self
-            .visual_error
-            .or_else(|| (opts.optimization == 2).then_some(0.15));
         if opts.optimize_2d && opts.optimization == 0 {
             return Err("--optimize-2d requires -O1 or -O2".into());
         }
@@ -314,21 +416,56 @@ impl Common {
         }
         let d = Limits::default();
         opts.limits = Limits {
-            steps: self.max_steps.unwrap_or(d.steps),
-            allocation: self.max_allocation.unwrap_or(d.allocation),
-            depth: self.max_depth.unwrap_or(d.depth),
-            array: self.max_array.unwrap_or(d.array),
-            string: self.max_string.unwrap_or(d.string),
             nodes: self.max_nodes.unwrap_or(d.nodes),
-            output: self.max_output.unwrap_or(d.output),
             audio_events: self.max_audio_events.unwrap_or(d.audio_events),
             audio_samples: self.max_audio_samples.unwrap_or(d.audio_samples),
             audio_frames: self.max_audio_frames.unwrap_or(d.audio_frames),
-            export_bytes: self.max_export_bytes.unwrap_or(d.export_bytes),
-            modules: self.max_modules.unwrap_or(d.modules),
-            module_depth: self.max_module_depth.unwrap_or(d.module_depth),
-            source_bytes: self.max_source_bytes.unwrap_or(d.source_bytes),
+            ..opts.limits
         };
         Ok(opts)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct View {
+    pub(super) viewport: Option<[u32; 2]>,
+    #[cfg(feature = "scene")]
+    pub(super) roi: Option<[u32; 4]>,
+}
+impl View {
+    pub fn new(
+        viewport: Vec<u32>,
+        roi: Vec<u32>,
+        format: &str,
+        duration: Option<f64>,
+    ) -> super::Result<Self> {
+        if (!roi.is_empty() || !viewport.is_empty() && format != "svg")
+            && !matches!(format, "png" | "mp4")
+        {
+            return Err("Use --viewport with SVG, PNG or MP4. Use --roi with PNG or MP4".into());
+        }
+        if matches!(format, "png" | "svg") && duration.is_some() {
+            return Err("Use --start for a single instant".into());
+        }
+        Ok(Self {
+            viewport: if viewport.is_empty() {
+                None
+            } else {
+                Some(
+                    viewport
+                        .try_into()
+                        .map_err(|_| "Expected --viewport width,height")?,
+                )
+            },
+            #[cfg(feature = "scene")]
+            roi: if roi.is_empty() {
+                None
+            } else {
+                Some(
+                    roi.try_into()
+                        .map_err(|_| "Expected --roi x,y,width,height")?,
+                )
+            },
+        })
     }
 }

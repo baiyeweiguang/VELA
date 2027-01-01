@@ -8,7 +8,7 @@ pub(super) mod keyframes;
 pub(super) mod motion;
 mod sample;
 pub(super) mod spline;
-pub(super) use clock::Clock;
+pub(super) use clock::{Clock, Phase};
 pub(super) use sample::{sample, Sample};
 pub(super) use spline::Spline;
 pub(super) struct Instant(pub Q, pub bool);
@@ -178,31 +178,33 @@ impl Track {
         Ok((row, slopes))
     }
 
-    pub(super) fn phase(&self, t: &Q, left: bool) -> Option<Q> {
+    pub(super) fn phase(&self, t: &Q, left: bool) -> Phase {
         self.clock
             .as_ref()
-            .map_or_else(|| Some(int(0)), |c| c.phase(t, left))
+            .map_or_else(|| Phase::Active(int(0)), |c| c.phase(t, left))
     }
     pub(super) fn at(
         &self,
-        phase: &Option<Q>,
+        phase: &Phase,
         left: bool,
         moving: bool,
         fuel: &mut usize,
     ) -> Check<(Vec<Range>, Vec<Range>)> {
-        if let Some(u) = phase {
-            return self.sample(u, left, moving, fuel);
-        }
+        let row = match phase {
+            Phase::Active(u) => return self.sample(u, left, moving, fuel),
+            Phase::Underlying => &self.before,
+            Phase::Held => &self.keys.last().unwrap().1,
+        };
         Ok((
-            self.before.iter().cloned().map(Range::point).collect(),
+            row.iter().cloned().map(Range::point).collect(),
             if moving {
-                vec![scalar(0); self.before.len()]
+                vec![scalar(0); row.len()]
             } else {
                 vec![]
             },
         ))
     }
-    pub(super) fn row(&self, u: &Option<Q>, fuel: &mut usize) -> Check<Vec<Range>> {
+    pub(super) fn row(&self, u: &Phase, fuel: &mut usize) -> Check<Vec<Range>> {
         Ok(self.at(u, false, false, fuel)?.0)
     }
 
@@ -226,7 +228,7 @@ impl Track {
             lo: (&time.lo - &clock.begin).max(int(0)),
             hi: &time.hi - &clock.begin,
         };
-        phases(&shifted, &clock.period, |lo, hi| {
+        phases(&shifted, clock, |lo, hi| {
             let first = self.keys.partition_point(|(t, _)| *t <= lo);
             let mut prev = self.edge(&lo, false, fuel)?;
             for (t, v) in &self.keys[first..] {
@@ -255,9 +257,12 @@ pub(super) fn interpolate(a: &Q, d: &Q, f: &Range) -> Check<Range> {
     }
     .bounded()
 }
-fn phases(time: &Range, d: &Q, mut visit: impl FnMut(Q, Q) -> Check<()>) -> Check<()> {
-    let a = &time.lo / d;
-    let b = &time.hi / d;
+fn phases(time: &Range, clock: &Clock, mut visit: impl FnMut(Q, Q) -> Check<()>) -> Check<()> {
+    let a = &time.lo / &clock.period;
+    let b = &time.hi / &clock.period;
+    if !clock.repeats() {
+        return visit(a.min(Q::one()), b.min(Q::one()));
+    }
     let start = &a - a.floor();
     let end = &b - b.floor();
     if &b - &a >= Q::one() {

@@ -1,17 +1,25 @@
 use super::*;
 use crate::verify::artifact::coord;
+
+const MAX_KEYS: usize = 2049;
+
+// Keep one extra field so the count check rejects oversized tracks.
+fn fields(raw: &str) -> impl Iterator<Item = &str> {
+    raw.split(';').take(MAX_KEYS + 1)
+}
+
+pub(in crate::verify) fn coordinates(raw: &str) -> Check<Vec<Q>> {
+    fields(raw).map(|s| coord(s.trim())).collect()
+}
+
 pub(in crate::verify) fn key_times(a: &Node, n: usize) -> Check<Vec<Q>> {
-    if !(2..=2049).contains(&n) {
+    if !(2..=MAX_KEYS).contains(&n) {
         return Err("Unsupported keyframe count".into());
     }
     let Some(t) = a.attrs.get("keyTimes") else {
         return Ok((0..n).map(|i| int(i) / int(n - 1)).collect());
     };
-    let times = t
-        .split(';')
-        .take(2050)
-        .map(|s| coord(s.trim()))
-        .collect::<Check<Vec<_>>>()?;
+    let times = coordinates(t)?;
     if times.len() != n
         || !times[0].is_zero()
         || !times[n - 1].is_one()
@@ -37,6 +45,7 @@ pub(super) fn allowed(a: &Node, extra: &[&str]) -> bool {
                     | "calcMode"
                     | "begin"
                     | "repeatCount"
+                    | "fill"
                     | "id"
             )
     })
@@ -46,7 +55,7 @@ pub(super) fn allowed(a: &Node, extra: &[&str]) -> bool {
 // consumer of a selected attribute so unrelated SVG stays lazy.
 pub(super) fn raw_values(a: &Node) -> Vec<&str> {
     match a.attrs.get("values") {
-        Some(v) => v.split(';').take(2050).collect(),
+        Some(v) => fields(v).collect(),
         None => vec![get(a, "from"), get(a, "to")],
     }
 }
@@ -83,7 +92,7 @@ pub(in crate::verify) fn samples<'a>(
     if anim.next().is_some() || !allowed(a, &[]) {
         return Err(format!("Expected one animation of {key}"));
     }
-    let d = Clock::repeating(a)?;
+    let d = Clock::track(a)?;
     let rows = values(a)?;
     let (times, splines) = grid(a, rows.len())?;
     let mut rows: Vec<_> = times.into_iter().zip(rows).collect();

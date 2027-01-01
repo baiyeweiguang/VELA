@@ -1,0 +1,10 @@
+vela! 0.9;
+import {inspect} from "std:fragment";
+import {assert} from "std:error";
+extern function once(x);
+duration! 3s;
+const x=once(2);
+const item=fragment {circle! $(once(3)) 2 1;};
+svg! "0 0 16 8" {emit! $item;rect! $(x*time) 0 4 8 fill=red;}
+const snap=inspect(item);
+assert(snap.children[0].geometry.cx===3,"inspect");

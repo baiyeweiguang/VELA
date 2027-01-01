@@ -7,16 +7,13 @@ use super::{
     number::*,
     Check, State,
 };
-use crate::syntax::Term;
+use crate::frontend::Term;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
 
-fn point(x: Q) -> Range {
-    Range::point(x)
-}
 fn c(i: i64) -> Range {
-    point(int(i))
+    Range::point(int(i))
 }
 pub(super) fn pi() -> Range {
     // Truncation of pi at twenty decimal places.
@@ -27,29 +24,14 @@ pub(super) fn pi() -> Range {
         hi: (a + Q::one()) / d,
     }
 }
-fn add(a: &Range, b: &Range) -> Check<Range> {
-    a.op("+", b)
-}
-fn sub(a: &Range, b: &Range) -> Check<Range> {
-    a.op("-", b)
-}
-fn mul(a: &Range, b: &Range) -> Check<Range> {
-    a.op("*", b)
-}
-fn div(a: &Range, b: &Range) -> Check<Range> {
-    a.op("/", b)
-}
 fn neg(a: &Range) -> Range {
     Range {
         lo: -&a.hi,
         hi: -&a.lo,
     }
 }
-fn square(a: &Range) -> Check<Range> {
-    a.op("^", &c(2))
-}
 fn norm(x: &Range, y: &Range) -> Check<Range> {
-    add(&square(x)?, &square(y)?)?.sqrt()
+    x.square()?.add(&y.square()?)?.sqrt()
 }
 
 pub(super) fn sincos(input: &Range) -> Check<(Range, Range)> {
@@ -57,7 +39,7 @@ pub(super) fn sincos(input: &Range) -> Check<(Range, Range)> {
         lo: int(-1),
         hi: Q::one(),
     };
-    let half_pi = div(&pi(), &c(2))?;
+    let half_pi = pi().div(&c(2))?;
     let middle = (&input.lo + &input.hi) / int(2);
     let Some(k) = (&middle / &half_pi.lo)
         .round()
@@ -67,7 +49,7 @@ pub(super) fn sincos(input: &Range) -> Check<(Range, Range)> {
     else {
         return Ok((unit.clone(), unit));
     };
-    let reduced = sub(input, &mul(&c(k), &half_pi)?)?;
+    let reduced = input.sub(&c(k).mul(&half_pi)?)?;
     let x = (&reduced.lo + &reduced.hi) / int(2);
     if x.abs() > Q::one() {
         return Ok((unit.clone(), unit));
@@ -135,31 +117,31 @@ impl Jet {
     }
     fn sum(&self, r: &Self) -> Check<Self> {
         Ok(Self {
-            v: add(&self.v, &r.v)?,
-            d: add(&self.d, &r.d)?,
-            dd: add(&self.dd, &r.dd)?,
+            v: self.v.add(&r.v)?,
+            d: self.d.add(&r.d)?,
+            dd: self.dd.add(&r.dd)?,
         })
     }
     fn product(&self, r: &Self) -> Check<Self> {
-        let dd = add(&mul(&self.dd, &r.v)?, &mul(&self.v, &r.dd)?)?;
+        let dd = self.dd.mul(&r.v)?.add(&self.v.mul(&r.dd)?)?;
         Ok(Self {
-            v: mul(&self.v, &r.v)?,
-            d: add(&mul(&self.d, &r.v)?, &mul(&self.v, &r.d)?)?,
-            dd: add(&dd, &mul(&c(2), &mul(&self.d, &r.d)?)?)?,
+            v: self.v.mul(&r.v)?,
+            d: self.d.mul(&r.v)?.add(&self.v.mul(&r.d)?)?,
+            dd: dd.add(&c(2).mul(&self.d.mul(&r.d)?)?)?,
         })
     }
     fn chain(&self, v: Range, f: Range, g: Range) -> Check<Self> {
         Ok(Self {
             v,
-            d: mul(&f, &self.d)?,
-            dd: add(&mul(&g, &square(&self.d)?)?, &mul(&f, &self.dd)?)?,
+            d: f.mul(&self.d)?,
+            dd: g.mul(&self.d.square()?)?.add(&f.mul(&self.dd)?)?,
         })
     }
     fn inverse(&self) -> Check<Self> {
-        let v = div(&c(1), &self.v)?;
-        let sq = square(&v)?;
-        let cube = mul(&v, &sq)?;
-        self.chain(v, neg(&sq), mul(&c(2), &cube)?)
+        let v = c(1).div(&self.v)?;
+        let sq = v.square()?;
+        let cube = v.mul(&sq)?;
+        self.chain(v, neg(&sq), c(2).mul(&cube)?)
     }
     fn trig(&self, sine: bool) -> Check<Self> {
         let (s, c) = sincos(&self.v)?;
@@ -206,23 +188,14 @@ struct Analyzer<'a> {
 }
 impl Analyzer<'_> {
     fn call(&mut self, key: &str, args: Vec<Data>, depth: usize) -> Check<Data> {
-        let Some(Definition::Function {
-            params,
-            locals,
-            body,
-        }) = self.state.definitions.get(key)
-        else {
+        let Some(def @ Definition::Function { .. }) = self.state.definitions.get(key) else {
             return Err(format!("No pure trajectory function {key}"));
         };
-        if params.len() != args.len() {
-            return Err(format!("Wrong trajectory arity for {key}"));
-        }
-        let mut vars: Env = params.iter().cloned().zip(args).collect();
-        for (k, x) in locals {
-            let v = self.value(x, &vars, depth)?;
-            vars.insert(k.clone(), v);
-        }
-        self.value(body, &vars, depth)
+        def.invoke(
+            args.into_iter(),
+            || format!("Wrong trajectory arity for {key}"),
+            |term, env| self.value(term, env, depth),
+        )
     }
     fn value(&mut self, t: &Term, vars: &Env, depth: usize) -> Check<Data> {
         *self.fuel = self
@@ -249,17 +222,19 @@ impl Analyzer<'_> {
                 }
                 return Ok(value);
             }
-            Term::Number(v) => Jet::fixed(point(decimal(&v.replace('_', ""))?)),
+            Term::Number(v) => Jet::fixed(Range::point(decimal(&v.replace('_', ""))?)),
             Term::Name(k) => {
                 if let Some(v) = vars.get(k) {
                     return Ok(v.clone());
                 }
                 if let Some(v) = self.state.inputs.get(k) {
-                    return Ok(Data::Number(Jet::fixed(point(crate::svg::seconds(*v)))));
+                    return Ok(Data::Number(Jet::fixed(Range::point(
+                        crate::time::seconds(*v),
+                    ))));
                 }
                 match k.as_str() {
                     "π" => Jet::fixed(pi()),
-                    "sampleRate" => Jet::fixed(point(int(self.rate))),
+                    "sampleRate" => Jet::fixed(Range::point(int(self.rate))),
                     _ => {
                         let Some(Definition::Const { value, scalar_only }) =
                             self.state.definitions.get(k)
@@ -339,10 +314,10 @@ impl Analyzer<'_> {
             .map_err(|_| "Expected exactly two coordinates".into())
     }
     fn endpoint(&mut self, t: &Q, p: &Point) -> Check<Range> {
-        let [x, y] = self.curve(point(t.clone()))?;
+        let [x, y] = self.curve(Range::point(t.clone()))?;
         norm(
-            &sub(&x.v, &point(p[0].clone()))?,
-            &sub(&y.v, &point(p[1].clone()))?,
+            &x.v.sub(&Range::point(p[0].clone()))?,
+            &y.v.sub(&Range::point(p[1].clone()))?,
         )
     }
     fn midpoint(&mut self, a: &Knot, b: &Knot) -> Check<Knot> {
@@ -425,7 +400,7 @@ pub struct Reference {
     pub args: Vec<Q>,
 }
 pub fn check(
-    vm: &crate::Vm,
+    vm: &crate::Execution,
     r: &Reference,
     circle: &Circle,
     scale: &Q,
@@ -437,8 +412,9 @@ pub fn check(
         return Err("Invalid reference or tolerance".into());
     }
     let period = circle
-        .duration
+        .clock
         .as_ref()
+        .map(|clock| &clock.period)
         .ok_or("Reference needs an animated center")?;
     let mut a = Analyzer {
         state,
@@ -449,7 +425,7 @@ pub fn check(
             .args
             .iter()
             .cloned()
-            .map(|x| Data::Number(Jet::fixed(point(x))))
+            .map(|x| Data::Number(Jet::fixed(Range::point(x))))
             .collect(),
         limit: epsilon / scale,
         period,

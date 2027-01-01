@@ -27,11 +27,12 @@ Positive lengths, R > r. Integer segments ≤ 4096, n ≥ 3 around Y. Sphere m �
 ## Curves
 
 ```vela
-!vela 0.8;
+vela! 0.9;
+import * as d3 from "std:3d";
 import {bezier,sweep} from "std:3d";
 const arc=bezier([[-2,0,0],[0,3,0],[2,0,0]]);
-svg "0 0 160 100" {
-  !space3d { mesh ...(sweep(.15,arc.getSpacedPoints(12))) fill=#168197; }
+svg! "0 0 160 100" {
+  emit! $(d3.scene({},[d3.mesh(sweep(.15,arc.getSpacedPoints(12)),{fill:"#168197"})]));
 }
 ```
 
@@ -43,20 +44,21 @@ svg "0 0 160 100" {
 
 `dot(a,b) cross(a,b) normalize(v)` use XYZ arrays, v nonzero.
 
-`project(view,point)` works independently of `!space3d`. Same camera fields and nullable result as [3D projection](space3d.md#motion-and-projection). Outside SVG add `viewBox` or all four intrinsics.
+`project(view,point)` takes an explicit camera. Same camera fields and nullable result as [3D projection](space3d.md#motion-and-projection). Outside SVG add `viewBox` or all four intrinsics.
 
 ## Example · Reusable posts
 
 ```vela
-!vela 0.8;
+vela! 0.9;
+import * as d3 from "std:3d";
 import {box,lathe} from "std:3d";
 const post=lathe([[0,-1],[.4,-1],[.2,-.7],[.2,1],[0,1]],16);
-svg "0 0 320 200" {
-  !space3d eye="3 2 7" light="-2 5 4" {
+svg! "0 0 320 200" {
+  d3.scene! camera=$({eye:[3,2,7],light:[-2,5,4]}) {
     for(const x of [-2,0,2]) {
-      mesh ...post transform=$(`translate(${x} 0 0)`) fill=#a54532;
+      d3.mesh! $post $({transform:`translate(${x} 0 0)`,fill:"#a54532"});
     }
-    mesh ...(box(5,.3,1)) transform="translate(0 1.15 0)" fill=#dbad68;
+    d3.mesh! $(box(5,.3,1)) $({transform:"translate(0 1.15 0)",fill:"#dbad68"});
   }
 }
 ```

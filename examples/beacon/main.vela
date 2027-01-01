@@ -1,0 +1,23 @@
+vela! 0.9;
+import * as d3 from "std:3d";
+import * as beacon from parts;
+duration! 1s;
+svg! "0 0 384 192" {
+    rect! 0 0 384 192 fill=#102134;
+    const view={eye:[4,3,8],fx:300,fy:300,cy:96,orbit:90*time};
+    const sky={type:"ambient",intensity:.35}, sun={type:"directional",direction:[-2,4,5]};
+    const left={...view,cx:96}, right={...view,cx:288};
+    const pad=fragment {circle! 0 96 66 fill=#1c3652;};
+    g! transform="translate(96 0)" { emit! $pad; }
+    g! transform="translate(288 0)" { emit! $pad; }
+    d3.scene! camera=$left {
+        d3.light! $sky;
+        d3.light! $sun;
+        emit! $(d3.mesh(d3.box(2,2,2),{fill:"#34d3bf"}));
+    }
+    beacon.scene! camera=$right {
+        d3.light! $sky;
+        d3.light! $sun;
+        emit! $(d3.mesh(d3.box(2,2,2),{fill:"#ffc857"}));
+    }
+}

@@ -3,7 +3,6 @@
 mod algebra;
 mod animation;
 mod artifact;
-mod compact;
 mod component;
 mod diagnostic;
 mod evaluate;
@@ -17,8 +16,9 @@ mod svg;
 mod trajectory;
 mod writes;
 use crate::{
-    syntax::{Claim, Contracts, Domain, Program, Scope, StmtKind},
-    Env, Error, Result, Value, Vm,
+    frontend::{Claim, Contracts, Domain, Scope},
+    ir::{Program, StmtKind},
+    Env, Error, Execution, Result, Value,
 };
 use serde_json::{json, Value as Json};
 use std::{
@@ -26,6 +26,39 @@ use std::{
     rc::Rc,
 };
 type Check<T> = std::result::Result<T, String>;
+
+// Read-only walkers must include dependencies from quantifier bounds.
+impl crate::frontend::Term {
+    fn terms(&self) -> impl Iterator<Item = &Self> {
+        use crate::frontend::Set;
+        let mut stack = vec![self];
+        std::iter::from_fn(move || {
+            let t = stack.pop()?;
+            match t {
+                Self::Apply(_, args) | Self::Chain(_, args) => stack.extend(args.iter().rev()),
+                Self::Guard(_, value) => stack.push(value),
+                Self::Quantify(_, _, set, body) => {
+                    stack.push(body);
+                    match set {
+                        Set::Fin(n) => stack.push(n),
+                        Set::Range(a, _, b, _) => stack.extend([b.as_ref(), a.as_ref()]),
+                        Set::Integers { .. } => (),
+                    }
+                }
+                _ => (),
+            }
+            Some(t)
+        })
+    }
+    fn independent(&self, captures: impl Fn(&String) -> bool + Copy) -> bool {
+        match self {
+            Self::Name(n) => !captures(n),
+            Self::Number(_) | Self::String(_) => true,
+            Self::Apply(_, args) => args.iter().all(|v| v.independent(captures)),
+            _ => false,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -41,12 +74,8 @@ pub(crate) struct State {
     results: Vec<Json>,
     components: Vec<Json>,
     execution: String,
-    // The final delivery pass can consume an accepted candidate's proof
-    // only under the identical claim, environment and encoded bytes.
-    candidate_proofs: HashMap<String, Json>,
     base: Json,
     baseline: Json,
-    optimization: Json,
     deferred: bool,
 }
 impl State {
@@ -64,13 +93,12 @@ impl State {
     }
 
     pub fn report(&self) -> Option<Json> {
-        if self.spec.claims.is_empty() && self.inputs.is_empty() && self.components.is_empty() {
+        if !self.active() {
             return None;
         }
         Some(json!({
             "parameters":self.inputs,
             "baseline":self.baseline,
-            "optimization":self.optimization,
             "components":self.components,
             "domains":self.spec.params.iter().map(|p| json!({"name":p.name,"domain":p.domain.label(),"default":p.default})).collect::<Vec<_>>(),
             "where":self.spec.requires.iter().map(|c|&c.source).collect::<Vec<_>>(),
@@ -79,12 +107,32 @@ impl State {
     }
 }
 impl Domain {
+    // Integer products always enumerate safe, representable input values.
+    fn integers(&self, key: &str) -> Check<(i64, usize)> {
+        let (a, l, b, h) = self.bounds.ok_or("Missing parameter bounds")?;
+        let min = if self.kind == "ℕ" {
+            0.
+        } else {
+            -(number::MAX_INTEGER as f64)
+        };
+        let lo = (a.ceil() + f64::from(!l && a.fract() == 0.)).max(min);
+        let hi = b.floor() - f64::from(!h && b.fract() == 0.);
+        if hi < lo {
+            return Err(format!("Empty integer domain for {key}"));
+        }
+        if hi - lo > 4096. || hi > number::MAX_INTEGER as f64 {
+            return Err(format!(
+                "Integer domain for {key} exceeds the enumeration budget"
+            ));
+        }
+        Ok((lo as i64, (hi - lo) as usize + 1))
+    }
     fn accepts(&self, x: f64) -> bool {
         x.is_finite()
             && match self.kind.as_str() {
                 "ℕ" | "ℤ" => {
                     x.fract() == 0.0
-                        && x.abs() <= 9007199254740991.0
+                        && x.abs() <= number::MAX_INTEGER as f64
                         && (self.kind == "ℤ" || x >= 0.)
                 }
                 _ => true,
@@ -127,7 +175,7 @@ impl Domain {
         repr
     }
     fn obligation(&self, at: usize, name: &str) -> Claim {
-        use crate::syntax::Term::{Apply, Chain, Name, Number};
+        use crate::frontend::Term::{Apply, Chain, Name, Number};
         let value = Name(name.into());
         let mut term = Apply(format!(".{}", self.kind), vec![value.clone()]);
         if let Some((a, l, b, r)) = self.bounds {
@@ -166,7 +214,7 @@ pub struct DeliveryPlan {
 }
 impl DeliveryPlan {
     pub fn verify(&self, svg: Option<&[u8]>, wav: Option<&[u8]>) -> Result<Vec<String>> {
-        let mut vm = Vm::new(crate::Options {
+        let mut vm = Execution::script(crate::Options {
             sample_rate: self.rate,
             strict_verification: self.strict,
             baseline: self.baseline.clone(),
@@ -183,28 +231,39 @@ impl DeliveryPlan {
         vm.verification.spec.claims.clone_from(&self.claims);
         vm.verify_delivery(svg, wav)?;
         Ok(vm
+            .trace
             .warnings
             .iter()
             .map(|w| format!("{}: {}", w.code, w.message))
             .collect())
     }
 }
-impl Vm {
+impl Execution {
     /// Read claim results without constructing a full inspection manifest.
     pub fn verification_claims(&self) -> &[Json] {
         &self.verification.results
     }
 
+    /// Read verification results without expanding source inspection frames.
+    pub fn verification_report(&self) -> Option<Json> {
+        self.verification.report()
+    }
+
     pub fn delivery_plan(&self) -> Option<DeliveryPlan> {
-        (self.has_artifact_claims() || self.options.baseline.is_some()).then(|| DeliveryPlan {
-            definitions: if self
-                .verification
-                .spec
-                .claims
-                .iter()
-                .any(proof::references_function)
-            {
-                self.verification.definitions.clone()
+        let state = &self.verification;
+        let claims: Vec<_> = state
+            .spec
+            .claims
+            .iter()
+            .filter(|c| c.scope == Scope::Artifact)
+            .cloned()
+            .collect();
+        if claims.is_empty() && self.options.baseline.is_none() {
+            return None;
+        }
+        Some(DeliveryPlan {
+            definitions: if claims.iter().any(proof::references_function) {
+                state.definitions.clone()
             } else {
                 ideal::Definitions::new()
             },
@@ -218,23 +277,16 @@ impl Vm {
             inputs: self.verification.inputs.clone(),
             values: self.verification.values.clone(),
             arrays: self.verification.arrays.clone(),
-            claims: self
-                .verification
-                .spec
-                .claims
-                .iter()
-                .filter(|c| c.scope == Scope::Artifact)
-                .cloned()
-                .collect(),
+            claims,
         })
     }
-    pub(crate) fn install_annotations(&mut self, file: usize, p: &mut Program) {
+    pub(crate) fn install_annotations(&mut self, file: usize, p: &Program) {
         if p.contracts.annotations.is_empty() {
             return;
         }
         // Top-level const initializers are checked even when their inputs are
         // cached. Typed calls and writes need the checked execution path.
-        let mut annotations = std::mem::take(&mut p.contracts.annotations);
+        let mut annotations = p.contracts.annotations.clone();
         for stmt in &p.block.code {
             if let StmtKind::Declare {
                 mutable: false,
@@ -255,9 +307,9 @@ impl Vm {
             self.verification.types.insert((file, at), Rc::new(d));
         }
     }
-    pub(crate) fn prepare_contracts(&mut self, p: &mut Program) -> Result<()> {
+    pub(crate) fn prepare_contracts(&mut self, p: &Program) -> Result<()> {
         self.install_annotations(0, p);
-        let spec = std::mem::take(&mut p.contracts);
+        let spec = p.contracts.clone();
         let mut inputs = BTreeMap::new();
         for param in &spec.params {
             param
@@ -375,28 +427,32 @@ impl Vm {
         }
     }
 
-    /// Defer delivery checks until the caller has staged the final encoded
-    /// assets (in particular, after export trimming and silence padding).
-    pub fn compile_for_export(&mut self, source: &str) -> Result<Vec<u8>> {
+    pub(crate) fn defer_delivery_checks(&mut self) {
         self.verification.deferred = true;
-        self.compile(source)
     }
-    pub(crate) fn verify_build(&mut self, svg: &[u8]) -> Result<()> {
+    pub(crate) fn verify_process(&mut self) -> Result<()> {
         if !self.needs_delivery() {
             return Ok(());
         }
         self.record_process();
-        self.verify_pass(None, None, false)?;
+        self.verify_pass(None, None, false)
+    }
+
+    pub(crate) fn verify_build(&mut self, svg: Option<&[u8]>) -> Result<()> {
+        if !self.needs_delivery() {
+            return Ok(());
+        }
+        self.verify_process()?;
         if !self.verification.deferred {
             let wav = if self.audio.pcm.is_empty() {
                 None
             } else {
-                Some(crate::media::wav(
+                Some((self.provider(0)?.wav)(
                     &self.audio.pcm,
                     self.options.sample_rate,
                 )?)
             };
-            self.verify_delivery(Some(svg), wav.as_deref())?;
+            self.verify_delivery(svg, wav.as_deref())?;
         }
         Ok(())
     }
@@ -408,9 +464,7 @@ impl Vm {
             .any(|c| c.scope == Scope::Artifact)
     }
     pub fn verify_delivery(&mut self, svg: Option<&[u8]>, wav: Option<&[u8]>) -> Result<()> {
-        self.verify_pass(svg, wav, true)?;
-        self.verification.candidate_proofs.clear();
-        self.record_delivery(svg, wav)
+        self.verify_pass(svg, wav, true)
     }
     fn verify_pass(
         &mut self,
@@ -422,14 +476,13 @@ impl Vm {
             || self.options.strict_verification
             || self.options.baseline.is_some();
         let evidence = evaluate::Evidence::new(svg, wav);
-        let media = proof::Media::new(svg, wav);
         let mut fuel = self.options.verification_steps;
         for i in 0..self.verification.spec.claims.len() {
             let claim = self.verification.spec.claims[i].clone();
             if (claim.scope == Scope::Artifact) != artifact {
                 continue;
             }
-            let mut report = proof::check(self, &claim, &media, &evidence, &mut fuel);
+            let mut report = proof::check(self, &claim, &evidence, &mut fuel);
             report["source"] = self.sources[self.file].position(claim.at);
             if self.file != 0 {
                 report["component"] = json!(self.sources[self.file].name)
@@ -478,9 +531,12 @@ impl Vm {
                     self.verification.results.push(report);
                     return Err(err);
                 }
-                self.warnings.push(err);
+                self.trace.warnings.push(err);
             }
             self.verification.results.push(report);
+        }
+        if artifact {
+            self.record_delivery(&evidence)?;
         }
         Ok(())
     }

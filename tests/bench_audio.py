@@ -14,19 +14,19 @@ from vela import AudioOptions, compile_media
 from .examples import EXAMPLES
 
 CASES = {
-    "exponential gain": """!vela 0.8;
-        import {gain,sine,mix} from "std:audio";
+    "exponential gain": """vela! 0.8;
+        import {gain,sine,mix,pcm} from "std:audio";
         function note(f,v,k){return gain(sine(f),s=>v*Math.exp(-k*s));}
-        svg { !sound 250ms $(mix(note(220,.3,2.1),note(441,.1,3.7),note(663,.07,6))); }""",
-    "noise + filter + pan": """!vela 0.7;
-        import {noise,lowpass,pan} from "std:audio";
-        svg { !sound 100ms $(pan(lowpass((s,n)=>.12*noise(n,7),900),.4)); }""",
+        svg! { sound! $(pcm(250ms,mix(note(220,.3,2.1),note(441,.1,3.7),note(663,.07,6)))); }""",
+    "noise + filter + pan": """vela! 0.7;
+        import {noise,lowpass,pan,pcm} from "std:audio";
+        svg! { sound! $(pcm(100ms,pan(lowpass((s,n)=>.12*noise(n,7),900),.4),2)); }""",
     "chimes": (EXAMPLES / "audio/chimes.vela").read_text(encoding="utf-8"),
-    "dense MDCT": """!vela 0.7;
-        import {mdct} from "std:audio";
+    "dense MDCT": """vela! 0.7;
+        import {mdct,pcm} from "std:audio";
         const q=Array.from({length:512},(x,k)=>k%7-3);
         const w=mdct([[44100,512,3],[1,-80,Array.from({length:10},()=>[0,[0,...q]])]]);
-        svg { !sound .15s $w; }""",
+        svg! { sound! $(pcm(.15s,w)); }""",
 }
 
 

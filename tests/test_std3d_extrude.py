@@ -2,12 +2,14 @@
 
 import json
 import unittest
+from .spatial import LIB
 from collections import Counter
 from xml.etree import ElementTree as ET
 
 from vela import Limits, VelaError, compile_svg
 
-HEADER = '!vela 0.5;import {extrude} from "std:3d";'
+# Preserve source-byte accounting after adding the mandatory SVG suffix.
+HEADER = 'vela! 0.5;import{extrude} from "std:3d";'
 
 
 def xml(source, **options):
@@ -16,7 +18,7 @@ def xml(source, **options):
 
 def mesh(profile):
     root = xml(
-        HEADER + f"const m=extrude({profile},2);svg {{g result=$(JSON.stringify(m));}}"
+        HEADER + f"const m=extrude({profile},2);svg! {{g! result=$(JSON.stringify(m));}}"
     )
     return json.loads(root[0].get("result"))
 
@@ -72,14 +74,13 @@ class ExtrudeTests(unittest.TestCase):
 
         # Only the marker behind the hole and the eight authored edges show.
         drawing = xml(
-            HEADER
+            HEADER + LIB
             + """
-            svg "0 0 100 100" {
-              !space3d {
-                !intrinsic ortho 10 10;
-                mesh ...(extrude("M-3 -3H3V3H-3Z M-1 -1H1V1H-1Z",1)) fill=teal stroke=navy;
-                point 0 0 -1 r=2 fill=coral;
-                point 2 0 -1 r=2 fill=red;
+            svg! "0 0 100 100" {
+              stage! mode=ortho fx=10 fy=10 {
+                mesh3! ...$(extrude("M-3 -3H3V3H-3Z M-1 -1H1V1H-1Z",1)) fill=teal stroke=navy;
+                point3! 0 0 -1 r=2 fill=coral;
+                point3! 2 0 -1 r=2 fill=red;
               }
             }
         """
@@ -95,9 +96,9 @@ class ExtrudeTests(unittest.TestCase):
         self.assertEqual(data, mesh(f"new Path2D({d})"))
         for p in [[0, -2, 0], [2, 0, 0], [0, 2, 2]]:
             self.assertIn(p, data["vertices"])
-        scene = HEADER + 'svg "0 0 200 200" { !space3d { !camera 4 3 8;'
+        scene = HEADER + LIB + 'svg! "0 0 200 200" { stage! eye=$([4,3,8]) {'
         result = xml(
-            scene + f"mesh ...(extrude({d},1)) fill=#a33277 stroke=navy; }} }}",
+            scene + f"mesh3! ...$(extrude({d},1)) fill=#a33277 stroke=navy; }} }}",
             strict_svg=True,
         )
         self.assertTrue(any(e.get("stroke") == "navy" for e in result.iter()))
@@ -116,11 +117,11 @@ class ExtrudeTests(unittest.TestCase):
             '"M0 0Z",1',
         ):
             with self.subTest(args=args), self.assertRaises(VelaError) as caught:
-                compile_svg(HEADER + f"const m=extrude({args});svg {{}}")
+                compile_svg(HEADER + f"const m=extrude({args});svg! {{}}")
             self.assertEqual(caught.exception.code, "E_TYPE")
 
     def test_limits(self):
-        src = HEADER + 'const m=extrude("M0 0H3V2H0Z",2);svg {}'
+        src = HEADER + 'const m=extrude("M0 0H3V2H0Z",2);svg! {}'
         for metric, limit in [("array", 11), ("steps", 100), ("allocation", 4000)]:
             with self.subTest(metric=metric), self.assertRaises(VelaError) as caught:
                 compile_svg(src, limits=Limits(**{metric: limit}))

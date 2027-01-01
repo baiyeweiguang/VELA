@@ -7,10 +7,10 @@ mod clips;
 
 fn rectangle(x: Range, y: Range, w: Range, h: Range, r: Q) -> Check<Part> {
     let pad = Range::point(r.clone());
-    let a = x.op("+", &pad)?;
-    let b = y.op("+", &pad)?;
-    let c = x.op("+", &w)?.op("-", &pad)?;
-    let d = y.op("+", &h)?.op("-", &pad)?;
+    let a = x.add(&pad)?;
+    let b = y.add(&pad)?;
+    let c = x.add(&w)?.sub(&pad)?;
+    let d = y.add(&h)?.sub(&pad)?;
     Ok(Part {
         points: vec![
             [a.clone(), b.clone()],
@@ -120,10 +120,10 @@ impl Query<'_> {
                 } else {
                     let [x, y] = p;
                     let mut part = rectangle(
-                        x.op("-", &a)?,
-                        y.op("-", &b)?,
-                        a.op("*", &scalar(2))?,
-                        b.op("*", &scalar(2))?,
+                        x.sub(&a)?,
+                        y.sub(&b)?,
+                        a.mul(&scalar(2))?,
+                        b.mul(&scalar(2))?,
                         int(0),
                     )?;
                     part.evidence.outer = true;
@@ -219,8 +219,8 @@ impl Query<'_> {
                 let dx = self.axis(n, "x", fuel)?;
                 let dy = self.axis(n, "y", fuel)?;
                 for [x, y] in &mut p.points {
-                    *x = x.op("+", &dx)?;
-                    *y = y.op("+", &dy)?
+                    *x = x.add(&dx)?;
+                    *y = y.add(&dy)?
                 }
             }
             for tr in tracks.iter().rev() {
@@ -267,19 +267,11 @@ impl Transform {
                 }
                 Kind::Scale => Some([v[0].abs().hi, v[1].abs().hi]),
                 Kind::Matrix => {
-                    let row = |i: usize| {
-                        v[i].op("^", &scalar(2))?
-                            .op("+", &v[i + 2].op("^", &scalar(2))?)?
-                            .sqrt()
-                    };
+                    let row = |i: usize| v[i].square()?.add(&v[i + 2].square()?)?.sqrt();
                     Some([row(0)?.hi, row(1)?.hi])
                 }
                 Kind::SkewX | Kind::SkewY => {
-                    let length = tangent(&v[0])?
-                        .op("^", &scalar(2))?
-                        .op("+", &unit)?
-                        .sqrt()?
-                        .hi;
+                    let length = tangent(&v[0])?.square()?.add(&unit)?.sqrt()?.hi;
                     Some(if tr.kind == Kind::SkewX {
                         [length, int(1)]
                     } else {
@@ -324,7 +316,7 @@ impl Scene {
     pub(in crate::verify) fn shared_frame(&self, ids: [&str; 2], fuel: &mut usize) -> Check<usize> {
         let ancestry = |id: &str| -> Check<Vec<usize>> {
             let mut v = vec![];
-            for i in self.lineage(self.ids.get(id).copied()) {
+            for i in self.lineage(self.index(id).ok()) {
                 if v.len() > 128 {
                     return Err("Region expansion limit exceeded".into());
                 }

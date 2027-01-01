@@ -172,10 +172,8 @@ impl Hull {
                     extend(&mut span, pt);
                 }
             } else {
-                let mut i = 0;
-                for &d in &p.degrees {
-                    enclose(&mut span, &row[i..=i + d], 6);
-                    i += d;
+                for segment in p.segments(&row) {
+                    enclose(&mut span, segment, 6);
                 }
             }
             span
@@ -184,12 +182,9 @@ impl Hull {
         if p.degrees.is_empty() {
             samples.extend(pts.iter().skip(1).copied());
         } else {
-            let mut i = 0;
-            for &d in &p.degrees {
-                let (l, _) = split(&pts[i..=i + d]);
-                samples.push(l[d]);
-                i += d;
-                samples.push(pts[i]);
+            for segment in p.segments(&pts) {
+                let (l, _) = split(segment);
+                samples.extend([l[segment.len() - 1], *segment.last()?]);
             }
         }
         Some(Self {
@@ -203,24 +198,12 @@ impl Hull {
         self.encloses(p, point, None)
     }
     fn encloses(&self, p: &Part, point: &Box2, strips: Option<&Strips>) -> Option<i32> {
-        let w = if p.degrees.is_empty() {
-            self.controls.len() - 1
-        } else {
-            p.degrees.len()
-        };
         let mut count = 0;
-        let mut offset = 0;
-        for k in 0..w {
-            let d = if p.degrees.is_empty() {
-                1
-            } else {
-                p.degrees[k]
-            };
-            count += winding(&self.controls[offset..=offset + d], point, strips, 10)?;
-            offset += d;
+        for segment in p.segments(&self.controls) {
+            count += winding(segment, point, strips, 10)?;
         }
         count += winding(
-            &[self.controls[offset], self.controls[0]],
+            &[*self.controls.last()?, self.controls[0]],
             point,
             strips,
             10,
@@ -440,25 +423,13 @@ impl Part {
                     return Ok(Some(false));
                 }
             } else {
-                let mut i = 0;
-                for &d in &a.degrees {
-                    let mut row = a.points[i..=i + d].to_vec();
-                    if outside(&row[0]) || outside(&row[d]) {
+                for segment in a.segments(&a.points) {
+                    if outside(&segment[0])
+                        || outside(&segment[segment.len() - 1])
+                        || outside(&midpoint(segment)?)
+                    {
                         return Ok(Some(false));
                     }
-                    for n in (1..=d).rev() {
-                        for j in 0..n {
-                            for axis in 0..2 {
-                                row[j][axis] = row[j][axis]
-                                    .op("+", &row[j + 1][axis])?
-                                    .op("/", &scalar(2))?;
-                            }
-                        }
-                    }
-                    if outside(&row[0]) {
-                        return Ok(Some(false));
-                    }
-                    i += d;
                 }
             }
         }

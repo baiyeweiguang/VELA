@@ -248,7 +248,7 @@ mod tests {
         if std::env::var_os("VELA_TOKENIZERS").is_none() {
             return;
         }
-        let sample = "!vela 0.6;\nsvg \"0 0 400 400\"{text {|西湖亭 Café — Café  👨‍👧|}}";
+        let sample = "vela! 0.6;\nsvg! \"0 0 400 400\"{text! {|西湖亭 Café — Café  👨‍👧|}}";
         let fixture =
             include_str!("../../../tests/fixtures/08-pelican-import.vela").replace("\r\n", "\n");
         for (name, a, b) in [
