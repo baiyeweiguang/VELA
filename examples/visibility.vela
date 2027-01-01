@@ -1,11 +1,12 @@
-!vela 0.7;
+vela! 0.9;
+import * as d3 from "std:3d";
 import {torus} from "std:3d";
 
-svg "0 0 460 356" width=460 height=356 {
-  title {|Torus with hidden lines removed|}
-  rect 0 0 460 356 fill=#f9f7ef;
-  !space3d eye="0 5 10" mode=ortho fx=72 fy=72 {
-    mesh ...(torus(1.9,.82,36,16)) mode=hidden transform="rotateZ(26)"
-      stroke=#164f5a stroke-width=1.35 stroke-linecap=round;
+svg! "0 0 460 356" width=460 height=356 {
+  title! {|Torus with hidden lines removed|}
+  rect! 0 0 460 356 fill=#f9f7ef;
+  d3.scene! camera=$({eye:[0,5,10],mode:"ortho",fx:72,fy:72}) {
+    emit! $(d3.mesh(torus(1.9,.82,36,16),{mode:"hidden",transform:"rotateZ(26)",
+      stroke:"#164f5a","stroke-width":1.35,"stroke-linecap":"round"}));
   }
 }

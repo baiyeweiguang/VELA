@@ -1,8 +1,2 @@
-!vela 0.8;
-svg "0 0 300 150" {
-  circle 30 60 20 fill=red {
-    animate cx from=30 to=270 dur=3s repeatCount=indefinite;
-  }
-  text 150 130 text-anchor=middle {|Moving ball|}
-}
-!text "\n";
+vela! 0.9;
+raw-svg! "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 300 150\"><circle cx=\"30\" cy=\"60\" r=\"20\" fill=\"red\"><animate attributeName=\"cx\" from=\"30\" to=\"270\" dur=\"3s\" repeatCount=\"indefinite\"/></circle><text x=\"150\" y=\"130\" text-anchor=\"middle\">Moving ball</text></svg>\n";

@@ -94,25 +94,19 @@ impl Spline {
             }
             return Ok(scalar(1));
         }
-        let s = scalar(1).op("-", t)?;
+        let s = scalar(1).sub(t)?;
         let derivative = |a: &Q, b: &Q| -> Check<Range> {
             // Common factor 3 cancels in dy/dx.
-            s.op("^", &scalar(2))?
-                .op("*", &Range::point(a.clone()))?
-                .op(
-                    "+",
-                    &s.op("*", t)?.op("*", &Range::point(int(2) * (b - a)))?,
-                )?
-                .op(
-                    "+",
-                    &t.op("^", &scalar(2))?.op("*", &Range::point(int(1) - b))?,
-                )
+            s.square()?
+                .mul(&Range::point(a.clone()))?
+                .add(&s.mul(t)?.mul(&Range::point(int(2) * (b - a)))?)?
+                .add(&t.square()?.mul(&Range::point(int(1) - b))?)
         };
         let dx = derivative(x1, x2)?;
         if dx.lo <= int(0) {
             return Err("Singular spline time derivative".into());
         }
-        derivative(y1, y2)?.op("/", &dx)
+        derivative(y1, y2)?.div(&dx)
     }
 }
 

@@ -1,0 +1,2 @@
+vela! 0.9;
+export extern function f(x);

@@ -1,0 +1,7 @@
+vela! 0.9;
+import {println} from "std:io";
+import * as messages from messages;
+export function main(args){
+    println(messages.greeting(args));
+    return 0;
+}

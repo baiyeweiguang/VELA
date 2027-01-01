@@ -5,7 +5,7 @@ use super::{
     ideal::{Definition, Definitions, JS_ADD, JS_SUB},
     number::*,
 };
-use crate::syntax::{Set, Term};
+use crate::frontend::{Set, Term};
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::collections::BTreeMap;
 
@@ -86,7 +86,7 @@ impl Poly {
                     v = v.op(if *pow > 0 { "*" } else { "/" }, r).ok()?;
                 }
             }
-            total = total.op("+", &v).ok()?;
+            total = total.add(&v).ok()?;
         }
         Some(total)
     }
@@ -216,25 +216,15 @@ impl Proof<'_> {
                 Some(Scalar(r.clone()))
             }
             ("norm", [Chord(r, a)]) => Some(Chord(r.clone(), a.clone())),
-            _ => {
-                let Definition::Function {
-                    params,
-                    locals,
-                    body,
-                } = self.defs.get(op)?
-                else {
-                    return None;
-                };
-                if params.len() != args.len() {
-                    return None;
-                }
-                let mut local: Bindings = params.iter().cloned().zip(args).collect();
-                for (k, x) in locals {
-                    let v = self.expr(x, &local, d)?;
-                    local.insert(k.clone(), v);
-                }
-                self.expr(body, &local, d)
-            }
+            _ => self
+                .defs
+                .get(op)?
+                .invoke(
+                    args.into_iter(),
+                    || (),
+                    |term, env| self.expr(term, env, d).ok_or(()),
+                )
+                .ok(),
         }
     }
     fn prove(&mut self, mut t: &Term) -> Option<()> {
@@ -380,7 +370,7 @@ pub fn induction(
     goal: &Term,
     defs: &Definitions,
     bounds: &BoxDomain,
-    spec: &crate::syntax::Contracts,
+    spec: &crate::frontend::Contracts,
     fuel: &mut usize,
 ) -> Option<serde_json::Value> {
     use Term::*;

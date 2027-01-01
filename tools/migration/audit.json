@@ -1,0 +1,155 @@
+{
+  "more.py": {
+    "sha256": "d244ea5dd85635a5a8a0f0ff2c41c15321614c7e1b35ca2fcce7b1ae5f638989",
+    "lines": {
+      "16": " if label in ['legacy','m1']:files={x.name:x.read_text() for x in (fixtures/('macro' if label=='legacy' else label)).glob('*.vela')}",
+      "17": " elif label=='hotmap':files['main.vela']=''.join(x for x in (fixtures/'hot.vela').read_text().splitlines(keepends=True) if 'sound!' not in x)",
+      "18": " elif label=='audiohot':files['main.vela']='vela! 0.9;import {pcm} from \"std:audio\";svg!{sound! $(pcm(125ms,s=>.1*Math.sin(2*Math.PI*440*s)));}'",
+      "19": " elif label=='reemit':files['main.vela']='vela! 0.9; function d(x,c){ fragment {circle! $x 1 1 fill=$c id=dot;} }const a=d(2,\"red\");svg!{g! id=A{emit! $a;}g! id=B{emit! $a;}}'",
+      "20": " elif label=='update':files['main.vela']='vela! 0.9;params!(dx:ℝ[0,20]=1);function d(x){ fragment {circle! $(x+(state.k??0)+time) 1 1;} }svg!{d! $dx;}'",
+      "22": "  files['main.vela']='vela! 0.9;import {bar} from chart;svg! \"0 0 40 40\"{bar! 5 10 red;emit! $(bar(15,20,\"blue\"));}'",
+      "23": "  files['chart.vela']='vela! 0.1;export function bar(x,h,c){ fragment {rect! $x $(40-h) 6 $h fill=$c;} }'",
+      "24": " elif label=='hiddenmotion':files['main.vela']='vela! 0.9;duration! 2s;const f=fragment{circle! $(3+time) 5 2 id=dot;};svg! \"0 0 12 12\"{emit! $([f].concat([])[0]);}'"
+    }
+  },
+  "audio/main.vela": {
+    "sha256": "33109873df3d5ce57aea9c8c29b2228961d1008f53e51cc9e0b8235729114c4b",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nconst a={x:0};const b=a;svg!{sound! $(pcm(1ms,(s,n)=>[(++a.x)/100,time],2)) begin=1ms;sound! $(pcm(1ms,s=>b.x/100)) begin=2ms;circle! $a.x 1 2;}\n"
+  },
+  "audio_bad/main.vela": {
+    "sha256": "80a572397cd41b10bd0e2877a17c713a7ebeebf4d33d55510063f64407ddeaff",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nsvg!{sound! $(pcm(1ms,s=>1.2));}\n"
+  },
+  "audio_disabled/main.vela": {
+    "sha256": "de2df999e0c4e351b35c5d46fada1ab14c2cbf92d077d514d5bac40c1982a330",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nimport {read} from \"std:audio\";svg!{sound! $(pcm(1ms,read(\"./input.wav\")));}\n"
+  },
+  "audio_late/main.vela": {
+    "sha256": "c981a9b1d0ae033fb3f7f0fe5da515d14248dba2c384df7991f44c505e49cfcf",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nsvg!{sound! $(pcm(1ms,(s,n)=>n===47?NaN:.1));}\n"
+  },
+  "audio_nan/main.vela": {
+    "sha256": "7a279ee5c6fe4c043bfd21697905750328372fdc64d136eff13866ef014d48b9",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nsvg!{sound! $(pcm(1ms,s=>0/0));}\n"
+  },
+  "audio_num/main.vela": {
+    "sha256": "e9fef923de6cde9fee96e90a6297b5a6dd551d7fdd9cda4515fe926328575848",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nsvg!{sound! $(pcm(30ms,s=>.1*Math.sin(2*Math.PI*440*s)));}\n"
+  },
+  "audio_order/main.vela": {
+    "sha256": "e3a28dbec653b4a08d7cf5e6b7f126523c5a870ecfc74566d1c1f0ade93294d4",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nfunction d(){ fragment {let i=0;sound! $(pcm(1ms,s=>.25)) begin=$(i++);circle! $(time+i) 2 1;} }svg! \"0 0 20 20\"{d!;}\n"
+  },
+  "audio_order_macro/main.vela": {
+    "sha256": "f3f1d87a895c91830885b4a7221926481e87c9b87aec6f7eeb8449c9d92ae015",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nmacro d(){let i=0;sound! $(pcm(1ms,s=>.25)) begin=$(i++);circle! $(time+i) 2 1;}svg! \"0 0 20 20\"{d();}\n"
+  },
+  "audio_read/main.vela": {
+    "sha256": "de2df999e0c4e351b35c5d46fada1ab14c2cbf92d077d514d5bac40c1982a330",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nimport {read} from \"std:audio\";svg!{sound! $(pcm(1ms,read(\"./input.wav\")));}\n"
+  },
+  "audio_std/main.vela": {
+    "sha256": "f7881ded51b332e12bd1d06e396d3ea3d6af4cee68e95b46e30b8d51f75cd996",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nimport {gain,sine} from \"std:audio\";svg!{sound! $(pcm(2ms,gain(sine(440hz),.1))) begin=1ms;}\n"
+  },
+  "control_scope/main.vela": {
+    "sha256": "aef36e2994e4cec2dc69996d54887446f3a6a75a80fdf4af84ee835c7ad56bfc",
+    "source": "vela! 0.9;\nsvg!{for(let i=0;i<2;i++){const f=fragment{break;};emit! $f;}}"
+  },
+  "mod_bad/lib.vela": {
+    "sha256": "2b7771ff6fc69e70e04f905a0d3fc70e616fc0b158bdf662aa85c0083dcc5fe8",
+    "source": "vela! 0.7;\nimport {pcm} from \"std:audio\";\nexport function d(x){ fragment {sound! $(pcm(1ms,s=>.1)) begin=$x;} }\n"
+  },
+  "mod_dollar/lib.vela": {
+    "sha256": "26b5509e77c7a57eadbedb57b086cdc3e73c4753645d30de58f665c8c53a24e9",
+    "source": "vela! 0.7;\nimport {pcm} from \"std:audio\";\nexport function dot(x,c){ fragment {circle! $(x+time) 5 1 fill=$c id=dot;sound! $(pcm(1ms,s=>.1)) begin=$(x/1000);} }\n"
+  },
+  "script_dupe/main.vela": {
+    "sha256": "e99cde6ae62bee3d82a0d7e11804c0e28a570a11434557f716e05b439dfc94bd",
+    "source": "vela! 0.9;\nexport function main(){}export function main(){}\n"
+  },
+  "script_js/main.vela": {
+    "sha256": "397aaa11cfa48717b06f43dc24c34a93a2b4cf6450a39fe9ec19a992d2c4a2d1",
+    "source": "vela! 0.9;\nimport {f} from \"./a.mjs\";export function main(){f();}\n"
+  },
+  "space/main.vela": {
+    "sha256": "2f6d07ed681c2a7c63c4b23e6e3864e19207a2a7f10a60dff1971022953836fb",
+    "source": "vela! 0.9;\nimport * as d from \"std:3d\";\nsvg! \"0 0 100 100\"{d.scene! camera=$({eye:[0,0,8],target:[0,0,0],fx:80,fy:80,cx:50,cy:50,orbit:time*60}){d.mesh! $(d.box()) $({fill:\"red\"});}circle! 1 2 1;}"
+  },
+  "space_bad/main.vela": {
+    "sha256": "c8ad9c07b9ee23b7a6b721aad2ef1e1c22e982d1d478e8d604f67edccf2984ea",
+    "source": "vela! 0.9;\nimport * as d from \"std:3d\";\nsvg!{d.scene! camera=$({eye:[0,0,8],target:[0,0,0]}){d.line! $({x1:0,y1:0,z1:0,x2:1,y2:1,z2:1});emit! $({kind:\"camera\",eye:[0,0,8]});}}"
+  },
+  "space_element/main.vela": {
+    "sha256": "8488797968b78e0c1517d1de59c2c63926a870b204e92bcf273f5fe12fea1337",
+    "source": "vela! 0.9;\nimport * as d from \"std:3d\";\nfunction edge(){d.line({x1:0,y1:0,z1:0,x2:1,y2:1,z2:1})}svg!{d.scene!{edge!;}}"
+  },
+  "space_macro/main.vela": {
+    "sha256": "155070c8eb6071bdfe76cdecb52ada189d893aecc8375ff195695459ddbd02a0",
+    "source": "vela! 0.9;\nimport * as d from \"std:3d\";\nmacro edge(){d.line! $({x1:0,y1:0,z1:0,x2:1,y2:1,z2:1});}svg!{d.scene!{edge();}}"
+  },
+  "space_wrap/main.vela": {
+    "sha256": "6f6a8d967f5ef02fc6a216d0cd61778709778634cf24c0daba17bddf6e488d28",
+    "source": "vela! 0.9;\nimport * as d from \"std:3d\";\nfunction scene(){fragment{d.scene!{d.line! $({x1:0,y1:0,z1:0,x2:1,y2:1,z2:1});}}}svg!{scene!;}"
+  },
+  "stage_assign/main.vela": {
+    "sha256": "e681c8a5a3597793dda1c9670879d0aceb259d99eccfd6498c835318a3e882b6",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nlet x=time;x=0;svg!{sound! $(pcm(1ms,s=>x/10));circle! $x 0 1;}\n"
+  },
+  "stage_begin/main.vela": {
+    "sha256": "0760cf87b37d49bb94d0b1322f92b910c00ae29acc2f5e23afc2ab5b2c074a40",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nlet x=time;if(false){x=0;}svg!{sound! $(pcm(1ms,s=>.25)) begin=$x;circle! $x 0 1;}\n"
+  },
+  "stage_dead/main.vela": {
+    "sha256": "d4dadacff94e399cc918449714b80db056c8fe9e31229814d70ac3aeab9b7503",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nlet x=time;if(false){x=0;}svg!{sound! $(pcm(1ms,s=>x/10));circle! $x 0 1;}\n"
+  },
+  "stage_else/main.vela": {
+    "sha256": "e062e1c1411f6d14e8abdf9d9ff3e5844ac597c3bfe368dcef090d10649c12af",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nlet x=0;if(true){x=time;}else{x=1;}svg!{sound! $(pcm(1ms,s=>x/10));circle! $x 0 1;}\n"
+  },
+  "stage_nested/main.vela": {
+    "sha256": "d30f2ae96ef973f74fcd281095786d67ceacd27997e57d5976a52b9b515916e1",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nconst f=fragment{sound! $(pcm(1ms,s=>.25));};svg!{emit! $([f,circle(1,2,3)].concat([])[time?0:1]);}\n"
+  },
+  "stage_plain/main.vela": {
+    "sha256": "3de5946b29aa4ed1f51849255c0365e0607e215a32e464add4599ddc3fb7fd6d",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nconst f=fragment{sound! $(pcm(1ms,s=>.25));};svg!{emit! $([f,circle(1,2,3)][time?0:1]);}\n"
+  },
+  "stage_select/main.vela": {
+    "sha256": "a6a0ef22f86cf24a6a8972134f31f1168ad19de156570887e28976bf8cb7e06e",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nconst f=fragment{sound! $(pcm(1ms,s=>.25));};svg!{emit! $(time?f:circle(1,2,3));}\n"
+  },
+  "stage_simple/main.vela": {
+    "sha256": "10a077a7e9918d316dbc0c2e084936ebda68d991f8407d7e49a99b0f946050be",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nlet x=time;if(false){x=0;}svg!{sound! $(pcm(1ms,s=>x/10));}\n"
+  },
+  "stage_static/main.vela": {
+    "sha256": "6f1452f6e774adae35e7bb717f996961ec62f11d10deec06194391e39f19b3ff",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nparams!(a:ℕ[0,1]=0)\nlet x=time;if(a){x=0;}svg!{sound! $(pcm(1ms,s=>x/10));circle! $x 0 1;}\n"
+  },
+  "stage_tag_direct/main.vela": {
+    "sha256": "718d63299fa1fff29b029905abdb52e9f67cce74ae97dc10eb6f7731555dd905",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nfunction d(t){ fragment {circle! $t 1 1;sound! $(pcm(1ms,s=>.1));} }svg!{d! $time;}\n"
+  },
+  "stage_tag_emit/main.vela": {
+    "sha256": "6f4b87b475ad165377ae4deacc83cc67966867289b7d14e92d68d04235448c17",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nfunction d(t){ fragment {circle! $t 1 1;sound! $(pcm(1ms,s=>.1));} }svg!{emit! $(d(time));}\n"
+  },
+  "stage_wave/main.vela": {
+    "sha256": "a7f8c9992a05f7588b11598b2631a6ff2515ca806ecb33af3234268ba11952d2",
+    "source": "vela! 0.9;\nimport {pcm} from \"std:audio\";\nconst x=time;svg!{sound! $(pcm(1ms,s=>x/10));}\n"
+  },
+  "tag_native/main.vela": {
+    "sha256": "64e8752293137fbe91357a23a457e569cfd414dbc1cbb319d8268e361a3cce88",
+    "source": "vela! 0.9;\nfunction circle(x){fragment{rect! $x 1 3 3;}}svg!{circle! 1;}"
+  },
+  "order/main.vela": {
+    "sha256": "28894e7a8270e0e7f205e6bba45360fcc72ab7d78db2c028dc1f53ee002b54ec",
+    "source": "vela! 0.9;\nlet i=0;svg!{circle! $(i++) $(i++) 1 data-n=$(i++) ...$({\"data-n\":i++}) data-z=$i;}\n"
+  },
+  "order_bad/main.vela": {
+    "sha256": "210cf5e255b7f19c9e8a2a8efd6d05a9d083e7358ad4b0400ccd6e0d05ca8d9c",
+    "source": "vela! 0.9;\nsvg!{circle! 1 2 3 data-k=$(1/0) ...$({\"data-k\":\"ok\"});}\n"
+  }
+}

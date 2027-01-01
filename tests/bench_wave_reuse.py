@@ -16,8 +16,8 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 
-PRELUDE = """!vela 0.8;
-import {gain,pan,sine,white,mix,delay,lowpass,stereo} from "std:audio";
+PRELUDE = """vela! 0.8;
+import {gain,pan,sine,white,mix,delay,lowpass,stereo,pcm} from "std:audio";
 """
 SHARED = "const w=lowpass(mix(sine(261),sine(392),white(5)),800);"
 CASES = {
@@ -37,10 +37,11 @@ def scenes(folder, extra):
     for name, (decl, expr, duration) in CASES.items():
         path = folder / (name + ".vela")
         count, interval = (3000, ".0005") if name == "tiny" else (112, ".125")
+        channels = 2 if name in ("prefix", "gain_pan") else 1
         path.write_text(PRELUDE + decl + f"""
-            svg {{
+            svg! {{
                 for(let i=0;i<{count};i++){{
-                    !sound $({duration}) $(gain({expr},.07)) begin=$(i*{interval});
+                    sound! $(pcm({duration},gain({expr},.07),{channels})) begin=$(i*{interval});
                 }}
             }}""", encoding="utf-8")
         yield path

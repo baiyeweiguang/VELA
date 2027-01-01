@@ -2,22 +2,22 @@
 
 [English](verification.md) · **简体中文**
 
-[几何示例](../examples/verification/geometry.vela)证明一族圆点始终位于理想轨道上。[音画示例](../examples/verification/ring.vela)检查实际写入 SVG 的运动。线性插值沿弦移动，两端都在圆上，中点仍可能向内偏移。因此要分别验证理想几何与导出误差。
+[几何示例](../examples/verification/geometry.vela)证明一族圆保持在理想轨道上。[圆环示例](../examples/verification/ring.vela)分别验证运动公式、声音事件表和交付的 WAV 长度。根据目标选择验证对象。
 
 ```vela
-!vela 0.8;
-!params (N: ℕ[3,100]=12, R: ℝ[2,10]=5, F: ℝ[200,2000]=440hz)
+vela! 0.9;
+params! (N: ℕ[3,100]=12, R: ℝ[2,10]=5, F: ℝ[200,2000]=440hz)
 where { 0 < F < sampleRate/2; }
 
 const r: ℝ(0,2] = R/(2*N);
-svg { circle 0 0 $r; }
-!verify { 0 < r < R; }
-!verify ideal { N ≥ 10 → r ≤ R/20; }
+svg! { circle! 0 0 $r; }
+verify! { 0 < r < R; }
+verify! ideal { N ≥ 10 → r ≤ R/20; }
 ```
 
 ## 输入和标注
 
-入口文件可以在导入之后、创作语句和验证块之前声明一组 `!params (...)`。只有这里的参数接受外部覆盖。默认值和区间端点使用有限数值字面量。省略类型时默认为 ℝ，默认值不决定上下界。`where` 可引用全部输入和编译器的 `sampleRate`，各命题同时成立才算合法。执行用户代码前，编译器依次检查整组默认值和合并全部覆盖值后的组合。输入无效或条件矛盾会停止编译。
+入口文件可以在导入之后、创作语句和验证块之前声明一组 `params! (...)`。只有这里的参数接受外部覆盖。默认值和区间端点使用有限数值字面量。省略类型时默认为 ℝ，默认值不决定上下界。`where` 可引用全部输入和编译器的 `sampleRate`，各命题同时成立才算合法。执行用户代码前，编译器依次检查整组默认值和合并全部覆盖值后的组合。输入无效或条件矛盾会停止编译。
 
 | 定义域 | 检查边界上的合法值 |
 |---|---|
@@ -36,9 +36,9 @@ svg { circle 0 0 $r; }
 
 | 作用域 | 验证依据 |
 |---|---|
-| `!verify` | 本次编译结束时入口文件的绑定、输出结构、事件表和选定音轨的混音 |
-| `!verify ideal` | 全部合法参数组合上的纯表达式 |
-| `!verify artifact` | 标量参考值与读回的 SVG 或双声道 PCM16 WAV。`check` 检查内存产物，导出时检查编码后、写入前的目标文件 |
+| `verify!` | 本次编译结束时入口文件的绑定、输出结构、事件表和选定音轨的混音 |
+| `verify! ideal` | 全部合法参数组合上的纯表达式 |
+| `verify! artifact` | 标量参考值与读回的 SVG 或双声道 PCM16 WAV。`check` 检查内存产物，导出时检查编码后、写入前的目标文件 |
 
 检查器使用有理数运算。对已观测数值及参数区间端点，使用可往返还原的最短十进制表示。理想模型按数学含义解释源码中的十进制字面量。该模型的证明不保证 binary64 的累积误差、浏览器舍入、扬声器延迟或主观质量。
 
@@ -50,13 +50,13 @@ svg { circle 0 0 $r; }
 
 旋转规则识别半径和相位相同的余弦、正弦坐标。由正弦的凹性可知，等距分布的不同索引间弦长至少为 4R/N。[递归树](../examples/verification/branches.vela)使用自然数归纳法。对 `f(0)=b`、`f(n+1)=c+a*f(n)`，验证 Q 为正、a 非负、bQ ≤ P 和 cQ+aP ≤ P，即可证明上界 P/Q。该结论只覆盖递推式描述的长度。
 
-库文件可声明 `!verify ideal`，导入或单独检查时在自己的词法作用域内验证。含理想验证块的文件还会自动验证带标注的顶层标量常量，以及形参均为有界标量且返回值有标注的函数，即使当前作品没有调用它。超出枚举或形参数量限制时，报告保留该契约并标记为 `unknown`。参见 [lens.vela](../examples/verification/lib/lens.vela) 和[谐波振幅上界](../examples/verification/lib/timbre.vela)。无界输入需要适用的证明规则，也可以在命题中显式量化有界范围。
+库文件可声明 `verify! ideal`，导入或单独检查时在自己的词法作用域内验证。含理想验证块的文件还会自动验证带标注的顶层标量常量，以及形参均为有界标量且返回值有标注的函数，即使当前作品没有调用它。超出枚举或形参数量限制时，报告保留该契约并标记为 `unknown`。参见 [lens.vela](../examples/verification/lib/lens.vela) 和[谐波振幅上界](../examples/verification/lib/timbre.vela)。无界输入需要适用的证明规则，也可以在命题中显式量化有界范围。
 
 ## 度量
 
-在 `!verify artifact` 中，`a` 读取源码变量，`@a` 按 ID 读取最终 SVG 对象，动态 ID 写作 `@("b"+i)`。只有 `∀ t ∈ …` 建立隐式时间，单位为秒。内层 `Fin(N)` 索引保留这个时间。圆心写作 `@a.center`，坐标写作 `@a.x` 和 `@a.y`。显式指定的时间优先，例如 `@a(0).center` 和 `@a(T⁻).center`（周期结束前的左极限）。离开时间作用域后，动态观测必须指定时间。固定半径 `@a.r` 无需时间。写成 `@a(t).r` 时仍会校验时间。
+在 `verify! artifact` 中，`a` 读取源码变量，`@a` 按 ID 读取最终 SVG 对象，动态 ID 写作 `@("b"+i)`。只有 `∀ t ∈ …` 建立隐式时间，单位为秒。内层 `Fin(N)` 索引保留这个时间。圆心写作 `@a.center`，坐标写作 `@a.x` 和 `@a.y`。显式指定的时间优先，例如 `@a(0).center` 和 `@a(T⁻).center`（周期结束前的左极限）。离开时间作用域后，动态观测必须指定时间。固定半径 `@a.r` 无需时间。写成 `@a(t).r` 时仍会校验时间。
 
-对象为圆时，`@a` 表示闭圆盘。相切算相交。`P ∈ @a` 包含边界，`@a ⊆ @sky` 允许内切。对整个周期使用 `[0,T)`，T 必须匹配动画周期。可以在全称量词块开头用 `let` 为独立观测值命名，名称不能与当前或外层量词变量重名。以下片段假定 a 和 b 是周期为 T 的圆。
+圆表示闭圆盘。相交、成员关系和包含关系都计入边界。用 `[0,T)` 表示播放区间。全称量化块可先用 `let` 定义独立的观测量，名称不能遮蔽外层量词。
 
 ```text
 !verify artifact {
@@ -68,8 +68,6 @@ svg { circle 0 0 $r; }
   }
 }
 ```
-
-原有写法仍可用，包括 `svg.point`, `radialError`, `centerError`, `separated`, `trajectoryError`, `audio.eventCount`, `event(i)`, `wav.sample(i,c)`。
 
 | 表达式 | 含义 |
 |---|---|
@@ -85,52 +83,47 @@ svg { circle 0 0 $r; }
 | `∀ t ∈ [0,T), dist(@a,@b) > gap` | 整个周期内两个圆盘严格分离，额外间距为非负数 |
 | `∀ t ∈ [0,T), ‖@a.center-f(i,t)‖ ≤ px(e)` | 整个周期内圆心与纯函数 `f(i,t)` 的二维坐标之间的最大距离。省略 i 则使用 `f(t)`。最后一个参数为秒数 |
 
+具名 `g` 提供局部坐标系和 ID 作用域。宏里的 `circle 0 0 2 id=hub;` 可以分别放进 `g id=rear` 和 `g id=front`，用 `@rear.hub(0).center` 和 `@front.hub(0).center` 读取圆心。末尾的 `.x` 等测量名按属性读取。子元素名也叫 `x` 时写 `@("rear.x")(0)`。组内的 `href="#hub"` 和 `url(#ink)` 就近查找 ID，跨组写 `href="#rear.hub"`。组外使用短名时必须无歧义。CSS 选择器和脚本用导出 ID `rear--hub`，`vela locate bike.svg --id rear.hub` 可按源码路径定位。
+
 绘制时可在元素内部用 `getLocalMatrix()*[x,y]` 检查到父元素的坐标，用 `getCTM()` 检查累计变换。要验证最终动画，给相关元素命名，再用同一个局部点检查导出的变换链。下例在整个周期内检查两个锚点的距离。
 
 ```vela
-!vela 0.8;
-svg "0 0 100 100" {
-  g id=drive transform="translate(50 50)" {
-    animateTransform transform rotate from=0 to=360 dur=2s repeatCount=indefinite additive=sum;
-    g id=arm transform="translate(25 0)" {circle 0 0 3;}
-    g id=pin {circle 25 0 1;}
+vela! 0.9;
+duration! 2s;
+svg! "-50 -50 100 100" {
+  g! id=drive transform=$(rotate(180*time)) {
+    g! id=arm transform="translate(25 0)" {circle! 0 0 3;}
+    g! id=pin {circle! 25 0 1;}
   }
 }
-!verify artifact {
-  ∀ t ∈ [0,2], ‖@arm*[0,0]-@pin*[25,0]‖ ≤ .01;
+verify! artifact {
+  ∀ t ∈ [0,2], ‖@drive.arm*[0,0]-@drive.pin*[25,0]‖ ≤ .01;
   @drive(0) ≈ @drive(2⁻);
   @drive′(0) = @drive′(2⁻);
 }
 ```
 
-`@arm*[x,y]` 只映射坐标，不推断圆心、路径轮廓、可见性或屏幕像素。支持嵌套组中的平移、缩放、旋转、倾斜（`skewX`、`skewY`）和静态 matrix，以及无限重复的线性或样条 `animateTransform`（`from/to` 或 `values`，可用严格递增的 `keyTimes` 和 `additive=sum`）。对同一时刻的点间距离，验证器能消去独立分组中等价的平移和旋转，在相邻关键帧间合并运动表达式。无法化简时使用保守区间包围，必要时细分。循环结束前的极限和重置后的值分别检查。反例给出具体时刻。CSS 变换、嵌套视口、`animateMotion` 等超出范围时返回未知。
+锚点 `@drive.arm*[x,y]` 沿完整的变换链映射局部坐标。描边与可见性需要单独检查。对于同一时刻的观测，验证器会消去相同的平移和旋转。直接估计无法判定时，会进一步细分区间。
 
-支持的轨道可用秒或毫秒指定 `begin` 偏移。`begin="-750ms"` 表示首帧已播放 0.75 秒。设 `begin=1s` 时，`@a(1⁻)` 读取动画启动前的基础值，`@a(1)` 读取首个关键帧。锚点、轮廓、姿态和单侧速度共用这一时钟。事件触发和无法确定优先级的重叠替换会返回 `unknown`。
+观测使用绝对秒数。播放器可在结束时重新开始，有限关键帧轨道会保持末值。检查接缝时比较 `@a(0)` 与 `@a(T⁻)`。碰撞反例会落在指定区间内。
 
-专用圆盘求解器要求正尺寸的固定视口、默认宽高比、唯一 ID、数值坐标和固定半径。支持圆和祖先分组的静态平移、90° 整数倍旋转和等比缩放。坐标、半径和距离默认使用 SVG 用户单位。圆心误差和圆盘间距的阈值可在比较式任一侧写成 `px(e)`，表示等比缩放后的 CSS 像素。阈值的算术运算写在 `px(…)` 内。圆心可使用从零开始无限重复的线性 `cx` 或 `cy` 关键帧动画。专用求解器要求运动圆共享时钟。带起始偏移的圆心轨道使用通用区间界限。
-
-每个周期覆盖 `[0,T)`，到达 `T` 时动画回到首帧。检查器逐段精确计算相对位移长度平方的上下界。若两个圆只在 `T` 的左极限相切，`@a ∩ @b = ∅` 仍成立。碰撞报告给出周期内实际发生碰撞的时刻。描边、填色与可见性不属于几何命题。不支持的结构、变换、脚本、缺失的媒体和 HTML 播放器会让相关度量返回未知。
+圆的度量使用 SVG 用户单位。视口宽高固定且缩放均匀时，可用 `px(e)` 指定 CSS 像素容差。圆形求解器支持数值坐标、恒定半径、静态平移、直角旋转和均匀缩放，按线性分段检查相对距离。描边与裁剪需要检查绘制区域或可见区域。
 
 ## 端点与区域
 
-把中间关键帧的终点从 `80 20` 改成 `80 21`，可以复现 1 秒时绳尾偏离 1 个单位的反例。验证器在共同时间轴上比较两条轨迹。无关的标题、背景和滤镜定义可以与这些断言共存。全局脚本、样式表、重复 ID 和跨对象动画可能影响查询，无法排除时返回未知。仅设置受支持绘制属性的简单类规则不阻塞几何检查，需要 CSS 层叠的绘制检查仍返回未知。索引上限为 64 MiB 序列化 SVG 和 262,144 个索引元素。仅适用于纯圆场景的优化和基线字段保留原有限制。
+把圆轨道的中间值从 80 改成 81，便会在第 1 秒产生一个单位的间隙。验证器在整个区间内比较两条轨道，最多索引 64 MiB 的 SVG 和 262,144 个元素。脚本、重复 ID 和需要 CSS 层叠的样式可能使结论无法确定。
 
 ```vela
-!vela 0.8;
-svg "0 0 100 60" {
-  rect 2 2 96 56 id=frame fill=none stroke=black stroke-width=2;
-  path "M10 20L60 20" id=tow stroke=blue {
-    animate d values="M10 20L60 20;M10 20L80 20;M10 20L60 20" dur=2s repeatCount=indefinite;
-  }
-  g id=boat {
-    animateTransform transform translate values="60 20;80 20;60 20" dur=2s repeatCount=indefinite;
-    circle 0 0 4;
-  }
+vela! 0.9;
+svg! "0 0 100 60" width=100 height=60 {
+  rect! 2 2 96 56 id=frame fill=none stroke=black stroke-width=2;
+  line! 10 20 $(keyframes(time,[[0,60],[1,80],[2,60]])) 20 id=tow stroke=blue;
+  circle! $(keyframes(time,[[0,60],[1,80],[2,60]])) 20 4 id=boat;
 }
-!verify artifact {
+verify! artifact {
   ∀ t ∈ [0,2) {
     @tow.start = [10,20];
-    ‖@tow.end - @boat*[0,0]‖ ≤ .01;
+    ‖@tow.end - @boat.center‖ ≤ .01;
     @boat ⊆ @frame;
     @frame.painted ⊆ svg.viewport;
   }
@@ -155,12 +148,12 @@ svg "0 0 100 60" {
 组内先合成子对象，再应用组透明度，因此半透明组内的同级对象仍能互相遮挡。裁剪沿祖先链生效。`clipPath` 从定义处继承 `visibility` 和 `clip-rule`，坐标系取自引用它的元素。全不透明渐变可以完全遮挡下层，只有部分色标不透明时只能给出保守界限。蒙版、滤镜和不支持的裁剪单位可能返回 `unknown`。
 
 ```vela
-!vela 0.8;
-svg "0 0 100 60" {
-  rect 10 10 40 30 id=panel;
-  circle 20 20 5 fill=red;
+vela! 0.9;
+svg! "0 0 100 60" {
+  rect! 10 10 40 30 id=panel;
+  circle! 20 20 5 fill=red;
 }
-!verify artifact {
+verify! artifact {
   [20,20] ∈ @panel(0).painted;
   [20,20] ∉ @panel(0).visible;
   [40,20] ∈ @panel(0).visible;
@@ -176,13 +169,13 @@ svg "0 0 100 60" {
 即使条带完全消失，包含关系仍然成立。第二个条件要求至少一部分条带可见。
 
 ```vela
-!vela 0.8;
-svg "0 0 100 60" {
-  defs { clipPath id=window { rect 10 10 40 30; } }
-  rect 10 10 40 30 id=panel;
-  rect 0 20 70 10 id=band clip-path="url(#window)";
+vela! 0.9;
+svg! "0 0 100 60" {
+  defs! { clipPath! id=window { rect! 10 10 40 30; } }
+  rect! 10 10 40 30 id=panel;
+  rect! 0 20 70 10 id=band clip-path="url(#window)";
 }
-!verify artifact {
+verify! artifact {
   @band(0).visible ⊆ @panel(0);
   @band(0).visible ≠ ∅;
 }
@@ -204,18 +197,17 @@ svg "0 0 100 60" {
 
 ### 读懂连续证明
 
-用全片时长检查短周期动画，可以覆盖每次重复和重置。
+连续验证覆盖关键帧本身和关键帧之间的全部时刻。
 
 ```vela
-!vela 0.8;
-svg "0 0 100 60" {
-  g id=slider {
-    animateTransform transform translate values="0 0;40 0;0 0" dur=2s repeatCount=indefinite;
-    rect 10 10 20 10 stroke=blue stroke-width=2;
+vela! 0.9;
+svg! "0 0 100 60" {
+  g! id=slider {
+    rect! $(keyframes(time,[[0,10],[1,50],[2,10]])) 10 20 10 stroke=blue stroke-width=2;
   }
 }
-!verify artifact {
-  ∀ t ∈ [0,8) {
+verify! artifact {
+  ∀ t ∈ [0,2) {
     ‖@slider*[10,10] - @slider*[10,11]‖ ≤ 1;
     @slider.painted ⊆ svg.viewport;
   }
@@ -230,7 +222,7 @@ svg "0 0 100 60" {
 
 矩形、圆或椭圆即使在两端重合，填色也可能沿渐变发生位移。对使用 `userSpaceOnUse` 的静态线性渐变，验证器可比较对应点的颜色。反例中的 `comparison` 包含渐变引用链、两端坐标、颜色通道和通道值。只有整体界限满足容差时才能证明相等。
 
-上例用 `@drive(0) ≈ @drive(2⁻)` 比较同一组在开始和重播前的状态。直接取 `@drive(2)` 会读到重置后的首帧。每条动画按自己的时钟计算左极限。若没有元素使用 ID `svg`，可用 `@svg` 指代整个根场景。
+前面的转动示例用 `@drive(0) ≈ @drive(2⁻)` 比较同一组在起点和终点左极限的状态。没有 ID 为 `svg` 的元素时，`@svg` 选择场景根节点。
 
 | 写法 | 检查范围 |
 |---|---|
@@ -240,9 +232,7 @@ svg "0 0 100 60" {
 
 有固定宽高时，`≈` 的长度单位为 CSS px，否则为根 SVG 用户单位。显式 `px(e)` 要求固定视口。阈值独立于优化参数。报告的 `state_checks` 记录时间、单位和容差。反例的 `witness.comparison` 给出首个已证实的超限位置和差值，差值未必是全局最大值。
 
-检查器读取导出的 SVG，沿祖先变换和子树比较基本图形、同构路径、本地 `use` 和用户空间 `clipPath`。它支持线性和样条属性关键帧，以及无限重复的线性和样条变换。对二次和三次 Bézier 曲线，控制多边形给出位移上界，必要时细分查找实际超限点。外观比较使用各图形的填充和描边，计入继承属性及透明度，跳过两端都完全透明的图形。它将裁剪边界作为几何约束，不推断遮挡关系或最终合成像素。无法处理的效果、变化的路径弧线或无法确定的误差界返回 `unknown`。
-
-验证器逐段读取 `keySplines`，用有理数二分反求时间参数，再计算插值进度的范围。圆角用精确的有理二次曲线表示。省略的半径先取另一轴的值，两个半径再分别限制到对应边长的一半。圆弧外的矩形顶点只能用来估计误差上界，反例取自实际轮廓。
+验证器读取交付的 SVG，沿祖先变换检查基本图形、局部 `use` 与用户空间裁剪。贝塞尔控制多边形给出位移上界，圆角使用有理二次弧线。反例会定位到实际轮廓点。特效或无法收紧的界可能导致 `unknown`。
 
 接缝检查只涉及两个时刻。它不保证中间运动、速度或音频连续。
 
@@ -251,20 +241,17 @@ svg "0 0 100 60" {
 `svg(0) = svg(T⁻)` 检查整个视口内预乘 Alpha 的 RGBA 各分量是否完全相等，`≈` 允许各分量相差 1/255。`@svg` 则逐对象比较。下面两个矩形轮流占据同一位置，合成画面在接缝处相同。
 
 ```vela
-!vela 0.8;
-svg "0 0 180 90" {
-  g id=road {
-    animateTransform transform translate from="0 0" to="-180 0" dur=1s repeatCount=indefinite;
-    rect 50 30 40 40 fill=red;
-    rect 230 30 40 40 fill=red;
+vela! 0.9;
+svg! "0 0 180 90" {
+  g! id=road {
+    rect! $(keyframes(time,[[0,50],[1,-130]])) 30 40 40 fill=red;
+    rect! $(keyframes(time,[[0,230],[1,50]])) 30 40 40 fill=red;
   }
 }
-!verify artifact { svg(0) = svg(1⁻); }
+verify! artifact { svg(0) = svg(1⁻); }
 ```
 
-把 `230` 改成 `290` 即可得到包含坐标、通道、两端数值和图层来源的反例。验证器先检查两端动画输入是否相同，或剔除视口外和完全被遮挡的图形后可见图层是否相同。对于固定、轴对齐的纯色填充，可进一步按两帧所有边界划分区域，在各面、边和顶点用有理数计算普通透明度叠加。组透明度只应用一次。矢量模型不计光栅抗锯齿，未能判定的曲线、渐变、描边和效果可返回 `unknown`。
-
-根节点下的平移组可以由重复的 `use` 实例或子组接替原位置。验证器按绘制顺序比较内容和变换，跳过已证明位于视口外的副本。局部虚线偏移整周期后相位保持一致。
+把第二个矩形的末尾 x 从 50 改到 51，可得到含有坐标、通道值和来源图层的反例。验证器划分轴对齐的纯色区域，在单元、边和顶点上计算覆盖合成。组透明度只应用一次。该矢量模型不包含栅格抗锯齿。
 
 `≈` 的通道容差不适用于坐标。亚像素错位也可能露出不同颜色的窄条，验证器可以在两条边之间取点给出反例。
 
@@ -275,16 +262,14 @@ svg "0 0 180 90" {
 外观比较读取继承或直接设置的 `stroke-dasharray` 和 `stroke-dashoffset`，支持无单位数值和 `px` 的线性关键帧。奇数项列表先复制一遍，重复的实线与间隙对可缩短为基本图案。`none` 或全零表示实线。对于 `≈` 和 `=`，规范化后的图案和周期内的相位必须相同。下例的偏移量变化了 12 个周期，改成 −119 后会报告相位差 1。纯几何和速度命题不比较虚线外观。
 
 ```vela
-!vela 0.8;
-svg "0 0 120 60" width=120 height=60 {
-  g id=silk {
-    animateTransform transform skewX values="-22;-19;-22" dur=12s repeatCount=indefinite;
-    path "M30 10 Q60 55 110 20" fill=none stroke=teal stroke-dasharray="1 9" {
-      animate stroke-dashoffset from=0 to=-120 dur=12s repeatCount=indefinite;
-    }
+vela! 0.9;
+svg! "0 0 120 60" width=120 height=60 {
+  g! id=silk {
+    path! "M30 10 Q60 55 110 20" transform="skewX(-22)" fill=none stroke=teal
+      stroke-dasharray="1 9" stroke-dashoffset=$(keyframes(time,[[0,0],[12,-120]]));
   }
 }
-!verify artifact { @svg(0) ≈ @svg(12⁻); }
+verify! artifact { @svg(0) ≈ @svg(12⁻); }
 ```
 
 若某个节点阻碍整组证明，`diagnostic.blocked_element` 标出位置。`diagnostic.local_objects` 最多列出 3 个可另行检查的分支 ID。它们是候选对象，局部命题通过也不会改变整组的 `unknown` 结论。
@@ -298,40 +283,32 @@ svg "0 0 120 60" width=120 height=60 {
 以下往返运动的接缝位置相同，两侧速度分别是每秒 +100 和 −100，速度差为 200。把最后的上限改为 199 即可得到反例。对于符合上述圆心测量条件的圆，可用 `@piston′.center` 检查完整周期的速度上限，检查器逐段验证。
 
 ```vela
-!vela 0.8;
-svg "0 0 120 40" width=120 height=40 {
-  circle 10 20 5 id=piston {
-    animate cx values="10;110;10" dur=2s repeatCount=indefinite;
-  }
+vela! 0.9;
+svg! "0 0 120 40" width=120 height=40 {
+  circle! $(keyframes(time,[[0,10],[1,110],[2,10]])) 20 5 id=piston;
 }
-!verify artifact {
+verify! artifact {
   @piston(0) = @piston(2⁻);
   ∀ t ∈ [0,2), ‖@piston′.center‖ ≤ 100;
   ‖@piston′(0)-@piston′(2⁻)‖ ≤ 200;
 }
 ```
 
-## 连续轨迹和优化
-
-[透视投影示例](../examples/verification/projection.vela)比较编码后的圆心与透视公式的结果。检查器为平滑算术、小整数非负次幂、正弦和余弦计算一阶、二阶导数的区间。若区间长度为 h，加速度范数上界为 M，则用两端误差的较大值加 Mh²/8 约束整段误差。界限不足时继续细分，无法排除奇点或处理分支时返回未知。
-
-在 `-O2` 下，若有适用的 SVG 命题，编译器尝试减少关键帧和小数位数。对函数采样的圆心轨迹，按插值误差选择保留的节点，允许非等距时间。不会重跑回调，也不会改写手写关键帧或指定的 `keyTimes`。先验证原稿，再读回两份 SVG，在两份时间节点的并集上比较位置，利用凸性约束段内位移，最后复核候选的全部相关命题。候选必须体积更小、位移满足 `--visual-error`（默认 0.15 CSS px），且通过原有命题。否则保留原稿，原稿仍需通过验证。`verification.optimization` 记录前后体积、摘要和精确的位移平方上界。
-
 ## 检查和编辑保护
 
 ```bash
-vela check examples/verification/ring.vela --param K=64 --json-errors
-vela build examples/verification/projection.vela -O2 --manifest before.json
-vela check examples/verification/projection.vela -O2 --baseline before.json
+vela check examples/verification/ring.vela --json-errors
+vela check examples/verification/branches.vela --manifest before.json
+vela check examples/verification/branches.vela --baseline before.json
 ```
 
-第一条命令故意触发反例。半径为 100 时，64 段的最大偏差约为 0.12045 px，71 段和 79 段分别约为 0.09788 和 0.07906 px。构建 release 版 CLI 后可用 `python3 tests/bench_verification.py` 复现对比并测量投影示例的编译耗时。
+在圆环示例的副本中把 `R=100` 改成 `R=5`，即可得到间距反例。准备好发布版 CLI 后，运行 `python3 tests/bench_verification.py` 测量验证时间和缓存复用。
 
-`verification.claims` 记录方法、源码位置、依赖摘要、证明步数和缓存命中情况。只有已证明的参数族与产物结论可从本地构建缓存复用。实例检查始终重算。指定基线会重新证明，构建时可再加 `--no-cache` 跳过其他增量产物。信任边界包含 Rust 检查器和本地缓存，复核时使用源码和参数重放，无需单独的证明助手。
+`verification.claims` 记录方法、源码位置、依赖摘要、证明步数和缓存命中情况。只有已证明的参数族与产物结论可从本地构建缓存复用。实例检查始终重算。指定基线会重新证明，导出时可再加 `--no-cache` 跳过其他增量产物。信任边界包含 Rust 检查器和本地缓存，复核时使用源码和参数重放，无需单独的证明助手。
 
 完整基线保护契约、音频事件表和交付物摘要。若允许部分修改，复制 `verification.baseline`，保留必需的 `version`、`contracts` 和想保护的字段。例如保留 `geometry` 允许配色变化，或只保留 `objects` 中指定的 ID。后两项仅适用于支持的圆形场景，几何摘要忽略圆的填色、描边颜色和透明度。字段不一致或缺失会触发 `E_BASELINE`。
 
-`E_VERIFY` 表示找到反例。遇到不支持的表达式、界限不足或预算耗尽时，开发构建给出 `W_VERIFY_UNKNOWN`，`check`、`build --release` 或指定基线时返回 `E_VERIFY_UNKNOWN`。默认不限制验证步数。指定 `--max-verification-steps` 后，参数校验、实例与参数族证明、优化尝试、交付检查各自计步。参数校验须在执行前通过。数值大小、枚举、路径和细分深度仍有独立限制。Python 使用 `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`。
+`E_VERIFY` 表示找到反例。遇到不支持的表达式、界限不足或预算耗尽时，开发构建给出 `W_VERIFY_UNKNOWN`，`check`、`export --release` 或指定基线时返回 `E_VERIFY_UNKNOWN`。默认不限制验证步数。指定 `--max-verification-steps` 后，参数校验、实例与参数族证明、交付检查各自计步。参数校验须在执行前通过。数值大小、枚举、路径和细分深度仍有独立限制。Python 使用 `Compiler(source, params={"N": 24}, baseline=manifest, max_verification_steps=2000000).check()`。
 
 SVG 对象检查未通过时，终端尽量只显示相关条件、时刻或区间和对象源码位置。`--json-errors` 保留完整 `claim`，条件块中还会标出未通过的 `condition` 及其来源。只有反例才提供 `witness`。
 

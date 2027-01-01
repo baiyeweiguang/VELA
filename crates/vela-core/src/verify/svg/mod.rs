@@ -68,13 +68,19 @@ pub(super) struct Element {
     pub(super) children: Vec<usize>,
     pub(super) tracks: OnceCell<Check<Vec<Track>>>,
     pub(super) circle: OnceCell<Check<super::artifact::Circle>>,
-    pub(super) endpoints: OnceCell<Check<[Track; 2]>>,
+    pub(super) endpoints: OnceCell<Check<Box<[Track]>>>,
     pub(super) contours: OnceCell<Check<Contours>>,
 }
 #[derive(Default)]
 pub(super) struct Scene {
     pub(super) elements: Vec<Element>,
+    // Eligibility is checked on the raw tree before the observation index
+    // absorbs animations and drops style or non-element nodes.
+    pub(super) circle_profile: bool,
+    scale: OnceCell<Check<Q>>,
     pub(super) ids: HashMap<String, usize>,
+    // Local observation aliases never participate in raw SVG href/url resolution.
+    local: HashMap<String, Option<usize>>,
     pub(super) cover_boxes: std::cell::RefCell<HashMap<usize, (Range, Point)>>,
     patterns: std::cell::RefCell<HashMap<usize, pattern::Tile>>,
     gradients: std::cell::RefCell<HashMap<usize, gradient::Gradient>>,
@@ -88,10 +94,29 @@ pub(super) fn href(n: &Node) -> Option<&str> {
 
 impl Scene {
     pub(super) fn index(&self, id: &str) -> Check<usize> {
-        self.ids
-            .get(id)
-            .copied()
-            .ok_or_else(|| format!("Unknown SVG id {id}"))
+        if let Some(&i) = self.ids.get(id) {
+            return Ok(i);
+        }
+        if id.contains('.') {
+            if let Some(&i) = self.ids.get(&id.replace('.', "--")) {
+                return Ok(i);
+            }
+        }
+        // Quantified claims lower dotted paths to their scoped spelling.
+        // The emitted SVG may keep just the globally unique leaf.
+        match self.local.get(id).or_else(|| {
+            if id.contains("--") {
+                self.local.get(&id.replace("--", "."))
+            } else {
+                None
+            }
+        }) {
+            Some(Some(i)) => Ok(*i),
+            Some(None) => Err(format!(
+                "Ambiguous SVG id {id}. Qualify it with the group id"
+            )),
+            None => Err(format!("Unknown SVG id {id}")),
+        }
     }
     pub(super) fn instance(&self, n: &Node) -> Check<usize> {
         href(n)
@@ -121,10 +146,19 @@ impl Scene {
         if roots.len() != 1 {
             return Err("Expected an isolated SVG".into());
         }
-        let mut scene = Self::default();
-        let mut stack = vec![(roots.pop().unwrap(), None::<usize>)];
+        let mut scene = Self {
+            circle_profile: bytes.len() <= 4 << 20
+                && roots[0].children.iter().all(|n| {
+                    n.name == "circle"
+                        && !n.attrs.contains_key("transform")
+                        && !n.attrs.contains_key("class")
+                        && n.children.iter().all(|a| a.name == "animate")
+                }),
+            ..Self::default()
+        };
+        let mut stack = vec![(roots.pop().unwrap(), None::<usize>, String::new())];
         let mut seen = std::collections::HashSet::new();
-        while let Some((mut n, parent)) = stack.pop() {
+        while let Some((mut n, parent, scope)) = stack.pop() {
             if !n.is_element() {
                 continue;
             }
@@ -153,7 +187,23 @@ impl Scene {
                     return Err("Ambiguous SVG id".into());
                 }
                 scene.ids.insert(id.clone(), i);
+                if !scope.is_empty() {
+                    let path = crate::svg::qualified(&scope, id).replace("--", ".");
+                    scene
+                        .local
+                        .entry(path)
+                        .and_modify(|x| *x = None)
+                        .or_insert(Some(i));
+                }
+                if let Some((_, leaf)) = id.rsplit_once("--") {
+                    scene
+                        .local
+                        .entry(leaf.to_owned())
+                        .and_modify(|i| *i = None)
+                        .or_insert(Some(i));
+                }
             }
+            let scope = crate::svg::child_scope(&scope, &n);
             for child in std::mem::take(&mut n.children) {
                 if matches!(
                     child.name.as_str(),
@@ -175,7 +225,7 @@ impl Scene {
                     }
                     n.children.push(child);
                 } else {
-                    stack.push((child, Some(i)))
+                    stack.push((child, Some(i), scope.clone()))
                 }
             }
             if let Some(parent_index) = parent {
@@ -213,6 +263,6 @@ mod index_tests {
         let scene = Scene::read(svg.as_bytes()).unwrap();
         assert_eq!(scene.circle("c").unwrap().r, int(3));
         assert!(scene.elements.iter().all(|e| e.endpoints.get().is_none()));
-        assert!(crate::verify::artifact::Scene::read(svg.as_bytes()).is_err());
+        assert!(!scene.circle_profile);
     }
 }

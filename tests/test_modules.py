@@ -23,11 +23,11 @@ from vela.preview import SourceMap
 
 from .examples import EXAMPLES
 
-HEADER = "!vela 0.5;\n"
+HEADER = "vela! 0.5;\n"
 BACKENDS = ("rust",)
 USE = HEADER + 'import { draw } from "./lib.vela";\n'
-MAIN = USE + "svg { draw(); }"
-LIB = HEADER + "export macro draw(){ circle 8 8 4 fill=red; }"
+MAIN = USE + "svg! { draw(); }"
+LIB = HEADER + "export macro draw(){ circle! 8 8 4 fill=red; }"
 
 
 class ModuleTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class ModuleTests(unittest.TestCase):
         return error
 
     def test_bare_name_is_static_and_relative_to_importer(self):
-        entry = HEADER + 'import {color} from "./lib/palette.vela";svg fill=$color;'
+        entry = HEADER + 'import {color} from "./lib/palette.vela";svg! fill=$color;'
         palette = (
             HEADER
             + 'import {ink as color1} from colors;const colors="../colors.vela";'
@@ -50,7 +50,7 @@ class ModuleTests(unittest.TestCase):
             "lib/palette.vela": palette,
             "lib/colors.vela": HEADER + 'export const ink="blue";',
         }
-        expected = compile_svg(HEADER + "svg fill=blue;")
+        expected = compile_svg(HEADER + "svg! fill=blue;")
         self.assertEqual(compile_svg(entry, modules=files), expected)
         del files["lib/colors.vela"]
         err = self.failure("E_IMPORT_NOT_FOUND", entry, files)
@@ -60,7 +60,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_bare_name_preserved_by_formatting(self):
         for name in ("music", "音色", "notes_2", "from", "as"):
-            src = HEADER + f"import {{draw}} from /* local */ {name};svg{{draw();}}"
+            src = HEADER + f"import {{draw}} from /* local */ {name};svg!{{draw();}}"
             files = {f"{name}.vela": LIB}
             for compact in (False, True):
                 with self.subTest(name=name, compact=compact):
@@ -101,9 +101,9 @@ class ModuleTests(unittest.TestCase):
             + """
         import { glow as dot, point, paint as color, } from './lights.vela';
         const radius=12, ink="red", from=1, as=2;
-        svg {
-          !timeline dur=2s { dot(point(from)); }
-          circle 30 20 $radius fill=$color;
+        svg! {
+          dot(point(from));
+          circle! 30 20 $radius fill=$color;
         }"""
         )
         module = (
@@ -113,15 +113,15 @@ class ModuleTests(unittest.TestCase):
         export const [radius,paint]=[3,ink];
         export function point(i){return 8*i;}
         export macro glow(x,r=radius) {
-          circle $x 20 $r fill=$ink { animate opacity values=$([0,1]); }
+          circle! $x 20 $r fill=$ink opacity=1;
         }"""
         )
         expected = compile_svg(
             HEADER
             + """
-            svg {
-              circle 8 20 3 fill=gold { animate opacity values="0;1" dur=2s; }
-              circle 30 20 12 fill=gold;
+            svg! {
+              circle! 8 20 3 fill=gold opacity=1;
+              circle! 30 20 12 fill=gold;
             }"""
         )
         for backend in BACKENDS:
@@ -146,7 +146,7 @@ class ModuleTests(unittest.TestCase):
             + """
         import {a} from "./a.vela";
         import {b} from "./sub/b.vela";
-        svg count=$(String(a===b)) { !text $(a.join("-")); }"""
+        svg! count=$(String(a===b)) { characters! $(a.join("-")); }"""
         )
         files = {
             "project/state.vela": HEADER + "export const list=[];",
@@ -190,30 +190,30 @@ class ModuleTests(unittest.TestCase):
     def test_library_rules(self):
         self.assertEqual(Compiler(LIB).check(), b"")
         self.failure("E_MODULE", LIB)
-        self.failure("E_MODULE", MAIN, {"lib.vela": LIB + "svg;"})
-        self.failure("E_MODULE", MAIN, {"lib.vela": LIB + "!seed 1;"})
-        err = self.failure("E_VERSION", MAIN, {"lib.vela": "!vela invalid; macro draw(){}"})
-        self.assertEqual((err.file, err.offset), ("lib.vela", len("!vela ")))
-        for snippet in ("let x=1;", "default 1;", "svg;", "class A{}"):
+        self.failure("E_MODULE", MAIN, {"lib.vela": LIB + "svg!;"})
+        self.failure("E_MODULE", MAIN, {"lib.vela": LIB + "seed! 1;"})
+        err = self.failure("E_VERSION", MAIN, {"lib.vela": "vela! invalid; macro draw(){}"})
+        self.assertEqual((err.file, err.offset), ("lib.vela", len("vela! ")))
+        for snippet in ("let x=1;", "default 1;", "svg!;", "class A{}"):
             self.failure("E_EXPORT", HEADER + "export " + snippet)
         for snippet in (
             'import "./a.vela";',
-            'import * as a from "./a.vela";',
+            'import * from "./a.vela";',
             "import {a} from ;",
             "import {a} from `./file.vela`;",
             'const a=1;import {b} from "./b.vela";',
-            'svg{import {a} from "./a.vela";}',
+            'svg!{import {a} from "./a.vela";}',
             "macro m(){export const x=3;}",
         ):
             self.failure("E_IMPORT", HEADER + snippet)
-        self.assertIn(b"<import-x", compile_svg(HEADER + 'svg{import-x; "export";}'))
+        self.assertIn(b"<import-x", compile_svg(HEADER + 'svg!{"import-x"!; "export"!;}'))
 
     def test_link_errors_precede_execution(self):
         events = []
         files = {"lib.vela": LIB + "const trap=missing;"}
         self.failure(
             "E_EXPORT",
-            USE.replace("draw", "absent") + "svg;",
+            USE.replace("draw", "absent") + "svg!;",
             files,
             on_step=lambda event, doc: events.append(event),
         )
@@ -224,11 +224,11 @@ class ModuleTests(unittest.TestCase):
             "macro draw(){}",
             'import { draw } from "./lib.vela";',
         ):
-            self.failure("E_NAME", USE + duplicate + "svg;", files)
+            self.failure("E_NAME", USE + duplicate + "svg!;", files)
         self.failure("E_IMPORT_DISABLED", MAIN)
         self.failure("E_IMPORT_NOT_FOUND", MAIN, {})
         self.failure(
-            "E_IMPORT_CYCLE", USE.replace("lib.vela", "main.vela") + "svg;", {}
+            "E_IMPORT_CYCLE", USE.replace("lib.vela", "main.vela") + "svg!;", {}
         )
         err = self.failure(
             "E_IMPORT_CYCLE",
@@ -246,37 +246,44 @@ class ModuleTests(unittest.TestCase):
     def test_bindings_and_initialization_guard(self):
         for backend in BACKENDS:
             files = {"lib.vela": LIB + " const privateName=4;"}
-            self.failure("E_TYPE", USE + "draw=1; svg;", files, backend=backend)
+            self.failure("E_TYPE", USE + "draw=1; svg!;", files, backend=backend)
             self.failure(
-                "E_MACRO_CONTEXT", USE + "const bad=draw; svg;", files, backend=backend
+                "E_MACRO_CONTEXT", USE + "const bad=draw; svg!;", files, backend=backend
             )
-            self.failure("E_NAME", USE + "svg a=$privateName;", files, backend=backend)
+            self.failure("E_NAME", USE + "svg! a=$privateName;", files, backend=backend)
             self.failure(
                 "E_NAME",
-                USE + "const a=1;svg{draw();}",
-                {"lib.vela": HEADER + "export macro draw(){circle 0 0 $a;}"},
+                USE + "const a=1;svg!{draw();}",
+                {"lib.vela": HEADER + "export macro draw(){circle! 0 0 $a;}"},
                 backend=backend,
             )
             for body in (
                 "return Math.random();",
-                "!seed 2;return 3;",
+                "seed! 2;return 3;",
                 "return getCTM();",
-                "return camera.project([1,2,3]);",
             ):
                 module = LIB + "function f(){" + body + "}const x=f();"
                 self.failure("E_MODULE", MAIN, {"lib.vela": module}, backend=backend)
+            # The implicit camera API no longer exists. Its former call
+            # fails as an ordinary missing function. Pure project is legal.
+            removed = LIB + "function f(){return camera.project([1,2,3]);}const x=f();"
+            self.failure("E_TYPE", MAIN, {"lib.vela": removed}, backend=backend)
+            pure = HEADER + 'import {project} from "std:3d";' + LIB[len(HEADER):]
+            pure += "const p=project({fx:100,fy:100,cx:50,cy:50},[1,2,3]);"
+            self.assertEqual(compile_svg(MAIN, modules={"lib.vela": pure}, backend=backend),
+                             compile_svg(MAIN, modules={"lib.vela": LIB}, backend=backend))
             module = (
-                HEADER + "export macro draw(){ !seed 3;circle 1 1 $(Math.random()); }"
+                HEADER + "export macro draw(){ seed! 3;circle! 1 1 $(Math.random()); }"
             )
             self.assertEqual(
                 compile_svg(MAIN, modules={"lib.vela": module}, backend=backend),
-                compile_svg(HEADER + "svg{ !seed 3;circle 1 1 $(Math.random()); }"),
+                compile_svg(HEADER + "svg!{ seed! 3;circle! 1 1 $(Math.random()); }"),
             )
 
     def test_nested_diagnostics_and_origins(self):
-        entry = HEADER + 'import {draw} from "./lib.vela";\nsvg { draw(); }'
+        entry = HEADER + 'import {draw} from "./lib.vela";\nsvg! { draw(); }'
         lib = HEADER + 'import {part} from "./part.vela";\nexport macro draw(){part();}'
-        part = HEADER + "export macro part(){\r\n  circle 3 5 $unknown;\r\n}"
+        part = HEADER + "export macro part(){\r\n  circle! 3 5 $unknown;\r\n}"
         for backend in BACKENDS:
             files = {"lib.vela": lib, "part.vela": part}
             err = self.failure("E_NAME", entry, files, backend=backend)
@@ -284,7 +291,7 @@ class ModuleTests(unittest.TestCase):
             d = err.diagnostic(entry, "main.vela")
             self.assertEqual(
                 (d["file"], d["line"], d["snippet"]),
-                ("part.vela", 3, "  circle 3 5 $unknown;"),
+                ("part.vela", 3, "  circle! 3 5 $unknown;"),
             )
             self.assertEqual([c["file"] for c in d["calls"]], ["main.vela", "lib.vela"])
             self.assertEqual(d["node"]["file"], "part.vela")
@@ -305,24 +312,25 @@ class ModuleTests(unittest.TestCase):
             HEADER
             + """
             export macro draw(){
-              rect -1 -1 1 2 2 fill=#bf6610;
-              line -1.5 0 0 1.5 0 0 stroke=black;
+              emit! $({kind:"rect",x:-1,y:-1,z:1,width:2,height:2,fill:"#bf6610"});
+              emit! $({kind:"line",x1:-1.5,y1:0,z1:0,x2:1.5,y2:0,z2:0,stroke:"black"});
             }
-            export macro paint(){circle 4 4 2 fill="url(#g)";}
+            export macro paint(){circle! 4 4 2 fill="url(#g)";}
         """
         )
-        body = """svg "0 0 100 100" {
-            g xmlns="urn:custom" { paint(); }
-            defs {radialGradient id=g {stop 0 white;}}
-            !space3d { !intrinsic ortho 20 20; draw(); }
+        body = """svg! "0 0 100 100" {
+            g! xmlns="urn:custom" { paint(); }
+            defs! {radialGradient! id=g {stop! 0 white;}}
+            d.scene! camera=$({mode:"ortho",fx:20,fy:20}) { draw(); }
         }"""
-        src = HEADER + 'import {draw,paint} from "./lib.vela";' + body
+        projection = 'import * as d from "std:3d";'
+        src = HEADER + projection + 'import {draw,paint} from "./lib.vela";' + body
         for backend in BACKENDS:
             opts = {"strict_refs": True, "strict_svg": True, "backend": backend}
             vm = Compiler(src, modules={"lib.vela": module}, **opts)
             svg = vm.compile()
             self.assertEqual(
-                svg, compile_svg(module.replace("export ", "") + body, **opts)
+                svg, compile_svg(module.replace(HEADER, HEADER + projection).replace("export ", "") + body, **opts)
             )
             self.assertIn(b"M20 50L30 50M70 50L80 50", svg)
             self.assertEqual(SourceMap(vm).summary(2)["file"], "lib.vela")
@@ -334,14 +342,15 @@ class ModuleTests(unittest.TestCase):
         lib = (
             HEADER
             + """
+            import {pcm} from "std:audio";
             export function bell(f){return s=>.1*Math.sin(f*s);}
-            export macro play(t,tr){!sound $tr 5ms $(bell(440)) begin=$t;}
+            export macro play(t,tr){sound! $(pcm(5ms,bell(440))) track=$tr begin=$t;}
         """
         )
         src = (
             HEADER
             + """import {play} from "./lib.vela";
-            svg { play(0,1); play(.01,2); }"""
+            svg! { play(0,1); play(.01,2); }"""
         )
         for backend in BACKENDS:
             for level in (0, 1, 2):
@@ -376,7 +385,7 @@ class ModuleTests(unittest.TestCase):
         # spectral frame should be decoded once for both imported aliases.
         with TemporaryDirectory() as directory:
             vm = IncrementalCompiler(
-                src + "svg{!sound 10ms $voice;!sound 11ms $v begin=.02;}",
+                src + 'import {pcm} from "std:audio";svg!{sound! $(pcm(10ms,voice));sound! $(pcm(11ms,v)) begin=.02;}' ,
                 directory, modules={"lib.vela": lib},
             )
             vm.compile()
@@ -385,7 +394,7 @@ class ModuleTests(unittest.TestCase):
             first, second = vm.audio_events
             self.assertTrue(any(first.pcm))
             self.assertEqual(first.pcm, second.pcm[:len(first.pcm)])
-            silent = IncrementalCompiler(src + "svg;", directory, modules={"lib.vela": lib})
+            silent = IncrementalCompiler(src + "svg!;", directory, modules={"lib.vela": lib})
             silent.compile()
             self.assertIsNone(silent.audio)
             self.assertEqual(silent.store.stats["mdct_stores"], 0)
@@ -393,7 +402,7 @@ class ModuleTests(unittest.TestCase):
     def test_shared_budgets_and_deep_graph(self):
         files = {
             "lib.vela": HEADER
-            + 'import {r} from "./r.vela";export macro draw(){circle 0 0 $r;}',
+            + 'import {r} from "./r.vela";export macro draw(){circle! 0 0 $r;}',
             "r.vela": HEADER + "export const r=2;",
         }
         size = sum(len(s.encode()) for s in [*files.values(), MAIN])
@@ -411,7 +420,7 @@ class ModuleTests(unittest.TestCase):
         )
         self.assertEqual(result.manifest["budget_used"]["source_bytes"], size)
         nested = (
-            HEADER + "export macro draw(){" + "g{" * 1200 + "circle 0 0 1;" + "}" * 1201
+            HEADER + "export macro draw(){" + "g!{" * 1200 + "circle! 0 0 1;" + "}" * 1201
         )
         self.assertEqual(
             compile_svg(MAIN, modules={"lib.vela": nested}).count(b"<g>"), 1200
@@ -442,21 +451,19 @@ class ModuleTests(unittest.TestCase):
         }
         # Keep the real note table, shorten only the waveform tails for CI.
         files["music.vela"] = files["music.vela"].replace("1.75s", "2ms")
-        media = compile_media(
-            src, modules=files, strict_refs=True, strict_svg=True, optimization=1
-        )
-        self.assertEqual(len(media.manifest["sources"]), 3)
-        self.assertEqual(media.manifest["audio"]["event_count"], 10)
-        self.assertEqual(media.manifest["audio"]["cache_hits"], 5)
-        self.assertIn(b"animateTransform", media.svg)
-        self.assertTrue(any(media.audio.pcm))
+        vm = Compiler(src, modules=files, strict_refs=True, strict_svg=True, optimization=1)
+        meta = vm.manifest(vm.check())
+        self.assertEqual(len(meta["sources"]), 3)
+        self.assertEqual(meta["audio"]["event_count"], 10)
+        self.assertEqual(meta["audio"]["cache_hits"], 5)
+        self.assertTrue(any(vm.audio.pcm))
 
     def test_longest_path_in_diamond_and_nonrecursive_imports(self):
         files = {
             "a.vela": HEADER + "export const a=1;",
             "b.vela": HEADER + 'import {a} from "./a.vela";export const b=a;',
         }
-        src = HEADER + 'import {a} from "./a.vela";import {b} from "./b.vela";svg x=$b;'
+        src = HEADER + 'import {a} from "./a.vela";import {b} from "./b.vela";svg! x=$b;'
         self.failure("E_BUDGET", src, files, limits=Limits(module_depth=1))
         self.assertIn(
             b'x="1"', compile_svg(src, modules=files, limits=Limits(module_depth=2))
@@ -469,7 +476,7 @@ class ModuleTests(unittest.TestCase):
         }
         chain[f"{n}.vela"] = HEADER + "export const x=7;"
         result = compile_svg(
-            HEADER + 'import {x} from "./0.vela";svg x=$x;',
+            HEADER + 'import {x} from "./0.vela";svg! x=$x;',
             modules=chain,
             limits=Limits(modules=n + 1, module_depth=n + 1),
         )
@@ -501,7 +508,7 @@ class ModuleCLITests(unittest.TestCase):
         self.cli("check", src=self.lib)
         self.cli("check")
         manifest = self.root / "build.json"
-        self.cli("build", "-o", self.out, "--manifest", manifest)
+        self.cli("export", "-o", self.out, "--manifest", manifest)
         self.assertIn(b"circle", self.out.read_bytes())
         a = json.loads(manifest.read_bytes())
         self.assertEqual([s["path"] for s in a["sources"]], ["main.vela", "lib.vela"])
@@ -515,10 +522,10 @@ class ModuleCLITests(unittest.TestCase):
         self.assertEqual(steps[-1]["offset"], len(MAIN))
         self.cli("check", "--no-imports", exit_code=1)
         self.cli("check", "--max-modules", 0, exit_code=1)
-        self.cli("build", "-o", self.lib, exit_code=1)
+        self.cli("export", "--format", "svg", "-o", self.lib, exit_code=1)
         self.assertEqual(self.lib.read_text(encoding="utf-8"), LIB)
         self.lib.write_text(LIB.replace("fill=red", "fill=$bad"), encoding="utf-8")
-        _, error = self.cli("build", "-o", self.out, exit_code=1)
+        _, error = self.cli("export", "-o", self.out, exit_code=1)
         d = json.loads(error)
         self.assertEqual(d["file"], str(self.lib))
         self.assertEqual(d["calls"][0]["file"], str(self.file))
@@ -529,12 +536,12 @@ class ModuleCLITests(unittest.TestCase):
         src = (
             HEADER + 'import {draw} from lib;import {draw as other} from "./lib.vela";'
         )
-        self.file.write_text(src + "svg{draw();other();}", encoding="utf-8")
-        self.cli("build", "--max-modules", 1, "-o", self.out)
+        self.file.write_text(src + "svg!{draw();other();}", encoding="utf-8")
+        self.cli("export", "--max-modules", 1, "-o", self.out)
         self.assertEqual(self.out.read_bytes().count(b"<circle"), 2)
         _, err = self.cli("check", "--no-imports", exit_code=1)
         self.assertEqual(json.loads(err)["code"], "E_IMPORT_DISABLED")
-        _, err = self.cli("build", "-o", self.lib, exit_code=1)
+        _, err = self.cli("export", "--format", "svg", "-o", self.lib, exit_code=1)
         self.assertEqual(json.loads(err)["code"], "E_IMPORT_PATH")
         self.assertEqual(self.lib.read_text(encoding="utf-8"), LIB)
 
@@ -548,10 +555,10 @@ class ModuleCLITests(unittest.TestCase):
             self.cli("check", "--module-root", self.src, src="-")
         self.lib.rename(self.root / "lib.vela")
         self.file.write_text(MAIN.replace("./lib", "../lib"), encoding="utf-8")
-        _, err = self.cli("build", "-o", self.out, exit_code=1)
+        _, err = self.cli("export", "-o", self.out, exit_code=1)
         self.assertEqual(json.loads(err)["code"], "E_IMPORT_PATH")
         self.assertFalse(self.out.exists())
-        self.cli("build", "-o", self.out, "--module-root", self.root)
+        self.cli("export", "-o", self.out, "--module-root", self.root)
         self.assertIn(b"circle", self.out.read_bytes())
         self.cli("fmt", "-o", self.root / "new.vela")
         self.assertIn(
@@ -581,9 +588,9 @@ class ModuleCLITests(unittest.TestCase):
         wav = self.root / "piece.wav"
         report = self.root / "report.json"
         self.lib.write_text(
-            HEADER + "export macro draw(){!sound 1ms $(s=>.125);}", encoding="utf-8"
+            HEADER + 'import {pcm} from "std:audio";export macro draw(){sound! $(pcm(1ms,s=>.125));}', encoding="utf-8"
         )
-        _, warning = self.cli("build", "-o", self.out)
+        _, warning = self.cli("export", "-o", self.out)
         self.assertEqual(json.loads(warning)["file"], str(self.lib))
         self.cli("export", "-o", wav, "--manifest", report)
         self.assertTrue(wav.read_bytes().startswith(b"RIFF"))

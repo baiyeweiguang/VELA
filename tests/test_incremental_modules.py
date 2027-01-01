@@ -13,7 +13,7 @@ from vela.__main__ import main
 from vela.incremental import IncrementalCompiler
 
 
-HEADER = "!vela 0.5;\n"
+HEADER = "vela! 0.5;\n"
 
 
 class IncrementalModuleTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class IncrementalModuleTests(unittest.TestCase):
         Path(name).write_text(HEADER + code, encoding="utf-8")
 
     def build(self, *options, error=None):
-        args = ["build", "src/main.vela", "--stats", "--json-errors"]
+        args = ["export", "src/main.vela", "--stats", "--json-errors"]
         with redirect_stderr(StringIO()) as stderr:
             result = main([*args, "--manifest", "report.json", *options])
         self.assertEqual(result, 1 if error else 0, stderr.getvalue())
@@ -62,14 +62,14 @@ class IncrementalModuleTests(unittest.TestCase):
     def test_transitive_edit_and_relocated_origins(self):
         self.write(
             "src/main.vela",
-            'import {badge} from icons; import {frame} from "./frame.vela";svg {badge();frame();}',
+            'import {badge} from icons; import {frame} from "./frame.vela";svg! {badge();frame();}',
         )
         self.write(
             "src/icons.vela",
             'import {paint as ink} from "../palette.vela";'
-            "export macro badge(){circle 2 2 1 fill=$(ink());}",
+            "export macro badge(){circle! 2 2 1 fill=$(ink());}",
         )
-        frame = "export macro frame(){rect 0 0 8 8 fill=none;}"
+        frame = "export macro frame(){rect! 0 0 8 8 fill=none;}"
         palette = 'const color="red";export function paint(){return color;}'
         # Same-length, private data change and an unrelated source location change.
         self.write("src/frame.vela", frame)
@@ -87,11 +87,11 @@ class IncrementalModuleTests(unittest.TestCase):
         self.assertEqual(Path(after["origins"][-1]["file"]).name, "frame.vela")
 
     def test_header_edit_updates_metadata_and_reuses_imported_macro(self):
-        body = "import {dot} from shapes; svg{dot();}"
+        body = "import {dot} from shapes; svg!{dot();}"
         self.write("src/main.vela", body)
-        self.write("src/shapes.vela", "export macro dot(){circle 2 2 1;}")
+        self.write("src/shapes.vela", "export macro dot(){circle! 2 2 1;}")
         _, before = self.check()
-        Path("src/main.vela").write_text("!vela 12.34;\n" + body, encoding="utf-8")
+        Path("src/main.vela").write_text("vela! 12.34;\n" + body, encoding="utf-8")
         stats, after = self.check()
         self.assertEqual(after["syntax"], "12.34")
         self.assertNotEqual(after["project_sha256"], before["project_sha256"])
@@ -100,19 +100,19 @@ class IncrementalModuleTests(unittest.TestCase):
     def test_audio_and_visual_edits_are_independent(self):
         self.write(
             "src/main.vela",
-            "import {bell} from bells;import {play} from music;svg{bell();play();}",
+            "import {bell} from bells;import {play} from music;svg!{bell();play();}",
         )
-        music = """const gain=.1;
+        music = """import {pcm} from "std:audio"; const gain=.1;
             export macro play(){
                 const tone=s=>gain;
-                !sound 3ms $tone;
-                !sound 3ms $tone begin=.01;
+                sound! $(pcm(3ms,tone));
+                sound! $(pcm(3ms,tone)) begin=.01;
             }"""
         self.write("src/music.vela", music)
-        self.write("src/bells.vela", "export macro bell(){circle 2 2 1;}")
+        self.write("src/bells.vela", "export macro bell(){circle! 2 2 1;}")
         self.check()
         svg, wav = self.products()
-        self.write("src/bells.vela", "export macro bell(){circle 2 2 2;}")
+        self.write("src/bells.vela", "export macro bell(){circle! 2 2 2;}")
         stats, report = self.check()
         self.assertEqual(stats["pcm_hits"], 2)
         self.assertEqual(report["audio"]["cache_hits"], 0)
@@ -124,13 +124,13 @@ class IncrementalModuleTests(unittest.TestCase):
         self.assertNotEqual(wav, self.products()[1])
 
     def test_initializer_captures_and_equal_downstream_values(self):
-        self.write("src/main.vela", "import {path} from art; svg{path();}")
+        self.write("src/main.vela", "import {path} from art; svg!{path();}")
         self.write(
             "src/art.vela",
             "import {scale} from config;"
             "const [x,y]=[scale(),2];"
             "const n=x+y,points=Array.from({length:3},(_,i)=>[i,n]);"
-            "export macro path(){polyline $points;}",
+            "export macro path(){polyline! $points;}",
         )
 
         def config(v):
@@ -159,7 +159,7 @@ class IncrementalModuleTests(unittest.TestCase):
         self.write(
             "src/main.vela",
             "import {a,b} from left;import {c} from right;"
-            'svg same=$(String(a===b && b===c)) order=$(c.join("-"));',
+            'svg! same=$(String(a===b && b===c)) order=$(c.join("-"));',
         )
         self.write("src/data.vela", "export const shared=[];")
         self.write(
@@ -177,17 +177,17 @@ class IncrementalModuleTests(unittest.TestCase):
         self.assertIn(b'same="true" order="1-2"', self.products()[0])
 
     def test_nested_macro_boundaries_and_sound(self):
-        self.write("src/main.vela", "import {scene} from stage; svg{scene();}")
+        self.write("src/main.vela", "import {scene} from stage; svg!{scene();}")
         self.write(
             "src/stage.vela",
             "import {a} from first; import {b} from second;"
-            "export macro scene(){a();b();!sound 2ms $(s=>.2);g{circle 2 2 2;}}",
+            'import {pcm} from "std:audio";export macro scene(){a();b();sound! $(pcm(2ms,s=>.2));g!{circle! 2 2 2;}}',
         )
-        self.write("src/second.vela", "export macro b(){rect 1 2 5 6;}")
-        self.write("src/first.vela", "export macro a(){circle 0 0 1;}")
+        self.write("src/second.vela", "export macro b(){rect! 1 2 5 6;}")
+        self.write("src/first.vela", "export macro a(){circle! 0 0 1;}")
         self.check()
         self.write(
-            "src/first.vela", "// moved\nexport macro a(){circle 0 0 3;}"
+            "src/first.vela", "// moved\nexport macro a(){circle! 0 0 3;}"
         )
         stats, _ = self.check()
         self.assertEqual(stats["macro_hits"], 1)
@@ -196,10 +196,10 @@ class IncrementalModuleTests(unittest.TestCase):
 
     def test_projection_retargets_source_after_import_change(self):
         self.write(
-            "src/main.vela", 'import {scene} from stage;svg "0 0 100 100"{scene();}'
+            "src/main.vela", 'import {scene} from stage;svg! "0 0 100 100"{scene();}'
         )
-        stage = "import {wire} from first;export macro scene(){!space3d {wire();}}"
-        wire = "export macro wire(){line -1 1 0 1 1 0;}"
+        stage = 'import * as d from "std:3d";import {wire} from first;export macro scene(){d.scene! {wire();}}'
+        wire = 'import * as d from "std:3d";export macro wire(){d.line! $({x1:-1,y1:1,z1:0,x2:1,y2:1,z2:0});}'
         self.write("src/first.vela", wire)
         self.write("src/stage.vela", stage)
         self.write("src/second.vela", "// moved\n" + wire)
@@ -213,8 +213,8 @@ class IncrementalModuleTests(unittest.TestCase):
         self.assertEqual(stats.get("projection_hits", 0), 0)
 
     def test_failed_relink_preserves_previous_build(self):
-        self.write("src/main.vela", "import {dot} from lib;svg{dot();}")
-        lib = "export macro dot(){circle 0 0 1;}"
+        self.write("src/main.vela", "import {dot} from lib;svg!{dot();}")
+        lib = "export macro dot(){circle! 0 0 1;}"
         self.write("src/lib.vela", lib)
         self.build()
         old = self.products()
@@ -233,7 +233,7 @@ class IncrementalModuleTests(unittest.TestCase):
         self.assertEqual(self.build()["macro_hits"], 1)
 
     def test_cached_function_cannot_bypass_initialization_rules(self):
-        src = HEADER + "import {draw} from lib; const x=draw();svg x=$x;"
+        src = HEADER + "import {draw} from lib; const x=draw();svg! x=$x;"
         files = {"lib.vela": HEADER + "export function draw(){return Math.random();}"}
         options = {"modules": files, "seed": 2, "backend": "rust"}
         first = IncrementalCompiler(src, "cache", **options)

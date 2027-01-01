@@ -3,15 +3,17 @@
 import json
 import math
 import unittest
+from .spatial import LIB
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
-from vela import Compiler, Limits, VelaError, compile_svg
+from vela import Limits, VelaError, compile_svg
 from vela.incremental import IncrementalCompiler
 
+from .test_dynamic3d import frames
 from .test_std3d_primitives import cross, dot
 
-HEADER = '!vela 0.5;import {bezier,catmullRom,sweep} from "std:3d";'
+HEADER = 'vela! 0.5;import {bezier,catmullRom,sweep} from "std:3d";'
 LOOP = "[[0,0,0],[2,0,1],[3,2,0],[0,3,2],[-1,1,-2]]"
 
 
@@ -20,7 +22,7 @@ class CurveTests(unittest.TestCase):
         return ET.fromstring(compile_svg(HEADER + body, strict_svg=True))
 
     def values(self, setup, expression):
-        root = self.render(setup + f"svg data-result=$(JSON.stringify({expression}));")
+        root = self.render(setup + f"svg! data-result=$(JSON.stringify({expression}));")
         return json.loads(root.get("data-result"))
 
     def test_quadratic_arclength_and_snapshot(self):
@@ -87,28 +89,26 @@ class CurveTests(unittest.TestCase):
             self.assertTrue(equal)
 
     def test_frames_are_usable_as_3d_transforms(self):
-        root = self.render("""
+        root = self.render(LIB + """
             const c=bezier([[-2,0,0],[0,1,1],[2,0,0]]);
-            svg "0 0 120 120" { !space3d {
-                g transform=$(c.getFrameAt(.5)) { line 0 0 0 0 0 1 stroke=navy; }
+            svg! "0 0 120 120" { stage! {
+                group3! transform=$(c.getFrameAt(.5)) { line3! 0 0 0 0 0 1 stroke=navy; }
             }}
         """)
         self.assertTrue(len(root))
 
-    def test_camera_space_animation_samples_frames(self):
-        source = HEADER + """
+    def test_camera_space_curve_frames(self):
+        source = HEADER + LIB + """
             const c=bezier([[-2,0,0],[0,2,2],[2,0,0]]);
-            svg "0 0 200 200" {
-                !timeline dur=4s samples=6 { !space3d {
-                    g transform=$(t=>c.getFrameAt(t)) { line 0 0 0 0 0 1 stroke=navy; }
-                }}
+            svg! "0 0 200 200" {
+                stage! {
+                    group3! transform=$(c.getFrameAt(time)) { line3! 0 0 0 0 0 1 stroke=navy; }
+                }
             }
         """
-        first, replay = Compiler(source), Compiler(source)
-        output = first.compile()
-        self.assertIn(b"<animate", output)
-        self.assertEqual(output, replay.compile())
-        self.assertEqual((first.steps, first.allocated), (replay.steps, replay.allocated))
+        first, mid, end, replay = frames(source, 0, .5, 1, 0)
+        self.assertEqual(ET.tostring(first), ET.tostring(replay))
+        self.assertEqual(len({ET.tostring(p) for p in (first, mid, end)}), 3)
 
     def test_invalid_calls_and_budget(self):
         setup = "const c=bezier([[0,0,0],[1,1,1],[2,0,0]]);"
@@ -121,10 +121,10 @@ class CurveTests(unittest.TestCase):
             "c.getSpacedPoints(0)", "c.getSpacedPoints(4097)", "c.getSpacedPoints(2.5)",
         ):
             with self.subTest(expr=expr), self.assertRaises(VelaError) as cm:
-                self.render(setup + "const x=" + expr + ";svg;")
+                self.render(setup + "const x=" + expr + ";svg!;")
             self.assertEqual(cm.exception.code, "E_TYPE")
         with self.assertRaises(VelaError) as cm:
-            compile_svg(HEADER + setup + "const p=c.getSpacedPoints(10);svg;",
+            compile_svg(HEADER + setup + "const p=c.getSpacedPoints(10);svg!;",
                         limits=Limits(array=10))
         self.assertEqual(cm.exception.code, "E_BUDGET")
         self.assertEqual(cm.exception.details["budget"]["used"], 11)
@@ -134,7 +134,7 @@ class CurveTests(unittest.TestCase):
             for height in (1, 4, 4):
                 source = HEADER + f"const c=bezier([[0,0,0],[2,{height},0],[4,0,0]]);" + """
                     function center(){return c.getPointAt(.5);}
-                    svg { const p=center();circle $(p[0]) $(p[1]) 1; }
+                    svg! { const p=center();circle! $(p[0]) $(p[1]) 1; }
                 """
                 vm = IncrementalCompiler(source, directory)
                 result = vm.compile()

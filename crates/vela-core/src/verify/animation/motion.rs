@@ -44,8 +44,12 @@ fn accumulate(terms: &mut Terms, (chain, p): Anchor<'_>, start: &Q, end: &Q, sig
         let (a, b) = if let Some(c) = &t.clock {
             let a = (start - &c.begin) / &c.period;
             let b = (end - &c.begin) / &c.period;
-            let cycle = a.floor();
-            (t.linear_row(&(a - &cycle)), t.linear_row(&(b - cycle)))
+            if c.repeats() {
+                let cycle = a.floor();
+                (t.linear_row(&(a - &cycle)), t.linear_row(&(b - cycle)))
+            } else {
+                (t.linear_row(&a.min(int(1))), t.linear_row(&b.min(int(1))))
+            }
         } else {
             (t.keys[0].1.clone(), t.keys[0].1.clone())
         };
@@ -88,8 +92,8 @@ fn chord(terms: &Terms, fuel: &mut usize) -> Check<Range> {
         for (out, (angle, v)) in ends.iter_mut().zip([(a.clone(), p), (a + b, q)]) {
             let (s, c) = super::rotation(&Range::point(angle))?;
             let [x, y] = v.clone().map(Range::point);
-            out[0] = out[0].op("+", &c.op("*", &x)?.op("-", &s.op("*", &y)?)?)?;
-            out[1] = out[1].op("+", &s.op("*", &x)?.op("+", &c.op("*", &y)?)?)?;
+            out[0] = out[0].add(&c.mul(&x)?.sub(&s.mul(&y)?)?)?;
+            out[1] = out[1].add(&s.mul(&x)?.add(&c.mul(&y)?)?)?;
         }
     }
     // Rational centres and their enclosing radii bound both endpoints.
@@ -133,11 +137,15 @@ pub(in crate::verify) fn distance(
     if tracks().any(|t| t.clock.as_ref().is_some_and(|c| c.begin > time.lo)) {
         return Ok(None);
     }
-    let mut periods = tracks().filter_map(|t| t.clock.as_ref().map(|c| &c.period));
+    let mut clocks = tracks().filter_map(|t| t.clock.as_ref());
     // The whole closed period includes both sides of the reset.
-    let (lo, hi) = match periods.next() {
-        Some(d) if periods.all(|p| p == d) && &time.hi - &time.lo >= *d => {
-            (time.lo.clone(), &time.lo + d)
+    let (lo, hi) = match clocks.next() {
+        Some(c)
+            if c.repeats()
+                && clocks.all(|x| x.repeats() && x.period == c.period)
+                && &time.hi - &time.lo >= c.period =>
+        {
+            (time.lo.clone(), &time.lo + &c.period)
         }
         Some(_) => (time.lo.clone(), time.hi.clone()),
         None if tracks().any(|t| t.kind == Kind::Rotate) => (Q::zero(), Q::zero()),
@@ -151,8 +159,12 @@ pub(in crate::verify) fn distance(
         let Some(c) = &t.clock else { continue };
         let period = &c.period;
         let a = (&lo - &c.begin) / period;
-        let b = (&hi - &c.begin) / period;
-        reset |= b.is_integer();
+        let mut b = (&hi - &c.begin) / period;
+        if c.repeats() {
+            reset |= b.is_integer();
+        } else {
+            b = b.min(int(1));
+        }
         let mut cycle = a.floor();
         if &b - &cycle > int(2049) {
             return Ok(None);

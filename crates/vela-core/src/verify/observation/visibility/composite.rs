@@ -233,7 +233,7 @@ impl Scene {
                 if phases[0] == phases[1] {
                     continue;
                 }
-                let mut sample = |u: &Option<Q>| -> Check<Vec<Q>> {
+                let mut sample = |u: &crate::verify::animation::Phase| -> Check<Vec<Q>> {
                     let mut row = track
                         .row(u, fuel)?
                         .iter()

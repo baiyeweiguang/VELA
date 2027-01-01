@@ -1,0 +1,20 @@
+vela! 0.9;
+import {assert} from "std:error";
+
+export function point(p) { p }
+
+export function project(view, p) {
+  const d = view.eye[2] - p[2];
+  assert(d > 0, "Point behind camera");
+  [view.cx + view.fx*(p[0]-view.eye[0])/d,
+   view.cy - view.fy*(p[1]-view.eye[1])/d]
+}
+
+export function scene(camera, children) {
+  fragment {
+    for (const p of children) {
+      const [x,y] = project(camera, [p.x,p.y,p.z]);
+      circle! fill=$p.fill r=$p.r cx=$x cy=$y;
+    }
+  }
+}

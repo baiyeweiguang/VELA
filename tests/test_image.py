@@ -21,7 +21,7 @@ from vela.modules import FileModules
 from .test_modules import BACKENDS, HEADER
 
 USE = HEADER + 'import {read} from "std:image";\n'
-DRAW = USE + 'svg "0 0 10 10" {image 0 0 10 10 href=$(read("./pic.png"));}'
+DRAW = USE + 'svg! "0 0 10 10" {image! 0 0 10 10 href=$(read("./pic.png"));}'
 
 # Real, tiny images. No image codecs or JavaScript runtime required.
 PNG = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
@@ -90,9 +90,9 @@ class ImageTests(unittest.TestCase):
         src = USE + """
             import {icon,texture} from "./lib/art.vela";
             const copy=read("./pic.png");
-            svg data-size=$(copy.byteLength) {
-                image href=$icon;
-                filter {feImage href=$(texture());}
+            svg! data-size=$(copy.byteLength) {
+                image! href=$icon;
+                filter! {feImage! href=$(texture());}
             }
         """
         for backend in BACKENDS:
@@ -113,12 +113,12 @@ class ImageTests(unittest.TestCase):
             with self.assertRaises(VelaError) as caught:
                 compile_svg(DRAW, modules=modules, filename=name)
             self.assertEqual(caught.exception.code, "E_IMAGE_DISABLED")
-        self.assertIn(b"<svg", compile_svg(USE + "svg;"))
+        self.assertIn(b"<svg", compile_svg(USE + "svg!;"))
 
     def test_read_requires_one_string_argument(self):
         for args in ("", "3", "null", '["./pic.png"]', '"./pic.png", 0'):
             with self.subTest(args=args), self.assertRaises(VelaError) as caught:
-                compile_svg(USE + f"const img=read({args});svg;", modules=self.files)
+                compile_svg(USE + f"const img=read({args});svg!;", modules=self.files)
             self.assertEqual(caught.exception.code, "E_TYPE")
 
     def test_reject_corrupt_or_unsupported_data_at_both_boundaries(self):
@@ -137,20 +137,20 @@ class ImageTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "E_IMAGE_FORMAT")
 
     def test_bytes_are_only_embedded_in_svg_image_references(self):
-        src = USE + 'const pic=read("./pic.png");svg {'
+        src = USE + 'const pic=read("./pic.png");svg! {'
         for backend in BACKENDS:
             def draw(body):
                 return compile_svg(src + body + "}", modules=self.files, backend=backend)
 
             expected = b"data:image/png;base64," + b64encode(PNG)
             self.assertIn(b'xlink:href="' + expected + b'"', draw(
-                'image xlink:href=$pic xmlns:xlink="http://www.w3.org/1999/xlink";'
+                'image! xlink:href=$pic xmlns:xlink="http://www.w3.org/1999/xlink";'
             ))
-            self.assertIn(b'href="./pic.png"', draw('image href="./pic.png";'))
+            self.assertIn(b'href="./pic.png"', draw('image! href="./pic.png";'))
             for body in (
-                "image x=$pic;", "use href=$pic;", "rect href=$pic;", "!text $pic;",
-                'image xmlns="urn:custom" href=$pic;',
-                'image xmlns:xlink="urn:custom" xlink:href=$pic;',
+                "image! x=$pic;", "use! href=$pic;", "rect! href=$pic;", "characters! $pic;",
+                'image! xmlns="urn:custom" href=$pic;',
+                'image! xmlns:xlink="urn:custom" xlink:href=$pic;',
             ):
                 with self.subTest(body=body, backend=backend), self.assertRaises(VelaError):
                     draw(body)
@@ -188,7 +188,7 @@ class ImageTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "E_IMAGE_PATH")
 
     def test_changed_resource_cannot_overwrite_earlier_manifest_entry(self):
-        src = USE + 'const a=read("./pic.png"); const b=read("././pic.png"); svg;'
+        src = USE + 'const a=read("./pic.png"); const b=read("././pic.png"); svg!;'
 
         def change(event, _document):
             if event["kind"] == "computed":
@@ -209,19 +209,19 @@ class ImageTests(unittest.TestCase):
         self.cli("check", self.entry)
         self.cli("check", self.entry, "--no-imports", fail="E_IMAGE_DISABLED")
         self.cli("check", self.entry, "--max-export-bytes", len(PNG) - 1, fail="E_BUDGET")
-        self.cli("build", self.entry, "-o", self.file, fail="E_IMAGE_PATH")
-        self.cli("build", self.entry, "-o", self.file / "out.svg", fail="E_IMAGE_PATH")
+        self.cli("export", self.entry, "-o", self.file, fail="E_IMAGE_PATH")
+        self.cli("export", self.entry, "-o", self.file / "out.svg", fail="E_IMAGE_PATH")
         self.cli("check", self.entry, "--manifest", self.file, fail="E_IMAGE_PATH")
         self.assertEqual(self.file.read_bytes(), PNG)
         for args, error in (((), "E_IMAGE_DISABLED"), (("--module-root", self.entry.parent), None)):
             with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(DRAW.encode()))):
                 self.cli("check", "-", *args, fail=error)
         out = self.root / "out.svg"
-        self.cli("build", self.entry, "-o", out)
+        self.cli("export", self.entry, "-o", out)
         self.assertIn(b64encode(PNG), out.read_bytes())
         page = self.root / "out.html"
         self.cli("export", self.entry, "-o", page)
         self.assertIn(b64encode(out.read_bytes()), page.read_bytes())
         self.file.write_bytes(b"malformed")
-        self.cli("build", self.entry, "-o", out, fail="E_IMAGE_FORMAT")
+        self.cli("export", self.entry, "-o", out, fail="E_IMAGE_FORMAT")
         self.assertIn(b64encode(PNG), out.read_bytes())

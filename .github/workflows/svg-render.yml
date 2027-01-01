@@ -1,4 +1,4 @@
-name: SVG rendering
+name: SVG and video rendering
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   render:
-    name: Chromium pixel comparisons
+    name: Chromium pixel comparisons and native MP4
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -20,11 +20,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Install FFmpeg for native MP4 encoding and decoding
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - name: Build VELA and install Pillow, Playwright and Chromium
         run: |
-          python -m pip install ".[render,video]"
+          python -m pip install ".[render]"
           python -m playwright install --with-deps --no-shell chromium
-          # The preview tests and renderer both look up chromium on PATH.
+          # Browser preview and offline player tests locate chromium on PATH.
           python - <<'PY'
           import os
           from pathlib import Path
@@ -37,23 +41,24 @@ jobs:
           with open(os.environ["GITHUB_PATH"], "a") as path:
               print(bin_dir, file=path)
           PY
-      - name: Run browser tests and reject skipped comparisons
+      - name: Run browser and video tests and reject skipped comparisons
         run: |
           chromium --version
           python - <<'PY'
           import unittest
 
           tests = unittest.defaultTestLoader.loadTestsFromNames([
+              "tests.gallery_playback.Playback",
               "tests.test_svg_reuse.ReuseTests.test_pixels",
               "tests.test_svg_reuse.ReuseTests.test_context_paint_pixels",
               "tests.test_preview.PreviewTests",
               "tests.test_media_export.PlaybackTests",
               "tests.test_voice_video.VideoRenderTests",
               "tests.test_uvmesh.UVRender",
-              "tests.test_refinement.Refinement.test_midframes_in_browser",
+              "tests.test_refinement.VisibilityAtTime.test_midpoint_occlusion",
               "tests.test_visible_clip.VisibleClip.test_render_tracks_moving_occluder",
           ])
           result = unittest.TextTestRunner(verbosity=2).run(tests)
           if not result.testsRun or result.skipped or not result.wasSuccessful():
-              raise SystemExit("Every Chromium comparison must run and pass")
+              raise SystemExit("Every rendering comparison must run and pass")
           PY

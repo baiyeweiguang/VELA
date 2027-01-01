@@ -35,14 +35,13 @@ pub(in crate::verify) fn uncertain_area(p: &Part, n: &Node, fuel: &mut usize) ->
     charge(fuel, p.points.len())?;
     let origin = &p.points[0];
     let mut area = scalar(0);
-    let offset = |pt: &Point| -> Check<Point> {
-        Ok([pt[0].op("-", &origin[0])?, pt[1].op("-", &origin[1])?])
-    };
+    let offset =
+        |pt: &Point| -> Check<Point> { Ok([pt[0].sub(&origin[0])?, pt[1].sub(&origin[1])?]) };
     let mut a = offset(&p.points[1])?;
     for pt in &p.points[2..] {
         let b = offset(pt)?;
-        let term = a[0].op("*", &b[1])?.op("-", &a[1].op("*", &b[0])?)?;
-        area = area.op("+", &term)?;
+        let term = a[0].mul(&b[1])?.sub(&a[1].mul(&b[0])?)?;
+        area = area.add(&term)?;
         a = b;
     }
     Ok(area.lo <= int(0) && area.hi >= int(0))

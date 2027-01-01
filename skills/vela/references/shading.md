@@ -32,15 +32,16 @@ const lamps=[
 ## Example · Two finishes and a shadow
 
 ```vela
-!vela 0.8;
+vela! 0.9;
+import * as d3 from "std:3d";
 import {box} from "std:3d";
 const finishes=["#156774",{fill:"#bc4b25",specular:.35,shininess:24}];
 const lamps=[{type:"ambient",intensity:.3},{type:"directional",direction:[2,4,3]}];
-svg "0 0 240 160" {
-  !space3d eye="3 2 5" lights=$lamps {
-    rect -4 -3 -1 8 6 fill=#eef3fc receiveShadow=true;
-    mesh ...(box(2,1,1)) materials=$finishes groups=$([0,0,1,1,0,0])
-      castShadow=true contours="silhouette crease" stroke=#123;
+svg! "0 0 240 160" {
+  d3.scene! camera=$({eye:[3,2,5],lights:lamps}) {
+    emit! $({kind:"rect",x:-4,y:-3,z:-1,width:8,height:6,fill:"#eef3fc",receiveShadow:true});
+    emit! $(d3.mesh(box(2,1,1),{materials:finishes,groups:[0,0,1,1,0,0],
+      castShadow:true,contours:"silhouette crease",stroke:"#123"}));
   }
 }
 ```

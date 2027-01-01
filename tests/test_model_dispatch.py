@@ -1,4 +1,4 @@
-"""Check the complete std:3d interface, including calls outside !space3d."""
+"""Check the complete std:3d interface, including calls outside a scene."""
 
 import json
 import unittest
@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 from vela import Compiler, Limits, VelaError
 from vela.incremental import IncrementalCompiler
 
-SOURCE = """!vela 0.5;
+SOURCE = """vela! 0.5;
 import {box,sphere,cone,cylinder,icosahedron,torus,lathe,loft,sweep,surface,
         extrude,bezier,catmullRom,project,dot,cross,normalize} from "std:3d";
 const a=[2,0,0], b=[0,3,0], c=[0,0,1];
@@ -23,8 +23,8 @@ const objects=[
   project({viewBox:[0,0,40,40]},b), dot(a,b), cross(a,b), normalize(c)
 ];
 m.vertices[0][0]=9;
-svg "0 0 40 40" data-value=$(JSON.stringify(objects)) {
-  g data-p=$(JSON.stringify(camera.project(b)));
+svg! "0 0 40 40" data-value=$(JSON.stringify(objects)) {
+  g! data-p=$(JSON.stringify(project({},b)));
 }
 """
 
@@ -59,8 +59,9 @@ class ModelTests(unittest.TestCase):
     def test_validation_order_and_budget(self):
         def failure(call, **options):
             name = call.partition("(")[0]
-            prefix = f'!vela 0.5; import {{{name}}} from "std:3d"; const shape='
-            c = Compiler(prefix + call + "; svg;", limits=Limits(**options))
+            prefix = f'vela! 0.5; import {{{name}}} from "std:3d"; const shape='
+            # Keep byte length constant across the suffix migration.
+            c = Compiler(prefix + call + ";svg!;", limits=Limits(**options))
             with self.assertRaises(VelaError) as result:
                 c.compile()
             error = result.exception
@@ -95,10 +96,10 @@ class ModelTests(unittest.TestCase):
                                  (metric, used, options[metric]))
 
     def test_cached_module_constants_rebuild_when_geometry_changes(self):
-        src = '!vela 0.5; import {m} from part; svg data-x=$(m.vertices[0][0]);'
+        src = 'vela! 0.5; import {m} from part; svg! data-x=$(m.vertices[0][0]);'
         with TemporaryDirectory() as directory:
             for size, hits in [(2, 0), (2, 1), (4, 0), (4, 1)]:
-                lib = f'!vela 0.5; import {{box}} from "std:3d"; export const m=box({size});'
+                lib = f'vela! 0.5; import {{box}} from "std:3d"; export const m=box({size});'
                 vm = IncrementalCompiler(src, directory, modules={"part.vela": lib})
                 output = vm.compile()
                 self.assertEqual(float(ET.fromstring(output).get("data-x")), -size / 2)

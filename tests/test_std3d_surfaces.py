@@ -3,6 +3,7 @@
 import json
 import math
 import unittest
+from .spatial import LIB
 from collections import Counter
 from xml.etree import ElementTree as ET
 
@@ -10,7 +11,7 @@ from vela import Limits, VelaError, compile_svg
 
 from .test_std3d_primitives import cross, dot, sub
 
-HEADER = '!vela 0.5; import {lathe,loft,sweep,surface} from "std:3d";'
+HEADER = 'vela! 0.5; import {lathe,loft,sweep,surface} from "std:3d";'
 
 
 class SurfaceTests(unittest.TestCase):
@@ -18,7 +19,7 @@ class SurfaceTests(unittest.TestCase):
         return ET.fromstring(compile_svg(HEADER + body, strict_svg=True))
 
     def shape(self, expr, init=""):
-        root = self.render(init + f"const m={expr}; svg data-m=$(JSON.stringify(m));")
+        root = self.render(init + f"const m={expr}; svg! data-m=$(JSON.stringify(m));")
         return json.loads(root.get("data-m"))
 
     def closed(self, mesh):
@@ -84,9 +85,8 @@ class SurfaceTests(unittest.TestCase):
         self.assertNotIn([0, 3], mesh["edges"])
 
     def test_warped_cell_renders_without_diagonal(self):
-        root = self.render("""svg "0 0 120 120" { !space3d {
-          !camera 2 2 5;
-          mesh ...(surface((u,v)=>[u,v,u*v],1,1)) stroke=blue;
+        root = self.render(LIB + """svg! "0 0 120 120" { stage! eye=$([2,2,5]) {
+          mesh3! ...$(surface((u,v)=>[u,v,u*v],1,1)) stroke=blue;
         }}""")
         strokes = [p.get("d") for p in root if p.get("stroke") == "blue"]
         self.assertEqual(sum(path.count("L") for path in strokes), 4)
@@ -108,10 +108,10 @@ class SurfaceTests(unittest.TestCase):
         ):
             with self.subTest(expr=expr):
                 with self.assertRaises(VelaError) as cm:
-                    compile_svg(HEADER + f"const m={expr};svg;")
+                    compile_svg(HEADER + f"const m={expr};svg!;")
                 self.assertEqual(cm.exception.code, "E_TYPE")
         with self.assertRaises(VelaError) as cm:
             compile_svg(
-                HEADER + "const m=surface(()=>bad(),20,20);svg;", limits=Limits(array=400)
+                HEADER + "const m=surface(()=>bad(),20,20);svg!;", limits=Limits(array=400)
             )
         self.assertEqual(cm.exception.code, "E_BUDGET")

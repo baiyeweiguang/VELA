@@ -1,0 +1,9 @@
+vela! 0.9;
+extern function save(f);
+extern function invoke(f);
+export function make(){let n=10;save(()=>++n);}
+export function roundtrip(){return invoke(()=>42);}
+export function recurse(){return invoke(recurse);}
+export function registered(){return invoke;}
+export function closure(){return ()=>42;}
+export function forward(f){return f(()=>42);}

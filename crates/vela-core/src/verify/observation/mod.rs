@@ -147,7 +147,7 @@ impl Chain {
                     let d = if x == y {
                         Q::zero()
                     } else {
-                        u.op("-", &v)?.abs().hi
+                        u.sub(&v)?.abs().hi
                     };
                     (Q::one() + u.abs().hi, Q::one() + v.abs().hi, d)
                 }
@@ -197,7 +197,7 @@ impl Chain {
             })
             .count();
         let (x, y) = (self.map_point(a, 0, start)?, self.map_point(b, 1, start)?);
-        Ok([x[0].op("-", &y[0])?, x[1].op("-", &y[1])?])
+        Ok([x[0].sub(&y[0])?, x[1].sub(&y[1])?])
     }
     fn map_point(&self, a: &pose::Motion, i: usize, start: usize) -> Check<Point> {
         let mut p = a.position.clone();
@@ -248,12 +248,11 @@ impl Scene {
             return Err("Expected nonnegative times and positive left limits".into());
         }
         let root = &self.elements.first().ok_or("Missing SVG")?.node;
-        let index = self
-            .ids
-            .get(id)
-            .copied()
-            .or_else(|| (id == "svg").then_some(0))
-            .ok_or_else(|| format!("Unknown SVG id {id}"))?;
+        let index = if id == "svg" && !self.ids.contains_key(id) {
+            0
+        } else {
+            self.index(id)?
+        };
         let limit = if velocity && matches!(limit, Limit::Exact) {
             Limit::Geometry(Q::zero(), false)
         } else {

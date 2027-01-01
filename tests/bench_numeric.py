@@ -34,7 +34,7 @@ def worker(options):
 
     source = sys.stdin.buffer.read().decode()
     # Warm up the VM and platform detection without compiling the measured source.
-    compile_media("!vela 0.7; svg {}", **options)
+    compile_media("vela! 0.7; svg! {}", **options)
     gc.collect()
     wall, cpu = perf_counter(), process_time()
     media = compile_media(source, **options)

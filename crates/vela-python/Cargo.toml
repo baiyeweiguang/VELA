@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 vela-core.workspace = true
+vela-stdlib = {workspace = true, features = ["mdct"]}
 serde_json.workspace = true
 pyo3 = "0.23.5"
 vela-cli = { path = "../vela-cli" }

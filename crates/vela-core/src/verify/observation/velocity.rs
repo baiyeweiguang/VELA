@@ -17,11 +17,9 @@ impl Step {
         let d = |j: usize| rate[j].clone();
         let axis = |j: usize| -> Check<Range> {
             match self.track.kind {
-                Kind::Translate => speed[j].op("+", &d(j)),
-                Kind::Scale => speed[j].op("*", &args[j])?.op("+", &p[j].op("*", &d(j))?),
-                Kind::Matrix => args[j]
-                    .op("*", &speed[0])?
-                    .op("+", &args[j + 2].op("*", &speed[1])?),
+                Kind::Translate => speed[j].add(&d(j)),
+                Kind::Scale => speed[j].mul(&args[j])?.add(&p[j].mul(&d(j))?),
+                Kind::Matrix => args[j].mul(&speed[0])?.add(&args[j + 2].mul(&speed[1])?),
                 Kind::SkewX | Kind::SkewY => {
                     let axis = usize::from(self.track.kind == Kind::SkewY);
                     if j != axis {
@@ -30,12 +28,12 @@ impl Step {
                     let k = tangent(&args[0])?;
                     // d tan(θ)/dt = θ′ (1 + tan²(θ)), with θ in radians.
                     let dk = d(0)
-                        .op("*", &trajectory::pi())?
-                        .op("/", &scalar(180))?
-                        .op("*", &scalar(1).op("+", &k.op("^", &scalar(2))?)?)?;
+                        .mul(&trajectory::pi())?
+                        .div(&scalar(180))?
+                        .mul(&scalar(1).add(&k.square()?)?)?;
                     speed[j]
-                        .op("+", &k.op("*", &speed[1 - j])?)?
-                        .op("+", &dk.op("*", &p[1 - j])?)
+                        .add(&k.mul(&speed[1 - j])?)?
+                        .add(&dk.mul(&p[1 - j])?)
                 }
                 Kind::Rotate => unreachable!(),
             }
@@ -43,15 +41,15 @@ impl Step {
         if self.track.kind != Kind::Rotate {
             return Ok([axis(0)?, axis(1)?]);
         }
-        let relative = [speed[0].op("-", &d(1))?, speed[1].op("-", &d(2))?];
+        let relative = [speed[0].sub(&d(1))?, speed[1].sub(&d(2))?];
         let v = self
             .track
             .apply_piece(&relative, &[args[0].clone(), scalar(0), scalar(0)])?;
-        let w = d(0).op("*", &trajectory::pi())?.op("/", &scalar(180))?;
-        let turn = |j: usize| w.op("*", &mapped[j].op("-", &args[j + 1])?);
+        let w = d(0).mul(&trajectory::pi())?.div(&scalar(180))?;
+        let turn = |j: usize| w.mul(&mapped[j].sub(&args[j + 1])?);
         Ok([
-            v[0].op("+", &d(1))?.op("-", &turn(1)?)?,
-            v[1].op("+", &d(2))?.op("+", &turn(0)?)?,
+            v[0].add(&d(1))?.sub(&turn(1)?)?,
+            v[1].add(&d(2))?.add(&turn(0)?)?,
         ])
     }
 }

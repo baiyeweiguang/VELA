@@ -164,7 +164,7 @@ class LanguageTests(unittest.TestCase):
         for code, expr, expected in CASES:
             with self.subTest(expr=expr):
                 self.assertEqual(calculate(code, expr), expected)
-                source = HEADER + code + "svg result=$(String(" + expr + "));"
+                source = HEADER + code + "svg! result=$(String(" + expr + "));"
                 for compact in (False, True):
                     self.assertEqual(
                         compile_svg(format_source(source, compact)), compile_svg(source)
@@ -220,13 +220,13 @@ class LanguageTests(unittest.TestCase):
                 "Math.seed(1);",
             ],
             "E_MACRO_CONTEXT": [
-                "macro m(){g;}const x=typeof m;",
-                "macro m(){g;}Map.groupBy([1],m);",
+                "macro m(){g!;}const x=typeof m;",
+                "macro m(){g!;}Map.groupBy([1],m);",
             ],
         }.items():
             for stmt in snippets:
                 with self.subTest(stmt=stmt), self.assertRaises(VelaError) as err:
-                    compile_svg(HEADER + stmt + "svg;")
+                    compile_svg(HEADER + stmt + "svg!;")
                 self.assertEqual(err.exception.code, kind, stmt)
 
     def test_strict_json(self):
@@ -245,7 +245,7 @@ class LanguageTests(unittest.TestCase):
             "true\u00a0",
         ]:
             with self.subTest(value=invalid), self.assertRaises(VelaError) as err:
-                compile_svg(HEADER + f"const d=JSON.parse({json.dumps(invalid)});svg;")
+                compile_svg(HEADER + f"const d=JSON.parse({json.dumps(invalid)});svg!;")
             self.assertEqual(err.exception.code, "E_TYPE")
 
     def test_limits(self):
@@ -267,7 +267,7 @@ class LanguageTests(unittest.TestCase):
             ("while(Math.random()>=0){}", {"steps": 30}),
         ]:
             with self.subTest(stmt=stmt), self.assertRaises(VelaError) as err:
-                compile_svg(HEADER + stmt + "svg;", limits=Limits(**limits))
+                compile_svg(HEADER + stmt + "svg!;", limits=Limits(**limits))
             self.assertEqual(err.exception.code, "E_BUDGET", stmt)
 
 
@@ -279,17 +279,17 @@ class RandomTests(unittest.TestCase):
     macro stars(n) {
         for(let i=0;i<n;i++) {
             const x=r()*100,y=r()*100;
-            circle $x $y 1 { animate opacity begin=$(r()+'s') dur=2s values="0;1;0"; }
+            circle! $x $y 1 opacity=$(r());
         }
     }
-    svg "0 0 100 100" { stars(6); }
+    svg! "0 0 100 100" { stars(6); }
     """
     )
 
     def test_known_sequence_and_short_circuit(self):
         source = (
             HEADER
-            + "true||Math.random(); const xs=Array.from({length:3},Math.random);svg r=$(xs.join());"
+            + "true||Math.random(); const xs=Array.from({length:3},Math.random);svg! r=$(xs.join());"
         )
         vm = Compiler(source, seed=0)
         self.assertIn(
@@ -301,11 +301,17 @@ class RandomTests(unittest.TestCase):
             "true",
         )
 
-    def test_auto_seed_and_replay(self):
-        untouched = Compiler(HEADER + "false&&Math.random();svg;")
+    def test_default_seed_and_explicit_replay(self):
+        untouched = Compiler(HEADER + "false&&Math.random();svg!;")
         self.assertIsNone(untouched.manifest(untouched.compile())["seed"])
-        first, second = Compiler(self.scene), Compiler(self.scene)
+        first, second = Compiler(self.scene), Compiler(self.scene, seed=1)
         a, b = first.compile(), second.compile()
+        fresh = Compiler(self.scene)
+        self.assertNotEqual(a, fresh.compile())
+        self.assertNotEqual(first.seed, fresh.seed)
+        zero = Compiler(self.scene, seed=0)
+        self.assertEqual(zero.compile(), Compiler(self.scene, seed=0).compile())
+        self.assertEqual(zero.seed, 0)
         self.assertNotEqual(a, b)
         for vm, out in ((first, a), (second, b)):
             manifest = vm.manifest(out)
@@ -326,13 +332,13 @@ class RandomTests(unittest.TestCase):
             HEADER
             + """
         function series(k) {
-            !seed $k;
+            seed! $k;
             return Array.from({length:8},Math.random);
         }
         const a=series(0), b=series(0);
-        !seed $(4-4);
+        seed! $(4-4);
         const c=Array.from({length:8},Math.random);
-        svg a=$(a.join()) b=$(b.join()) c=$(c.join());
+        svg! a=$(a.join()) b=$(b.join()) c=$(c.join());
         """
         )
         vm = Compiler(src)
@@ -376,10 +382,10 @@ class RandomTests(unittest.TestCase):
             HEADER
             + """
         const a=Math.random();
-        !seed 0x2a;
+        seed! 0x2a;
         const b=Math.random();
-        !seed;
-        svg a=$a b=$b c=$(Math.random());
+        seed!;
+        svg! a=$a b=$b c=$(Math.random());
         """
         )
         events = []
@@ -392,7 +398,7 @@ class RandomTests(unittest.TestCase):
             [(e["active_seed"], e["random_position"]) for e in events if e["name"] == "seed"],
             [(42, 0), (0, 0)],
         )
-        self.assertEqual(compile_svg(HEADER + "!seed 23;svg;"), compile_svg(HEADER + "svg;"))
+        self.assertEqual(compile_svg(HEADER + "seed! 23;svg!;"), compile_svg(HEADER + "svg!;"))
         self.assertEqual(calculate("const seed=0;", "!seed"), "true")
 
     def test_bad_seed_and_reset_budget(self):
@@ -407,18 +413,18 @@ class RandomTests(unittest.TestCase):
             "$(null)",
         ):
             with self.subTest(argument=argument), self.assertRaises(VelaError) as err:
-                compile_svg(HEADER + "!seed " + argument + ";svg;")
+                compile_svg(HEADER + "seed! " + argument + ";svg!;")
             self.assertEqual(err.exception.code, "E_TYPE")
-        for bad in ("!seed 1 2;", "!seed 1", "!seed -1;", "!seed foo;"):
+        for bad in ("seed! 1 2;", "seed! 1", "seed! -1;", "seed! foo;"):
             with self.subTest(bad=bad), self.assertRaises(VelaError) as err:
-                compile_svg(HEADER + bad + "svg;")
+                compile_svg(HEADER + bad + "svg!;")
             self.assertEqual(err.exception.code, "E_PARSE")
         with self.assertRaises(VelaError) as err:
-            compile_svg(HEADER + "while(true){!seed 7;Math.random();}svg;", limits=Limits(steps=40))
+            compile_svg(HEADER + "while(true){seed! 7;Math.random();}svg!;", limits=Limits(steps=40))
         self.assertEqual(err.exception.code, "E_BUDGET")
 
     def test_failed_compile_seed(self):
-        source = HEADER + "const r=Math.random();svg x=$(r<.5?null:1);"
+        source = HEADER + "const r=Math.random();svg! x=$(r<.5?null:1);"
         for program, seed in ((source, 3), (source.replace("r<.5", "r<1"), None)):
             with self.assertRaises(VelaError) as error:
                 compile_svg(program, seed=seed)
@@ -437,7 +443,7 @@ class RandomTests(unittest.TestCase):
             src = folder / "stars.vela"
             src.write_text(self.scene)
             svg, manifest = folder / "out.svg", folder / "build.json"
-            for command in (("build", "-o", str(svg)), ("check",), ("check", "--steps")):
+            for command in (("export", "-o", str(svg)), ("check",), ("check", "--steps")):
                 args = [*command, str(src), "--manifest", str(manifest), "--seed", "42"]
                 with redirect_stdout(StringIO()):
                     self.assertEqual(main(args), 0)

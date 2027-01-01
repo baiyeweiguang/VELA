@@ -1,4 +1,4 @@
-"""Arc lengths and point queries through the VELA 0.3 public compiler API."""
+"""Arc lengths and point queries through the VELA public compiler API."""
 
 import json
 import math
@@ -7,9 +7,11 @@ from xml.etree import ElementTree as ET
 
 from vela import Limits, VelaError, compile_svg, format_source
 
+from .test_dynamic3d import frames
+
 
 def document(body):
-    return '!vela 0.3;svg "0 0 100 100" {' + body + "}"
+    return 'vela! 0.3;svg! "0 0 100 100" {' + body + "}"
 
 
 def xml(source, **options):
@@ -21,7 +23,7 @@ def measure(d, distances="0,L/2,L"):
         const p=new Path2D({json.dumps(d)});
         const L=p.getTotalLength();
         const points=[{distances}].map(s=>p.getPointAtLength(s));
-        g result=$(JSON.stringify([L,points]));
+        g! result=$(JSON.stringify([L,points]));
     """)
     length, points = json.loads(xml(source, strict_svg=True)[0].get("result"))
     return length, [(p["x"], p["y"]) for p in points]
@@ -104,22 +106,17 @@ class PathMetricTests(unittest.TestCase):
                 self.assertAlmostEqual(actual, length, places=8)
                 self.assertPoint(pts[1], x, y)
 
-    def test_snapshots_and_timeline(self):
+    def test_snapshots_with_distance_driven_by_time(self):
         source = document("""
-            const d="M0 0L3 4h5";
-            const p=new Path2D(d);
+            const p=new Path2D("M0 0L3 4h5");
             const q=p.getPointAtLength(5);
             q.x=100;
-            path $d;
-            !timeline dur=1s samples=2 {
-                circle 0 0 1 {
-                    animate cx values=$(t=>p.getPointAtLength(t*p.getTotalLength()).x);
-                }
-            }
+            path! $p;
+            circle! $(p.getPointAtLength(time*p.getTotalLength()).x) 0 1;
         """)
-        root = xml(source, strict_svg=True)
-        self.assertEqual(root[1][0].get("values"), "0;3;8")
-        self.assertEqual(compile_svg(format_source(source, True)), compile_svg(source))
+        for src in (source, format_source(source, True)):
+            roots = frames(src, 0, .5, 1, strict_svg=True)
+            self.assertEqual([r[1].get("cx") for r in roots], ["0", "3", "8"])
 
     def test_diagnostics(self):
         for d in ["L0 0", "M0 0L1,", "M1 2A3 4 0 21 5 6", "M0 0l1e999 0", "M1e308 1h1e308"]:
@@ -155,10 +152,10 @@ class PathMetricTests(unittest.TestCase):
             const data=p.getPathData();
             const copy=new Path2D(data);
             data[0].values[0]=99;
-            path $p;
-            path $copy;
-            path $(new Path2D(data));
-            path $(p.mapPoints((x,y)=>[x+1,y*2]));
+            path! $p;
+            path! $copy;
+            path! $(new Path2D(data));
+            path! $(p.mapPoints((x,y)=>[x+1,y*2]));
         """)
         root = xml(src)
         self.assertEqual(root[0].get("d"), "m1 2h4v5q1 2 2 3t2 3z m2 0s2 3 4 5")
@@ -172,18 +169,17 @@ class PathMetricTests(unittest.TestCase):
             const p=new Path2D([{type:"M",values:[0,0]},{type:"L",values:[4,4]}]);
             const q=p.mapPoints((x,y)=>[x,y+1]);
             const arc=new Path2D("M0 0A4 5 0 1 0 9 8");
-            !timeline dur=1s samples=2 {
-              path $p {animate d values=$(t=>p.mapPoints((x,y)=>[x,y+t]));}
-              path $p {animate d values=$([p,q]);}
-              path $p {animate d from=$p to=$q;}
-              g {animateMotion path=$(new Path2D(arc.getPathData()));}
+            for (const t of [0,.5,1]) {
+              path! $(p.mapPoints((x,y)=>[x,y+t]));
+              path! $(keyframes(t,[[0,p],[1,q]]));
             }
+            path! $(new Path2D(arc.getPathData()));
         """)
         root = xml(src, strict_svg=True)
-        self.assertEqual(root[0][0].get("values"), "M0 0 L4 4;M0 0.5 L4 4.5;M0 1 L4 5")
-        self.assertEqual(root[1][0].get("values"), "M0 0 L4 4;M0 1 L4 5")
-        self.assertEqual(root[2][0].get("to"), "M0 1 L4 5")
-        self.assertEqual(root[3][0].get("path"), "M0 0 A4 5 0 1 0 9 8")
+        for i, d in enumerate(("M0 0 L4 4", "M0 0.5 L4 4.5", "M0 1 L4 5")):
+            self.assertEqual(root[2*i].get("d"), d)
+            self.assertEqual(root[2*i+1].get("d"), d)
+        self.assertEqual(root[-1].get("d"), "M0 0 A4 5 0 1 0 9 8")
         self.assertEqual(compile_svg(format_source(src, True)), compile_svg(src))
 
     def test_invalid_path_edits(self):

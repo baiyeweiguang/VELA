@@ -5,6 +5,7 @@ import importlib.util
 import io
 import shutil
 import unittest
+from .spatial import LIB
 from unittest.mock import patch
 
 from vela import Compiler, preview
@@ -16,13 +17,13 @@ AVAILABLE = (
     and (shutil.which("chromium") or shutil.which("chromium-browser"))
 )
 
-SOURCE = """!vela 0.3;
-macro tile() { use #tile { animate x values=$(t=>40*t); } }
-svg "0 0 80 40" {
-  defs {rect 0 0 10 10 id=tile fill=white;}
-  !timeline dur=2s samples=4 { tile(); }
-  rect 0 0 5 10 fill=black;
-  script { !text "document.documentElement.remove()"; }
+SOURCE = """vela! 0.9;
+macro tile() { use! #tile x=$(keyframes(time,[[0,0],[2,40]])); }
+svg! "0 0 80 40" {
+  defs! {rect! 0 0 10 10 id=tile fill=white;}
+  tile();
+  rect! 0 0 5 10 fill=black;
+  script! { characters! "document.documentElement.remove()"; }
 }
 """
 
@@ -60,31 +61,36 @@ class PreviewParameters(unittest.TestCase):
 
 @unittest.skipUnless(AVAILABLE, "optional render dependencies and system Chromium")
 class PreviewTests(unittest.TestCase):
-    def test_sampled_matrix_rotates_while_travelling_along_a_path(self):
+    def snapshot(self, revision, time, size):
+        # Browser playback consumes an ordinary static SVG at the requested instant.
+        svg, _ = revision.evaluate("svg", at=time)
+        images = []
+        report = compare_frames(svg, svg, [0], size=size,
+                                save=lambda i, a, b, delta: images.append(a))
+        self.assertFalse(report["browser_messages"])
+        self.assertTrue(report["samples_equal"])
+        return images[0]
+
+    def test_matrix_rotates_while_travelling_along_a_path(self):
         from PIL import Image
 
-        src = """!vela 0.3;
-        const p=new Path2D("M10 20 H50");
-        svg $([0,0,60,40]) {
-          !timeline dur=2s samples=4 fill=freeze {
-            rect 0 -2 10 4 fill=red transform=$(t=>{
-              const {x,y}=p.getPointAtLength(t*p.getTotalLength());
-              const c=Math.cos(Math.PI*t), h=Math.sin(Math.PI*t);
-              return matrix([1,0,0,1,x,y])*matrix([c,h,-h,c,0,0]);
-            });
-          }
+        src = """vela! 0.9;
+        duration! 2s;
+        const p=new Path2D("M10 20 H50"), t=time/2;
+        const {x,y}=p.getPointAtLength(t*p.getTotalLength());
+        const c=Math.cos(Math.PI*t), h=Math.sin(Math.PI*t);
+        svg! $([0,0,60,40]) {
+          rect! 0 -2 10 4 fill=red transform=$(matrix([1,0,0,1,x,y])*matrix([c,h,-h,c,0,0]));
         }"""
-        vm = Compiler(src, strict_svg=True)
-        svg = vm.compile()
-        png, report = inspect_frames(vm, svg, [1])
-        self.assertFalse(report["browser_messages"])
+        revision = Compiler(src, strict_svg=True).compile(target="program")
+        png = self.snapshot(revision, 1, (60, 40))
         frame = Image.open(io.BytesIO(png)).convert("RGBA")
         # At half time the rectangle points down from (30,20).
         self.assertEqual(frame.getpixel((30, 27)), (255, 0, 0, 255))
         self.assertNotEqual(frame.getpixel((37, 20))[:3], (255, 0, 0))
         self.assertNotEqual(frame.getpixel((14, 20))[:3], (255, 0, 0))
 
-    def test_smil_and_occlusion(self):
+    def test_exported_track_and_occlusion(self):
         from PIL import Image
 
         vm = Compiler(SOURCE, strict_svg=True, strict_refs=True)
@@ -106,28 +112,24 @@ class PreviewTests(unittest.TestCase):
     def test_mesh_moves_from_behind_a_panel_to_the_front(self):
         from PIL import Image
 
-        src = """!vela 0.3;
-        svg "0 0 180 120" {
-          !timeline dur=4s samples=4 fill=freeze {
-            !space3d {
-              !camera 0 0 9;
-              !intrinsic 180 180;
-              plane -3 -2 0 6 4 viewBox="0 0 60 40" transform=$(t=>"rotateY("+60*t+")") {
-                rect 0 0 60 40 fill=blue;
-                rect 5 4 50 32 fill=gold;
-              }
-              mesh $([[-.4,-1,0],[.4,-1,0],[.4,1,0],[-.4,1,0]]) $([[0,1,2,3]])
-                transform=$(t=>"translate(0 0 "+(8*t-3)+")") fill=red;
+        src = """vela! 0.9;
+        """ + LIB + """duration! 4s;
+        svg! "0 0 180 120" {
+            stage! eye=$([0,0,9]) fx=180 fy=180 {
+              plane3! -3 -2 0 6 4 viewBox="0 0 60 40" transform=$("rotateY("+15*time+")") texture=$(fragment {
+                rect! 0 0 60 40 fill=blue;
+                rect! 5 4 50 32 fill=gold;
+              });
+              mesh3! $([[-.4,-1,0],[.4,-1,0],[.4,1,0],[-.4,1,0]]) $([[0,1,2,3]])
+                transform=$("translate(0 0 "+(2*time-3)+")") fill=red;
             }
-          }
         }"""
         vm = Compiler(src, strict_svg=True, strict_refs=True, optimization=2)
-        out = vm.compile()
-        # At the centre the mesh crosses the panel at t = 3/8 (1.5 seconds).
+        revision = vm.compile(target="program")
+        # At the centre the mesh crosses the panel at 1.5 seconds.
         gold, red = (255, 215, 0), (255, 0, 0)
         for time, center in [(0.1, gold), (1.4, gold), (1.9, red), (2.1, red)]:
-            data, report = inspect_frames(vm, out, [time])
-            self.assertFalse(report["browser_messages"])
+            data = self.snapshot(revision, time, (180, 120))
             im = Image.open(io.BytesIO(data)).convert("RGB")
             self.assertEqual(im.getpixel((90, 60)), center)
             # Both sides of the clipping edge remain flat gold across triangle joins.
@@ -139,36 +141,30 @@ class PreviewTests(unittest.TestCase):
         from PIL import Image
 
         vm = Compiler(
-            """!vela 0.3;
-        svg "0 0 180 120" {
-          !timeline dur=2s samples=2 fill=freeze {
-            !space3d {
-              !camera 0 0 9;
-              !intrinsic 180 180;
-              !light direction=$(t=>[0,0,1]) ambient=$(t=>t);
-              plane -3 -2 0 6 4 viewBox="0 0 60 40" fill=#fff transform="rotateY(40)" {
-                rect 0 0 60 40 fill=black opacity=.5;
-              }
+            """vela! 0.9;
+        """ + LIB + """duration! 2s;
+        svg! "0 0 180 120" {
+            stage! eye=$([0,0,9]) fx=180 fy=180 light=$([0,0,1]) ambient=$(Math.min(1,time/2)) {
+              plane3! -3 -2 0 6 4 viewBox="0 0 60 40" fill=#fff transform="rotateY(40)" texture=$(fragment {
+                rect! 0 0 60 40 fill=black opacity=.5;
+              });
             }
-          }
         }""",
             strict_refs=True,
             strict_svg=True,
             optimization=1,
         )
-        out = vm.compile()
-        self.assertEqual(vm.byte_count, len(out))
-        # Light varies continuously between the original samples.
-        for t, expected in ((0, 97), (0.75, 109), (2.2, 127)):
-            png, _ = inspect_frames(vm, out, [t])
+        revision = vm.compile(target="program")
+        for t, expected in ((0, 97), (0.75, 109), (2, 127)):
+            png = self.snapshot(revision, t, (180, 120))
             region = Image.open(io.BytesIO(png)).convert("L").crop((65, 45, 112, 75))
             lo, hi = region.getextrema()
             self.assertLessEqual(max(abs(lo - expected), abs(hi - expected)), 1)
 
     def test_css_and_threshold(self):
-        vm = Compiler("""!vela 0.3; svg "0 0 80 40" {
-            style { !text "@keyframes slide {to{transform:translateX(40px)}} rect{animation:slide 2s linear infinite}"; }
-            rect 0 0 10 10 fill=red;
+        vm = Compiler("""vela! 0.9; svg! "0 0 80 40" {
+            style! { characters! "@keyframes slide {to{transform:translateX(40px)}} rect{animation:slide 2s linear infinite}"; }
+            rect! 0 0 10 10 fill=red;
         }""")
         svg = vm.compile()
         _, d = inspect_frames(vm, svg, [1, 0], probe=1)

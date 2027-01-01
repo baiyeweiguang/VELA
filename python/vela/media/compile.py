@@ -10,6 +10,7 @@ from ..compiler import Compiler
 class VisualTiming:
     kind: str  # static, finite, indefinite, unknown
     end: float | None = None
+    declared: bool = False
 
 
 @dataclass(frozen=True)

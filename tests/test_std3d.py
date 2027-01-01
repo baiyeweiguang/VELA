@@ -9,24 +9,23 @@ from vela import Compiler, Limits, VelaError, compile_svg, format_source
 from vela.incremental import IncrementalCompiler
 
 from .test_modules import HEADER
-from .test_dynamic3d import JOBS
+from .spatial import LIB
 
 
 class StandardModuleTests(unittest.TestCase):
     def test_immutable_opt_in_and_no_file_capability(self):
         src = HEADER + """import {box as cube} from "std:3d";
         import {box} from 'std:3d';
-        svg data-same=$(String(cube===box)) data-corner=$(cube(3).vertices[0].join());"""
-        expected = compile_svg(HEADER + 'svg data-same=true data-corner="-1.5,-1.5,-1.5";')
-        for jobs in JOBS:
-            for program in (src, format_source(src, compact=True)):
-                vm = Compiler(program, limits=Limits(modules=0, module_depth=0), jobs=jobs)
-                self.assertEqual(vm.compile(), expected)
-                self.assertEqual(len(vm.sources.files), 1)
+        svg! data-same=$(String(cube===box)) data-corner=$(cube(3).vertices[0].join());"""
+        expected = compile_svg(HEADER + 'svg! data-same=true data-corner="-1.5,-1.5,-1.5";')
+        for program in (src, format_source(src, compact=True)):
+            vm = Compiler(program, limits=Limits(modules=0, module_depth=0))
+            self.assertEqual(vm.compile(), expected)
+            self.assertEqual(len(vm.sources.files), 1)
         cases = (
-            ("E_TYPE", 'import {box} from "std:3d"; box=3;svg;'),
-            ("E_NAME", 'import {box} from "std:3d"; const box=3;svg;'),
-            ("E_IMPORT_DISABLED", 'import {box} from "std:3d"; import {y} from file; svg;'),
+            ("E_TYPE", 'import {box} from "std:3d"; box=3;svg!;'),
+            ("E_NAME", 'import {box} from "std:3d"; const box=3;svg!;'),
+            ("E_IMPORT_DISABLED", 'import {box} from "std:3d"; import {y} from file; svg!;'),
         )
         for code, body in cases:
             with self.subTest(body=body), self.assertRaises(VelaError) as caught:
@@ -35,13 +34,13 @@ class StandardModuleTests(unittest.TestCase):
 
     def test_removed_exports_fail_at_the_imported_name(self):
         for name in ("transform", "join", "uv", "bounds", "faceNormal", "raycast"):
-            src = HEADER + f'import {{{name} as removed}} from "std:3d"; svg;'
+            src = HEADER + f'import {{{name} as removed}} from "std:3d"; svg!;'
             with self.subTest(name=name), self.assertRaises(VelaError) as caught:
                 compile_svg(src)
             self.assertEqual((caught.exception.code, caught.exception.offset), ("E_EXPORT", src.index(name)))
 
     def test_import_location_and_library_call_site(self):
-        entry = HEADER + "import {shape} from part;svg { !space3d {mesh ...shape;} }"
+        entry = HEADER + "import {shape} from part;" + LIB + "svg! { stage! {spatial.mesh! $shape;} }"
         for field, error in (("nosuch", "E_EXPORT"), ("sphere", "E_TYPE")):
             library = HEADER + f'import {{{field} as make}} from "std:3d";\nexport const shape=make(-1);'
             with self.assertRaises(VelaError) as caught:
@@ -54,56 +53,53 @@ class StandardModuleTests(unittest.TestCase):
                 self.assertEqual(diagnostic["calls"][-1]["name"], "std:3d.sphere")
 
     def test_incremental_library_rebinds_alias_and_tracks_revision(self):
-        entry = HEADER + "import {shape} from part;svg {!space3d {mesh ...shape;}}"
-        for jobs in JOBS:
-            with TemporaryDirectory() as directory:
-                def run(name, jobs=jobs):
-                    lib = HEADER + f'import {{{name} as make}} from "std:3d";export const shape=make();'
-                    options = {"modules": {"part.vela": lib}, "jobs": jobs}
-                    vm = IncrementalCompiler(entry, directory, **options)
-                    result = vm.compile()
-                    full = Compiler(entry, **options)
-                    self.assertEqual(result, full.compile())
-                    self.assertEqual(vm.manifest(result)["budget_used"], full.manifest(result)["budget_used"])
-                    vm.store.commit()
-                    return result, vm.store.stats["module_const_hits"]
-
-                cube, _ = run("box")
-                self.assertEqual(run("box"), (cube, 1))
-                solid, hits = run("icosahedron")
-                self.assertNotEqual(cube, solid)
-                self.assertEqual(hits, 0)
-                self.assertEqual(run("icosahedron"), (solid, 1))
+        entry = HEADER + "import {shape} from part;" + LIB + "svg! {stage! {spatial.mesh! $shape;}}"
+        with TemporaryDirectory() as directory:
+            def run(name):
+                lib = HEADER + f'import {{{name} as make}} from "std:3d";export const shape=make();'
+                options = {"modules": {"part.vela": lib}}
+                vm = IncrementalCompiler(entry, directory, **options)
+                result = vm.compile()
+                full = Compiler(entry, **options)
+                self.assertEqual(result, full.compile())
+                self.assertEqual(vm.manifest(result)["budget_used"], full.manifest(result)["budget_used"])
+                vm.store.commit()
+                return result, vm.store.stats["module_const_hits"]
+            cube, _ = run("box")
+            self.assertEqual(run("box"), (cube, 1))
+            solid, hits = run("icosahedron")
+            self.assertNotEqual(cube, solid)
+            self.assertEqual(hits, 0)
+            self.assertEqual(run("icosahedron"), (solid, 1))
 
     def test_vector_math_and_validation(self):
         prefix = HEADER + 'import {dot,cross,normalize} from "std:3d";'
         body = """const x=[1,0,0], y=[0,1,0], v=[0,3,4];
-        svg data-v=$(JSON.stringify([dot(x,y),dot(v,v),cross(x,y),normalize(v),v]));"""
-        for jobs in JOBS:
-            output = compile_svg(prefix + body, jobs=jobs)
-            self.assertEqual(json.loads(ET.fromstring(output).get("data-v")),
-                             [0, 25, [0, 0, 1], [0, .6, .8], [0, 3, 4]])
+        svg! data-v=$(JSON.stringify([dot(x,y),dot(v,v),cross(x,y),normalize(v),v]));"""
+        output = compile_svg(prefix + body)
+        self.assertEqual(json.loads(ET.fromstring(output).get("data-v")),
+                         [0, 25, [0, 0, 1], [0, .6, .8], [0, 3, 4]])
         for expr in ("normalize([0,0,0])", "normalize([1,2])", "dot(3,4)", "cross()",
                      "cross([0,0,1],[0,1,Infinity])", "dot([0,0,1],[0,1,true])"):
             with self.subTest(expr=expr), self.assertRaises(VelaError) as caught:
-                compile_svg(prefix + f"const x={expr}; svg;")
+                compile_svg(prefix + f"const x={expr}; svg!;")
             self.assertEqual(caught.exception.code, "E_TYPE")
 
 
 class Core3DTests(unittest.TestCase):
     def test_no_global_box_or_unknown_standard_module(self):
         for body, code in (
-            ("svg data-x=$(box());", "E_NAME"),
-            ('import {box} from "std:other"; svg;', "E_IMPORT_NOT_FOUND"),
-            ('import {box} from "std:3d/../file"; svg;', "E_IMPORT_NOT_FOUND"),
+            ("svg! data-x=$(box());", "E_NAME"),
+            ('import {box} from "std:other"; svg!;', "E_IMPORT_NOT_FOUND"),
+            ('import {box} from "std:3d/../file"; svg!;', "E_IMPORT_NOT_FOUND"),
         ):
             with self.subTest(body=body), self.assertRaises(VelaError) as caught:
                 compile_svg(HEADER + body)
             self.assertEqual(caught.exception.code, code)
 
     def test_edges_select_strokes_without_changing_faces(self):
-        base = HEADER + """svg "0 0 100 100" { !space3d {
-          mesh $([[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]]) $([[0,1,2],[0,2,3]])
+        base = HEADER + LIB + """svg! "0 0 100 100" { stage! {
+          mesh3! $([[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]]) $([[0,1,2],[0,2,3]])
           EDGES fill=red stroke=navy;
         }}"""
 

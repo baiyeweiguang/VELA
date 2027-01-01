@@ -28,7 +28,7 @@ class Context:
 
 @dataclass(frozen=True, slots=True)
 class Node:
-    """An SVG element or a literal such as !text, before document-wide rewrites."""
+    """An SVG element or a literal such as characters!, before document-wide rewrites."""
 
     name: str
     source: Position
@@ -52,19 +52,11 @@ class Sound:
 
 
 @dataclass(frozen=True, slots=True)
-class Clock:
-    samples: int
-    times: tuple[float, ...] | None
-    defaults: Mapping[str, str]
-
-
-@dataclass(frozen=True, slots=True)
 class Expansion(Context):
     """Outputs include nested calls. Direct 3D assembly has no SVG tree yet."""
 
     nodes: tuple[Node, ...] | None
     sounds: tuple[Sound, ...]
-    timeline: Clock | None
 
 
 def _selector(observe):
@@ -124,7 +116,8 @@ class Observer:
                    tuple(item["attrs"].items()), item["value"], item["target"], tuple(map(id, children)))
             if key not in self.nodes:
                 value = item["value"] if item["name"].startswith("!") else None
-                self.nodes[key] = Node(item["name"], self.position(item), MappingProxyType(item["attrs"]),
+                name = "characters!" if item["name"] == "!text" else item["name"]
+                self.nodes[key] = Node(name, self.position(item), MappingProxyType(item["attrs"]),
                                        children, value, item["target"])
             result.append(self.nodes[key])
         return tuple(reversed(result))
@@ -146,12 +139,8 @@ class Observer:
         scope = self.context(data, parent)
         callback = self.select(scope)
         if callback is not None:
-            clock = data["timeline"]
-            if clock:
-                times = tuple(clock["times"]) if clock["times"] is not None else None
-                clock = Clock(clock["samples"], times, MappingProxyType(clock["defaults"]))
             callback(Expansion(scope.id, scope.name, scope.index, scope.source, scope.definition, scope.args,
                                parent, self.tree(data["nodes"]) if "nodes" in data else None,
-                               tuple(map(self.sound, data["sounds"])), clock))
+                               tuple(map(self.sound, data["sounds"]))))
         if parent is None:
             self.clear()

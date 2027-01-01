@@ -19,8 +19,8 @@ def displayed(exc, source, *, as_json=False):
 
 class CompactDiagnosticsTests(unittest.TestCase):
     def test_long_line_retains_absolute_unicode_position_and_caret(self):
-        line = 'svg { text {|' + '𠀀' * 500 + 'x' * 100 + '|} circle 1 2 3 r=5; }'
-        source = "!vela 0.5;\r\n" + line + "\r\n"
+        line = 'svg! { text! {|' + '𠀀' * 500 + 'x' * 100 + '|} circle! 1 2 3 r=5; }'
+        source = "vela! 0.5;\r\n" + line + "\r\n"
         with self.assertRaises(VelaError) as caught:
             compile_svg(source)
         diagnostic = json.loads(displayed(caught.exception, source, as_json=True))
@@ -35,7 +35,7 @@ class CompactDiagnosticsTests(unittest.TestCase):
         self.assertEqual(caret.index("^"), snippet.index("r=5"))
 
     def test_recursive_calls_show_gap_without_changing_exception(self):
-        source = "!vela 0.5; macro m(n){if(n){m(n-1);}else{g fill=$missing;}} svg{m(24);}"
+        source = "vela! 0.5; macro m(n){if(n){m(n-1);}else{g! fill=$missing;}} svg!{m(24);}"
         with self.assertRaises(VelaError) as caught:
             compile_svg(source)
         exc = caught.exception

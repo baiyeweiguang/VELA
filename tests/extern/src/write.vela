@@ -1,0 +1,11 @@
+vela! 0.9;
+extern function change(a,b);
+extern function paint(a);
+extern function read(a,b);
+const state={nested:{color:"red"}},alias=state;
+export function direct(){change(state,state);}
+export function nested(){change(state,[alias.nested]);}
+export function buffers(a,b){change(a,b);}
+export function readonly(){read(state,alias);}
+export function write(){paint(state);}
+export function color(){return alias.nested.color;}

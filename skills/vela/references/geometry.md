@@ -23,16 +23,16 @@ Headers see the parent, blocks include their own element. `A*B` applies B first.
 ## Example · Equal arc distances
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const d="M8 42 Q60 -24 112 42";
 const pathData=new Path2D(d);
 const move=matrix([1,0,0,1,0,4]);
-svg "0 0 120 54" {
-  g transform=$move {
-    path $d fill=none stroke=#168197;
+svg! "0 0 120 54" {
+  g! transform=$move {
+    path! $d fill=none stroke=#168197;
     for(let i=0;i<=8;i++){
       const {x,y}=pathData.getPointAtLength(pathData.getTotalLength()*i/8);
-      circle $x $y 2 fill=#13465c;
+      circle! $x $y 2 fill=#13465c;
     }
   }
 }

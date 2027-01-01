@@ -6,6 +6,7 @@ from .compiler import Compiler, compile_svg, parse
 from .media import CompiledMedia, VisualTiming, compile_media
 from .media.export import ExportReport, export_assets, export_html, export_wav
 from .modules import FileModules
+from .sdk import Engine, Value, undefined
 from .observation import Expansion
 from .svg.model import Document
 from .svg.serializer import serialize
@@ -21,6 +22,9 @@ __all__ = [
     "CompiledMedia",
     "Compiler",
     "Document",
+    "Engine",
+    "Value",
+    "undefined",
     "Expansion",
     "ExportReport",
     "FileModules",

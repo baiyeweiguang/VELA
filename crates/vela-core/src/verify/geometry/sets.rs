@@ -386,7 +386,7 @@ impl Region {
         if let Parts(parts) = self.0.as_ref() {
             if let [p] = parts.as_slice() {
                 if !p.evidence.outer && p.points.len() == 1 {
-                    return trajectory::pi().op("*", &Range::point(p.radius.pow(2)));
+                    return trajectory::pi().mul(&Range::point(p.radius.pow(2)));
                 }
                 if !p.closed && p.radius.is_zero() && !p.evidence.outer {
                     return Ok(scalar(0));

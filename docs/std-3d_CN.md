@@ -4,26 +4,42 @@
 
 [基本体](#基本体) · [三维曲线](#三维曲线) · [截面与曲面](#截面与曲面) · [投影与向量运算](#投影与向量运算) · [三维渲染](#三维渲染)
 
-通过[具名导入](spec_CN.md#111-导入和导出)使用 `std:3d` 生成网格、采样曲线和投影空间点。[`!space3d` 块](spec_CN.md#9-三维空间)、基础图元和 [`camera.project`](spec_CN.md#96-编译期投影查询) 可直接使用，无需导入。
+通过 `import * as d3 from "std:3d";` 导入相机投影、曲线和网格函数。
 
-建模函数在编译期生成几何对象。将对象展开到 `!space3d` 的 `mesh` 上即可绘制。重复使用同一对象时，可以分别指定样式和变换。
+将网格与样式组合为记录，提交给显式指定相机的场景。
 
 ```vela
-!vela 0.7;
+vela! 0.9;
+import * as d3 from "std:3d";
 import {lathe, box} from "std:3d";
 
 const post=lathe([[0,-1],[.32,-1],[.32,-.8],[.2,-.7],[.2,1],[0,1]],16);
-svg "0 0 320 200" {
-  !space3d eye="3 2 7" light="-2 5 4" {
+svg! "0 0 320 200" {
+  d3.scene! camera=$({eye:[3,2,7],light:[-2,5,4]}) {
     for(const x of [-2,0,2]) {
-      mesh ...post transform=$(`translate(${x} 0 0)`) fill=#a54532;
+      d3.mesh! $post $({transform:`translate(${x} 0 0)`,fill:"#a54532"});
     }
-    mesh ...(box(5,.3,1)) transform="translate(0 1.15 0)" fill=#dbad68;
+    d3.mesh! $(box(5,.3,1)) $({transform:"translate(0 1.15 0)",fill:"#dbad68"});
   }
 }
 ```
 
-建模函数返回的 `vertices` 是 XYZ 三元组数组，`faces` 是顶点索引数组的数组。展开整个对象可保留 `edges`，避免描绘剖分产生的内部对角线。使用[外部网格](interop_CN.md#网格与-pcm)时，可在 `mesh` 上提供逐面分组 `groups` 和[纹理坐标](spec_CN.md#98-网格贴图) `uv`。输入坐标和向量使用数值数组，各分量为绝对值不超过 `1e24` 的有限数。长度和基本体的半径为正。分段数为整数，上限为 4096，除另有说明外至少为 3。
+建模函数返回的 `vertices` 是 XYZ 三元组数组，`faces` 是顶点索引数组的数组。展开整个对象可保留 `edges`，避免描绘剖分产生的内部对角线。使用外部网格时，可在 `mesh` 上提供逐面分组 `groups` 和[纹理坐标](spec_CN.md#98-网格贴图) `uv`。输入坐标和向量使用数值数组，各分量为绝对值不超过 `1e24` 的有限数。长度和基本体的半径为正。分段数为整数，上限为 4096，除另有说明外至少为 3。
+
+## 有序子项
+
+[双信标](../examples/beacon/main.vela) 用 `d3.scene! camera=$left { d3.mesh! $(d3.box(2,2,2)); }` 投影一个网格。普通函数也可以接收 `children` 并返回 `d3.scene(camera,children)`。
+
+`scene([options,] children)` 在根 `svg` 内发射。视图选项与 `d3.scene!` 的命名字段相同。子项数组可包含网格数据，或由 `mesh`、`point`、`line`、`polygon`、`light` 返回的普通对象。每个函数接受一个字段对象和可选的覆盖对象。光源使用 `lights` 的格式。投影时统一应用光照、计算可见性，并保留几何子项的源顺序作为平局依据。
+
+```vela
+vela! 0.9;
+import {scene,mesh,box} from "std:3d";
+svg! "0 0 100 100" {
+    const shape=mesh(box(2,2,2),{fill:"#06c"});
+    emit! $( scene({eye:[0,0,10],fx:30,fy:30},[shape]));
+}
+```
 
 ## 基本体
 
@@ -52,13 +68,15 @@ svg "0 0 320 200" {
 | `c.getSpacedPoints(n)` | 按弧长等分为 n 段的 `n+1` 个点，含首尾，`n` 为 1 至 4096 的整数 |
 
 ```vela
-!vela 0.7;
+vela! 0.9;
+import * as d3 from "std:3d";
 import {bezier,box} from "std:3d";
+duration! 3s;
 const rail=bezier([[-3,-1,0],[0,3,1],[3,-1,0]]);
-svg "0 0 320 180" {
-  !space3d dur=3s samples=24 light="-1 2 3" {
-    polyline $(rail.getSpacedPoints(48)) stroke=#627890;
-    mesh ...(box(.4,.4,.8)) transform=$(t=>rail.getFrameAt(t)) fill=#df8732;
+svg! "0 0 320 180" {
+  d3.scene! camera=$({light:[-1,2,3]}) {
+    emit! $({kind:"polyline",points:rail.getSpacedPoints(48),stroke:"#627890"});
+    d3.mesh! $(box(.4,.4,.8)) $({transform:rail.getFrameAt(timeline(time,3).progress),fill:"#df8732"});
   }
 }
 ```
@@ -80,20 +98,20 @@ svg "0 0 320 180" {
 | `dot(a,b)` | 两个三分量向量的点积 |
 | `cross(a,b)` | 按右手定则计算的叉积 |
 | `normalize(v)` | 与三分量向量 `v` 同向的单位向量，零向量报错 |
-| `project(view,point)` | 用显式相机投影世界坐标 `point`，结果与[第 9.6 节](spec_CN.md#96-编译期投影查询)的 `camera.project` 格式和裁剪规则相同 |
+| `project(view,point)` | 用显式相机投影世界坐标 `point`，结果与[第 9.6 节](spec_CN.md#96-编译期投影查询)的 `project(view,point)` 格式和裁剪规则相同 |
 
 `project` 不读取或修改当前三维相机，可以单独在二维 SVG 中使用。`view` 是普通对象，接受 `eye`、`target`、`up` 三分量数组和 `near`、`far`、`mode`、`fx`、`fy`、`cx`、`cy`，含义及缺省值见[第 9.2 节](spec_CN.md#92-坐标系外参与内参)。用 `viewBox` 数组或字符串指定视口，省略时使用根画布。画布外须提供 `viewBox` 或完整的 `fx fy cx cy`。仅提供完整内参且没有画布时，裁剪只检查近远面。
 
 ```vela
-!vela 0.7;
+vela! 0.9;
 import {project} from "std:3d";
 
-svg "0 0 240 160" {
+svg! "0 0 240 160" {
   const view={eye:[3,2,7],fx:180,fy:180};
   for(const point of [[0,0,0],[0,1,0],[0,2,0]]) {
     const p=project(view,point);
     if(p && p[5]) {
-      circle $(p[0]) $(p[1]) $(.1*p[2]) fill=#168197;
+      circle! $(p[0]) $(p[1]) $(.1*p[2]) fill=#168197;
     }
   }
 }
@@ -101,14 +119,15 @@ svg "0 0 240 160" {
 
 ## 三维渲染
 
-编译器将 `!space3d` 投影为标准 SVG。`std:3d` 生成的几何体和手写网格共用相机、光照和消隐规则。需要相互遮挡的物体应放在同一个空间内。播放 SVG 无需三维运行时。
+编译器按当前时刻投影 `d3.scene!` 中的物体。`std:3d` 生成的几何体和手写网格共用相机、光照和消隐规则。需要相互遮挡的物体应放在同一个空间内。导出的 SVG 无需三维运行时。
 
 渲染器按填充分组处理同一网格内的可见面片。相邻面片方向相反的公共边会相互抵消，一条长边与多条短边重合时也能合并。因此，同色共面的两个三角形可以输出为没有接缝的一个轮廓。描边单独处理。用 `contours="silhouette crease"` 隐去平面内部的边，或用 `edges` 显式指定线段。详见[网格消隐和光照](spec_CN.md#94-网格消隐和光照)。
 
-重复实例可共享网格拓扑和变换后的顶点，各自计算材质和可见性。动画可并行采样，编译器按帧顺序合并结果和累计预算。用 `--jobs 1` 可切换到串行采样。
+重复实例可共享网格拓扑和变换后的顶点，各自计算材质和可见性。用 `{...view,orbit:45*time}` 表示相机每秒绕目标转 45°。用 `--start` 指定要观察的时刻，导出 MP4 时按帧率计算每帧的视角和遮挡。
 
 ```sh
-vela build examples/orbit.vela -O1 --projection-digits 3 -o orbit.svg
+vela export examples/orbit.vela --start 2 --projection-digits 3 -o orbit.svg
+vela export examples/orbit.vela -o orbit.mp4
 ```
 
 `--projection-digits` 控制输出精度，几何和深度计算保留完整精度。短暂遮挡与相机运动的采样方法见[检查三维动画](usage_CN.md#检查三维动画)。

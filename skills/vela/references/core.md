@@ -3,9 +3,9 @@
 ## Element syntax
 
 ```text
-<tag> [<positional> ...] [<key>=<value> ...] ;
-<tag> [<fields>] { <children> }
-<tag> {|<literal text>|}
+<tag>! [<positional> ...] [<key>=<value> ...] ;
+<tag>! [<fields>] { <children> }
+<tag>! {|<literal text>|}
 ```
 
 One SVG root. All versions use current syntax. Separate fields with spaces. Keep SVG spelling and units. Quote reserved names like `"class"`.
@@ -21,14 +21,13 @@ line/linearGradient x1 y1 x2 y2
 path d
 polygon/polyline points
 text/tspan x y
-use/mpath/textPath href
+use/textPath href
 stop offset stop-color
-animate/set attributeName
-animateTransform attributeName type
-animateMotion path
 ```
 
-`rect 10 20 height=40 width=80;` mixes a positional prefix with named fields. Other tags use names only. Headers evaluate left to right. Repeated names keep first position and last value (only the final callback runs). Positional and namespace fields must be unique.
+`rect! 10 20 height=40 width=80;` mixes a positional prefix with named fields. Other tags use names only. Headers evaluate left to right. Explicit fields must be unique. Spreads override in source order. Positional and namespace fields must be unique.
+
+A named `g` scopes child IDs. In `g id=rear {circle 0 0 6 id=hub;}`, use `@rear.hub` in claims and `rear--hub` in exported SVG. Inside a group, `#hub` resolves locally. All children share the parent transform.
 
 ## Values
 
@@ -41,31 +40,31 @@ animateMotion path
 Strings and finite numbers work throughout. Nonempty arrays also fit `viewBox`, `stroke-dasharray`, text positions, points and 4×5 `feColorMatrix` matrices.
 
 ```text
-polyline $([[0,0],[8,6],[12,0]]) ...theme.pen fill=none;
+polyline! $([[0,0],[8,6],[12,0]]) ...$theme.pen fill=none;
 ```
 
 ## Text
 
 ```text
-text 5 20 { !text $label; !text " "; tspan {|hello|} }
+text! 5 20 { characters! $label; characters! " "; tspan! {|hello|} }
 ```
 
-`!text` escapes XML. `!cdata` emits CDATA. Literal blocks preserve spaces, CSS and scripts with XML escaping. The first `|}` closes the block even inside strings. `{=|…|=}` permits embedded delimiters with matching counts of `=`. Blocks need no trailing semicolon.
+`characters!` escapes XML. `cdata!` emits CDATA. Literal blocks preserve spaces, CSS and scripts with XML escaping. The first `|}` closes the block even inside strings. `{=|…|=}` permits embedded delimiters with matching counts of `=`. Blocks need no trailing semicolon.
 
 ## Computation and emission
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 macro row(xs){
   for(const x of xs){
     if(x<0) continue;
-    circle $x 5 2;
+    circle! $x 5 2;
   }
 }
-svg { row([2,8,14]); }
+svg! { row([2,8,14]); }
 ```
 
-Macros capture declaration namespaces and emit in the caller's context. Forward references work. Expanded IDs must be unique. Functions, `map` and `forEach` only compute. Start return values on the `return` line.
+Macros capture declaration namespaces and emit in the caller's context. Forward references work. Keep IDs unique within each named group. Functions, `map` and `forEach` only compute. Start return values on the `return` line.
 
 - `for...of` over dense arrays or `Object.entries(obj)`. Braces for declarations or multiple statements. Nearest unmatched `if` takes `else`.
 - `const let function`, arrows, destructuring, spread, templates, closures, recursion, `?. ?? === !==` and semicolons. No host globals, classes, `this`, prototypes, regex or async.
@@ -74,7 +73,7 @@ Macros capture declaration namespaces and emit in the caller's context. Forward 
 
 | Receiver | Members |
 |---|---|
-| `Math` | PI abs min max floor ceil round sign sqrt pow hypot log exp sin cos tan asin acos atan atan2 random. Radians. `!seed 42;` resets randomness |
+| `Math` | PI abs min max floor ceil round sign sqrt pow hypot log exp sin cos tan asin acos atan atan2 random. Radians. `seed! 42;` resets randomness |
 | `Array` | from isArray |
 | Array value | length at includes join slice concat flat flatMap map filter reduce forEach find findIndex some every entries toSorted toReversed |
 | Mutating array | push pop splice fill reverse sort |
@@ -87,12 +86,12 @@ Macros capture declaration namespaces and emit in the caller's context. Forward 
 ## Example · Attribute overrides
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const pen={stroke:"#13465c","stroke-width":2};
-svg "0 0 100 40" {
-  defs { linearGradient 0 0 0 1 id=sky { stop 0 #cefbf7; stop 1 #168197; } }
+svg! "0 0 100 40" {
+  defs! { linearGradient! 0 0 0 1 id=sky { stop! 0 #cefbf7; stop! 1 #168197; } }
   for(let i=0;i<4;i++){
-    circle $(14+24*i) 20 $(4+2*i) ...pen stroke-width=$(i+1) fill="url(#sky)";
+    circle! $(14+24*i) 20 $(4+2*i) ...$pen stroke-width=$(i+1) fill="url(#sky)";
   }
 }
 ```
@@ -102,12 +101,12 @@ svg "0 0 100 40" {
 A browser script can read a JSON snapshot of compile-time data.
 
 ```vela
-!vela 0.8;
+vela! 0.9;
 const colors=["#168197","#e86f47"];
-svg "0 0 40 40" {
-  circle 20 20 16 id=dot fill=$colors[0];
-  script { !text $("const cfg="+JSON.stringify({colors})+";"); }
-  script {|
+svg! "0 0 40 40" {
+  circle! 20 20 16 id=dot fill=$colors[0];
+  script! { characters! $("const cfg="+JSON.stringify({colors})+";"); }
+  script! {|
     const dot=document.getElementById("dot");
     dot.onclick=()=>dot.setAttribute("fill",cfg.colors[1]);
   |}

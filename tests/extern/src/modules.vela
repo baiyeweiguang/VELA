@@ -1,0 +1,5 @@
+vela! 0.9;
+import {println} from "std:io";
+import {f as fa} from "./a.vela";
+import {f as fb} from "./b.vela";
+export function main(){println(fa(3));println(fb(3));}

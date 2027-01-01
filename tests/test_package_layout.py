@@ -43,12 +43,12 @@ class PackageLayoutTests(unittest.TestCase):
                     self.assertIs(getattr(vela, name), getattr(module, name))
 
     def test_rust_core_with_audio_and_modeling(self):
-        source = """!vela 0.7;
+        source = """vela! 0.7;
         import {box} from "std:3d";
-        import {sine} from "std:audio";
-        svg "0 0 64 64" {
-          !space3d { mesh ...(box()) fill=navy; }
-          !sound 5ms $(sine(440));
+        import {sine,pcm} from "std:audio";
+        import * as d from "std:3d"; svg! "0 0 64 64" {
+          d.scene! { d.mesh! $(box()) $({fill:"navy"}); }
+          sound! $(pcm(5ms,sine(440)));
         }"""
         media = vela.compile_media(source)
         self.assertIn(b"<path", media.svg)
@@ -59,10 +59,10 @@ class PackageLayoutTests(unittest.TestCase):
         self.assertEqual(media.svg, vela.compile_svg(source))
 
     def test_module_entry_point_shares_rust_compiler(self):
-        source = '!vela 0.7; import {dot} from "std:3d"; svg { circle $(dot([1,2,3],[4,5,6])) 1 2; }'
+        source = 'vela! 0.7; import {dot} from "std:3d"; svg! { circle! $(dot([1,2,3],[4,5,6])) 1 2; }'
         with TemporaryDirectory() as directory:
             output = subprocess.check_output(
-                [sys.executable, "-m", "vela", "build", "-"],
+                [sys.executable, "-m", "vela", "export", "-"],
                 input=source.encode(), cwd=directory,
             )
         self.assertEqual(output, vela.compile_svg(source))

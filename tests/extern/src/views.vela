@@ -1,0 +1,12 @@
+vela! 0.9;
+extern function touch(a,b);
+extern function observe(a,b);
+export function conflict(a,b){return touch(a,b);}
+export function readonly(a,b){
+    const pair=observe(a,b);
+    return pair[0]===a && pair[1]===b && a===b;
+}
+export function distinct(a,b){
+    const pair=observe(a,b);
+    return pair[0]===a && pair[1]===b && a!==b;
+}

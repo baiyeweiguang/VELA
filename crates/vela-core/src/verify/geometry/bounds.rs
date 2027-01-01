@@ -128,27 +128,9 @@ impl Region {
                             work += 1;
                             self.certifies(p, &Part::point(point), true, fuel)
                         };
-                        let mut j = 0;
-                        // First try the midpoint of each real segment, never a
-                        // control vertex off the curve.
-                        for k in 0..p.points.len() - 1 {
-                            let d = p.degrees.get(k).copied().unwrap_or(1);
-                            let mut row = p.points[j..=j + d].to_vec();
-                            for n in (1..=d).rev() {
-                                for i in 0..n {
-                                    for axis in 0..2 {
-                                        row[i][axis] = row[i][axis]
-                                            .op("+", &row[i + 1][axis])?
-                                            .op("/", &scalar(2))?;
-                                    }
-                                }
-                            }
-                            if test(row.remove(0))? {
+                        for segment in p.segments(&p.points).take(8) {
+                            if test(midpoint(segment)?)? {
                                 return Ok(true);
-                            }
-                            j += d;
-                            if j + 1 == p.points.len() || k >= 7 {
-                                break;
                             }
                         }
                         if test(p.points[0].clone())? {

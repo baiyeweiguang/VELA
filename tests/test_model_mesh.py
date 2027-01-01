@@ -4,6 +4,7 @@ import json
 import unittest
 from xml.etree import ElementTree as ET
 
+from .spatial import LIB, render_source
 from vela import Compiler, Limits, VelaError, compile_svg
 
 
@@ -12,12 +13,12 @@ FACES = [[2, 1, 0], [0, 3, 2]]
 
 
 def mesh(vertices=VERTICES, faces=FACES, edges=None):
-    fields = f"mesh $({json.dumps(vertices)}) $({json.dumps(faces)})"
+    fields = f"mesh3! $({json.dumps(vertices)}) $({json.dumps(faces)})"
     return fields if edges is None else fields + f" edges=$({json.dumps(edges)})"
 
 
 def program(shape):
-    return '!vela 0.5;svg "0 0 100 100"{!space3d{!intrinsic ortho 10 10;' + shape + ' stroke=navy;}}'
+    return render_source(shape + " stroke=navy;", "mode=ortho fx=10 fy=10")
 
 
 def drawing(shape):
@@ -26,11 +27,11 @@ def drawing(shape):
 
 class MeshTests(unittest.TestCase):
     def test_scene_contains_ordinary_and_analytic_geometry(self):
-        source = """!vela 0.5; svg "0 0 100 100" {
-            !space3d {
-                mesh $([[0,0,0],[1,0,0],[0,1,0]]) $([[0,1,2]]) fill=teal;
-                polyline "-1 0 1, 0 1 0, 1 0 1" stroke=black;
-                circle 0 1 2 0.5 fill=red;
+        source = """vela! 0.5;""" + LIB + """svg! "0 0 100 100" {
+            stage! {
+                mesh3! $([[0,0,0],[1,0,0],[0,1,0]]) $([[0,1,2]]) fill=teal;
+                polyline3! "-1 0 1, 0 1 0, 1 0 1" stroke=black;
+                circle3! 0 1 2 0.5 fill=red;
             }
         }"""
         nodes = ET.fromstring(compile_svg(source))
@@ -88,14 +89,14 @@ class MeshTests(unittest.TestCase):
 
     def test_primitives(self):
         closed = VERTICES + [VERTICES[-1], VERTICES[0]]
-        self.assertEqual(drawing(f"polygon $({closed})")[-1].get("d"), "M50 50L60 50L60 40L50 40L50 50")
-        self.invalid("polygon $([[0,0,0],[0,0,0],[0,0,0]])")
-        self.invalid("polyline $([[0,0,0]])")
-        self.invalid("plane 1 2 3 0 5")
-        for shape in ("polyline $([0,0,0,1,0,0,1,1,0,0,1,0])", "line 0 0 0 1 1 0",
-                      "point 0 0 0", "text 1 1 0", "rect 1 2 3 4 5"):
+        self.assertEqual(drawing(f"polygon3! $({closed})")[-1].get("d"), "M50 50L60 50L60 40L50 40L50 50")
+        self.invalid("polygon3! $([[0,0,0],[0,0,0],[0,0,0]])")
+        self.invalid("polyline3! $([[0,0,0]])")
+        self.invalid("plane3! 1 2 3 0 5")
+        for shape in ("polyline3! $([0,0,0,1,0,0,1,1,0,0,1,0])", "line3! 0 0 0 1 1 0",
+                      "point3! 0 0 0", "text3! 1 1 0", "rect3! 1 2 3 4 5"):
             self.assertTrue(len(drawing(shape)))
-        for kind in ("circle 0 1 2 3", "ellipse 0 1 2 3 4"):
+        for kind in ("circle3! 0 1 2 3", "ellipse3! 0 1 2 3 4"):
             for count in (2, 4.5, 4097):
                 self.invalid(f"{kind} segments={count}")
             for count in (3, 97, 4096):
@@ -108,13 +109,13 @@ class MeshTests(unittest.TestCase):
                     self.assertEqual(drawing(f"{kind} segments={count}")[-1].get("d").count("L"), count)
 
     def test_analytic_oval(self):
-        circle = drawing("circle 1 2 3 2")[-1]
+        circle = drawing("circle3! 1 2 3 2")[-1]
         self.assertEqual([circle.get(k) for k in ("cx", "cy", "r")], ["60", "30", "20"])
-        ellipse = drawing("ellipse 1 0 0 1 2")[-1]
+        ellipse = drawing("ellipse3! 1 0 0 1 2")[-1]
         self.assertEqual([ellipse.get(k) for k in ("cx", "cy", "rx", "ry")], ["60", "50", "10", "20"])
-        self.invalid("circle 0 0 0 0")
-        self.invalid('circle 0 0 0 1e24 transform="scale(2)"')
+        self.invalid("circle3! 0 0 0 0")
+        self.invalid('circle3! 0 0 0 1e24 transform="scale(2)"')
 
     def test_incomplete_input(self):
-        for kind in ("line", "point", "mesh", "polygon", "circle", "rect", "ellipse 0 0 0"):
+        for kind in ("line3!", "point3!", "mesh3!", "polygon3!", "circle3!", "rect3!", "ellipse3! 0 0 0"):
             self.invalid(kind)

@@ -1,4 +1,5 @@
-!vela 0.7;
+vela! 0.9;
+import {pcm} from "std:audio";
 
 // Each pair gives a time in seconds and a bell index from left to right.
 export const notes=[
@@ -18,6 +19,6 @@ export function bell(hz,gain=.18){
 
 export macro play(track=1){
   for(const [at,i] of notes){
-    !sound $track 1.75s $(bell(pitch[i])) begin=$at;
+    sound! $(pcm(1.75s,bell(pitch[i]))) track=$track begin=$at;
   }
 }

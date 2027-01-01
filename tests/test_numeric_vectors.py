@@ -7,19 +7,19 @@ from vela.__main__ import arguments
 
 from .test_numeric_engine import BACKENDS
 
-HEADER = '!vela 0.5; import {dot as product,cross,normalize} from "std:3d"; svg {'
+HEADER = 'vela! 0.5; import {dot as product,cross,normalize} from "std:3d"; import {pcm} from "std:audio"; svg! {'
 
 
 class NumericOptions(unittest.TestCase):
     def test_execution_and_svg_encoding_are_independent(self):
-        source = """!vela 0.5; svg {
+        source = """vela! 0.5; import * as d from "std:3d"; svg! {
             const pair=x=>[x+1,x*2];
             const a=Array.from({length:48},(_,i)=>{
                 const [x,y]=pair(i), v=[y-x,x+y];
                 return [v[0]*v[1],v.length];
             });
-            polyline $a;
-            !space3d { rect -1 -1 0 2 2 fill=blue; }
+            polyline! $a;
+            d.scene! { emit! $({kind:"rect",x:-1,y:-1,z:0,width:2,height:2,fill:"blue"}); }
         }"""
         for backend in BACKENDS:
             for level in range(3):
@@ -30,7 +30,7 @@ class NumericOptions(unittest.TestCase):
                 self.assertEqual((vm.steps, vm.allocated), (ref.steps, ref.allocated))
                 self.assertEqual(ref.numeric_stats["calls"], 0)
                 self.assertGreater(vm.numeric_stats["vector_calls"], 0)
-        arguments(["build", "-", "--no-numeric", "--jobs", "1", "-O2"])
+        arguments(["export", "-", "--no-numeric", "-O2"])
         with self.assertRaises(ValueError):
             Compiler(source, numeric=1)
 
@@ -70,28 +70,28 @@ class Vectors(unittest.TestCase):
             a[1][0]=99;
             up[0]=.7;
             const b=points.map(f);
-            text { !text $(JSON.stringify([a,b])); }
+            text! { characters! $(JSON.stringify([a,b])); }
         """)
 
     def test_table_reads_recurrence_and_audio(self):
         self.compare("""
             let p=.01;
             const a=[[5e-324,1e-323,5e-324],[1,2,3]];
-            !sound 1ms $((t,n)=>{
+            sound! $(pcm(1ms,(t,n)=>{
                 const x=normalize(a[n%2]);
                 p=.6*p+.1*product(x,[1,0,-1]);
                 return [p,x[1]/4];
-            });
-            circle $p 1 2;
+            },2));
+            circle! $p 1 2;
         """)
 
     def test_vector_callback_inside_audio_graph(self):
-        source = """!vela 0.5;
+        source = """vela! 0.5;
             import {dot,normalize} from "std:3d";
-            import {gain,noise} from "std:audio";
-            svg {
+            import {gain,noise,pcm} from "std:audio";
+            svg! {
                 const wave=(s,n)=>dot(normalize([s,1,n]),[noise(n,4),.1,.2]);
-                !sound 2ms $(gain(wave,.25));
+                sound! $(pcm(2ms,gain(wave,.25)));
             }"""
         for backend in BACKENDS:
             with self.subTest(backend=backend):
@@ -108,7 +108,7 @@ class Vectors(unittest.TestCase):
             function f(x){return product(a,normalize([x,4,5]));}
             let s=0;
             for(let i=0;i<40;i++){a[0]=i;s+=f(i);}
-            circle $s 0 1;
+            circle! $s 0 1;
         """)
 
     def test_late_failure_and_budget_use_original_source(self):

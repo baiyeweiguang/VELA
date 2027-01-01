@@ -11,11 +11,11 @@ from .test_execution import calculate
 
 class AudioLiteralTests(unittest.TestCase):
     def test_decimal_forms_and_formatting(self):
-        source = """!vela 0.4;
+        source = """vela! 0.4;
             const hz=12_000Hz, amp=.25aMP;
-            svg raw=-6dB label=$("1amp") values=$([hz,amp,4.4e+2hZ,0DB,0x10db].join(","));"""
+            svg! raw=-6dB label=$("1amp") values=$([hz,amp,4.4e+2hZ,0DB,0x10db].join(","));"""
         expected = compile_svg(
-            '!vela 0.4; svg raw="-6dB" label="1amp" values="12000,0.25,440,1,4315";'
+            'vela! 0.4; svg! raw="-6dB" label="1amp" values="12000,0.25,440,1,4315";'
         )
         for compact in (False, True):
             formatted = format_source(source, compact)
@@ -32,9 +32,9 @@ class AudioLiteralTests(unittest.TestCase):
             self.assertAlmostEqual(float(actual), target, places=14)
 
     def test_callback_and_graph_match_explicit_gain(self):
-        reference = document("!sound 1ms $(s=>.5*10**(-6/20)*Math.sin(2*Math.PI*440*s));")
-        callback = document("const f=440hz; !sound 1ms $(s=>.5amp*-6db*Math.sin(2*Math.PI*f*s));")
-        graph = document("!sound 1ms $(gain(sine(440HZ),.5AMP*-6dB));", imports="gain,sine")
+        reference = document("sound! $(pcm(1ms,s=>.5*10**(-6/20)*Math.sin(2*Math.PI*440*s)));")
+        callback = document("const f=440hz; sound! $(pcm(1ms,s=>.5amp*-6db*Math.sin(2*Math.PI*f*s)));")
+        graph = document("sound! $(pcm(1ms,gain(sine(440HZ),.5AMP*-6dB)));", imports="gain,sine")
         expected = compile_media(reference, numeric=False).audio.pcm
         for backend, numeric, source in product(BACKENDS, (False, True), (callback, graph)):
             with self.subTest(backend=backend, numeric=numeric, source=source):

@@ -1,29 +1,29 @@
-!vela 0.7;
+vela! 0.9;
 const glow="url(#glow)";
 const peak=[[138,14],[175,78],[101,78]];
 const signal=[[42,99],[82,99],[92,90],[104,109],[114,99],[240,99]];
 
-svg "-10 -10 300 150" xmlns:xlink=http://www.w3.org/1999/xlink width=300 height=150 {
-  rect -10 -10 100% 100% fill=#101827;
-  g opacity=.85 filter="url(#shadow)" {
-    use xlink:href=#orb x=68 y=58;
-    polygon $peak fill=$glow;
-    ellipse 212 58 32 24 fill=$glow;
+svg! "-10 -10 300 150" xmlns:xlink=http://www.w3.org/1999/xlink width=300 height=150 {
+  rect! -10 -10 100% 100% fill=#101827;
+  g! opacity=.85 filter="url(#shadow)" {
+    use! xlink:href=#orb x=68 y=58;
+    polygon! $peak fill=$glow;
+    ellipse! 212 58 32 24 fill=$glow;
   }
-  polyline $signal fill=none stroke=#60e7cc stroke-width=2px;
-  line 42 116 240 116 stroke=#65758f;
-  defs {
-    circle 0 0 28 id=orb fill=$glow;
-    radialGradient 35% 30% 70% id=glow {
-      stop 0 #fff6cc;
-      stop .6 #5de2bc;
-      stop 1 #048b89;
+  polyline! $signal fill=none stroke=#60e7cc stroke-width=2px;
+  line! 42 116 240 116 stroke=#65758f;
+  defs! {
+    circle! 0 0 28 id=orb fill=$glow;
+    radialGradient! 35% 30% 70% id=glow {
+      stop! 0 #fff6cc;
+      stop! .6 #5de2bc;
+      stop! 1 #048b89;
     }
-    filter id=shadow x=-20% y=-50% width=140% height=200% {
-      feGaussianBlur stdDeviation=3 in=SourceAlpha result=blur;
-      feOffset in=blur dx=4 dy=6 result=offset;
-      feMerge {
-        for (const layer of ["offset","SourceGraphic"]) { feMergeNode in=$layer; }
+    filter! id=shadow x=-20% y=-50% width=140% height=200% {
+      feGaussianBlur! stdDeviation=3 in=SourceAlpha result=blur;
+      feOffset! in=blur dx=4 dy=6 result=offset;
+      feMerge! {
+        for (const layer of ["offset","SourceGraphic"]) { feMergeNode! in=$layer; }
       }
     }
   }

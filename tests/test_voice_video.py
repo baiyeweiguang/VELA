@@ -3,11 +3,9 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import unittest
 from contextlib import redirect_stderr
 from hashlib import sha256
-from importlib.util import find_spec
 from io import StringIO
 from pathlib import Path
 from struct import pack
@@ -18,11 +16,11 @@ from vela import Compiler, FileModules, Limits, VelaError
 from vela.__main__ import main
 from .test_audio import samples
 
-HEADER = '!vela 0.8; import {read as load} from "std:audio";'
+HEADER = 'vela! 0.9; import {read as load} from "std:audio";'
 SOURCE = HEADER + '''
 const v=load("./line.wav");
-svg data-rate=$v.sampleRate data-n=$v.frames data-c=$v.channels {
-  !sound 3 $v.duration $v;
+svg! data-rate=$v.sampleRate data-n=$v.frames data-c=$v.channels {
+  sound! $v track=3;
 }'''
 
 
@@ -65,14 +63,14 @@ class AudioReadTests(MediaProject):
         from .test_image import PNG
         self.line.write_bytes(wav(pack("<hh", 16384, -16384)))
         (self.root / "cover.png").write_bytes(PNG)
-        src = """!vela 0.8;
-            import {read, gain} from "std:audio";
+        src = """vela! 0.9;
+            import {read, gain, pcm} from "std:audio";
             import {read as picture} from "std:image";
             const readers=[picture, read];
             const line=readers[1]("./line.wav");
-            svg {
-                image href=$(readers[0]("./cover.png"));
-                !sound $line.duration $(gain(line,.5));
+            svg! {
+                image! href=$(readers[0]("./cover.png"));
+                sound! $(pcm(line.duration,gain(line,.5),line.channels));
             }"""
         svg, audio, report = self.compile(src)
         self.assertIn(b"data:image/png;base64,", svg)
@@ -133,53 +131,51 @@ class AudioReadTests(MediaProject):
         results = []
         for value in (1234, 1234, -1234, 1234):
             self.line.write_bytes(wav(pack("<h", value) * 200))
-            report = self.command("build", self.src)
+            report = self.command("export", self.src)
             results.append((report["project_sha256"], report["audio"]["pcm_sha256"]))
         self.assertEqual(results[0], results[1])
         self.assertEqual(results[0], results[3])
         for x, y in zip(results[0], results[2]):
             self.assertNotEqual(x, y)
         self.line.unlink()
-        self.command("build", self.src, error="E_AUDIO_PATH")
+        self.command("export", self.src, error="E_AUDIO_PATH")
 
 
 class MovieTests(MediaProject):
     def test_reject_before_render(self):
         self.mp4.write_bytes(b"old")
-        for body, code in [('svg;', 'E_EXPORT_TIME'),
-                           ('svg {circle 1 1 1 {animate r values="1;2" dur=1s repeatCount=indefinite;}}',
+        for body, code in [('svg!;', 'E_EXPORT_TIME'),
+                           ('svg! {circle! 1 1 $(1+time);}',
                             'E_EXPORT_TIME'),
-                           ('svg {script {!text "alert(1)";}}', 'E_EXPORT_UNSUPPORTED'),
-                           ('svg {image href="https://example.invalid/asset.png";}', 'E_EXPORT_UNSUPPORTED')]:
-            self.src.write_text('!vela 0.8;' + body, encoding="utf-8")
+                           ('svg! {script! {characters! "alert(1)";}}', 'E_UNSUPPORTED'),
+                           ('svg! {image! href="https://example.invalid/asset.png";}', 'E_UNSUPPORTED')]:
+            self.src.write_text('vela! 0.9;' + body, encoding="utf-8")
             self.command("export", self.src, "-o", self.mp4, error=code)
-        self.src.write_text("!vela 0.8;svg;", encoding="utf-8")
-        with patch.dict(os.environ, VELA_PYTHON=str(self.root / "missing")):
+        self.src.write_text("vela! 0.9;svg!;", encoding="utf-8")
+        with patch.dict(os.environ, PATH=str(self.root / "missing")):
             self.command("export", self.src, "-o", self.mp4, "--duration", "1", error="E_EXPORT_IO")
         self.assertEqual(self.mp4.read_bytes(), b"old")
         self.assertFalse(self.report.exists())
 
 
-@unittest.skipUnless(shutil.which("chromium") and find_spec("playwright") and find_spec("imageio_ffmpeg"),
-                     "requires Chromium and the video extra")
+@unittest.skipUnless(shutil.which("ffmpeg"), "requires FFmpeg")
 class VideoRenderTests(MediaProject):
     def test_seek_silent_and_recorded(self):
-        import imageio_ffmpeg as ff
         self.line.write_bytes(wav(bytes(9600) + pack("<hh", 0, 12000) * 2400))
         for recording in (True, False):
-            src = HEADER + '''svg "0 0 63 49" {
-              rect 0 0 63 49 fill=red {animate fill values="red;blue" dur=.2s fill=freeze;}
+            src = HEADER + '''svg! "0 0 63 49" {
+              rect! 0 0 63 49 fill=$(keyframes(time,[[0,"#ff0000"],[.2,"#0000ff"]]));
             '''
             if recording:
-                src += '!sound .2s $(load("./line.wav"));'
+                src += 'sound! $(load("./line.wav"));'
             self.src.write_text(src + "}", encoding="utf-8")
-            with patch.dict(os.environ, VELA_PYTHON=sys.executable):
-                report = self.command("export", self.src, "-o", self.mp4, "--start", ".1",
-                                      "--duration", ".2", "--fps", "10")["export"]
-            self.assertEqual(report["video_frames"], 2)
-            self.assertEqual(report["audio_frames"], 9600 if recording else 0)
+            report = self.command("export", self.src, "-o", self.mp4, "--start", ".1",
+                                  "--duration", ".2", "--fps", "10")["export"]
+            self.assertEqual(report["backend"], "cpu")
+            self.assertEqual(report["clip"]["video_frames"], 2)
+            self.assertEqual(report["clip"]["audio_frames"], 9600 if recording else 0)
             self.assertEqual(report["files"]["mp4"]["sha256"], sha256(self.mp4.read_bytes()).hexdigest())
-            decode = [ff.get_ffmpeg_exe(), "-loglevel", "error", "-i", str(self.mp4)]
+            decode = ["ffmpeg", "-loglevel", "error", "-i", str(self.mp4)]
             rgb = subprocess.check_output(decode + ["-an", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
             frame_size = 64 * 50 * 3
             self.assertEqual(len(rgb), frame_size * 2)

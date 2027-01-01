@@ -7,7 +7,7 @@ vela locate [--manifest <FILE>] [--id <ID>] [--path <N> ...] [INPUT]
 vela locate --index <INDEX> [INPUT]
 ```
 
-`INPUT` is SVG or stdin (`-`). Select by ID without `#` or preorder index (root 0). `--path` follows zero-based child indices. `--manifest` overrides the project map or adjacent JSON saved via `build -o <SVG> --manifest <JSON>`.
+`INPUT` is SVG or stdin (`-`). Select by ID without `#` or preorder index (root 0). `--path` follows zero-based child indices. `--manifest` overrides the project map or adjacent JSON saved via `export -o <SVG> --manifest <JSON>`.
 
 For `fill=$dots[0].color`, `fields.fill.path` identifies `dots[0].color`. Dynamic indices use loop values and arguments.
 
@@ -16,24 +16,27 @@ For `fill=$dots[0].color`, `fields.fill.path` identifies `dots[0].color`. Dynami
 Save this as `old.vela` and a copy with `fill=gold` as `new.vela`.
 
 ```vela
-!vela 0.8;
+vela! 0.9;
+import {sample} from "std:audio";
 macro cue(x){
-  circle $x 30 6 id=dot { animate r from=6 to=12; }
-  !sound 50ms $(s=>.1*Math.sin(2*Math.PI*440*s));
+  circle! $x 30 $(keyframes(time,[[1,6],[1.2,12]])) id=dot;
+  sound! $(sample(Array.from({length:2400},(_,i)=>.1*Math.sin(2*Math.PI*440*i/48000)),48000)) begin=1s;
 }
-svg "0 0 80 60" {
-  rect 0 0 80 10 fill=teal;
-  !timeline begin=1s dur=200ms { cue(40); }
+svg! "0 0 80 60" {
+  rect! 0 0 80 10 fill=teal;
+  cue(40);
 }
 ```
 
 ```sh
-vela build old.vela --seed 42
-vela build new.vela --seed 42
+vela export old.vela --seed 42
+vela export new.vela --seed 42
 vela locate build/new.svg --id dot
 ```
 
 ## PNG preview and frame diff
+
+For a native crop try `vela export new.vela -o area.png --start 1.1 --roi 20,10,40,40`. See [frame queries](scene.md) for reuse.
 
 Python snippets share a session. Browser rendering uses `vela-svg[render]` and Chromium. One time captures a pose, two compare poses (seconds). `region=(x,y,width,height)` limits analysis.
 

@@ -12,7 +12,7 @@ impl Scene {
         let mut visited = BTreeSet::new();
         let mut stack = Vec::new();
         for id in ids {
-            let Some(&i) = self.ids.get(id) else { continue };
+            let Ok(i) = self.index(id) else { continue };
             stack.push((i, true));
             for i in self.ancestors(&self.elements[i]) {
                 if stack.len() >= 256 {
@@ -40,7 +40,7 @@ impl Scene {
             }
             for a in &e.node.children {
                 charge(fuel, 1)?;
-                let Ok(c) = Clock::repeating(a) else { continue };
+                let Ok(c) = Clock::track(a) else { continue };
                 let values = keyframes::raw_values(a);
                 charge(fuel, values.len())?;
                 let Ok(times) = keyframes::key_times(a, values.len()) else {
@@ -69,8 +69,10 @@ impl Scene {
                         }
                     }
                 }
-                let mut start = &c.begin
-                    + ((&domain.lo - &c.begin) / &c.period).floor().max(int(0)) * &c.period;
+                let mut start = c.begin.clone();
+                if c.repeats() {
+                    start += ((&domain.lo - &c.begin) / &c.period).floor().max(int(0)) * &c.period;
+                }
                 while start < domain.hi && events.len() < 2048 {
                     for u in &phases {
                         charge(fuel, 1)?;
@@ -81,6 +83,9 @@ impl Scene {
                         if events.len() >= 2048 {
                             break;
                         }
+                    }
+                    if !c.repeats() {
+                        break;
                     }
                     start += &c.period;
                 }

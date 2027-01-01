@@ -236,7 +236,7 @@ pub(super) fn summary(d: &Json) -> String {
                 .iter()
                 .filter_map(Json::as_str)
                 .map(|id| {
-                    if crate::syntax::is_identifier(id) {
+                    if crate::frontend::is_identifier(id) {
                         format!("@{id}")
                     } else {
                         format!("@({})", json!(id))

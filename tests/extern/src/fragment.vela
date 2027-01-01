@@ -1,0 +1,11 @@
+vela! 0.9;
+import {assert} from "std:error";
+import {inspect} from "std:fragment";
+import {sine} from "std:audio";
+extern function make(factory,oscillator);
+function dot(x){fragment {circle! $x 2 1;}}
+const c=make(dot,sine);
+const f=fragment {emit! $c key=left;emit! $c key=right;};
+const pair=inspect(f).children;
+assert(pair[0].sourceIdentity==&c && pair[1].sourceIdentity==&c && pair[0].instanceIdentity!=pair[1].instanceIdentity,"identity");
+svg! {emit! $f;}

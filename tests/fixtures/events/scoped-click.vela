@@ -1,0 +1,20 @@
+vela! 0.9; duration! 2s repeatCount=indefinite;
+const r=Math.random();
+
+svg! "0 0 100 20" width=500 height=100 {
+  style! {|#trigger{fill:red}|}
+  g! id=p {
+    circle! 8 8 5 id=trigger;
+    use! "#trigger" x=14;
+    circle! 38 $(8+Math.sin(time)) $(3+r) id=lamp fill=blue {
+      set! attributeName=fill to=lime begin=trigger.click dur=1s;
+    }
+  }
+  g! id=q transform="translate(50 0)" {
+    circle! 8 8 5 id=trigger;
+    use! "#trigger" x=14;
+    circle! 38 $(8+Math.sin(time)) $(3+r) id=lamp fill=blue {
+      set! attributeName=fill to=lime begin=trigger.click dur=1s;
+    }
+  }
+}

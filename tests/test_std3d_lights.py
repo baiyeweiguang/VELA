@@ -2,20 +2,22 @@
 
 import unittest
 
+from .spatial import LIB
+
 from vela import VelaError
 
-from .test_dynamic3d import series
+from .test_dynamic3d import frames
 from .test_space import xml
 
-WHITE = 'rect -1 -1 0 2 2 fill=#fff;'
-PAIR = """mesh $([[-3,-1,0],[-1,-1,0],[-1,1,0],[-3,1,0],
+WHITE = 'rect3! -1 -1 0 2 2 fill=#fff;'
+PAIR = """mesh3! $([[-3,-1,0],[-1,-1,0],[-1,1,0],[-3,1,0],
                    [1,-1,0],[3,-1,0],[3,1,0],[1,1,0]])
                $([[0,1,2,3],[4,5,6,7]]) """
 SUN = '{type:"directional",direction:[0,0,1]}'
 
 
 def render(head, body=WHITE, *, setup=""):
-    text = '!vela 0.5;svg "0 0 100 100" {' + setup + ' !space3d mode=ortho fx=10 fy=10 '
+    text = 'vela! 0.9;'+LIB+'svg! "0 0 100 100" {' + setup + ' stage! mode=ortho fx=10 fy=10 '
     return xml(text + head + " {" + body + "}}", strict_svg=True)
 
 
@@ -45,52 +47,39 @@ class SurfaceLightingTests(unittest.TestCase):
     def test_emission_and_back_light(self):
         image = render(
             'lights=$([{type:"directional",direction:[0,0,-1]}])',
-            'circle 0 0 0 1 material=$({fill:"#fff",emissive:"#102030",specular:"#fff"});',
+            'circle3! 0 0 0 1 material=$({fill:"#fff",emissive:"#102030",specular:"#fff"});',
         )
         self.assertEqual(image[0].get("fill"), "#102030")
-        image = render("", 'rect 0 0 0 1 1 fill=#f00 material=$({emissive:"#210"});')
+        image = render("", 'rect3! 0 0 0 1 1 fill=#f00 material=$({emissive:"#210"});')
         self.assertEqual(image[0].get("fill"), "#ff1100")
 
-    def test_sampled_light_material_and_geometry(self):
-        image = render('dur=1s samples=2 lights=$(t=>[{type:"ambient",color:"#0f0",intensity:t}])')
-        self.assertEqual(series(image, "fill"), [["#000000", "#008000", "#00ff00"]])
-        image = render(
-            'dur=1s samples=2 lights=$([{type:"point",position:[0,0,3]}])',
-            'rect -1 -1 0 2 2 fill=#fff transform=$(t=>"translate("+4*t+" 0 0)");',
-        )
-        self.assertEqual(series(image, "fill"), [["#ffffff", "#d4d4d4", "#999999"]])
-        # !light keeps its ambient fraction when the material replaces the fill.
-        image = render(
-            "dur=1s samples=2 light=$(t=>[0,t,1-t]) ambient=.2",
-            'rect -1 -1 0 2 2 material=$({fill:"#fff"});',
-        )
-        self.assertEqual(series(image, "fill"), [["#ffffff", "#c3c3c3", "#333333"]])
-
-    def test_light_callback_captures_shared_position_before_next_frame(self):
-        image = render(
-            "dur=1s samples=2 lights=$move",
-            setup="""
-                const p=[0,0,3];
-                function move(t) { p[0]=4*t; return [{type:"point",position:p}]; }
-            """,
-        )
-        self.assertEqual(series(image, "fill"), [["#ffffff", "#d4d4d4", "#999999"]])
-
-    def test_highlight_follows_orbit_without_mesh_motion(self):
-        image = render(
-            f"orbit=60 samples=2 lights=$([{SUN}])",
-            'rect -1 -1 0 2 2 material=$({fill:"#000",specular:"#fff",shininess:2});',
-        )
-        self.assertEqual(series(image, "fill"), [["#ffffff", "#eeeeee", "#bfbfbf"]])
-
+    def test_current_light_material_and_geometry(self):
+        for head, body, expected in (
+            ('lights=$([{type:"ambient",color:"#0f0",intensity:time}])',
+             WHITE, ["#000000", "#008000", "#00ff00"]),
+            ('lights=$([{type:"point",position:[0,0,3]}])',
+             'rect3! -1 -1 0 2 2 fill=#fff transform=$(`translate(${4*time} 0 0)`);',
+             ["#ffffff", "#d4d4d4", "#999999"]),
+            ('lights=$([{type:"point",position:[4*time,0,3]}])',
+             WHITE, ["#ffffff", "#d4d4d4", "#999999"]),
+            ("light=$([0,time,1-time]) ambient=.2",
+             'rect3! -1 -1 0 2 2 material=$({fill:"#fff"});', ["#ffffff", "#c3c3c3", "#333333"]),
+            (f"orbit=$(60*time) lights=$([{SUN}])",
+             'rect3! -1 -1 0 2 2 material=$({fill:"#000",specular:"#fff",shininess:2});',
+             ["#ffffff", "#eeeeee", "#bfbfbf"]),
+        ):
+            with self.subTest(head=head):
+                src = 'vela! 0.9;'+LIB+'svg! "0 0 100 100" { stage! mode=ortho fx=10 fy=10 '
+                snapshots = frames(src + head + " {" + body + "}}", 0, .5, 1)
+                self.assertEqual([r[0].get("fill") for r in snapshots], expected)
     def test_rejected_descriptors(self):
         for head, shape in (
             ('lights=$([{type:"ambient",intensity:-1}])', WHITE),
             ('lights=$([{type:"directional",direction:[0,0,0]}])', WHITE),
             ('lights=$([{type:"point",position:[1,2,3],decay:-1}])', WHITE),
             (f'light="0 0 1" lights=$([{SUN}])', WHITE),
-            ("", 'rect 0 0 0 1 1 material=$({fill:"#fffg"});'),
-            ("", 'rect 0 0 0 1 1 material=$({shininess:-1});'),
+            ("", 'rect3! 0 0 0 1 1 material=$({fill:"#fffg"});'),
+            ("", 'rect3! 0 0 0 1 1 material=$({shininess:-1});'),
             ("", PAIR + 'groups=$([0,2]) materials=$([{fill:"#222"},{fill:"#eee"}]);'),
         ):
             with self.subTest(head=head, shape=shape):

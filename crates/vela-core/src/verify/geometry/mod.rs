@@ -122,14 +122,43 @@ fn polygon_distance(a: &[XY], ca: bool, b: &[XY], cb: bool) -> Q {
     best.unwrap()
 }
 fn dist2(a: &Point, b: &Point) -> Check<Range> {
-    let delta = |i: usize| a[i].op("-", &b[i])?.op("^", &scalar(2));
-    delta(0)?.op("+", &delta(1)?)
+    let delta = |i: usize| a[i].sub(&b[i])?.square();
+    delta(0)?.add(&delta(1)?)
 }
 fn exact(p: &Point) -> Check<XY> {
     Ok([p[0].singleton()?.clone(), p[1].singleton()?.clone()])
 }
 
+// Midpoint on the actual curve, never an off-curve control vertex.
+fn midpoint(control: &[Point]) -> Check<Point> {
+    let mut row = control.to_vec();
+    let two = scalar(2);
+    for n in (1..row.len()).rev() {
+        for i in 0..n {
+            for axis in 0..2 {
+                row[i][axis] = row[i][axis].add(&row[i + 1][axis])?.div(&two)?;
+            }
+        }
+    }
+    Ok(row.swap_remove(0))
+}
+
 impl Part {
+    // All projections use the same topology. The closing edge is implicit.
+    fn segments<'a, T>(&'a self, values: &'a [T]) -> impl Iterator<Item = &'a [T]> {
+        debug_assert_eq!(values.len(), self.points.len());
+        let mut start = 0;
+        let mut degrees = self.degrees.iter();
+        std::iter::from_fn(move || {
+            if start + 1 >= values.len() {
+                return None;
+            }
+            let first = start;
+            start += degrees.next().copied().unwrap_or(1);
+            Some(&values[first..=start])
+        })
+    }
+
     pub(super) fn new(points: Vec<Point>, closed: bool) -> Self {
         Self {
             points,
@@ -239,12 +268,12 @@ impl Part {
         let mut direction = 0;
         for (i, p) in self.points.iter().enumerate() {
             let q = &self.points[(i + 1) % 4];
-            let dx = q[0].op("-", &p[0])?;
-            let dy = q[1].op("-", &p[1])?;
+            let dx = q[0].sub(&p[0])?;
+            let dy = q[1].sub(&p[1])?;
             let side = |r: &Point| -> Check<Range> {
-                let x = dx.op("*", &r[1].op("-", &p[1])?)?;
-                let y = dy.op("*", &r[0].op("-", &p[0])?)?;
-                x.op("-", &y)
+                let x = dx.mul(&r[1].sub(&p[1])?)?;
+                let y = dy.mul(&r[0].sub(&p[0])?)?;
+                x.sub(&y)
             };
             for j in [2, 3] {
                 let d = side(&self.points[(i + j) % 4])?;
@@ -262,9 +291,9 @@ impl Part {
             }
             let margin = dist2(p, q)?
                 .sqrt()?
-                .op("*", &Range::point(subject.radius.clone()))?;
+                .mul(&Range::point(subject.radius.clone()))?;
             for r in &subject.points {
-                let d = side(r)?.op("*", &scalar(direction))?;
+                let d = side(r)?.mul(&scalar(direction))?;
                 if d.lo < margin.hi {
                     return Err("Bounds overlap".into());
                 }
@@ -424,10 +453,10 @@ impl Part {
             let v = sub(q, p);
             let threshold = Range::point(dot(&v, &v) * a.radius.pow(2)).sqrt()?;
             for r in &a.points {
-                let offset = |i: usize| r[i].op("-", &Range::point(p[i].clone()));
-                let x = Range::point(&sign * &v[0]).op("*", &offset(1)?)?;
-                let y = Range::point(&sign * &v[1]).op("*", &offset(0)?)?;
-                if !x.op("-", &y)?.compare("≥", &threshold)? {
+                let offset = |i: usize| r[i].sub(&Range::point(p[i].clone()));
+                let x = Range::point(&sign * &v[0]).mul(&offset(1)?)?;
+                let y = Range::point(&sign * &v[1]).mul(&offset(0)?)?;
+                if !x.sub(&y)?.compare("≥", &threshold)? {
                     return if a.evidence.outer {
                         Err("Need tighter curve bounds".into())
                     } else {

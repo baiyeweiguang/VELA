@@ -1,0 +1,4 @@
+vela! 0.9;
+extern function once(x);
+duration! 3s;
+svg! {circle! $(once(time)) 2 3;}

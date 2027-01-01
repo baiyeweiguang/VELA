@@ -1,4 +1,4 @@
-# 3D animation in SVG
+# 3D animation in VELA
 
 **English** · [简体中文](README_CN.md)
 
@@ -13,7 +13,7 @@
 
 **Planetary Reducer · 14 seconds** Revolved profiles form the bearings and gears. Eight groups separate along the shaft, pause for labels, then reassemble. The end view reuses the same meshes. Teeth and bores are simplified for illustration.
 
-[![An exploded planetary reducer reveals the sun gear, three planets and their carrier](planetary-reducer.svg)](planetary-reducer.svg)
+[![A planetary reducer separates and reassembles beside an end view](planetary-reducer.svg)](planetary-reducer.svg)
 
 [VELA](planetary-reducer.vela) · [SVG](planetary-reducer.svg)
 
@@ -21,11 +21,12 @@
 
 [VELA](planetary-drive.vela) · [SVG](planetary-drive.svg)
 
-To rebuild all four animations, run the [VELA CLI](../../docs/usage.md#installation-and-first-build) from the repository root.
+Run the [VELA CLI](../../docs/usage.md#media-export) from the repository root to rebuild all four looping SVGs. Add `--start 0` to save the first frame separately.
 
 ```bash
-vela build examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
-vela build examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
-vela build examples/3d/planetary-reducer.vela -O2 --projection-digits 2 --max-steps 24000M --max-allocation 120000M -o examples/3d/planetary-reducer.svg
-vela build examples/3d/planetary-drive.vela -O2 --projection-digits 3 -o examples/3d/planetary-drive.svg
+vela export examples/3d/moon-jelly.vela -O1 --projection-digits 2 -o examples/3d/moon-jelly.svg
+vela export examples/3d/twilight-beacon.vela -O1 --projection-digits 2 -o examples/3d/twilight-beacon.svg
+vela export examples/3d/planetary-reducer.vela -O2 --projection-digits 2 -o examples/3d/planetary-reducer.svg
+vela export examples/3d/planetary-drive.vela -O2 --projection-digits 3 -o examples/3d/planetary-drive.svg
+vela export examples/3d/moon-jelly.vela -o moon-jelly.mp4
 ```

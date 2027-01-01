@@ -6,6 +6,7 @@ import operator
 import random
 import re
 import unittest
+from .spatial import LIB
 from itertools import pairwise
 from xml.etree import ElementTree as ET
 
@@ -66,10 +67,10 @@ class RayTests(unittest.TestCase):
             ]
             meshes[color] = [vertices[i : i + 3] for i in range(0, 9, 3)]
         for mode in ("ortho 15 15", "65 65"):
-            source = '!vela 0.3;svg "0 0 160 160" { !space3d { !camera 0 0 0 0 0 -1 near=1 far=10;'
-            source += f"!intrinsic {mode} 80 80;"
+            source = 'vela! 0.3;' + LIB + 'svg! "0 0 160 160" { stage! eye=$([0,0,0]) target=$([0,0,-1]) near=1 far=10 '
+            source += ("mode=ortho fx=15 fy=15" if mode.startswith("ortho") else "fx=65 fy=65") + " cx=80 cy=80 {"
             for color, tris in meshes.items():
-                source += f"mesh $({json.dumps(functools.reduce(operator.iadd, tris, []))}) $([[0,1,2],[3,4,5],[6,7,8]]) fill={color};"
+                source += f"mesh3! $({json.dumps(functools.reduce(operator.iadd, tris, []))}) $([[0,1,2],[3,4,5],[6,7,8]]) fill={color};"
             doc = ET.fromstring(compile_svg(source + "}}"))
             shapes = {p.get("fill"): contours(p.get("d")) for p in doc}
             for _ in range(1200):

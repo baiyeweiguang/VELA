@@ -2,17 +2,17 @@
 
 **English** · [简体中文](std-image_CN.md)
 
-Use `read(path)` to embed a PNG, JPEG or WebP in an SVG. You can share the SVG or [export offline HTML](usage.md#media-export) without the original file. Embedding requires no Node.js.
+Use `read(path)` to embed a PNG, JPEG or WebP in an SVG. You can share the SVG or [export offline HTML](usage.md#media-export) without the original file.
 
-Save `card.vela` beside `img.png` and run `vela build card.vela -o card.svg`.
+Save `card.vela` beside `img.png` and run `vela export card.vela -o card.svg`.
 
 ```vela
-!vela 0.7;
+vela! 0.7;
 import {read} from "std:image";
 const data=read("./img.png");
-svg "0 0 176 106" {
-  rect 0 0 176 106 fill=#173f52;
-  image 8 8 160 90 href=$data;
+svg! "0 0 176 106" {
+  rect! 0 0 176 106 fill=#173f52;
+  image! 8 8 160 90 href=$data;
 }
 ```
 
@@ -23,13 +23,13 @@ svg "0 0 176 106" {
 - `href=$data` embeds the bytes as a Base64 data URI. Both `image` and `feImage` accept bytes in `href` or `xlink:href`.
 - `href="./img.png"` keeps an external link. The viewer resolves it relative to the SVG.
 
-VELA checks the format, structure and dimensions by content without decoding pixels. Each image may contain up to 100 million pixels. A viewer can still fail to decode a file that passes these checks. To resize or process images before embedding, see [Process a picture with sharp](interop.md#process-a-picture-with-sharp).
+VELA checks the format, structure and dimensions by content without decoding pixels. Each image may contain up to 100 million pixels. A viewer can still fail to decode a file that passes these checks.
 
 ## Paths and builds
 
 Start paths with `./` or `../`. VELA resolves them relative to the source file containing the `read` call. A library can keep images beside its own source.
 
-The file must stay within the [project root](usage.md#multi-file-projects), which defaults to the entry file’s directory. For shared assets, choose a common parent with `vela build art/card.vela --module-root .`. Programs read from stdin need an explicit `--module-root` to load images. With `--no-imports`, importing `read` still works, but calling it fails.
+The file must stay within the [project root](usage.md#multi-file-projects), which defaults to the entry file’s directory. For shared assets, choose a common parent with `vela export art/card.vela --module-root .`. Programs read from stdin need an explicit `--module-root` to load images. With `--no-imports`, importing `read` still works, but calling it fails.
 
 [Incremental builds](usage.md#editing-imported-modules) read the file again. The `images` list in the manifest records each path, SHA-256 hash, byte size, format and dimensions. The [execution budgets](usage.md#execution-budgets) apply to each image file (`--max-export-bytes`) and the complete SVG after Base64 encoding (`--max-output`).
 

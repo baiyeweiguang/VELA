@@ -135,7 +135,7 @@ class RenderTest(unittest.TestCase):
             page.close()
 
     def test_optimized_orbit_and_visibility(self):
-        source = """!vela 0.3;
+        source = """vela! 0.3;
         svg "0 0 100 100" width=100 height=100 {
           rect 0 0 100 100 fill=#e0e0ee;
           !space3d {
@@ -161,11 +161,11 @@ class RenderTest(unittest.TestCase):
 
     def test_partial_line_occlusion(self):
         # One segment pierces the surface and continues beyond its edge.
-        line = "line -4 0 -1 4 0 1 stroke=#00b6ac stroke-width=6;"
-        face = "rect -2 -1 0 4 2 fill=#ffac65;"
+        line = "line! -4 0 -1 4 0 1 stroke=#00b6ac stroke-width=6;"
+        face = "rect! -2 -1 0 4 2 fill=#ffac65;"
         for body in (line + face, face + line):
             source = (
-                '!vela 0.3; svg "0 0 100 100" width=100 height=100 {'
+                'vela! 0.3; svg! "0 0 100 100" width=100 height=100 {'
                 "!space3d { !camera 0 0 10 0 0 0; !intrinsic ortho 10 10 50 50;" + body + "}}"
             )
             image = self.capture(compile_svg(source), [0], None, (100, 100))[0]
@@ -179,13 +179,13 @@ class RenderTest(unittest.TestCase):
         for ortho in (False, True):
             for panel in (False, True):
                 lens = "ortho 50 44" if ortho else "500 440"
-                screen = "rect -3.9 -3 0 7.8 6 fill=#162434;" if panel else ""
-                program = f"""!vela 0.3;
-                    svg "0 0 440 320" width=440 height=320 {{
+                screen = "rect! -3.9 -3 0 7.8 6 fill=#162434;" if panel else ""
+                program = f"""vela! 0.3;
+                    svg! "0 0 440 320" width=440 height=320 {{
                       !space3d {{
                         !intrinsic {lens} 220 160;
                         {screen}
-                        ellipse 0 0 0 2.8 1.8 transform="rotateZ(24) rotateX(46)"
+                        ellipse! 0 0 0 2.8 1.8 transform="rotateZ(24) rotateX(46)"
                           fill=none stroke=#ffba61 stroke-width=5;
                       }}
                     }}"""
@@ -214,7 +214,7 @@ class RenderTest(unittest.TestCase):
         for ortho in (True, False):
             lens = "ortho 84 84" if ortho else "504 504"
             for s in (-2.2, -1, -0.5, 0, 0.5, 1, 2.2):
-                program = """!vela 0.3;
+                program = """vela! 0.3;
                 function band(m,d){
                   return [[-2.1,-.76],[2.1,-.76],[2.1,.76],[-2.1,.76]]
                     .map(([x,y])=>[x,y+.28*m*x,-.6*m*x-d]);

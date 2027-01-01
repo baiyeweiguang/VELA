@@ -1,6 +1,6 @@
-!vela 0.7;
-// From the repository root, with VELA 0.7 and no external modules:
-// vela build examples/3d/planetary-reducer.vela -O2 --projection-digits 2 --max-steps 24000M --max-allocation 120000M -o examples/3d/planetary-reducer.svg
+vela! 0.9;
+import * as d3 from "std:3d";
+duration! 14s repeatCount=indefinite;
 // Epicyclic reducer. Millimetres, +Z toward the output shaft.
 // Cross sections follow the radial/axial plane, counter-clockwise.
 // All surfaces consist of planar faces, including the flank chamfers.
@@ -188,24 +188,24 @@ macro axis(radius,angle,z0,z1){
   const a=(angle+twist)*Math.PI/180;
   const p=z=>project(view,[radius*Math.cos(a),radius*Math.sin(a),z]);
   const u=p(z0),v=p(z1);
-  line $(u[0]) $(u[1]) $(v[0]) $(v[1]) stroke=#728592 stroke-width=1.3 stroke-dasharray="18 5 3 5";
+  line! $(u[0]) $(u[1]) $(v[0]) $(v[1]) stroke=#728592 stroke-width=1.3 stroke-dasharray="18 5 3 5";
 }
 macro label(n,name,detail,x,y,u,v,tint){
   const elbow=y+(v>y?49:-49);
-  polyline $([[x,y],[x,elbow],[u,v]]) stroke=$ink stroke-width=1.45 fill=none;
-  circle $u $v 4.6 fill=$ink stroke=white stroke-width=1.4;
-  circle $x $y 20 fill=white stroke=$ink stroke-width=1.6;
-  text $x $(y+7) font-family=$mono font-size=20 text-anchor=middle { !text $n; }
-  text $(x+34) $(y+8) font-size=25 font-weight=600 fill=$tint { !text $name; }
-  text $(x+34) $(y+38) font-size=19 fill=$slate { !text $detail; }
+  polyline! $([[x,y],[x,elbow],[u,v]]) stroke=$ink stroke-width=1.45 fill=none;
+  circle! $u $v 4.6 fill=$ink stroke=white stroke-width=1.4;
+  circle! $x $y 20 fill=white stroke=$ink stroke-width=1.6;
+  text! $x $(y+7) font-family=$mono font-size=20 text-anchor=middle { characters! $n; }
+  text! $(x+34) $(y+8) font-size=25 font-weight=600 fill=$tint { characters! $name; }
+  text! $(x+34) $(y+38) font-size=19 fill=$slate { characters! $detail; }
 }
-svg "0 0 1920 1200" font-family=$font fill=$ink {
-  title {|单级行星减速器装配分解图|}
-  rect 0 0 1920 1200 fill=white;
-  text 60 103 font-size=52 font-weight=650 letter-spacing=2 {|单级行星减速器|}
-  text 63 150 font-size=24 fill=$slate letter-spacing=3 {|装配分解图|}
-  text 1854 91 text-anchor=end font-size=24 font-weight=500 {|直齿圆柱齿轮　　模数 2 mm　　行星轮间隔 120°|}
-  text 1854 137 text-anchor=end font-size=21 fill=$slate {|轴向分解距离不按比例，齿廓与孔位已简化|}
+svg! "0 0 1920 1200" font-family=$font fill=$ink {
+  title! {|单级行星减速器装配分解图|}
+  rect! 0 0 1920 1200 fill=white;
+  text! 60 103 font-size=52 font-weight=650 letter-spacing=2 {|单级行星减速器|}
+  text! 63 150 font-size=24 fill=$slate letter-spacing=3 {|装配分解图|}
+  text! 1854 91 text-anchor=end font-size=24 font-weight=500 {|直齿圆柱齿轮　　模数 2 mm　　行星轮间隔 120°|}
+  text! 1854 137 text-anchor=end font-size=21 fill=$slate {|轴向分解距离不按比例，齿廓与孔位已简化|}
 
   // Axial offsets in the seated pose and release times in seconds.
   const seated=[178.5,131.5,71,32,-15,-49,-94,-141,-141];
@@ -214,32 +214,23 @@ svg "0 0 1920 1200" font-family=$font fill=$ink {
     const u=Math.min(1,Math.max(0,x));
     return u*u*(3-2*u);
   };
-  const clock=t=>14*Math.min(t,1-t);
-  const samples=Array.from({length:281},(_,i)=>clock(i/280));
-  const position=(i,e,t)=>{
-    const u=ease((clock(t)-delay[i])/2.45);
-    return seated[i]+(shift[i]+e-seated[i])*u;
-  };
-  g {
-    animate opacity values=$(samples.map(t=>ease((t-1.3)/1.8))) dur=14s repeatCount=indefinite;
+  const clock=timeline(time,{duration:14,loop:true}).time;
+  const t=Math.min(clock,14-clock);
+  const progress=delay.map(d=>ease((t-d)/2.45));
+  g! opacity=$(ease((t-1.3)/1.8)) {
     axis(0,0,-287,285);
     for(const i of [0,120,240]){axis(36,i+90,13,82);}
     for(const i of [0,60,120,180,240,300]){axis(60.3,i,240.5,330);}
   }
-  // Sample motion at 20 Hz and skip the stationary reading interval.
-  const steps=Array.from({length:86},(_,i)=>(14+i)/20);
-  const times=[0,...steps,...steps.map((_,i)=>14-steps[steps.length-1-i]),14];
-  !timeline $times repeatCount=indefinite {
-    !space3d ...view lights=$lights {
-      for(const m of model){
-        mesh $m.v $m.f transform=$(t=>`translate(0 0 ${position(m.id,m.explode,t)}) rotateZ(${twist})`)
-          material=$({fill:m.id===2 && m.color==="#d4a155"?"#c88231":m.color,specular:.25,shininess:26})
-          contours="silhouette crease" stroke=#213747 stroke-width=.64;
-      }
+  d3.scene! camera=$({...view,lights}) {
+    for(const m of model){
+      const z=seated[m.id]+(shift[m.id]+m.explode-seated[m.id])*progress[m.id];
+      emit! $(d3.mesh({vertices:m.v,faces:m.f,transform:`translate(0 0 ${z}) rotateZ(${twist})`,
+        material:{fill:m.id===2 && m.color==="#d4a155"?"#c88231":m.color,specular:.25,shininess:26},
+        contours:"silhouette crease",stroke:"#213747","stroke-width":".64"}));
     }
   }
-  g {
-    animate opacity values=$(samples.map(t=>ease((t-4.85)/.42))) dur=14s repeatCount=indefinite;
+  g! opacity=$(ease((t-4.85)/.42)) {
     label("01","输入端法兰","定位输入轴",87,768,174,565,ink);
     label("02","固定内齿圈","54 齿",602,223,513,305,ink);
     label("03","太阳轮","18 齿 · 输入",659,771,719,577,amber);
@@ -249,20 +240,20 @@ svg "0 0 1920 1200" font-family=$font fill=$ink {
     label("07","输出端盖","固定轴承外圈",1421,974,1462,859,ink);
     label("08","紧固螺栓 × 6","沿圆周均布",1680,396,1776,566,ink);
   }
-  !space3d eye="0 0 500" light="0 1 3" ambient=.5 {
-    !intrinsic ortho 1.55 1.55 166 1055;
+  d3.scene! camera=$({eye:[0,0,500],light:[0,1,3],ambient:.5,mode:"ortho",fx:1.55,fy:1.55,cx:166,cy:1055}) {
     for (const m of model) {
       if(m.id>=1 && m.id<=3){
         const dz=m.id===1?99.5:m.id===2?39:0;
-        mesh $m.v $m.f transform=$(`translate(0 0 ${dz})`)
-          fill=$(m.id===2 && m.color==="#d4a155"?"#c88231":m.color) contours="silhouette crease" stroke=#213747 stroke-width=.62;
+        emit! $(d3.mesh({vertices:m.v,faces:m.f,transform:`translate(0 0 ${dz})`,
+          fill:m.id===2 && m.color==="#d4a155"?"#c88231":m.color,contours:"silhouette crease",
+          stroke:"#213747","stroke-width":".62"}));
       }
     }
   }
-  text 315 999 font-size=26 font-weight=600 {|齿轮啮合正视图|}
-  text 315 1050 font-size=22 fill=$slate {|内齿圈固定，太阳轮驱动三颗行星轮。|}
-  text 315 1090 font-size=22 fill=$slate {|行星轮绕太阳轮公转，带动行星架同向旋转。|}
-  text 928 999 font-size=26 font-weight=600 {|理论减速比|}
-  text 928 1050 font-size=25 font-family=$mono {|i = 1 + 54 / 18 = 4|}
-  text 928 1090 font-size=22 fill=$slate {|太阳轮每转 4 圈，行星架转 1 圈。|}
+  text! 315 999 font-size=26 font-weight=600 {|齿轮啮合正视图|}
+  text! 315 1050 font-size=22 fill=$slate {|内齿圈固定，太阳轮驱动三颗行星轮。|}
+  text! 315 1090 font-size=22 fill=$slate {|行星轮绕太阳轮公转，带动行星架同向旋转。|}
+  text! 928 999 font-size=26 font-weight=600 {|理论减速比|}
+  text! 928 1050 font-size=25 font-family=$mono {|i = 1 + 54 / 18 = 4|}
+  text! 928 1090 font-size=22 fill=$slate {|太阳轮每转 4 圈，行星架转 1 圈。|}
 }

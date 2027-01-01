@@ -4,25 +4,43 @@
 
 [波形参数与状态](#波形参数与状态) · [信号源与单位](#信号源与单位) · [包络与组合](#包络与组合) · [滤波与效果](#滤波与效果) · [MDCT 波形](#mdct-波形)
 
-通过[具名导入](spec_CN.md#111-导入和导出)使用 `std:audio` 构造和处理波形。将波形传给 [`!sound`](spec_CN.md#10-声音事件)，指定声轨、开始时间和持续时间。导出 WAV、HTML 或 MP4，详见[音画导出](usage_CN.md#音画导出)。
+用 `std:audio` 构造和处理波形。先将波形转换为 PCM 音源，再用 [`sound!`](spec_CN.md#10-声音事件) 指定起点。参见[音画导出](usage_CN.md#音画导出)。
 
-下面的三个圆按顺序放大并发声。横坐标决定左右声像，音符的时间标记同时控制半径变化和声音起止。
+下面的三个圆按顺序放大并发声。横坐标决定左右声像，每个音符与对应的圆共用起点 `at`。画面读取全局秒数 `time`，波形函数接收从本次发声开始算起的秒数。
 
 ```vela
-!vela 0.7;
-import {sine,fade,gain,pan} from "std:audio";
-svg "0 0 160 40" {
+vela! 0.9;
+import {sample,sine,fade,gain,pan} from "std:audio";
+duration! 800ms;
+svg! "0 0 160 40" {
   for(const [at,x,f] of [[0,20,440hz],[.3,80,554hz],[.6,140,660hz]]){
-    const ts=[at,at+.02,at+.2];
-    !timeline $ts {
-      circle $x 20 5 fill=#168197 {
-        animate r values=$([5,14,5]);
-      }
-    }
+    const r=keyframes(time-at,[[0,5],[.02,14],[.2,5]]);
+    circle! $x 20 $r fill=#168197;
     const note=fade(gain(sine(f),-16db),.2);
-    !sound $ts $(pan(note,x/80-1));
+    const stereo=pan(note,x/80-1);
+    sound! $(sample(Array.from({length:Math.round(.2*sampleRate)},(_,n)=>stereo(n/sampleRate,n)))) begin=$at;
   }
 }
+```
+
+## PCM 音源
+
+[信标组件](../examples/beacon/parts.vela)用 `start+i` 定位源采样帧。即使先读后半段，短音的相位和衰减也与从头读取一致。`sound! $ping begin=$at;` 与光环使用同一个起点。可按[导出步骤](usage_CN.md#双立方体信标)检查声画同步。
+
+`sound! $source;` 读取音源的正整数采样率 `sampleRate`、声道数 `channels`（1 或 2）、正整数采样帧数 `frames` 和方法 `read(start,count)`。方法须能按任意顺序读取源采样帧区间 `[start,start+count)`，返回恰好 `count*channels` 个有限 Float32 值。双声道按左、右顺序交错。普通模块可用 `float32(array)` 构造这种只读缓冲区。
+
+`read(path)` 和 `sample(...)` 也提供这一协议。不同采样率之间使用线性插值。
+
+```vela
+vela! 0.9;
+import {float32} from "std:audio";
+function read(start,count) {
+    const out=[];
+    for(let i=0;i<count;i++) out.push(start+i===0?.25:0);
+    return float32(out);
+}
+const source={sampleRate:48000,channels:1,frames:4800,read:read};
+svg! { sound! $source begin=500ms; }
 ```
 
 ## 导入配音
@@ -30,10 +48,10 @@ svg "0 0 160 40" {
 `std:audio` 的 `read(path)` 将已有 WAV 录音读为可调用的 `sample` 波形。[项目图片的路径规则](std-image_CN.md)同样适用。录音或文字转语音由外部工具完成。
 
 ```text
-!vela 0.8;
-import {read,gain} from "std:audio";
+vela! 0.9;
+import {read} from "std:audio";
 const line=read("./voice.wav");
-svg { !sound 3 $line.duration $(gain(line,-3db)) begin=1s; }
+svg! { sound! $line begin=1s; }
 ```
 
 支持单声道和双声道 RIFF/WAVE，编码为 8、16、24、32 位整数 PCM 或有限值 IEEE float32。编译器解码为 float32，按输出采样率线性插值，越界时返回静音。`sample` 和 `read` 的结果均提供 `.sampleRate`、`.channels`、`.frames` 和 `.duration`（秒）。单份录音受导出字节数和音频帧数预算约束。替换录音后，依赖它的采样缓存自动失效。清单的 `audio_files` 记录文件摘要和音频参数。
@@ -44,7 +62,7 @@ svg { !sound 3 $line.duration $(gain(line,-3db)) begin=1s; }
 
 **动态参数**　振荡器频率 `freq`、占空比 `duty`、增益 `value`、声像 `p`、滤波器频率 `f` 和品质因数 `q` 均可传数值或单声道函数 `(s,n)=>数值`，构造时检查常量，采样时逐帧检查回调结果。例如 `sine(s=>440+8*Math.sin(32*s))` 产生颤音，`lowpass(saw(110),envelope([[0,3000],[.2,500]]))` 在 0.2 秒内逐渐滤去高频。
 
-**状态与声道**　每个 `!sound` 事件从头运行标准库的振荡器、滤波器和延迟线。在同一组合中多次引用同一个标准库波形，例如 `stereo(w,w)`，每帧只计算一次该波形。手写回调保留原有闭包和副作用语义。把同一个手写回调分别用作两个输入时，每帧调用两次。除特别说明外，处理器保留输入声道数。淡出、延迟和混响都不会延长事件，保留尾音时须给 `!sound` 留出相应时长。
+**状态与声道**　每个 `sound!` 事件从头运行标准库的振荡器、滤波器和延迟线。在同一组合中多次引用同一个标准库波形，例如 `stereo(w,w)`，每帧只计算一次该波形。手写回调的捕获状态会在[同一事件](spec_CN.md#102-波形采样)的采样点之间保留，后续事件从各自声明时的值开始。把同一个手写回调分别用作两个输入时，每帧调用两次。除特别说明外，处理器保留输入声道数。淡出、延迟和混响都不会延长事件，保留尾音时须给 `sound!` 留出相应时长。
 
 **直接取样**　固定频率的振荡器、`envelope`、`sample` 等可按局部秒数直接取值，例如 `sine(1)(.25)` 返回 1。动态频率的振荡器、粉红噪声、滤波器、延迟和混响，以及包含这些处理步骤的波形都依赖先前样本。直接调用时须从 `n=0` 开始按顺序传入 `s=n/sampleRate`，可省略第二个参数 `n`。再次从 0 开始可重新采样。事件内外直接取样的状态相互独立。
 
@@ -55,9 +73,9 @@ svg { !sound 3 $line.duration $(gain(line,-3db)) begin=1s; }
 | 函数 | 结果 |
 | --- | --- |
 | `sine(freq)`、`saw(freq)`、`square(freq,duty=.5)`、`triangle(freq)` | 单声道正弦波、锯齿波、脉冲波、三角波。相位以周为单位，从 0 开始。固定频率时相位为 `s*freq`，频率由函数给出时每帧累加 `freq/sampleRate`。`0≤freq≤sampleRate/2`，`0<duty<1`。锯齿波和脉冲波用 PolyBLEP 平滑跳变，三角波用 PolyBLAMP 平滑折角 |
-| `noise(n,seed=0)` | 返回单个确定性噪声值，范围为 [−1,1)。`n` 和 `seed` 为 0 至 9007199254740991 的整数。取该种子对应的 SplitMix64 序列第 `n+1` 个值，乘 2 再减 1。独立于 `Math.random()` 和 `!seed` |
+| `noise(n,seed=0)` | 返回单个确定性噪声值，范围为 [−1,1)。`n` 和 `seed` 为 0 至 9007199254740991 的整数。取该种子对应的 SplitMix64 序列第 `n+1` 个值，乘 2 再减 1。独立于 `Math.random()` 和 `seed!` |
 | `white(seed=0)`、`pink(seed=0)` | 单声道白噪声、粉红噪声，种子范围同 `noise`。白噪声第 `n` 个样本等于 `noise(n,seed)`，粉红噪声叠加以不同速率更新的噪声 |
-| `sample(data,rate=sampleRate,channels=1)` | 复制非空 PCM。普通数组传单声道数值或双声道 `[左,右]` 数对。仅 [JS 的浮点类型化数组](interop_CN.md#网格与-pcm)支持 `channels`（1 为单声道，2 为双声道，左右交错且须成对）。`rate` 为正安全整数。采样率相同时逐帧读取，否则在 `s*rate` 处线性插值，越界样本取 0 |
+| `sample(data,rate=sampleRate,channels=1)` | 复制非空 PCM。普通数组传单声道数值或双声道 `[左,右]` 数对。仅 浮点类型化数组支持 `channels`（1 为单声道，2 为双声道，左右交错且须成对）。`rate` 为正安全整数。采样率相同时逐帧读取，否则在 `s*rate` 处线性插值，越界样本取 0 |
 | `mdct(data)` | 解码分组频谱，见[MDCT 波形](#mdct-波形) |
 
 ## 包络与组合
@@ -81,11 +99,11 @@ svg { !sound 3 $line.duration $(gain(line,-3db)) begin=1s; }
 
 ## MDCT 波形
 
-从 `std:audio` 导入的 `mdct(data)` 在调用时校验并固定频谱数据，返回可复用的单声道波形函数。此后修改输入数组不影响返回值。首次读取有效范围内的波形时执行逆变换并缓存结果，画面中的直接调用也可读取波形。声轨、开始时间和持续时间由 `!sound` 指定。
+从 `std:audio` 导入的 `mdct(data)` 在调用时校验并固定频谱数据，返回可复用的单声道波形函数。此后修改输入数组不影响返回值。首次读取有效范围内的波形时执行逆变换并缓存结果，画面中的直接调用也可读取波形。声轨、开始时间和持续时间由 `sound!` 指定。
 
 ```vela
-!vela 0.7;
-import {mdct} from "std:audio";
+vela! 0.9;
+import {mdct,sample} from "std:audio";
 const frames=[-9,0,-12].map(d=>[d,[27,9,-9]]);
 const bands=[[92,104,[0,-24],[2,-48]]];
 const voiceData=[
@@ -94,7 +112,7 @@ const voiceData=[
   [6,-18,frames]
 ];
 const voice=mdct(voiceData);
-svg { !sound 1 288ms $voice begin=1s; }
+svg! { sound! $(sample(Array.from({length:Math.round(.288*sampleRate)},(_,n)=>voice(n/sampleRate,n)))) begin=1s; }
 ```
 
 ### 频谱数据
@@ -132,4 +150,4 @@ w(r) = sin(π(r+0.5)/(2H))
 x(r) = w(r) × Σₖ a[m,k] cos(π(r+0.5+H/2)(k+0.5)/H)
 ```
 
-返回的函数只读取第一个参数 `s`，即有限的局部秒数。负时间返回 0。其余时间对应源样本位置 `s*rate`，非整数位置在相邻样本间线性插值，没有贡献的样本取 0。`!sound` 仍按 `sampleRate` 取样，超出事件时长的部分舍去。
+返回的函数只读取第一个参数 `s`，即有限的局部秒数。负时间返回 0。其余时间对应源样本位置 `s*rate`，非整数位置在相邻样本间线性插值，没有贡献的样本取 0。`sound!` 仍按 `sampleRate` 取样，超出事件时长的部分舍去。

@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 
 from vela import Limits, VelaError, compile_svg
 
-HEADER = '!vela 0.5; import {box,sphere,cylinder,cone,torus,icosahedron} from "std:3d";'
+HEADER = 'vela! 0.5; import {box,sphere,cylinder,cone,torus,icosahedron} from "std:3d";'
 
 
 def dot(a, b):
@@ -37,7 +37,7 @@ class PrimitiveTests(unittest.TestCase):
         )
         for name, nv, nf in cases:
             with self.subTest(name=name):
-                source = HEADER + f"svg data-mesh=$(JSON.stringify({name}()));"
+                source = HEADER + f"svg! data-mesh=$(JSON.stringify({name}()));"
                 mesh = json.loads(ET.fromstring(compile_svg(source)).get("data-mesh"))
                 vs, fs = mesh["vertices"], mesh["faces"]
                 self.assertEqual((len(vs), len(fs)), (nv, nf))
@@ -66,16 +66,17 @@ class PrimitiveTests(unittest.TestCase):
         source = (
             HEADER
             + """
+          import * as d from "std:3d";
           const part=box(2,undefined,4), copy=box(2,2,4);
           part.vertices[0][0]=91;
           part.faces[0][0]=17;
           const pieces=[copy,sphere(1,6,2),cone(1,2,4),cylinder(1,2,4),
                         torus(1,.25,6,4),icosahedron(1)];
-          svg "0 0 100 100" {
-            g sizes=$(pieces.map(p=>p.vertices.length+"/"+p.faces.length).join())
+          svg! "0 0 100 100" {
+            g! sizes=$(pieces.map(p=>p.vertices.length+"/"+p.faces.length).join())
               corner=$(copy.vertices[copy.faces[0][0]].join());
             for (const piece of pieces) {
-              !space3d { !camera 4 3 10; mesh ...piece fill=#23678a; }
+              d.scene! camera=$({eye:[4,3,10]}) { d.mesh! $piece $({fill:"#23678a"}); }
             }
           }
         """
@@ -103,7 +104,7 @@ class PrimitiveTests(unittest.TestCase):
         ):
             with self.subTest(call=call):
                 with self.assertRaises(VelaError) as raised:
-                    compile_svg(HEADER + "const shape=" + call + "; svg {}")
+                    compile_svg(HEADER + "const shape=" + call + "; svg! {}")
                 self.assertEqual(raised.exception.code, "E_TYPE")
 
     def test_size_checked_at_construction_even_when_not_drawn(self):
@@ -111,7 +112,7 @@ class PrimitiveTests(unittest.TestCase):
             with self.subTest(call=call):
                 with self.assertRaises(VelaError) as raised:
                     compile_svg(
-                        HEADER + "const shape=" + call + "; svg {}", limits=Limits(array=64)
+                        HEADER + "const shape=" + call + "; svg! {}", limits=Limits(array=64)
                     )
                 self.assertEqual(raised.exception.code, "E_BUDGET")
                 self.assertEqual(raised.exception.details["budget"]["metric"], "array")

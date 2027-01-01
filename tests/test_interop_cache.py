@@ -1,4 +1,4 @@
-"""External calls run on every build, including read-only SVG cache lookups."""
+"""Module and resource changes must invalidate dependent cache entries."""
 
 import json
 import os
@@ -11,8 +11,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from vela.__main__ import main
-
-from .test_node_bridge import NODE
 
 # One red and one blue pixel, with identical file sizes.
 RED = b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAD0lEQVR4AQEEAPv/AP8AAAMBAQCNHeWCAAAAAElFTkSuQmCC"
@@ -27,10 +25,10 @@ class InteropCacheTests(unittest.TestCase):
         os.chdir(folder.name)
 
     def write(self, file, body):
-        Path(file).write_text("!vela 0.5;\n" + body, encoding="utf-8")
+        Path(file).write_text("vela! 0.5;\n" + body, encoding="utf-8")
 
     def build(self, *options, preview=False, error=None):
-        args = ["build", "main.vela", "--manifest", "report.json",
+        args = ["export", "main.vela", "--manifest", "report.json",
                 "--json-errors", "--stats", *options]
         if preview:
             args.extend(["-o", "preview.svg"])
@@ -45,57 +43,46 @@ class InteropCacheTests(unittest.TestCase):
         report = json.loads(Path("report.json").read_bytes())
         return path.read_bytes(), report, stats
 
-    @unittest.skipUnless(NODE, "requires Node.js")
-    def test_js_alias_in_initializer_function_and_nested_macro(self):
+    def test_module_alias_in_initializer_function_and_nested_macro(self):
         self.write("main.vela", """
             import {first, value, draw} from stage;
             const again=value();
-            svg data-first=$first data-again=$again {g {draw();} g {rect 1 2 3 4;}}
+            svg! data-first=$first data-again=$again {g! {draw();} g! {rect! 1 2 3 4;}}
         """)
         self.write("stage.vela", """
-            import {next as tick} from "./counter.mjs";
+            import {next as tick} from "./counter.vela";
             const api = {get:tick};
             export function value(f=api.get){return f();}
             export const first=value();
-            macro dot(x){circle $x 0 $(value());}
+            macro dot(x){circle! $x 0 $(value());}
             export macro draw(){for(const x of [1,1]){dot(x);}}
         """)
-        counter = """
-            import {appendFileSync} from "node:fs";
-            let n=0;
-            export function next(){
-                appendFileSync(new URL("./calls", import.meta.url), "x");
-                return ++n;
-            }
-        """
-        Path("counter.mjs").write_text(counter)
-        Path("calls").write_text("")
+        counter = "const state={n:0}; export function next(){return ++state.n;}"
+        self.write("counter.vela", counter)
         for i, preview in enumerate((False, False, True), 1):
-            svg, before, stats = self.build("--node", NODE, preview=preview)
+            svg, before, stats = self.build(preview=preview)
             self.assertIn(b'data-first="1" data-again="2"', svg)
             self.assertIn(b'r="4"', svg)
-            self.assertEqual(Path("calls").read_text(), "xxxx" * i)
             if i > 1:
                 self.assertGreater(stats["visual_hits"], 0)
-        Path("counter.mjs").write_text(counter.replace("n=0", "n=5"))
-        changed, after, _ = self.build("--node", NODE, preview=True)
+        self.write("counter.vela", counter.replace("n:0", "n:5"))
+        changed, after, _ = self.build(preview=True)
         self.assertNotEqual(before["project_sha256"], after["project_sha256"])
         self.assertIn(b'data-first="6" data-again="7"', changed)
         self.assertIn(b'r="9"', changed)
-        self.build(preview=True, error="E_NODE")
 
     def test_image_reads_register_resources_and_recheck_files(self):
         self.write("main.vela", """
             import {size, draw} from stage;
-            svg data-size=$size {g {draw();} g {rect 1 2 3 4;}}
+            svg! data-size=$size {g! {draw();} g! {rect! 1 2 3 4;}}
         """)
         self.write("stage.vela", """
             import {read as load} from "std:image";
             const files=[load];
             function asset(path){return files[0](path);}
             export const size=asset("./header.png").byteLength;
-            macro stamp(){image href=$(asset("./icon.png"));}
-            export macro draw(){g {stamp();}}
+            macro stamp(){image! href=$(asset("./icon.png"));}
+            export macro draw(){g! {stamp();}}
         """)
         Path("header.png").write_bytes(b64decode(RED))
         for preview, color in ((False, RED), (False, RED), (True, BLUE), (False, BLUE)):
@@ -119,7 +106,7 @@ class InteropCacheTests(unittest.TestCase):
                 image = directory / name
                 image.write_bytes(b64decode(RED))
                 self.write("main.vela", 'import {read} from "std:image";'
-                           f'svg {{image href=$(read("./{image.as_posix()}"));}}')
+                           f'svg! {{image! href=$(read("./{image.as_posix()}"));}}')
                 self.build(error="E_IMAGE_PATH")
                 self.assertEqual(image.read_bytes(), b64decode(RED))
 
@@ -128,7 +115,7 @@ class InteropCacheTests(unittest.TestCase):
             import {read} from "std:image";
             function wrap(data){return [data];}
             const icon=read("./icon.png"), box=wrap(icon);
-            svg {g data-same=$(String(box[0]===icon)) {image href=$(box[0]);} g {rect 1 2 3 4;}}
+            svg! {g! data-same=$(String(box[0]===icon)) {image! href=$(box[0]);} g! {rect! 1 2 3 4;}}
         """)
         Path("icon.png").write_bytes(b64decode(RED))
         self.build()
@@ -142,33 +129,25 @@ class InteropCacheTests(unittest.TestCase):
         self.assertIn(BLUE, svg)
         self.assertEqual(stats["visual_hits"], 1)
 
-    @unittest.skipUnless(NODE, "requires Node.js")
-    def test_js_callbacks_reexecute_before_mix_and_projection_reuse(self):
+    def test_module_changes_refresh_samples_and_projection(self):
+        scene = "export function sample(){return 0.1;} export function position(){return -1;}"
+        self.write("scene.vela", scene)
         self.write("main.vela", """
-            import {sample, position} from "npm:scene";
-            svg "0 0 100 100" {
-                !sound $(1/sampleRate) $(s=>sample());
-                !space3d {line $(position()) 1 0 1 1 0;}
+            import {sample, position} from scene;
+            import {pcm} from "std:audio";
+            import * as d from "std:3d";
+            const amplitude=sample();
+            svg! "0 0 100 100" {
+                sound! $(pcm(1/sampleRate,s=>amplitude));
+                d.scene! {d.line! $({x1:position(),y1:1,z1:0,x2:1,y2:1,z2:0});}
             }
         """)
-        package = Path("node_modules/scene")
-        package.mkdir(parents=True)
-        (package / "package.json").write_text('{"exports":"./scene.mjs"}')
-        scene = """
-            import {appendFileSync} from "node:fs";
-            const calls = new URL("./calls", import.meta.url);
-            export function sample(){appendFileSync(calls, "s"); return 0.1;}
-            export function position(){appendFileSync(calls, "p"); return -1;}
-        """
-        (package / "calls").write_text("")
-        (package / "scene.mjs").write_text(scene)
-        self.build("--node", NODE)
-        svg, before, stats = self.build("--node", NODE)
-        self.assertEqual((package / "calls").read_text(), "spsp")
-        self.assertEqual(stats.get("pcm_hits", 0), 0)
+        self.build()
+        svg, before, stats = self.build()
+        self.assertGreater(stats["pcm_hits"], 0)
         self.assertEqual(stats["projection_hits"], 1)
         self.assertGreater(stats["mix_hits"], 0)
-        (package / "scene.mjs").write_text(scene.replace("0.1", "0.2").replace("-1", "-2"))
-        changed, after, _ = self.build("--node", NODE)
+        self.write("scene.vela", scene.replace("0.1", "0.2").replace("-1", "-2"))
+        changed, after, _ = self.build()
         self.assertNotEqual(svg, changed)
         self.assertNotEqual(before["audio"]["pcm_sha256"], after["audio"]["pcm_sha256"])

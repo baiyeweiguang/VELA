@@ -65,10 +65,10 @@ pub(in crate::verify) fn tangent(angle: &Range) -> Check<Range> {
             return Ok(scalar(-1));
         }
         let radians = Range::point(deg)
-            .op("*", &trajectory::pi())?
-            .op("/", &scalar(180))?;
+            .mul(&trajectory::pi())?
+            .div(&scalar(180))?;
         let (s, c) = trajectory::sincos(&radians)?;
-        s.op("/", &c)
+        s.div(&c)
     }
     let lo = skew_angle(&angle.lo)?;
     let hi = &lo + (&angle.hi - &angle.lo);
@@ -130,19 +130,19 @@ fn map_point(
     if matches!(kind, Kind::SkewX | Kind::SkewY) {
         let k = tangent(&v[0])?;
         return Ok(if kind == Kind::SkewX {
-            [x.op("+", &k.op("*", y)?)?, y.clone()]
+            [x.add(&k.mul(y)?)?, y.clone()]
         } else {
-            [x.clone(), y.op("+", &k.op("*", x)?)?]
+            [x.clone(), y.add(&k.mul(x)?)?]
         });
     }
     let (a, b) = (&v[0], &v[1]);
     Ok(match kind {
         Kind::SkewX | Kind::SkewY => unreachable!(),
-        Kind::Translate => [x.op("+", a)?, y.op("+", b)?],
-        Kind::Scale => [x.op("*", a)?, y.op("*", b)?],
+        Kind::Translate => [x.add(a)?, y.add(b)?],
+        Kind::Scale => [x.mul(a)?, y.mul(b)?],
         Kind::Matrix => [
-            a.op("*", x)?.op("+", &v[2].op("*", y)?)?.op("+", &v[4])?,
-            b.op("*", x)?.op("+", &v[3].op("*", y)?)?.op("+", &v[5])?,
+            a.mul(x)?.add(&v[2].mul(y)?)?.add(&v[4])?,
+            b.mul(x)?.add(&v[3].mul(y)?)?.add(&v[5])?,
         ],
         Kind::Rotate => {
             let trig;
@@ -152,11 +152,11 @@ fn map_point(
                 trig = rotation(a)?;
                 &trig
             };
-            let x = x.op("-", b)?;
-            let y = y.op("-", &v[2])?;
+            let x = x.sub(b)?;
+            let y = y.sub(&v[2])?;
             [
-                c.op("*", &x)?.op("-", &s.op("*", &y)?)?.op("+", b)?,
-                s.op("*", &x)?.op("+", &c.op("*", &y)?)?.op("+", &v[2])?,
+                c.mul(&x)?.sub(&s.mul(&y)?)?.add(b)?,
+                s.mul(&x)?.add(&c.mul(&y)?)?.add(&v[2])?,
             ]
         }
     })
@@ -174,7 +174,7 @@ pub(in crate::verify) fn rotation(a: &Range) -> Check<(Range, Range)> {
             (scalar(-1), scalar(0))
         });
     }
-    trajectory::sincos(&a.op("*", &trajectory::pi())?.op("/", &scalar(180))?)
+    trajectory::sincos(&a.mul(&trajectory::pi())?.div(&scalar(180))?)
 }
 
 pub(in crate::verify) fn tracks(n: &Node, root: bool) -> Check<Vec<Track>> {
@@ -228,7 +228,7 @@ pub(in crate::verify) fn read_tracks(n: &Node, root: bool, state: bool) -> Check
     for a in &n.children {
         match a.name.as_str() {
             "animateTransform" => {
-                let clock = Clock::repeating(a)?;
+                let clock = Clock::track(a)?;
                 // Later starts have higher SMIL priority. Document order
                 // alone is sufficient only for nondecreasing start times.
                 if last_begin.as_ref().is_some_and(|last| last > &clock.begin) {

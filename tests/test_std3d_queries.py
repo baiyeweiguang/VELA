@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 from vela import Limits, VelaError, compile_svg
 from vela.incremental import IncrementalCompiler
 
-HEADER = '!vela 0.5;\nimport {project} from "std:3d";\n'
+HEADER = 'vela! 0.5;\nimport {project,scene} from "std:3d";\n'
 
 
 class Std3dQueries(unittest.TestCase):
@@ -17,8 +17,8 @@ class Std3dQueries(unittest.TestCase):
 
     def test_default_scale_has_one_binary64_value_on_every_host(self):
         root = self.render("""
-          svg height=100 {
-            g data-camera=$(camera.project([0,0,0])[2]) data-query=$(project({},[0,0,0])[2]);
+          svg! height=100 {
+            g! data-camera=$(project({eye:[0,0,10]},[0,0,0])[2]) data-query=$(project({},[0,0,0])[2]);
           }
         """)
         self.assertEqual(root[0].get("data-camera"), "8.660254037844387")
@@ -30,8 +30,8 @@ class Std3dQueries(unittest.TestCase):
           const outside=project(v,[20,0,0]);
           const small=project({...v,viewBox:"0 0 200 100"},[20,0,0]);
           const mid=project({viewBox:[10,20,240,100]},[0,0,0]);
-          svg "0 0 200 100" {
-            g data-p=$(JSON.stringify(project(v,[2,1,0])))
+          svg! "0 0 200 100" {
+            g! data-p=$(JSON.stringify(project(v,[2,1,0])))
               data-clip=$(JSON.stringify([outside[5],small[5],project(v,[20,0,0])[5]]))
               data-mid=$(mid.slice(0,2).join())
               data-z=$(JSON.stringify([9.1,9,-10,-11].map(z=>project(v,[0,0,z])?.[3]??null)));
@@ -46,17 +46,14 @@ class Std3dQueries(unittest.TestCase):
         group = self.render("""
           const v={eye:[3,7,9],target:[1,2,3],up:[1,2,0],mode:"ortho"};
           const p=[2,1,-5];
-          svg width=200 height=100 {
-            const initial=camera.project(p);
-            !space3d {
-              !camera eye=$(v.eye) target=$(v.target) up=$(v.up);
-              !intrinsic ortho;
-            }
-            const before=camera.project(p);
+          svg! width=200 height=100 {
+            const initial=project({},p);
+            scene! camera=$v {}
+            const before=project(v,p);
             const a=project({},p), b=project(v,p);
-            g data-a=$(JSON.stringify(a)) data-initial=$(JSON.stringify(initial))
+            g! data-a=$(JSON.stringify(a)) data-initial=$(JSON.stringify(initial))
               data-b=$(JSON.stringify(b)) data-before=$(JSON.stringify(before))
-              data-after=$(JSON.stringify(camera.project(p)));
+              data-after=$(JSON.stringify(project(v,p)));
           }
         """)[0]
         self.assertNotEqual(group.get("data-a"), group.get("data-b"))
@@ -78,23 +75,23 @@ class Std3dQueries(unittest.TestCase):
             'project({viewBox:"0 0 100 100"},[0,0,true])',
         ):
             with self.subTest(expr=expr):
-                source = HEADER + "const bad=" + expr + ";svg;"
+                source = HEADER + "const bad=" + expr + ";svg!;"
                 with self.assertRaises(VelaError) as exc:
                     compile_svg(source)
                 self.assertIn(exc.exception.code, ("E_TYPE", "E_3D"))
                 self.assertEqual(exc.exception.diagnostic(source)["line"], 3)
         with self.assertRaises(VelaError) as exc:
             compile_svg(
-                HEADER + "svg {const p=project({},[0,0,0]);}", limits=Limits(array=5)
+                HEADER + "svg! {const p=project({},[0,0,0]);}", limits=Limits(array=5)
             )
         self.assertEqual(exc.exception.details["budget"]["metric"], "array")
 
     def test_incremental_project_tracks_root_canvas(self):
         with TemporaryDirectory() as directory:
             for width in (200, 300, 300):
-                source = f"""!vela 0.5; import {{project as screen}} from "std:3d";
+                source = f"""vela! 0.5; import {{project as screen}} from "std:3d";
                 function center() {{return screen({{}},[0,0,0]);}}
-                svg "0 0 {width} 100" {{const c=center();circle $(c[0]) $(c[1]) 5;}}"""
+                svg! "0 0 {width} 100" {{const c=center();circle! $(c[0]) $(c[1]) 5;}}"""
                 vm = IncrementalCompiler(source, directory)
                 result = vm.compile()
                 self.assertEqual(result, compile_svg(source))

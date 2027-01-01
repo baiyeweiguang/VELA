@@ -1,237 +1,146 @@
-"""A single authored sampling clock for 2D callbacks, 3D poses and SVG output."""
+"""One source clock, including discontinuities, independent local phases and edits."""
 
 import unittest
 from xml.etree import ElementTree as ET
 
-from vela import Compiler, Limits, VelaError, compile_svg, format_source
+from vela import Compiler, VelaError, compile_svg, format_source
 
-from .test_dynamic3d import JOBS, MOVE, animated, tracks
-from .test_space import document, space
+
+def points(program, *times):
+    return [
+        [(float(n.get("cx")), float(n.get("cy"))) for n in
+         ET.fromstring(program.evaluate("svg", at=t)[0]).findall(".//{*}circle")]
+        for t in times
+    ]
 
 
 class TimeKeys(unittest.TestCase):
-    def render(self, source, level=0):
-        expected = None
-        for jobs in JOBS:
-            vm = Compiler(
-                source,
-                jobs=jobs,
-                strict_refs=True,
-                strict_svg=True,
-                optimization=level,
-                seed=12,
-            )
-            out = vm.compile()
-            self.assertEqual(vm.byte_count, len(out))
-            result = out, vm.steps, vm.allocated, vm.random_calls
-            if expected is not None:
-                self.assertEqual(result, expected)
-            expected = result
-        return ET.fromstring(out)
+    def test_exact_keys_and_export_have_the_same_timing(self):
+        src = """vela! 0.9; duration! 2s;
+            const x=keyframes(time,[[0,10],[500ms,20],[2,5]]);
+            svg! {circle! $x 4 1;}"""
+        for text in (src, format_source(src), format_source(src, True)):
+            scene = Compiler(text).compile(target="program")
+            self.assertEqual(points(scene, 0, .25, .5, 1, 2, 9, .25),
+                             [[(x, 4)] for x in (10, 15, 20, 15, 5, 5, 15)])
+            doc = ET.fromstring(compile_svg(text))
+            animation = doc.find(".//{*}animate")
+            self.assertEqual(animation.get("attributeName"), "cx")
+            self.assertEqual(animation.get("keyTimes"), "0;0.25;1")
+            self.assertEqual(animation.get("values"), "10;20;5")
+            self.assertEqual(animation.get("dur"), "2s")
+            self.assertEqual(animation.get("fill"), "freeze")
 
-    def test_shared_callback_clock_and_unrelated_values(self):
-        source = document("""
-            const keys=[0,.125,1];
-            !timeline ...({dur:"2s",keyTimes:keys}) samples=8 {
-                keys[1]=.7;
-                g {
-                    animate x values=$((t,i)=>t*100+i);
-                    animate y values=$(t=>t) keyTimes=$keys;
-                    animate opacity values=$([0,1]);
-                    animate fill values="red;teal";
-                    animateMotion values=$(t=>[10*t,t]);
-                    set opacity to=1;
-                }
-                !timeline samples=1 {g {animate x values=$(t=>t);}}
-                !space3d { !intrinsic ortho 10 10; point 0 0 0 transform=$(t=>"translate("+2*t+" 0 0)"); }
-            }
-        """)
-        root = self.render(source)
-        self.assertEqual(root[0][0].get("values"), "0;13.5;102")
-        self.assertEqual(root[0][1].get("values"), "0;0.7;1")
-        self.assertEqual(root[0][4].get("values"), "0 0;1.25 0.125;10 1")
-        self.assertEqual(root[0][4].get("calcMode"), "linear")
-        self.assertEqual(root[1][0].get("values"), "0;1")
-        for e in (root[0][2], root[0][3], root[0][5], root[1][0]):
-            self.assertNotIn("keyTimes", e.attrib)
-        cx = tracks(root, "cx")[0]
-        self.assertEqual(cx.get("values"), "50;52.5;70")
-        for e in (root[0][0], root[0][4], cx):
-            self.assertEqual(e.get("keyTimes"), "0;0.125;1")
-        self.assertEqual(compile_svg(format_source(source, True)), compile_svg(source))
+    def test_right_continuous_step_and_independent_local_time(self):
+        src = """vela! 0.9;
+            const a=timeline(time,{begin:100ms,duration:100ms,loop:true});
+            const b=timeline(time,2s);
+            svg! {circle! $(keyframes(time,[[0,0],[1,4],[1,6],[2,8]])) $b.progress 1;
+                 circle! $a.iteration $a.progress 1;}"""
+        p = Compiler(src).compile(target="program")
+        self.assertEqual(points(p, 1, .3, 1.5, .05),
+                         [[(6, .5), (9, 0)], [(1.2, .15), (2, 0)],
+                          [(7, .75), (14, 0)], [(.2, .025), (0, 0)]])
+        with self.assertRaisesRegex(VelaError, "--start"):
+            compile_svg(src)
 
-    def test_arrays_match_only_the_active_explicit_clock(self):
-        root = self.render(document("""
-            const opacity = [0,1,1,0];
-            const points = [[0,0],[5,5],[6,6],[9,9]];
-            macro fade() { animate opacity values=$opacity; }
-            g {
-                !timeline $([1,1.25,1.25,3]) {
-                    fade();
-                    animateTransform transform translate ...({values:points});
-                    !timeline dur=2s keyTimes="0;.2;.6;1" {
-                        animateMotion values=$points calcMode=linear;
-                    }
-                    !timeline dur=2s samples=3 { fade(); }
-                    animate x values=$opacity calcMode=discrete;
-                    animate y values=$opacity keyTimes=$([0,.1,.7,1]);
-                    animate r values=$([0,1]);
-                    animate x values=$opacity values="0;1;1;0";
-                    animate y values=$opacity calcMode=paced;
-                    animateMotion values=$points;
-                }
-            }
-        """))[0]
-        outer = "0;0.125;0.125;1"
-        self.assertEqual([n.get("keyTimes") for n in root], [
-            outer, outer, "0;0.2;0.6;1", None, outer, "0;0.1;0.7;1",
-            None, None, None, None,
-        ])
-        self.assertEqual(root[0].get("values"), "0;1;1;0")
-        self.assertEqual(root[1].get("values"), "0 0;5 5;6 6;9 9")
-        self.assertEqual((root[0].get("begin"), root[0].get("dur")), ("1", "2"))
+    def test_delayed_first_key(self):
+        src = 'vela! 0.9;svg!{circle! $(keyframes(time,[[.5,1],[2,4]])) 0 1;}'
+        a = ET.fromstring(compile_svg(src)).find(".//{*}animate")
+        self.assertEqual((a.get("begin"), a.get("dur")), ("0.5s", "1.5s"))
+        self.assertEqual(points(Compiler(src).compile(target="program"), 0, 1, 3),
+                         [[(1, 0)], [(2, 0)], [(4, 0)]])
 
-    def test_map_uses_authored_seconds_and_callbacks_keep_ordinary_arithmetic(self):
-        root = self.render(document("""
-            const ts=[0,8.4,12], k=12;
-            !timeline $ts {
-                g {
-                    animate opacity calcMode=discrete values=$(ts.map(s=>s<8.4?0:1));
-                    animate x values=$((t,i)=>ts[i]);
-                    animate y values=$(t=>t*12);
-                    animate r values=$(t=>{if(false){const k=4;} return t*k;});
-                    animate rx values=$((t,i,factor=12)=>(t+0)*factor);
-                }
-            }
-        """))[0]
-        for node in root:
-            self.assertEqual(node.get("keyTimes"), "0;0.7;1")
-        self.assertEqual(root[0].get("values"), "0;1;1")
-        self.assertEqual(root[1].get("values"), "0;8.4;12")
-        for node in root[2:]:
-            self.assertEqual(node.get("values"), f"0;{.7 * 12};12")
+    def test_invalid_track_is_not_masked_by_unobserved_time(self):
+        for rows in ("[]", "[[2,1],[1,2]]", "[[0,2],[NaN,3]]"):
+            with self.subTest(rows=rows), self.assertRaises(VelaError):
+                Compiler(f"vela! 0.9;svg!{{circle! $(keyframes(time,{rows})) 0 1;}}").check()
 
-    def test_equal_orbit_override_keeps_camera_and_object_in_sync(self):
-        root = self.render(document("""
-            !timeline $([0,8.4,12]) {
-                !space3d {
-                    !intrinsic ortho 10 10;
-                    !camera eye=$(t=>[t*12<8.4?0:2,0,10]) target=$(t=>[t*12<8.4?0:2,0,0]);
-                    !orbit 0 keyTimes="0;.7;1";
-                    point 0 0 0 transform=$(t=>"translate("+(t*12<8.4?0:2)+" 0 0)");
-                }
-            }
-        """))
-        self.assertEqual(root[0].get("cx"), "50")
-        self.assertFalse(tracks(root, "cx"))
+    def test_spline_rotation_and_repeated_source(self):
+        src = """vela! 0.9; duration! 1s;
+            const x=keyframes(time,[[.1,2],[.2,4],[.3,1]],{easing:"ease-in-out"});
+            svg! {g! transform=$(rotate(90*time)) {
+                for(let i=0;i<2;i++){circle! $x $i 1;}
+                g! {const x=123;circle! $x 0 1;}
+            }}"""
+        doc = ET.fromstring(compile_svg(src))
+        self.assertEqual(doc.find(".//{*}animateTransform").get("values"), "0;90")
+        a, b, static = doc.findall(".//{*}circle")
+        for node in (a, b):
+            track, = node.findall("{*}animate")
+            self.assertEqual(track.get("dur"), "0.2s")
+            self.assertEqual(track.get("keyTimes"), "0;0.5;1")
+            self.assertEqual(track.get("keySplines"), "0.42 0 0.58 1;0.42 0 0.58 1")
+        self.assertFalse(len(static))
 
-    def test_orbit_angles_and_query_use_true_times(self):
-        root = self.render(
-            document("""
-            const xs=[];
-            !space3d {
-                !intrinsic ortho 10 10;
-                !orbit 180 keyTimes="0;.3333333333333333;1";
-                point 1 0 0 transform=$(t=>{
-                    xs.push(Math.round(camera.project([1,0,0])[0]));
-                    return "scale(1)";
-                });
-            }
-            text { !text $(xs.join(";")); }
-        """)
-        )
-        track = tracks(root, "cx")[0]
-        self.assertEqual(track.get("keyTimes"), "0;0.3333333333333333;1")
-        self.assertEqual(track.get("values"), "60;55;40")
-        self.assertEqual(root[-1].text, track.get("values"))
+    def test_shadowed_keyframes_are_ordinary_functions(self):
+        src = """vela! 0.9; duration! 2s;
+            const keyframes=(t,k)=>Math.sin(t);
+            svg!{circle! $(keyframes(time,[[0,0],[2,1]])) 0 1;}"""
+        track = ET.fromstring(compile_svg(src)).find(".//{*}animate")
+        self.assertGreater(len(track.get("values").split(";")), 2)
+        self.assertAlmostEqual(float(track.get("values").split(";")[-1]), .90929743, places=6)
 
-    def test_orbit_overrides_and_snapshots(self):
-        timing = 'keyTimes="0;.3;1" dur=2s'
-        uniform = self.render(animated("!orbit 0 samples=2;" + MOVE, timing))
-        self.assertEqual(tracks(uniform, "cx")[0].get("values"), "50;60;70")
-        local = animated(
-            """const table=[0,.2,1];
-               !orbit 0 keyTimes=$table samples=4 repeatCount=$((table[1]=.6)+.4);"""
-            + MOVE,
-            timing,
-        )
-        track = tracks(self.render(local), "cx")[0]
-        self.assertEqual(track.get("values"), "50;54;70")
-        self.assertEqual(track.get("keyTimes"), "0;0.2;1")
-        standalone = space("!orbit 0 keyTimes=$([0,1]);" + MOVE)
-        self.assertEqual(tracks(self.render(standalone), "cx")[0].get("values"), "50;70")
+    def test_mixed_motion_must_not_partially_export(self):
+        for expr in ("time*time", "Math.sin(time)", "Math.floor(time)", "(1e16+time)-1e16"):
+            source = """vela! 0.9; duration! 1s; svg! {
+                circle! $(keyframes(time,[[0,5],[1,10]])) 0 1;
+                rect! $(EXPR) 0 1 1;
+            }""".replace("EXPR", expr)
+            vm = Compiler(source)
+            data = vm.compile()
+            root = ET.fromstring(data)
+            self.assertGreater(vm.manifest(data)["svg_optimization"]["sampled_intervals"], 1)
+            circle, rect = root
+            self.assertEqual(circle[0].get("attributeName"), "cx")
+            if expr.startswith("(1e16"):
+                # This expression rounds to zero throughout the work.
+                self.assertEqual(rect.get("x"), "0")
+                self.assertFalse(len(rect))
+            else:
+                self.assertEqual(rect[0].get("attributeName"), "x")
+                self.assertEqual(rect[0].get("fill"), "freeze")
+            with self.assertRaisesRegex(VelaError, "--start"):
+                compile_svg(source.replace("duration! 1s;", ""))
 
-    def test_repeated_keys_and_close_cuts_survive_optimization(self):
-        source = animated(
-            """
-            point 0 0 0 transform=$((t,i)=>"translate("+i+" 0 0)");
-            line 0 1 0 1 1 0 transform=$(t=>"translate("+t+" 0 0)");
-        """,
-            "dur=1s keyTimes=$([0,.4,.4,.40000004,1])",
-        )
-        for level in range(3):
-            root = self.render(source, level)
-            self.assertEqual(tracks(root, "cx")[0].get("values"), "50;60;70;80;90")
-            for attr in ("cx", "d"):
-                track = tracks(root, attr)[0]
-                self.assertEqual(track.get("keyTimes"), "0;0.4;0.4;0.40000004;1")
-                self.assertEqual(len(track.get("values").split(";")), 5)
+    def test_scoped_click_and_random_replay_during_sampling(self):
+        from .examples import FIXTURES
+        src = (FIXTURES / "events/scoped-click.vela").read_text()
+        vm = Compiler(src, strict_refs=True, strict_svg=True)
+        data = vm.compile()
+        self.assertIsInstance(vm.seed, int)
+        self.assertEqual(data, compile_svg(src, seed=vm.seed))
+        self.assertNotEqual(data, compile_svg(src))
+        self.assertEqual(compile_svg(src, seed=0), compile_svg(src, seed=0))
+        root = ET.fromstring(data)
+        self.assertEqual(root[0].text, "#p--trigger,#q--trigger{fill:red}")
+        for name, group in zip(("p", "q"), root[1:], strict=True):
+            trigger = name + "--trigger"
+            self.assertEqual(group[0].get("id"), trigger)
+            self.assertEqual(group[1].get("href"), "#" + trigger)
+            event, motion = group[2]
+            self.assertEqual(event.get("begin"), trigger + ".click+0s")
+            self.assertEqual(motion.get("attributeName"), "cy")
+            self.assertEqual(motion.get("repeatCount"), "indefinite")
+            self.assertGreater(len(motion.get("values").split(";")), 3)
+        self.assertEqual(root[1][2].get("r"), root[2][2].get("r"))
 
-    def test_dynamic_callbacks_only_run_at_authored_keys(self):
-        source = document("""
-            let calls=0;
-            !timeline keyTimes=$([0,.07,.07,.95,1]) dur=1s {
-                !space3d {
-                    !intrinsic ortho 10 10;
-                    !camera eye=$(t=>{calls++;return [Math.random(),0,10];});
-                    !orbit 30;
-                    g transform=$(t=>"translate("+Math.random()+" 0 0)") {
-                        point 0 0 0;
-                        rect -1 -1 1 1 2;
-                    }
-                }
-            }
-            text { !text $calls; }
-        """)
-        for jobs in JOBS:
-            vm = Compiler(source, jobs=jobs, seed=171)
-            self.assertEqual(ET.fromstring(vm.compile())[-1].text, "5")
-            self.assertEqual(vm.random_calls, 10)
-
-    def test_invalid_or_late_schedules(self):
-        for table in (
-            "$([0])",
-            '"0;.8"',
-            '"1;1"',
-            '"0;.7;.6;1"',
-            '"0;;1"',
-            "$([0,NaN,1])",
-            '$([0,".2;.4",1])',
-            "$([0,...Array.from({length:2048},()=>.2),1])",
-        ):
-            for src in (
-                document("!timeline keyTimes=" + table + " {}"),
-                space("!orbit keyTimes=" + table + ";"),
-            ):
-                with self.subTest(table=table), self.assertRaises(VelaError) as err:
-                    compile_svg(src)
-                self.assertEqual(err.exception.offset, src.index(table.removeprefix("$(")))
-        late = animated('!camera eye=$(t=>[t,0,10]); !orbit 90 keyTimes="0;.4;1"; point 0 0 0;')
-        with self.assertRaisesRegex(VelaError, "!orbit"):
-            compile_svg(late)
-        with self.assertRaises(VelaError) as err:
-            compile_svg(document('!timeline keyTimes="0;.5;1" {}'), limits=Limits(array=2))
-        self.assertEqual(err.exception.details["budget"]["metric"], "array")
-
-    def test_actual_time_in_diagnostics(self):
-        for body in (
-            "g {animate x values=$((t,i)=>i===1?missing:t);}",
-            "!space3d {!camera eye=$(t=>t===.17?[0,0,0]:[0,0,10]); point 0 0 0;}",
-        ):
-            src = document('!timeline dur=1s keyTimes="0;.17;.29;1" {' + body + "}")
-            for jobs in JOBS:
-                with self.assertRaises(VelaError) as err:
-                    compile_svg(src, jobs=jobs)
-                self.assertEqual(err.exception.frame, 1)
-                self.assertEqual(err.exception.details["keyframe_time"], 0.17)
-                self.assertEqual(err.exception.details["keyframe_count"], 4)
+    def test_cycle_and_click_are_declarative(self):
+        src = """vela! 0.9; duration! 2s repeatCount=indefinite;
+          svg! { circle! $(5+time) 0 4 id=go {
+            set! attributeName=fill to=red begin=go.click dur=1.5s;
+          }}"""
+        for text in (src, format_source(src), format_source(src, True)):
+            root = ET.fromstring(compile_svg(text, strict_svg=True, strict_refs=True))
+            click, motion = root[0]
+            self.assertEqual(click.get("begin"), "go.click")
+            self.assertEqual(motion.get("values"), "5;7")
+            self.assertEqual(motion.get("repeatCount"), "indefinite")
+            program = Compiler(text).compile(target="program")
+            self.assertFalse(len(ET.fromstring(program.evaluate("svg", at=0)[0])[0]))
+        for bad in ("attributeName=href", "begin=onclick", "to=javascript:alert",
+                    "dur=indefinite", "repeatCount=unknown", "to=$(time)"):
+            field = bad.split("=")[0]
+            previous = next(w for w in src.split() if w.startswith(field + "="))
+            with self.subTest(bad=bad), self.assertRaises(VelaError):
+                compile_svg(src.replace(previous.rstrip(";"), bad))

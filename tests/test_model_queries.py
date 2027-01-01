@@ -7,25 +7,19 @@ from xml.etree import ElementTree as ET
 
 from vela import Compiler, Limits, VelaError
 
-HEADER = '!vela 0.5;import {project,dot,cross,normalize} from "std:3d";'
+HEADER = 'vela! 0.5;import {project,dot,cross,normalize} from "std:3d";'
 
 
 class CameraTests(unittest.TestCase):
     def test_multiple_camera_rotations_on_nonuniform_frames(self):
-        source = """!vela 0.5;
-          svg "0 0 200 100" {
+        source = HEADER + """
+          svg! "0 0 200 100" {
             const seen=[];
-            function record(t){
-              seen.push(camera.project(["1.5",-1,0],-33+t));
-              return "scale(1)";
+            for(const t of [0,.123,1]) {
+              const view={eye:[2+t,3,10],up:[1,3,-1],fx:90+50*t,fy:70,orbit:270*t-33+t};
+              seen.push(project(view,[Number("1.5"),-1,0]));
             }
-            !space3d {
-              !orbit 270 keyTimes="0;.123;1";
-              !camera eye=$(t=>[2+t,3,10]) up=$([1,3,-1]);
-              !intrinsic fx=$(t=>90+50*t) fy=70;
-              point 0 0 0 transform=$record;
-            }
-            g data-poses=$(JSON.stringify(seen));
+            g! data-poses=$(JSON.stringify(seen));
           }
         """
 
@@ -37,10 +31,10 @@ class CameraTests(unittest.TestCase):
             self.assertTrue(point[5])
 
     def test_reject_unit_in_camera_rotation(self):
-        source = '!vela 0.5; svg {const p=camera.project("0 1 2","1rad");}'
+        source = HEADER + 'svg! {const p=project({orbit:"1rad"},[0,1,2]);}'
         with self.assertRaises(VelaError) as caught:
             Compiler(source).compile()
-        self.assertEqual(caught.exception.code, "E_3D")
+        self.assertEqual(caught.exception.code, "E_TYPE")
         self.assertEqual(caught.exception.offset, source.index("("))
 
 
@@ -52,12 +46,12 @@ class QueryTests(unittest.TestCase):
             ('"10 15 220 125"', 120, 77.5, 125, False),
         ):
             with self.subTest(canvas=canvas):
-                src = HEADER + "svg " + canvas + """ {
+                src = HEADER + "svg! " + canvas + """ {
                   const p=[40,8,0];
-                  g data-q=$(JSON.stringify([
-                    camera.project(p), project({},p), project({mode:"ortho"},p),
+                  g! data-q=$(JSON.stringify([
+                    project({eye:[0,0,10]},p), project({},p), project({mode:"ortho"},p),
                     project({viewBox:"10 0 300 150",eye:[3,4,10]},p),
-                    camera.project("1,2,3","-720.123")
+                    project({orbit:Number("-720.123")},[1,2,3])
                   ]));
                 }"""
                 out = Compiler(src).compile()
@@ -75,7 +69,7 @@ class QueryTests(unittest.TestCase):
     def test_subnormal_direction_and_products(self):
         source = HEADER + """
           const x=normalize([5e-324,1e-323,5e-324]), y=[1,2,3];
-          svg data-v=$(JSON.stringify([dot(x,y),x,cross(x,y)]));
+          svg! data-v=$(JSON.stringify([dot(x,y),x,cross(x,y)]));
         """
         result = ET.fromstring(Compiler(source).compile())
         product, unit, normal = json.loads(result.get("data-v"))
@@ -93,14 +87,14 @@ class QueryTests(unittest.TestCase):
             ('project({viewBox:[0,1,2]},[0,0,0])', "E_TYPE", "4 coordinate components"),
             ('dot([1],[0,0,true])', "E_TYPE", "3 coordinate components"),
         ]:
-            source = HEADER + "svg { const p=" + expr + "; }"
+            source = HEADER + "svg! { const p=" + expr + "; }"
             with self.subTest(expr=expr), self.assertRaises(VelaError) as caught:
                 Compiler(source).compile()
             self.assertEqual(caught.exception.code, code)
             self.assertEqual(caught.exception.offset, source.index("("))
             self.assertIn(message, str(caught.exception))
         with self.assertRaises(VelaError) as caught:
-            Compiler(HEADER + "svg {const p=project({},[0,0,0]);}", limits=Limits(array=5)).compile()
+            Compiler(HEADER + "svg! {const p=project({},[0,0,0]);}", limits=Limits(array=5)).compile()
         self.assertEqual(caught.exception.code, "E_BUDGET")
         budget = caught.exception.details["budget"]
         self.assertEqual((budget["metric"], budget["used"]), ("array", 6))

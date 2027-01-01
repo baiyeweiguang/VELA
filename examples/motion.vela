@@ -1,0 +1,31 @@
+vela! 0.9;
+duration! 8s;
+
+const route=new Path2D("M30 170 C110 70 250 70 330 170");
+const length=route.getTotalLength();
+const flight=timeline(time,{begin:time<4?0:4,duration:4});
+const distance=flight.progress*length;
+const {x,y}=route.getPointAtLength(distance);
+const a=route.getPointAtLength(distance-.1), b=route.getPointAtLength(distance+.1);
+const heading=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
+
+svg! "0 0 360 220" width=360 height=220 {
+  title! {|Motion along a path|}
+  rect! 0 0 360 220 fill=#f8fafc;
+  path! $route fill=none stroke=#cbd5e1 stroke-width=2;
+  const pulse=timeline(time,{begin:time<1?0:1,duration:1});
+  rect! 24 24 56 32 rx=6 fill=#2563eb opacity=$(.2+.8*pulse.progress);
+  const spin=timeline(time,{begin:2.25,duration:4});
+  g! transform=$(translate(170,45)*rotate(720*spin.progress)) {
+    rect! -16 -16 32 32 fill=#f97316;
+  }
+  path! "M-10 -6 L10 0 L-10 6 Z" fill=#e11d48 transform=$(translate(x,y)*rotate(heading));
+
+  // The host can pass a trigger time in seconds as state.triggerAt.
+  const flash=timeline(time,{begin:state.triggerAt??0,duration:1.5});
+  circle! 322 40 13 id=trigger fill=#16a34a;
+  circle! 322 85 13 fill=$((state.triggerAt??null)!==null&&flash.active?"#a855f7":"#94a3b8") {
+    set! attributeName=fill to=#a855f7 begin=trigger.click dur=1.5s;
+  }
+  text! 24 208 font-family=sans-serif font-size=12 {|Click the green circle to change the lower circle briefly.|}
+}

@@ -26,8 +26,8 @@ class Compiler:
     def __init__(
         self, source, *, strict_refs=False, limits=None, cancel=None, on_step=None, observe=None,
         seed=None, projection_digits=6, backend=None, backend3d=None, profile3d=False,
-        optimization=0, visual_error=None, optimize_2d=False, strict_svg=False, svg_target="portable",
-        audio=None, filename=None, modules=None, numeric=True, jobs=None, node=None, params=None,
+        optimization=0, optimize_2d=False, strict_svg=False, svg_target="portable",
+        audio=None, filename=None, modules=None, numeric=True, params=None, state=None, camera=None,
         baseline=None, max_verification_steps=None,
     ):
         for name, value in (("backend", backend), ("backend3d", backend3d)):
@@ -43,11 +43,6 @@ class Compiler:
             raise ValueError("projection_digits must be an integer from 0 to 6")
         if type(optimization) is not int or optimization not in (0, 1, 2):
             raise ValueError("optimization must be 0, 1 or 2")
-        if visual_error is not None:
-            if optimization != 2:
-                raise ValueError("--visual-error requires -O2")
-            if type(visual_error) not in (int, float) or not 0 < visual_error <= sys.float_info.max:
-                raise ValueError("visual_error must be a finite positive number")
         if type(optimize_2d) is not bool or (optimize_2d and not optimization):
             raise ValueError("--optimize-2d requires -O1 or -O2")
         if svg_target not in ("portable", "chromium"):
@@ -58,8 +53,6 @@ class Compiler:
             raise ValueError("audio must be an AudioOptions instance")
         if type(numeric) is not bool:
             raise ValueError("numeric must be a boolean")
-        if jobs is not None and (type(jobs) is not int or not 1 <= jobs <= 64):
-            raise ValueError("jobs must be an integer from 1 to 64")
         if not isinstance(source, str):
             raise TypeError("source must be a string")
         if modules is not None and not isinstance(modules, (FileModules, Mapping)):
@@ -85,7 +78,6 @@ class Compiler:
         self.strict_svg, self.strict_refs = strict_svg, strict_refs
         self.projection_digits = projection_digits
         self.optimization, self.optimize_2d, self.svg_target = optimization, optimize_2d, svg_target
-        self.visual_error = visual_error if visual_error is not None else 0.15 if optimization == 2 else None
         self.numeric_enabled = numeric and cancel is None
         self._manifest = {}
         self.audio_event_count = self.audio_sample_count = 0
@@ -95,7 +87,7 @@ class Compiler:
                        if k != "steps" or v is not None},
             "seed": self.seed, "strict_refs": strict_refs,
             "strict_svg": strict_svg, "projection_digits": projection_digits, "optimization": optimization,
-            "optimize_2d": optimize_2d, "svg_target": svg_target, "visual_error": self.visual_error,
+            "optimize_2d": optimize_2d, "svg_target": svg_target,
             "numeric": self.numeric_enabled, "filename": self.filename, "profile3d": bool(profile3d),
             "sample_rate": self.audio_options.sample_rate, "tracks": self.audio_options.tracks,
             "clip": self.audio_options.clip,
@@ -108,6 +100,12 @@ class Compiler:
             if type(max_verification_steps) is not int or not 0 < max_verification_steps < 2**63:
                 raise ValueError("max_verification_steps must be a positive integer")
             self._options["verification_steps"] = max_verification_steps
+        for key, obj in (("state", state), ("camera", camera)):
+            if obj is not None:
+                if not isinstance(obj, Mapping):
+                    raise TypeError(f"{key} must be a JSON object")
+                inputs = self._options.setdefault("inputs", {})
+                inputs[key] = json.loads(json.dumps(dict(obj), allow_nan=False))
         if params is not None:
             if not isinstance(params, Mapping) or any(
                 not isinstance(k, str) or type(v) not in (float, int) for k, v in params.items()
@@ -116,10 +114,6 @@ class Compiler:
             if any(not -sys.float_info.max <= v <= sys.float_info.max for v in params.values()):
                 raise ValueError("params must be finite")
             self._options["params"] = dict(params)
-        if node is not None:
-            self._options["node"] = str(node)
-        if jobs is not None:
-            self._options["jobs"] = jobs
         if isinstance(modules, FileModules):
             self._options.update(module_root=str(modules.root), outputs=list(map(str, modules.outputs)))
         elif modules is not None:
@@ -132,11 +126,11 @@ class Compiler:
         event.setdefault("opaque", self.opaque)
         self.on_step(event, self.document)
 
-    def _run(self, *, check=False, svg_only=False, full=True):
+    def _run(self, *, check=False, svg_only=False, projection="full"):
         settings = json.dumps(dict(self._options, check=check, svg_only=svg_only))
         try:
             packet = _core.run(self.source, settings, self.cancel, self._step if self.on_step else None,
-                               self.observer, full)
+                               self.observer, projection)
         except UnicodeEncodeError as error:
             raise VelaError(error.start, "Invalid Unicode in source", "E_XML") from None
         finally:
@@ -146,18 +140,16 @@ class Compiler:
         for name, text in packet.get("sources", ())[1:]:
             self.sources.add(name, text, None)
         context = self.sources if self.named_source or len(self.sources.files) > 1 else None
-        if full:
-            self.document.nodes[:] = from_rows(packet["nodes"], self.sources.bases).nodes
+        if projection != "svg":
+            self.document.nodes[:] = from_rows(packet["nodes"], self.sources.bases, self.references.ids).nodes
+        if projection == "full":
             self._manifest = data["manifest"]
             self._delivery = packet.get("delivery")
             self._svg = packet["svg"]
             self.byte_count = len(self._svg)
-            for name, _, attrs, *_ in packet["nodes"]:
-                if not name.startswith("!"):
-                    self.references.ids.update(v for k, v, _ in attrs if k in ("id", "xml:id"))
             self.references.pending = dict.fromkeys(self._manifest.get("pending", ()), 0)
             self.references.duplicates = list(map(tuple, self._manifest.get("duplicates", ())))
-            if len(self.sources.files) > 1 or self._manifest.get("javascript"):
+            if len(self.sources.files) > 1:
                 self.module_graph = self.sources
             self.timing = data["timing"]
             self.opaque = self._manifest.get("opaque", False)
@@ -183,24 +175,38 @@ class Compiler:
             raise from_native(data["error"], sources=context, diagnostic=data["diagnostic"])
         for message in data.get("verification_warnings", ()):
             warnings.warn(f"W_VERIFY_UNKNOWN {message}", RuntimeWarning, stacklevel=3)
-        return packet["svg"]
+        return packet.get("svg", b"")
 
     def check(self):
         """Validate a visual program or an exported library."""
         return self._run(check=True)
 
-    def compile(self, *, svg_only=False):
-        return self._run(svg_only=svg_only)
+    def compile(self, *, target="svg", svg_only=False):
+        """Return SVG bytes or a shareable, immutable program revision."""
+        if target == "svg":
+            return self._run(svg_only=svg_only)
+        if target != "program":
+            raise ValueError("Expected target='svg' or 'program'")
+        from .scene import Revision
+
+        if isinstance(self.modules, FileModules):
+            raise ValueError("Shared revisions use a frozen in-memory module map")
+        if self.cancel or self.on_step or self.observer:
+            raise ValueError("Shared revisions cannot capture Python callbacks")
+        opts = dict(self._options)
+        files = {**opts.pop("modules", {}), self.filename: self.source}
+        handle = _core.RevisionHandle(self.filename, json.dumps(files), json.dumps(opts))
+        return Revision(self.filename, handle)
 
     def manifest(self, output):
         return dict(self._manifest)
 
 
 def compile_svg(source, **options):
-    return Compiler(source, **options)._run(svg_only=True, full=False)
+    return Compiler(source, **options)._run(svg_only=True, projection="svg")
 
 
 def parse(source, **options):
     compiler = Compiler(source, **options)
-    compiler.compile()
+    compiler._run(projection="nodes")
     return compiler.document

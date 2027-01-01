@@ -1,0 +1,18 @@
+vela! 0.9;
+extern function echo(x);
+extern function copy(x);
+export function check(){
+    const a={nested:{color:"red"}};
+    a.self=a;
+    const pair=echo([a,a]);
+    const b=copy(a.nested);
+    const id=echo(&a);
+    return pair[0]===a && pair[1]===a && pair[0].self===a &&
+        (&pair[0])==id && id.child(1)!=id.child("1") &&
+        b.color==="red" && (&b)!=(&a.nested) &&
+        echo(false)===false && echo(0)===0 && echo(-0)===0 &&
+        echo(null)===null && echo(undefined)===undefined &&
+        echo("中文😃\u0000")==="中文😃\u0000";
+}
+export function pass(x){return echo(x);}
+export function object(){return {};}

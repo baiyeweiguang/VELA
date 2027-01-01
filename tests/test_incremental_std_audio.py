@@ -9,7 +9,7 @@ from vela.incremental import IncrementalCompiler
 from .test_incremental import incompatible_cache
 
 
-HEAD = '!vela 0.5;import {white,sine,sample,gain,pan,lowpass,delay} from "std:audio";'
+HEAD = 'vela! 0.5;import {pcm,white,sine,sample,gain,pan,lowpass,delay} from "std:audio";'
 
 
 class AudioBuildTests(unittest.TestCase):
@@ -28,13 +28,13 @@ class AudioBuildTests(unittest.TestCase):
         body = """
         const a=.3, data=[.25,.35];
         const fx=pan(lowpass(gain(sample(data),s=>a-s),900),.5);
-        svg { !sound 1 .01s $fx begin=.2; }
+        svg! { sound! $(pcm(.01s,fx,2)) track=1 begin=.2; }
         """
         with TemporaryDirectory() as root:
             def check(text, rate=48000):
                 return self.check(root, text, rate)
             self.assertEqual(check(body), 0)
-            self.assertEqual(check(body.replace("1 .01s", "2 .01s").replace("begin=.2", "begin=.7")), 1)
+            self.assertEqual(check(body.replace("track=1", "track=2").replace("begin=.2", "begin=.7")), 1)
             self.assertEqual(check(body, 44100), 0)
             for old, new in (("a=.3", "a=.4"), ("900", "500"), (".35", ".4"), ("a-s","a+s")):
                 self.assertEqual(check(body.replace(old, new)), 0)
@@ -44,9 +44,9 @@ class AudioBuildTests(unittest.TestCase):
     def test_external_state_and_direct_reads(self):
         for body in (
             """let hits=0; const fx=gain(s=>++hits/100,.5);
-            svg {!sound 1ms $fx;circle $hits 0 1;}""",
+            svg! {sound! $(pcm(1ms,fx));circle! $hits 0 1;}""",
             """const echo=delay(sample([.5]),1/sampleRate,0,1);
-            svg {g {circle $(echo(0)) 0 1;} circle $(echo(1/sampleRate)) 0 1;}""",
+            svg! {g! {circle! $(echo(0)) 0 1;} circle! $(echo(1/sampleRate)) 0 1;}""",
         ):
             with TemporaryDirectory() as root:
                 for _ in range(2):
@@ -55,10 +55,10 @@ class AudioBuildTests(unittest.TestCase):
     def test_reuse_within_and_between_builds(self):
         src = HEAD + """
         const w=lowpass(white(23),900);
-        svg {
-            !sound 10ms $(gain(w,.1));
-            !sound 8ms $(gain(w,.1)) begin=.02;
-            !sound 6ms $(gain(w,.2)) begin=.04;
+        svg! {
+            sound! $(pcm(10ms,gain(w,.1)));
+            sound! $(pcm(8ms,gain(w,.1))) begin=.02;
+            sound! $(pcm(6ms,gain(w,.2))) begin=.04;
         }"""
         with TemporaryDirectory() as root:
             def render(program, hits):

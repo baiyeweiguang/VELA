@@ -10,7 +10,7 @@ use std::{
     fs,
     path::{Component, Path, PathBuf},
 };
-use vela_core::{media::read_xml, Node, Source};
+use vela_core::{delivery::media::read_xml, Node, Source};
 
 fn checked(path: &Path, digest: &Json) -> Result<Vec<u8>> {
     if !path.is_file() {
@@ -102,10 +102,12 @@ fn find<'a>(
         return Err("Element and child indices must be nonnegative".into());
     }
     let origins = origins.as_array().ok_or("Invalid manifest origins")?;
-    let mut stack: Vec<_> = nodes.iter().rev().collect();
+    let mut stack: Vec<_> = nodes.iter().rev().map(|n| (n, String::new())).collect();
     let mut elements = vec![];
     let mut target = None;
-    while let Some(node) = stack.pop() {
+    let mut best = 0;
+    let mut ambiguous = false;
+    while let Some((node, scope)) = stack.pop() {
         if !node.is_element() {
             continue;
         }
@@ -115,24 +117,35 @@ fn find<'a>(
         {
             return Err("SVG element order differs from the manifest origins".into());
         }
-        let matches = match id {
+        let rank = match id {
             Some(value) => ["id", "xml:id"]
                 .iter()
-                .any(|&key| node.attrs.get(key).is_some_and(|v| v == value)),
-            None => elements.len() == index.unwrap_or(0) as usize,
+                .filter_map(|&key| node.attrs.get(key))
+                .map(|id| vela_core::delivery::svg::scoped_match(&scope, id, value))
+                .max()
+                .unwrap_or_default(),
+            None => u8::from(elements.len() == index.unwrap_or(0) as usize),
         };
-        if matches && target.replace(node).is_some() {
-            return Err(format!(
-                "ID '{}' is ambiguous. Use --index or specify --path from the root",
-                id.unwrap_or_default()
-            )
-            .into());
+        if rank > best {
+            best = rank;
+            target = Some(node);
+            ambiguous = false;
+        } else if rank != 0 && rank == best {
+            ambiguous = true;
         }
         elements.push(node);
-        stack.extend(node.children.iter().rev());
+        let scope = vela_core::delivery::svg::child_scope(&scope, node);
+        stack.extend(node.children.iter().rev().map(|n| (n, scope.clone())));
     }
     if origins.len() != elements.len() {
         return Err("The manifest contains more element origins than the SVG".into());
+    }
+    if ambiguous {
+        return Err(format!(
+            "ID '{}' is ambiguous. Qualify the group path or use --index",
+            id.unwrap_or_default()
+        )
+        .into());
     }
     let mut selected = target.ok_or_else(|| match id {
         Some(id) => format!("No element found with ID '{id}'"),
@@ -157,6 +170,27 @@ fn sources(meta: &Json) -> Result<HashMap<String, Source>> {
     let entry = meta["source"].as_str().ok_or("Invalid manifest source")?;
     if entry == "<stdin>" {
         return Err("locate requires a manifest compiled from a source file".into());
+    }
+    if let Some(digest) = meta.get("program_sha256") {
+        let raw = checked(Path::new(entry), digest)?;
+        let embedded = vela_core::Execution::program_sources(std::str::from_utf8(&raw)?)?;
+        let records = meta["sources"]
+            .as_array()
+            .ok_or("Missing program source map")?;
+        if records.len() != embedded.len() || records[0]["sha256"] != meta["source_sha256"] {
+            return Err("Program sources differ from the manifest".into());
+        }
+        let mut files = HashMap::new();
+        for (source, row) in embedded.into_iter().zip(records) {
+            if row["sha256"] != hash(source.text.as_bytes()) {
+                return Err("Embedded source SHA-256 mismatch".into());
+            }
+            let key = row["file"].as_str().ok_or("Invalid program origin")?;
+            if files.insert(key.to_owned(), source).is_some() {
+                return Err("Duplicate program origin".into());
+            }
+        }
+        return Ok(files);
     }
     let raw = checked(Path::new(entry), &meta["source_sha256"])?;
     let mut files = HashMap::new();
@@ -248,6 +282,11 @@ fn enrich(result: &mut Json, data: &Json, index: usize) -> Result<()> {
         if let Some(args) = values.get("args") {
             let call = result["calls"].get_mut(depth).ok_or("Invalid call frame")?;
             call["args"] = args.clone();
+            if values.get("offset").is_some() {
+                let mut emit = values.clone();
+                emit.as_object_mut().unwrap().remove("args");
+                call["emit"] = emit;
+            }
             depth += 1;
         } else {
             let mut record = values.clone();
@@ -293,7 +332,7 @@ pub fn locate(
         serde_json::from_slice(&fs::read(file)?)?
     };
     if meta["opaque"] == true {
-        return Err("Whole-document !raw-svg has no element-level source map".into());
+        return Err("Whole-document raw-svg! has no element-level source map".into());
     }
     let nodes = read_xml(&checked(svg, &meta["output_sha256"])?)?;
     let Some(rows) = meta.get_mut("origins").and_then(Json::as_array_mut) else {
@@ -316,6 +355,9 @@ pub fn locate(
         Ok(src.position(at))
     };
     let mut result = position(&origin["file"], &origin["offset"])?;
+    if meta.get("program_sha256").is_some() {
+        result["program"] = meta["source"].clone();
+    }
     result["index"] = i.into();
     result["name"] = json!(node.name);
     if matches!(
@@ -371,5 +413,14 @@ pub fn locate(
     }
     result["calls"] = Json::Array(calls);
     enrich(&mut result, &meta["inspection"], i)?;
+    // An offline archive can outlive its extraction directory. Resolve
+    // argument sites against the same verified files as the call stack.
+    if let Some(fields) = result.get_mut("fields").and_then(Json::as_object_mut) {
+        for field in fields.values_mut() {
+            if let Some(argument) = field.get_mut("argument") {
+                *argument = position(&argument["file"], &argument["offset"])?;
+            }
+        }
+    }
     Ok(result)
 }

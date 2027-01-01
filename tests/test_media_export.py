@@ -8,7 +8,7 @@ import shutil
 import struct
 import unittest
 import wave
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -18,6 +18,7 @@ from vela import (
     AudioOptions,
     Limits,
     VelaError,
+    VisualTiming,
     compile_media,
     export_assets,
     export_html,
@@ -26,7 +27,13 @@ from vela import (
 
 
 def compile_scene(content="", **options):
-    return compile_media('!vela 0.4;svg "0 0 200 100" {' + content + '}', **options)
+    return compile_media('vela! 0.9;import {pcm} from "std:audio";svg! "0 0 200 100" {' + content + '}', **options)
+
+
+def external_scene(content, timing=VisualTiming("unknown")):
+    """Exercise the player directly with SVG that the VELA emitter never creates."""
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">{content}</svg>'
+    return replace(compile_scene(), svg=svg.encode(), timing=timing)
 
 
 def samples(path):
@@ -43,8 +50,8 @@ class ExportTests(unittest.TestCase):
 
     def test_assets_preserve_the_whole_mix_and_do_not_pad_to_visual_end(self):
         media = compile_scene("""
-            rect 0 0 10 10 {animate x values="0;10" dur=1s;}
-            !sound 1ms $((s,n)=>n===0?[1,-1]:[.5,-.5]) begin=1ms;
+            rect! $(keyframes(time,[[0,0],[1,10]])) 0 10 10;
+            sound! $(pcm(1ms,(s,n)=>n===0?[1,-1]:[.5,-.5],2)) begin=1ms;
         """)
         report = export_assets(media, self.folder / "out" / "a.b")
         self.assertEqual(report.audio_frames, 96)
@@ -69,10 +76,10 @@ class ExportTests(unittest.TestCase):
 
     def test_wav_adjacent_cuts_and_padding(self):
         media = compile_scene(
-            "!sound 5ms $(s=>.5) begin=5ms;", audio=AudioOptions(sample_rate=44100),
+            "const at=5ms;sound! $(pcm(5ms,s=>.5,begin:at)) begin=$at;", audio=AudioOptions(sample_rate=44100),
         )
-        self.assertEqual(media.audio.frames, 442)
-        for name, t, d, count in (("full", 0, None, 442), ("a", 0, .005, 221),
+        self.assertEqual(media.audio.frames, 441)
+        for name, t, d, count in (("full", 0, None, 441), ("a", 0, .005, 221),
                                   ("b", .005, .005, 220), ("c", .01, .01, 441)):
             with self.subTest(name=name):
                 report = export_wav(media, self.folder / name, start=t, duration=d)
@@ -80,13 +87,14 @@ class ExportTests(unittest.TestCase):
                 self.assertEqual(report.audio_frames, count)
                 self.assertEqual(report.duration, count / 44100)
         combined = [pair for name in "abc" for pair in samples(self.folder / name)]
-        self.assertEqual(combined, samples(self.folder / "full") + [(0, 0)] * 440)
+        self.assertEqual(combined, samples(self.folder / "full") + [(0, 0)] * 441)
         self.assertEqual(combined[221], (16384, 16384))
-        self.assertEqual(combined[441], (16384, 16384))
+        self.assertEqual(combined[440], (16384, 16384))
+        self.assertEqual(combined[441], (0, 0))
 
     def test_decimal_cuts_share_the_same_half_frame_boundary(self):
         media = compile_scene(
-            "!sound 100ms $((s,n)=>n/5000);", audio=AudioOptions(sample_rate=44100),
+            "sound! $(pcm(100ms,(s,n)=>n/5000));", audio=AudioOptions(sample_rate=44100),
         )
         expected = self.folder / "all.wav"
         export_wav(media, expected)
@@ -99,9 +107,11 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(combined, samples(expected))
 
     def test_indefinite_end_and_syncbase_are_seekable(self):
-        scene = compile_scene("""
-            rect { animate x id=a values="0;1" dur=1s end=indefinite;
-                   animate y begin="a.end+1s" values="0;1" dur=1s; }
+        scene = external_scene("""
+            <rect width="5" height="5">
+              <animate attributeName="x" id="a" values="0;1" dur="1s" end="indefinite"/>
+              <animate attributeName="y" begin="a.end+1s" values="0;1" dur="1s"/>
+            </rect>
         """)
         report = export_html(scene, self.folder / "sync.html", duration=3)
         self.assertEqual(report.duration, 3)
@@ -116,7 +126,14 @@ class ExportTests(unittest.TestCase):
         out = export_wav(silent, self.folder / "still.wav", duration=.01)
         self.assertEqual(out.sample_rate, 44100)
         self.assertEqual(samples(self.folder / "still.wav"), [(0, 0)] * 441)
-        scene = compile_scene('circle 1 1 1 { animate r values="1;2" dur=1s repeatCount=indefinite; }')
+        with self.assertRaises(VelaError) as caught:
+            compile_scene("circle! 1 1 $(1+time);")
+        self.assertEqual(caught.exception.code, "E_EXPORT_UNSUPPORTED")
+        scene = external_scene(
+            '<circle cx="1" cy="1" r="1"><animate attributeName="r" values="1;2" '
+            'dur="1s" repeatCount="indefinite"/></circle>',
+            VisualTiming("indefinite"),
+        )
         self.assertIsNone(export_assets(scene, self.folder / "mov").duration)
         with self.assertRaises(VelaError) as caught:
             export_html(scene, self.folder / "mov.html")
@@ -125,7 +142,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual((report.start, report.duration, report.audio_frames), (2, 1.5, 0))
 
     def test_invalid_windows_and_budgets_keep_the_previous_file(self):
-        media = compile_scene("!sound 1ms $(s=>0);", limits=Limits(export_bytes=256, audio_frames=1000))
+        media = compile_scene("sound! $(pcm(1ms,s=>0));", limits=Limits(export_bytes=256, audio_frames=1000))
         path = self.folder / "old"
         path.write_bytes(b"keep")
         for start, duration in ((-1, 1), (0, -1), (0, 0), (0, 1e-10), (0, float("inf")),
@@ -143,7 +160,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"keep")
 
     def test_multi_file_staging_and_partial_rename_report(self):
-        scene = compile_scene("!sound 1ms $(s=>0);")
+        scene = compile_scene("sound! $(pcm(1ms,s=>0));")
         svg, wav = self.folder / "out.svg", self.folder / "out.wav"
         svg.write_bytes(b"old")
         wav.mkdir()
@@ -169,18 +186,18 @@ class ExportTests(unittest.TestCase):
 
     def test_playback_capability_errors_preserve_asset_access(self):
         for content in (
-            'script { !text "ignored()"; }',
-            'rect onload="ignored()";',
-            'image href="https://example.invalid/art.png";',
-            'style { !text "@import url(https://example.invalid/x.css);"; }',
-            'rect fill="url(https://example.invalid/p.svg#x)";',
-            'foreignObject 0 0 1 1;',
-            'rect { animate x values="1;2" dur=1s begin="click"; }',
-            'rect { set href to="file:///x"; }',
-            'rect { animateColor attributeName=fill begin="click" dur="1s" values="red;blue"; }',
+            'script! { characters! "ignored()"; }',
+            'rect! onload="ignored()";',
+            'image! href="https://example.invalid/art.png";',
+            'style! { characters! "@import url(https://example.invalid/x.css);"; }',
+            'rect! fill="url(https://example.invalid/p.svg#x)";',
+            'foreignObject! 0 0 1 1;',
+            '<rect><animate attributeName="x" values="1;2" dur="1s" begin="click"/></rect>',
+            '<rect><set attributeName="href" to="file:///x"/></rect>',
+            '<rect><animateColor attributeName="fill" begin="click" dur="1s" values="red;blue"/></rect>',
         ):
             with self.subTest(content=content):
-                media = compile_scene(content)
+                media = external_scene(content) if content.startswith("<") else compile_scene(content)
                 out = self.folder / "a.html"
                 with self.assertRaises(VelaError) as caught:
                     export_html(media, out, duration=1)
@@ -208,11 +225,11 @@ class PlaybackTests(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         media = compile_scene("""
-            style { !text "@keyframes fade{from{opacity:0}to{opacity:1}} g{animation:fade 1.5s linear}"; }
-            defs { rect 0 0 30 20 id=play; }
-            g { use #play { animate x values="0;100" dur=2s; } }
-            text 0 20 { !cdata "</script><script>alert(1)</script>"; }
-            !sound 1ms $((s,n)=>[.25,-.25]) begin=1s;
+            style! { characters! "@keyframes fade{from{opacity:0}to{opacity:1}} g{animation:fade 1.5s linear}"; }
+            defs! { rect! 0 0 30 20 id=play; }
+            g! { use! #play x=$(keyframes(time,[[0,0],[2,100]])); }
+            text! 0 20 { cdata! "</script><script>alert(1)</script>"; }
+            sound! $(pcm(1ms,(s,n)=>[.25,-.25],2)) begin=1s;
         """)
         with TemporaryDirectory() as folder, sync_playwright() as runner:
             path = Path(folder) / "film.html"
@@ -264,7 +281,7 @@ class PlaybackTests(unittest.TestCase):
     def test_output_clock(self):
         from playwright.sync_api import sync_playwright
 
-        media = compile_scene('!sound 5ms $(s=>.1);')
+        media = compile_scene('sound! $(pcm(5ms,s=>.1));')
         with TemporaryDirectory() as folder, sync_playwright() as runner:
             path = Path(folder) / "clock.html"
             export_html(media, path, duration=1)

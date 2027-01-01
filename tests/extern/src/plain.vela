@@ -1,0 +1,5 @@
+vela! 0.9;
+import {println} from "std:io";
+function add(a,b){return a+b;}
+function sub(a,b){return a-b;}
+export function main(){println(add(20,22));println(add(b:22,a:20));println(sub(b:2,a:9));}

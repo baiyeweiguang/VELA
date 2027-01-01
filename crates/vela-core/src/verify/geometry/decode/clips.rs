@@ -11,7 +11,7 @@ impl Scene {
         painted: bool,
         fuel: &mut usize,
     ) -> Check<bool> {
-        let (Some(&i), Some(&j)) = (self.ids.get(id), self.ids.get(boundary)) else {
+        let (Ok(i), Ok(j)) = (self.index(id), self.index(boundary)) else {
             return Ok(false);
         };
         let (a, b) = (&self.elements[i], &self.elements[j]);
@@ -62,7 +62,7 @@ impl Scene {
         left: bool,
         fuel: &mut usize,
     ) -> Check<bool> {
-        let (Some(&target), Some(&outline)) = (self.ids.get(id), self.ids.get(boundary)) else {
+        let (Ok(target), Ok(outline)) = (self.index(id), self.index(boundary)) else {
             return Ok(false);
         };
 

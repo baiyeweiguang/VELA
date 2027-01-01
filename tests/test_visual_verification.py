@@ -12,14 +12,26 @@ from unittest.mock import patch
 
 from vela import Compiler, VelaError, format_source
 from vela.__main__ import main
+from vela._binding import invoke
 
 
 def scene(body, claims, size='width=200 height=120'):
-    return f'!vela 0.8;\nsvg "0 0 100 60" {size} {{\n{body}\n}}\n!verify artifact {{\n{claims}\n}}'
+    return f'vela! 0.9;\nsvg! "0 0 100 60" {size} {{\n{body}\n}}\nverify! artifact {{\n{claims}\n}}'
 
 
 class Geometry(unittest.TestCase):
+    def delivered(self, body, claims, size='width="200" height="120"'):
+        # Exercise the actual delivery checker on standalone SVG fixtures.
+        # These files include spline and path tracks the authoring API never emits.
+        vm = Compiler(scene("", claims))
+        vm.compile()
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60" {size}>{body}</svg>'
+        return invoke(vm._delivery.verify, svg.encode(), None)
+
     def prove(self, body, claims, **kwargs):
+        if body.lstrip().startswith("<"):
+            self.assertEqual(self.delivered(body, claims, **kwargs), [])
+            return
         source = format_source(scene(body, claims, **kwargs), compact=True)
         vm = Compiler(source)
         report = vm.manifest(vm.check())["verification"]["claims"]
@@ -27,15 +39,23 @@ class Geometry(unittest.TestCase):
         self.assertEqual({r["status"] for r in report}, {"proved"})
 
     def refuse(self, body, claims, code="E_VERIFY"):
-        with self.assertRaises(VelaError) as error:
-            Compiler(scene(body, claims)).check()
+        if body.lstrip().startswith("<"):
+            if code == "E_VERIFY_UNKNOWN":
+                warnings = self.delivered(body, claims)
+                self.assertTrue(warnings and all("W_VERIFY_UNKNOWN" in w for w in warnings))
+                return warnings[0]
+            with self.assertRaises(VelaError) as error:
+                self.delivered(body, claims)
+        else:
+            with self.assertRaises(VelaError) as error:
+                Compiler(scene(body, claims)).check()
         self.assertEqual(error.exception.code, code, str(error.exception))
         return str(error.exception)
 
     def test_interval_evidence_preserves_time_units_and_direction(self):
         src = scene("""
-            g id=a {rect 5 6 10 10 stroke=black stroke-width=2;}
-            g id=b {circle 7 7 1;}
+            g! id=a {rect! 5 6 10 10 stroke=black stroke-width=2;}
+            g! id=b {circle! 7 7 1;}
         """, """
             ∀ t ∈ [1,3] {
               @a*[4,5] = @b*[4,5];
@@ -58,8 +78,8 @@ class Geometry(unittest.TestCase):
 
     def test_only_proved_leaves_bound_motion(self):
         src = scene("""
-            g id=a {animateTransform transform rotate from=0 to=360 dur=1s repeatCount=indefinite;}
-            g id=b {}
+            g! id=a transform=$(rotate(keyframes(time,[[0,0],[1,360]]))) {}
+            g! id=b {}
         """, "∀ t ∈ [0,1), ‖@a*[5,0]-@b*[1,0]‖ ≤ 6.01;")
         vm = Compiler(src)
         row = vm.manifest(vm.check())["verification"]["claims"][0]["interval_checks"][0]
@@ -72,27 +92,27 @@ class Geometry(unittest.TestCase):
 
     def test_membership_uses_full_fill_and_respects_covering_paint(self):
         body = """
-            g id=eye transform="translate(50 30) rotate(23) scale(1.1 .2)" {
-              ellipse 0 0 12 8 fill=white;
-              ellipse 2 0 3 5 fill=blue;
+            g! id=eye transform="translate(50 30) rotate(23) scale(1.1 .2)" {
+              ellipse! 0 0 12 8 fill=white;
+              ellipse! 2 0 3 5 fill=blue;
             }
         """
         visible = "∀ t ∈ [0,1), @eye*[0,0] ∈ @eye.visible;"
         self.prove(body, visible)
-        self.refuse(body+"rect 40 20 20 20;", visible)
+        self.refuse(body+"rect! 40 20 20 20;", visible)
         self.refuse(body, "∀ t ∈ [0,1), @eye*[20,0] ∈ @eye.painted;")
         # An outer box alone cannot establish membership at a corner.
-        self.refuse("ellipse 50 30 12 8 id=e;", "[61,37] ∈ @e(0).painted;", "E_VERIFY_UNKNOWN")
-        self.refuse("ellipse 50 30 12 8 id=e fill=none stroke=red;",
+        self.refuse("ellipse! 50 30 12 8 id=e;", "[61,37] ∈ @e(0).painted;", "E_VERIFY_UNKNOWN")
+        self.refuse("ellipse! 50 30 12 8 id=e fill=none stroke=red;",
                     "[50,30] ∈ @e(0).painted;", "E_VERIFY_UNKNOWN")
         # An uncertain sibling cannot hide a positive membership witness.
         for order in [True,False]:
-            parts = ["ellipse 50 30 12 8;", "rect 60 35 4 4;"]
-            self.prove("g id=e {"+"".join(parts if order else parts[::-1])+"}",
+            parts = ["ellipse! 50 30 12 8;", "rect! 60 35 4 4;"]
+            self.prove("g! id=e {"+"".join(parts if order else parts[::-1])+"}",
                        "[61,37] ∈ @e(0).painted; [61,37] ∈ @e(0).visible;")
 
     def test_round_arc_uses_sweep_and_pen(self):
-        arc = 'path "M30 30a20 20 0 0 1 40 0" fill=none stroke=red stroke-linecap=round stroke-width=4 id=arc;'
+        arc = 'path! "M30 30a20 20 0 0 1 40 0" fill=none stroke=red stroke-linecap=round stroke-width=4 id=arc;'
         self.prove(arc, """
           [50,8] ∈ @arc(0).painted;
           [50,50] ∉ @arc(0).painted;
@@ -109,15 +129,17 @@ class Geometry(unittest.TestCase):
 
     def test_disk_dependencies_and_exact_gap(self):
         body = """
-          title {|Other geometry|}
-          rect 0 0 100 60;
-          g { path "M0 0 L90 50"; }
-          g transform="translate(10 10) scale(2)" {
-            circle 5 5 2 id=a {
-              animate cx values="5;5;20;5;5" keyTimes="0;.011;.016;.021;1" dur=1s repeatCount=indefinite;
-            }
-          }
-          circle 50 20 3 id=b;
+          <title>Other geometry</title>
+          <rect x="0" y="0" width="100" height="60"/>
+          <g>
+          <path d="M0 0 L90 50"/>
+          </g>
+          <g transform="translate(10 10) scale(2)">
+          <circle cx="5" cy="5" r="2" id="a">
+          <animate attributeName="cx" values="5;5;20;5;5" keyTimes="0;.011;.016;.021;1" dur="1s" repeatCount="indefinite"/>
+          </circle>
+          </g>
+          <circle cx="50" cy="20" r="3" id="b"/>
         """
         self.prove(body, """
             @a.r = 4;
@@ -129,14 +151,14 @@ class Geometry(unittest.TestCase):
 
     def test_open_morph_and_correlated_anchor(self):
         body = """
-          g transform="translate(10 5)" {
-            path "M1 1l2 3" id=cable {
-              animate d values="M1 1l2 3;M1 1l5 3;M1 1l2 3" keyTimes="0;.47;1" dur=10s repeatCount=indefinite;
-            }
-            g id=pin {
-              animateTransform transform translate values="3 4;6 4;3 4" keyTimes="0;.47;1" dur=10s repeatCount=indefinite;
-            }
-          }
+          <g transform="translate(10 5)">
+          <path d="M1 1l2 3" id="cable">
+          <animate attributeName="d" values="M1 1l2 3;M1 1l5 3;M1 1l2 3" keyTimes="0;.47;1" dur="10s" repeatCount="indefinite"/>
+          </path>
+          <g id="pin">
+          <animateTransform attributeName="transform" type="translate" values="3 4;6 4;3 4" keyTimes="0;.47;1" dur="10s" repeatCount="indefinite"/>
+          </g>
+          </g>
         """
         claim = """∀ t ∈ [0,10) {
             @cable.start = [11,6];
@@ -150,11 +172,11 @@ class Geometry(unittest.TestCase):
 
     def test_line_polyline_arc_and_reset(self):
         self.prove("""
-            line 10 0 0 40 id=a {
-              animate x2 from=0 to=20 dur=2s repeatCount=indefinite;
-            }
-            polyline "1,2 3,4 8,9" id=b;
-            path "M1 2h5v4a7 6 0 0 1 2 3" id=c;
+          <line x1="10" y1="0" x2="0" y2="40" id="a">
+          <animate attributeName="x2" from="0" to="20" dur="2s" repeatCount="indefinite"/>
+          </line>
+          <polyline points="1,2 3,4 8,9" id="b"/>
+          <path d="M1 2h5v4a7 6 0 0 1 2 3" id="c"/>
         """, """
             @a(2⁻).end = [20,40];
             @a(2).end = [0,40];
@@ -162,23 +184,23 @@ class Geometry(unittest.TestCase):
             @b(0).end = @c(0).end;
         """)
         for path in ["M1 2L3 4Z", "M1 2L3 4M5 6L7 8"]:
-            self.refuse(f'path "{path}" id=a;', "@a(0).start = [1,2];", "E_VERIFY_UNKNOWN")
+            self.refuse(f'path! "{path}" id=a;', "@a(0).start = [1,2];", "E_VERIFY_UNKNOWN")
 
     def test_spline_time_inversion_and_shared_motion(self):
         body = """
-          g id=p {
-            animateTransform transform translate values="0 0;20 0;40 0"
-              calcMode=spline keySplines=".25 0 .75 0;.5 1 .8 1" dur=2s repeatCount=indefinite;
-            rect 10 10 12 8 rx=3 id=car;
-          }
-          path "M0 0L0 0" id=lead {
-            animate d values="M0 0L0 0;M0 0L20 0;M0 0L40 0"
-              calcMode=spline keySplines=".25 0 .75 0;.5 1 .8 1" dur=2s repeatCount=indefinite;
-          }
-          line 0 0 0 4 id=bar {
-            animate x2 values="0;20;40" calcMode=spline keySplines=".25 0 .75 0;.5 1 .8 1"
-              dur=2s repeatCount=indefinite;
-          }
+          <g id="p">
+          <animateTransform attributeName="transform" type="translate" values="0 0;20 0;40 0"
+                   calcMode="spline" keySplines=".25 0 .75 0;.5 1 .8 1" dur="2s" repeatCount="indefinite"/>
+          <rect x="10" y="10" width="12" height="8" rx="3" id="car"/>
+          </g>
+          <path d="M0 0L0 0" id="lead">
+          <animate attributeName="d" values="M0 0L0 0;M0 0L20 0;M0 0L40 0"
+                   calcMode="spline" keySplines=".25 0 .75 0;.5 1 .8 1" dur="2s" repeatCount="indefinite"/>
+          </path>
+          <line x1="0" y1="0" x2="0" y2="4" id="bar">
+          <animate attributeName="x2" values="0;20;40"
+                   calcMode="spline" keySplines=".25 0 .75 0;.5 1 .8 1" dur="2s" repeatCount="indefinite"/>
+          </line>
         """
         # The first interval has y(u)=u³, x(.5)=.5, x(.25)=.2265625.
         self.prove(body, """
@@ -211,16 +233,15 @@ class Geometry(unittest.TestCase):
 
     def test_one_sided_spline_velocity_and_degenerate_tangents(self):
         body = """
-          g id=drive {
-            animateTransform transform rotate values="0 20 10;90 20 10;360 20 10"
-              keyTimes="0;.25;1" calcMode=spline keySplines=".25 0 .75 .5;.25 .5 .75 1"
-              dur=2s repeatCount=indefinite;
-            rect 1 1 30 12 rx=4;
-          }
-          rect 0 0 12 8 id=box {
-            animate x values="0;10;0" calcMode=spline keySplines="0 0 .5 .25;.5 .75 1 1"
-              dur=2s repeatCount=indefinite;
-          }
+          <g id="drive">
+          <animateTransform attributeName="transform" type="rotate" values="0 20 10;90 20 10;360 20 10" keyTimes="0;.25;1"
+                   calcMode="spline" keySplines=".25 0 .75 .5;.25 .5 .75 1" dur="2s" repeatCount="indefinite"/>
+          <rect x="1" y="1" width="30" height="12" rx="4"/>
+          </g>
+          <rect x="0" y="0" width="12" height="8" id="box">
+          <animate attributeName="x" values="0;10;0"
+                   calcMode="spline" keySplines="0 0 .5 .25;.5 .75 1 1" dur="2s" repeatCount="indefinite"/>
+          </rect>
         """
         self.prove(body, """
             @drive(0) = @drive(2⁻);
@@ -238,9 +259,7 @@ class Geometry(unittest.TestCase):
 
     def test_rounded_rectangle_uses_arcs_for_bounds_and_witnesses(self):
         body = """
-          rect 0 0 20 20 id=tile rx=5 {
-            animateTransform transform rotate from=0 to=180 dur=1s repeatCount=indefinite;
-          }
+          rect! 0 0 20 20 id=tile rx=5 transform=$(rotate(keyframes(time,[[0,0],[1,180]])));
         """
         # Farthest displacement is 2*(15√2+5). Straight edge endpoints
         # only reach 50, and the absent square corner would reach 40√2.
@@ -259,15 +278,13 @@ class Geometry(unittest.TestCase):
 
     def test_corner_radius_clamp_has_one_sided_rates(self):
         body = """
-            rect 0 0 20 30 rx=5 ry=3 id=box {
-              animate rx from=5 to=15 dur=2s repeatCount=indefinite;
-            }
+            rect! 0 0 20 30 rx=$(keyframes(time,[[0,5],[2,15]])) ry=3 id=box;
         """
         self.prove(body, "@box(1) = @box(2⁻); @box′(1) = @box′(2⁻);")
         self.refuse(body, "@box′(1⁻) = @box′(1);")
 
     def test_touching_is_not_empty_and_complement_is_planar(self):
-        self.prove("rect 1 2 10 8 id=a; rect 11 2 10 8 id=b;", """
+        self.prove("rect! 1 2 10 8 id=a; rect! 11 2 10 8 id=b;", """
             ∀ t ∈ [0,1) {
                 @a ∪ @b ⊂ svg.viewport;
                 @a ∩ @b ≠ ∅;
@@ -282,14 +299,14 @@ class Geometry(unittest.TestCase):
                 area(svg.viewport ∖ @b) = 5920;
             }
         """)
-        self.refuse("rect 1 2 10 8 id=a; rect 11 2 10 8 id=b;", "@a(0) ∩ @b(0) = ∅;")
+        self.refuse("rect! 1 2 10 8 id=a; rect! 11 2 10 8 id=b;", "@a(0) ∩ @b(0) = ∅;")
 
     def test_segments_and_polygon_instead_of_box_intersection(self):
         self.prove("""
-            path "M0 0H10V10Z" id=triangle;
-            circle 1 9 1 id=dot;
-            line 0 10 10 0 id=slash;
-            line 0 0 10 10 id=diagonal;
+            path! "M0 0H10V10Z" id=triangle;
+            circle! 1 9 1 id=dot;
+            line! 0 10 10 0 id=slash;
+            line! 0 0 10 10 id=diagonal;
         """, """
             ∀ t ∈ [0,1) {
                 [8,2] ∈ @triangle;
@@ -304,35 +321,33 @@ class Geometry(unittest.TestCase):
 
     def test_paint_inherits_and_precedes_clipping(self):
         body = """
-            defs {clipPath id=c {rect 0 0 100 60;} rect 1 2 8 10 id=tile;}
-            g id=a stroke=red stroke-width=4 clip-path="url(#c)" {use #tile;}
+            defs! {clipPath! id=c {rect! 0 0 100 60;} rect! 1 2 8 10 id=tile;}
+            g! id=a stroke=red stroke-width=4 clip-path="url(#c)" {use! #tile;}
         """
         self.prove(body, "@a(0) ⊆ svg.viewport;")
         self.refuse(body, "@a(0).painted ⊆ svg.viewport;")
-        self.prove(body.replace("use #tile;", "use #tile x=5;"), "@a(0).painted ⊆ svg.viewport;")
-        self.prove("rect 0 0 10 10 id=a opacity=0;", "@a(0).painted = ∅; @a(0) ≠ ∅;")
-        self.prove("rect -20 0 10 10 id=a;", "@a(0) ⊆ svg.viewport;", size="width=200 height=60")
+        self.prove(body.replace("use! #tile;", "use! #tile x=5;"), "@a(0).painted ⊆ svg.viewport;")
+        self.prove("rect! 0 0 10 10 id=a opacity=0;", "@a(0).painted = ∅; @a(0) ≠ ∅;")
+        self.prove("rect! -20 0 10 10 id=a;", "@a(0) ⊆ svg.viewport;", size="width=200 height=60")
 
     def test_motion_contact_and_conservative_bounds(self):
         body = """
-            rect 0 0 8 8 id=a {
-                animate x values="0;60;0" dur=1s repeatCount=indefinite;
-            }
-            circle 35 4 2 id=b;
+            rect! $(keyframes(time,[[0,0],[.5,60],[1,0]])) 0 8 8 id=a;
+            circle! 35 4 2 id=b;
         """
         self.prove(body, "∀ t ∈ [0,1), @a ⊆ svg.viewport;")
         self.refuse(body, "∀ t ∈ [0,1), @a ∩ @b = ∅;")
-        curve = 'path "M0 10 Q50 -1 90 10" id=a;'
+        curve = 'path! "M0 10 Q50 -1 90 10" id=a;'
         self.prove(curve, "@a(0) ⊆ svg.viewport;")
         self.refuse(curve.replace("-1","-12"), "@a(0) ⊆ svg.viewport;")
         self.prove(curve.replace("-1","1"), "@a(0) ⊆ svg.viewport;")
-        self.refuse('text 0 0 id=a {|word|}', "@a(0).painted ⊆ svg.viewport;", "E_VERIFY_UNKNOWN")
+        self.refuse('text! 0 0 id=a {|word|}', "@a(0).painted ⊆ svg.viewport;", "E_VERIFY_UNKNOWN")
 
     def test_paint_classes_do_not_move_geometry(self):
         body = """
-            style {|.v1{fill:#123;stroke:none;stroke-width:.64}|}
-            rect 0 0 100 60 class=v1 id=frame;
-            circle 5 6 2 id=a class=v1;
+            style! {|.v1{fill:#123;stroke:none;stroke-width:.64}|}
+            rect! 0 0 100 60 class=v1 id=frame;
+            circle! 5 6 2 id=a class=v1;
         """
         self.prove(body, "@a(0) ⊆ @frame(0); @a(0).center = [5,6];")
         self.refuse(body, "@frame(0).painted ⊆ svg.viewport;", "E_VERIFY_UNKNOWN")
@@ -340,32 +355,32 @@ class Geometry(unittest.TestCase):
 
     def test_moving_container_and_invalid_endpoint_time(self):
         body = """
-            g {
-                animateTransform transform translate values="0 0;40 0;0 0" dur=2s repeatCount=indefinite;
-                rect 0 0 40 40 id=panel;
-                circle 20 20 3 id=lamp;
-            }
+          <g>
+          <animateTransform attributeName="transform" type="translate" values="0 0;40 0;0 0" dur="2s" repeatCount="indefinite"/>
+          <rect x="0" y="0" width="40" height="40" id="panel"/>
+          <circle cx="20" cy="20" r="3" id="lamp"/>
+          </g>
         """
         self.prove(body, "∀ t ∈ [0,2), @lamp ⊆ @panel;")
-        self.refuse(body.replace("20 20 3", "39 20 3"), "∀ t ∈ [0,2), @lamp ⊆ @panel;")
-        line = 'line 0 0 1 2 id=x {animate x2 values="1;2" dur=2s repeatCount=indefinite;}'
+        self.refuse(body.replace('cx="20"', 'cx="39"'), "∀ t ∈ [0,2), @lamp ⊆ @panel;")
+        line = 'line! 0 0 $(keyframes(time,[[0,1],[2,2]])) 2 id=x;'
         self.refuse(line, "@x(-1⁻).end = [1,2];", "E_VERIFY_UNKNOWN")
 
     def test_gap_at_a_knot_and_overlapping_disks(self):
         body = """
-            circle 20 15 3 id=a {
-                animate cx values="20;40;20" keyTimes="0;.43;1" dur=1s repeatCount=indefinite;
-            }
-            circle 50 15 2 id=b;
+            circle! $(keyframes(time,[[0,20],[.43,40],[1,20]])) 15 3 id=a;
+            circle! 50 15 2 id=b;
         """
         self.prove(body, "∀ t ∈ [0,1), dist(@a,@b) ≥ 5;")
         self.refuse(body, "∀ t ∈ [0,1), dist(@a,@b) > 5;")
         self.prove(body.replace("50 15", "40 15"), "∀ t ∈ [0,1), dist(@a,@b) ≥ 0;")
 
     def test_styles_or_cross_target_animations_cannot_be_ignored(self):
-        for sibling in ['style {|#a{transform:translate(20px)}|}',
-                        'animate cx href="#a" values="2;8" dur=1s repeatCount=indefinite;']:
-            self.refuse("circle 2 3 1 id=a; "+sibling, "@a(0).x = 2;", "E_VERIFY_UNKNOWN")
+        self.refuse("circle! 2 3 1 id=a; style! {|#a{transform:translate(20px)}|}",
+                    "@a(0).x = 2;", "E_VERIFY_UNKNOWN")
+        self.refuse('<circle cx="2" cy="3" r="1" id="a"/>'
+                    '<animate attributeName="cx" href="#a" values="2;8" dur="1s" repeatCount="indefinite"/>',
+                    "@a(0).x = 2;", "E_VERIFY_UNKNOWN")
 
 
 class DiagnosticCLI(unittest.TestCase):
@@ -384,22 +399,26 @@ class DiagnosticCLI(unittest.TestCase):
 
     def test_contract_verdict_needs_no_external_interpreter(self):
         with patch.dict(os.environ, VELA_PYTHON=str(self.root / "missing")):
-            source = scene("rect 1 1 2 2 id=a;", "@a(0) ⊆ svg.viewport;")
+            source = scene("rect! 1 1 2 2 id=a;", "@a(0) ⊆ svg.viewport;")
             self.assertEqual(self.check(source), {})
             bad = source.replace("⊆", "⊇")
             self.assertEqual(self.check(bad, ok=False)["code"], "E_VERIFY")
 
     def test_gradient_witness_locates_shape_and_inherited_paint(self):
         src = scene("""
-            defs {
-              linearGradient id=base gradientUnits=userSpaceOnUse x1=0 x2=100 {
-                stop 0 red; stop 1 blue;
+            defs! {
+              linearGradient! id=base gradientUnits=userSpaceOnUse x1=0 x2=100 {
+                stop! 0 red; stop! 1 blue;
               }
-              linearGradient id=g href="#base";
+              linearGradient! id=g href="#base";
             }
-            rect 0 10 20 20 id=a fill="url(#g)" {
-              animate x values="0;60" dur=1s repeatCount=indefinite;
-              animateTransform transform translate values="60 0;0 0" dur=1s repeatCount=indefinite;
+            g! transform="translate(30 0)" {
+              g! transform=$(rotate(keyframes(time,[[0,0],[1,180]]))) {
+                g! transform="translate(30 0)" {
+                  rect! $(keyframes(time,[[0,0],[1,60]])) 10 20 20 id=a fill="url(#g)"
+                    transform=$(rotate(keyframes(time,[[0,0],[1,-180]])));
+                }
+              }
             }
         """, "@a(0) ≈ @a(1⁻);")
         report = self.check(src, ok=False)
@@ -412,7 +431,7 @@ class DiagnosticCLI(unittest.TestCase):
         self.assertEqual(cmp["times"], ["0", "1⁻"])
 
     def test_scalar_diagnostic_retains_sub_ulp_difference(self):
-        src = "!vela 0.8; const T=8, cadence=T/6; svg{} !verify { T=6*cadence; }"
+        src = "vela! 0.9; const T=8, cadence=T/6; svg!{} verify! { T=6*cadence; }"
         data = self.check(src, ok=False)["verification"]["witness"]["comparison"]
         self.assertEqual(data["right"], "7.9999999999999998")
         self.assertEqual(Fraction(data["left"])-Fraction(data["right"]), Fraction(data["difference"]))
@@ -427,7 +446,7 @@ class DiagnosticCLI(unittest.TestCase):
         self.assertNotEqual(comparison["left"], comparison["right"])
 
     def test_normal_check_summarizes_proof_without_browser(self):
-        src = scene("g id=a {} g id=b {}", "∀ t ∈ [0,2), ‖@a*[3,4]-@b*[0,0]‖ ≤ 6;")
+        src = scene("g! id=a {} g! id=b {}", "∀ t ∈ [0,2), ‖@a*[3,4]-@b*[0,0]‖ ≤ 6;")
         self.scene.write_text(src, encoding="utf-8")
         with patch.dict(os.environ, VELA_PYTHON="missing"), redirect_stderr(StringIO()) as log:
             self.assertEqual(main(["check",str(self.scene)]), 0)
@@ -437,9 +456,8 @@ class DiagnosticCLI(unittest.TestCase):
 
     def test_unknown_sample_never_replaces_a_proof(self):
         src = scene("""
-            g id=spin {
-              animateTransform transform rotate from=0 to=360 dur=1s repeatCount=indefinite;
-              circle 1 0 1;
+            g! id=spin transform=$(rotate(keyframes(time,[[0,0],[1,360]]))) {
+              circle! 1 0 1;
             }
         """, "∀ t ∈ [0,1), ‖@spin*[1,0]‖ ≤ 1;")
         err = self.check(src, ok=False)
@@ -450,7 +468,7 @@ class DiagnosticCLI(unittest.TestCase):
         self.assertEqual(diag["sources"][0]["id"], "spin")
 
     def test_concise_source_diagnostic(self):
-        src = scene("rect 1 1 3 3 id=a; rect 2 2 3 3 id=b;", "∀ t ∈ [0,1), @a ∩ @b = ∅;")
+        src = scene("rect! 1 1 3 3 id=a; rect! 2 2 3 3 id=b;", "∀ t ∈ [0,1), @a ∩ @b = ∅;")
         self.scene.write_text(src, encoding="utf-8")
         with redirect_stderr(StringIO()) as out:
             self.assertEqual(main(["check", str(self.scene)]), 1)
@@ -462,10 +480,7 @@ class DiagnosticCLI(unittest.TestCase):
 
     def test_failed_speed_shows_an_actual_pair_in_root_coordinates(self):
         src = scene("""
-          g id=drive {
-            animateTransform transform translate values="0 0;2.999 0;6 0" dur=2s repeatCount=indefinite;
-            rect 1 2 3 4;
-          }
+          rect! $(keyframes(time,[[0,1],[1,3.999],[2,7]])) 2 3 4 id=drive;
         """, "@drive′(0) = @drive′(2⁻);")
         data = self.check(src, ok=False)["verification"]["witness"]["comparison"]
         self.assertEqual(data["values"][0][0]["lo"], "2999/1000")
@@ -478,18 +493,18 @@ class DiagnosticCLI(unittest.TestCase):
 
     def test_visible_and_composited_frames_round_trip(self):
         src = scene("""
-            rect 0 0 100 60 id=background;
-            rect 0 0 20 20 id=cover { animate x values="0;60;0" dur=2s repeatCount=indefinite; }
+            rect! 0 0 100 60 id=background;
+            rect! $(keyframes(time,[[0,0],[1,60],[2,0]])) 0 20 20 id=cover;
         """, "∀ t ∈ [0,2) { let A = @background.visible; [15,50] ∈ A; } svg(0) ≈ svg(2⁻);")
         self.check(format_source(src, compact=True))
-        altered = src.replace("0;60;0", "0;60;20").replace("id=cover", "id=cover fill=red")
+        altered = src.replace("[2,0]", "[2,20]").replace("id=cover", "id=cover fill=red")
         comparison = self.check(altered, ok=False)["verification"]["witness"]["comparison"]
         self.assertEqual(comparison["attribute"], "composite")
         self.assertEqual(comparison["times"], ["0", "2⁻"])
         self.assertIn("#cover", comparison["sources"])
 
     def test_only_the_failing_condition_is_printed(self):
-        src = scene("rect 1 1 3 3 id=a; rect 2 2 3 3 id=b;", """∀ t ∈ [0,1) {
+        src = scene("rect! 1 1 3 3 id=a; rect! 2 2 3 3 id=b;", """∀ t ∈ [0,1) {
             let box = @a;
             box ⊆ svg.viewport;
             // Semicolons in comments do not split conditions ;
@@ -509,15 +524,15 @@ class DiagnosticCLI(unittest.TestCase):
 
     def test_clip_must_contain_paint_and_leave_a_visible_part(self):
         body = """
-            defs { clipPath id=window { rect 10 10 40 30; } }
-            rect 10 10 40 30 id=panel;
-            rect 0 20 70 10 id=band clip-path="url(#window)";
+            defs! { clipPath! id=window { rect! 10 10 40 30; } }
+            rect! 10 10 40 30 id=panel;
+            rect! 0 20 70 10 id=band clip-path="url(#window)";
         """
         claims = "∀ t ∈ [0,2) { @band.visible ⊆ @panel; @band.visible ≠ ∅; }"
         self.check(scene(body, claims))
         for broken, condition in [
             (body.replace(' clip-path="url(#window)"', ''), "@band.visible ⊆ @panel"),
-            (body + "rect 10 10 40 30;", "@band.visible ≠ ∅"),
+            (body + "rect! 10 10 40 30;", "@band.visible ≠ ∅"),
         ]:
             report = self.check(scene(broken, claims), ok=False)
             self.assertEqual(report["code"], "E_VERIFY")
@@ -525,15 +540,14 @@ class DiagnosticCLI(unittest.TestCase):
 
     def test_repeat_seam_preserves_paint_order(self):
         body = """
-            defs { rect 0 0 10 20 id=tile fill=red; }
-            g id=road {
-              animateTransform transform translate values="0 0;-100 0" dur=1s repeatCount=indefinite;
-              use #tile x=20; use #tile x=120;
+            g! id=road fill=red {
+              rect! $(keyframes(time,[[0,20],[1,-80]])) 0 10 20;
+              rect! $(keyframes(time,[[0,120],[1,20]])) 0 10 20;
             }
         """
         claim = "svg(0) ≈ svg(1⁻);"
         self.check(scene(body, claim))
-        err = self.check(scene(body.replace("x=120", "x=120.0000001"), claim), ok=False)
+        err = self.check(scene(body.replace("[1,20]", "[1,20.0000001]"), claim), ok=False)
         self.assertEqual(err["code"], "E_VERIFY")
         cmp = err["verification"]["witness"]["comparison"]
         self.assertEqual(cmp["attribute"], "composite")
@@ -541,10 +555,9 @@ class DiagnosticCLI(unittest.TestCase):
 
     def test_gradient_stroke_clearance_over_multiple_periods(self):
         body = """
-            defs { linearGradient id=g { stop 0 red; stop 1 blue; } }
-            rect 10 5 20 10 id=cap fill="url(#g)" stroke=blue stroke-width=2 {
-              animate y values="5;1;5" dur=2s repeatCount=indefinite;
-            }
+            defs! { linearGradient! id=g { stop! 0 red; stop! 1 blue; } }
+            rect! 10 $(keyframes(time,[[0,5],[1,1],[2,5],[3,1],[4,5],[5,1],[6,5],[7,1],[8,5]]))
+                 20 10 id=cap fill="url(#g)" stroke=blue stroke-width=2;
         """
         claim = "∀ t ∈ [0,8), @cap.painted ⊆ svg.viewport;"
         self.check(scene(body, claim))

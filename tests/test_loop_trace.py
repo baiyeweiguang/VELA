@@ -18,7 +18,7 @@ class LoopTraceTests(unittest.TestCase):
         return svg, contexts
 
     def test_trace_with_and_without_observer(self):
-        source = "!vela 0.5; svg {for(let i=0;i<2;i++){circle $i 0 1;}}"
+        source = "vela! 0.5; svg! {for(let i=0;i<2;i++){circle! $i 0 1;}}"
         expected, contexts = self.trace(source)
         iterations = []
         actual = Compiler(source, observe=iterations.append).compile()
@@ -27,12 +27,12 @@ class LoopTraceTests(unittest.TestCase):
         self.assertEqual([dict(e.args) for e in iterations], [row[0][2] for row in contexts[1:]])
 
     def test_nested_loops_snapshot_bindings_on_entry(self):
-        source = """!vela 0.5;
-        svg {
+        source = """vela! 0.5;
+        svg! {
           for(let i=2;i<6;i+=2){
             for(const [x,y] of [[5,6],[7,8],[9,10]]){
               if(x===5){continue;}
-              circle $x $y $i;
+              circle! $x $y $i;
               break;
             }
           }
@@ -48,13 +48,13 @@ class LoopTraceTests(unittest.TestCase):
         self.assertEqual(contexts, expected)
 
     def test_only_entered_visual_iterations(self):
-        source = """!vela 0.5;
+        source = """vela! 0.5;
         function n(){let j=0;while(j<2){j++;}return j;}
-        svg {
+        svg! {
           let i=n();
-          while(i>0){circle $(i--) 1 1;}
-          do {rect 0 0 1 1;} while(false);
-          for(const x of []){g;}
+          while(i>0){circle! $(i--) 1 1;}
+          do {rect! 0 0 1 1;} while(false);
+          for(const x of []){g!;}
         }"""
         at = source.index("while(i")
         _, contexts = self.trace(source)

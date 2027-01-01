@@ -138,7 +138,7 @@ CALCULATIONS = [
 
 
 def calculate(code, expr):
-    doc = xml(code + f" svg result=$(String({expr}));")
+    doc = xml(code + f" svg! result=$(String({expr}));")
     return doc.documentElement.getAttribute("result")
 
 
@@ -178,20 +178,20 @@ class CalculationTests(unittest.TestCase):
 
     def test_invalid_spread(self):
         for args in ["...", "...,1", "1,..."]:
-            src = HEADER + f"svg x=$(Math.max({args}));"
+            src = HEADER + f"svg! x=$(Math.max({args}));"
             with self.subTest(args=args), self.assertRaises(VelaError) as error:
                 compile_svg(src)
             self.assertEqual(error.exception.code, "E_PARSE")
             self.assertEqual(error.exception.offset, src.index("..."))
         for invalid in ["null", "undefined", "42", "true", "{x:1}", "()=>[]"]:
-            src = HEADER + f"svg x=$(Math.max(1,...{invalid},missing()));"
+            src = HEADER + f"svg! x=$(Math.max(1,...{invalid},missing()));"
             with self.subTest(invalid=invalid), self.assertRaises(VelaError) as error:
                 compile_svg(src)
             self.assertEqual(error.exception.code, "E_TYPE")
             self.assertEqual(error.exception.offset, src.index("..."))
 
     def test_calculation_boundary(self):
-        doc = xml('const x=32;svg r=1+2 http=http://example.org/a t="$x" n=$(x+2) c=#123;')
+        doc = xml('const x=32;svg! r=1+2 http=http://example.org/a t="$x" n=$(x+2) c=#123;')
         e = doc.documentElement
         self.assertEqual(
             [e.getAttribute(k) for k in ("r", "http", "t", "n", "c")],
@@ -200,36 +200,36 @@ class CalculationTests(unittest.TestCase):
 
     def test_budget(self):
         self.assertEqual(
-            compile_svg(HEADER + "svg x=$(Math.max(1,2));", limits=Limits(array=1)),
-            compile_svg(HEADER + "svg x=2;"),
+            compile_svg(HEADER + "svg! x=$(Math.max(1,2));", limits=Limits(array=1)),
+            compile_svg(HEADER + "svg! x=2;"),
         )
         for code, opts in [
-            ("while(true){}svg;", {"steps": 36}),
-            ("function f(){return f();}svg x=$(f());", {"depth": 8}),
-            ("macro rec(){rec();}svg{rec();}", {"depth": 8}),
-            ("const a=[1,2,3];a.map(x=>x+1);svg;", {"steps": 15}),
-            ("const a=[1];a.push(2);svg;", {"array": 1}),
-            ("const a=[1,2];svg x=$(Math.max(...a,...a));", {"array": 3}),
-            ("const a=[1,2];svg x=$(Math.max(...a,3));", {"array": 2}),
-            ("svg x=$((255).toString(2));", {"string": 7}),
-            ('svg x=$("😀😀");', {"string": 3}),
-            ("svg{g;g;}", {"nodes": 2}),
-            ("svg;", {"output": 10}),
-            ("const a=[];svg;", {"allocation": 10}),
-            ('let x="a";while(true){x+=x;}svg;', {"string": 100}),
+            ("while(true){}svg!;", {"steps": 36}),
+            ("function f(){return f();}svg! x=$(f());", {"depth": 8}),
+            ("macro rec(){rec();}svg!{rec();}", {"depth": 8}),
+            ("const a=[1,2,3];a.map(x=>x+1);svg!;", {"steps": 15}),
+            ("const a=[1];a.push(2);svg!;", {"array": 1}),
+            ("const a=[1,2];svg! x=$(Math.max(...a,...a));", {"array": 3}),
+            ("const a=[1,2];svg! x=$(Math.max(...a,3));", {"array": 2}),
+            ("svg! x=$((255).toString(2));", {"string": 7}),
+            ('svg! x=$("😀😀");', {"string": 3}),
+            ("svg!{g!;g!;}", {"nodes": 2}),
+            ("svg!;", {"output": 10}),
+            ("const a=[];svg!;", {"allocation": 10}),
+            ('let x="a";while(true){x+=x;}svg!;', {"string": 100}),
         ]:
             with self.subTest(code=code), self.assertRaises(VelaError) as error:
                 compile_svg(HEADER + code, limits=Limits(**opts))
             self.assertEqual(error.exception.code, "E_BUDGET")
         with self.assertRaisesRegex(VelaError, "Compilation canceled"):
-            compile_svg(HEADER + "while(true){}svg;", cancel=lambda: True)
+            compile_svg(HEADER + "while(true){}svg!;", cancel=lambda: True)
 
 
 def program(name, replace=None):
     text = (EXAMPLES / f"{name}.vela").read_text()
     if replace:
         text = text.replace(*replace)
-    return minidom.parseString(compile_svg(text))
+    return minidom.parseString(Compiler(text).check())
 
 
 class ExpansionTests(unittest.TestCase):
@@ -237,13 +237,13 @@ class ExpansionTests(unittest.TestCase):
         src = (
             HEADER
             + """
-            macro dot(x,y,r){circle $x $y $r fill=$('#'+(255).toString(16)+'0000');}
+            macro dot(x,y,r){circle! $x $y $r fill=$('#'+(255).toString(16)+'0000');}
             const pos=[10,20];
             const xs=[1,4,2];
-            svg { dot(...pos, Math.max(...xs)); g ...({x:2}) x=1; }
+            svg! { dot(...pos, Math.max(...xs)); g! ...$({x:2}) x=1; }
         """
         )
-        expected = compile_svg(HEADER + "svg {circle 10 20 4 fill=#ff0000; g x=1;}")
+        expected = compile_svg(HEADER + "svg! {circle! 10 20 4 fill=#ff0000; g! x=1;}")
         for source in (src, format_source(src), format_source(src, compact=True)):
             self.assertEqual(compile_svg(source, strict_refs=True), expected)
 
@@ -253,10 +253,7 @@ class ExpansionTests(unittest.TestCase):
                 expected = path.with_suffix(".svg").read_bytes()
                 options = EXAMPLE_OPTIONS.get(path.stem, {})
                 source = path.read_text()
-                compiler = Compiler(source, strict_refs=True, seed=42, **options)
-                output = compiler.compile()
-                self.assertEqual(output, expected)
-                self.assertEqual(compiler.manifest(output)["vm"]["used"], "rust")
+                self.assertEqual(compile_svg(source, strict_refs=True, seed=42, **options), expected)
                 # Cover both numeric paths during the existing formatter sweep.
                 for compact in (True, False):
                     formatted = format_source(source, compact)
@@ -288,16 +285,18 @@ class ExpansionTests(unittest.TestCase):
         curve = program("curve")
         fine = curve.getElementsByTagName("polyline")[-1].getAttribute("points")
         self.assertEqual(len(fine.split()), 18)
-        marker = curve.getElementsByTagName("animateTransform")[0]
-        positions = marker.getAttribute("values").split(";")
-        self.assertEqual(len(positions), 65)
-        self.assertEqual(positions[::16], ["0 0", "4 6", "8 0", "4 6", "0 0"])
+        source = (EXAMPLES / "curve.vela").read_text()
+        scene = Compiler(source).compile(target="program")
+        poses = [scene.evaluate("svg", at=t)[0] for t in range(5)]
+        self.assertEqual(poses[0], poses[4])
+        self.assertNotEqual(poses[0], poses[2])
+        self.assertNotEqual(poses[0], poses[1])
 
     def test_lexical_namespace(self):
-        root = xml("""const x=7; macro dot(){circle $x 0 1;let y=10;}
-            svg {g xmlns="urn:x" xmlns:p="urn:one" {
-              const x=99;const y=2;macro local(){foo p:k=$y;}
-              dot(); g xmlns="urn:y" xmlns:p="urn:two" {local();} bar v=$y;
+        root = xml("""const x=7; macro dot(){circle! $x 0 1;let y=10;}
+            svg! {g! xmlns="urn:x" xmlns:p="urn:one" {
+              const x=99;const y=2;macro local(){"foo"! p:k=$y;}
+              dot(); g! xmlns="urn:y" xmlns:p="urn:two" {local();} "bar"! v=$y;
             }}""").documentElement
         dot, g, bar = root.firstChild.childNodes
         self.assertEqual((dot.namespaceURI, dot.getAttribute("cx")), (SVG, "7"))
@@ -306,50 +305,40 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(bar.getAttribute("v"), "2")
 
     def test_macros_and_early_returns(self):
-        body = "macro a(n){if(n===0){return;} g{b(n-1);}}macro b(n){circle; a(n);}svg{a(3);}"
+        body = "macro a(n){if(n===0){return;} g!{b(n-1);}}macro b(n){circle!; a(n);}svg!{a(3);}"
         self.assertEqual(len(xml(body).getElementsByTagName("circle")), 3)
-        self.assertEqual(xml("macro s(){svg;} s();").documentElement.namespaceURI, SVG)
+        self.assertEqual(xml("macro s(){svg!;} s();").documentElement.namespaceURI, SVG)
 
     def test_snapshot_values(self):
         doc = xml("""const pen={fill:"none",stroke:"black","stroke-width":2};
-            svg{circle 20 20 10 ...pen;pen.stroke="red";rect 0 0 1 2 ...pen;
-            g ...({...pen,stroke:"blue"});}""")
+            svg!{circle! 20 20 10 ...$pen;pen.stroke="red";rect! 0 0 1 2 ...$pen;
+            g! ...$({...pen,stroke:"blue"});}""")
         self.assertEqual(
             [n.getAttribute("stroke") for n in doc.documentElement.childNodes], ["black", "red", "blue"]
         )
 
     def test_native_animation(self):
-        dial = program("dial")
-        needle = dial.getElementsByTagName("animateTransform")[0]
-        ring = dial.getElementsByTagName("animate")[0]
-        self.assertEqual(needle.getAttribute("values"), "-120 0 0;120 0 0;-120 0 0")
-        self.assertEqual(ring.getAttribute("values"), "240;0;240")
-        for node in (needle, ring):
-            self.assertEqual(node.getAttribute("keyTimes"), "0;0.5;1")
-            self.assertEqual(node.getAttribute("calcMode"), "spline")
-            self.assertEqual(node.getAttribute("keySplines"), "0.42 0 0.58 1;0.42 0 0.58 1")
-            self.assertEqual(node.getAttribute("dur"), "4s")
-            self.assertEqual(node.getAttribute("repeatCount"), "indefinite")
-        path = program("blink").getElementsByTagName("path")[0]
-        anim = path.firstChild
-        a = path.getAttribute("d")
-        b = "M-21 0C-10 9 10 9 21 0C10 9 -10 9 -21 0Z"
-        self.assertEqual(anim.getAttribute("values").split(";"), [a, a, b, b, a, a, b, b, a, a])
-        self.assertEqual(anim.getAttribute("keyTimes"), "0;0.284;0.3;0.311;0.328;0.776;0.792;0.804;0.821;1")
+        for name,mid,end in [("dial",2,4), ("blink",1.5,4.8)]:
+            source = (EXAMPLES / f"{name}.vela").read_text()
+            scene = Compiler(source).compile(target="program")
+            def frame(t):
+                return scene.evaluate("png", at=t, viewport=(160,160))[0]
+            self.assertNotEqual(frame(0), frame(mid))
+            self.assertEqual(frame(0), frame(end))
 
     def test_transaction(self):
         snapshots = []
         source = (
             HEADER
             + """function bad(){return missing();}
-            macro pair(){g id=no;circle r=$(bad());}svg{path id=ok;pair();}"""
+            macro pair(){g! id=no;circle! r=$(bad());}svg!{path! id=ok;pair();}"""
         )
         vm = Compiler(
             source, on_step=lambda e, d: snapshots.append(serialize(d)) if e["kind"] == "node" else None
         )
         with self.assertRaises(VelaError) as exc:
             vm.compile()
-        self.assertEqual(snapshots, [compile_svg(HEADER + "svg { path id=ok; }")])
+        self.assertEqual(snapshots, [compile_svg(HEADER + "svg! { path! id=ok; }")])
         self.assertEqual(serialize(vm.document), snapshots[0])
         self.assertEqual(vm.references.ids, {"ok"})
         diagnostic = exc.exception.diagnostic(source)
@@ -357,83 +346,83 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(diagnostic["node"]["name"], "circle")
 
     def test_iteration_transaction(self):
-        vm = Compiler(HEADER + "svg{for(let i=0;i<3;i++){g x=$i;if(i===1){missing();}circle;}}")
+        vm = Compiler(HEADER + "svg!{for(let i=0;i<3;i++){g! x=$i;if(i===1){missing();}circle!;}}")
         with self.assertRaises(VelaError):
             vm.compile()
-        self.assertEqual(serialize(vm.document), compile_svg(HEADER + "svg{g x=0;circle;}"))
+        self.assertEqual(serialize(vm.document), compile_svg(HEADER + "svg!{g! x=0;circle!;}"))
 
     def test_diagnostics(self):
         cases = {
-            "E_VERSION": ["!vela invalid;svg;"],
+            "E_VERSION": ["vela! invalid;svg!;"],
             "E_PARSE": [
-                "svg {",
-                "svg {rect 1 2 3 4 5;}",
-                "svg {stop 0 stop-color=red 1;}",
-                "svg {rect 1 ...({width:2}) 3;}",
-                "svg x=$a+2;",
-                "function f(){return\n1;}svg;",
+                "svg! {",
+                "svg! {rect! 1 2 3 4 5;}",
+                "svg! {stop! 0 stop-color=red 1;}",
+                "svg! {rect! 1 ...$({width:2}) 3;}",
+                "svg! x=$a+2;",
+                "function f(){return\n1;}svg!;",
             ],
             "E_UNINITIALIZED": [
-                "let x=x;svg;",
-                "svg{x();macro x(){g;}}",
-                "let a=1;{const y=a;let a=2;}svg;",
+                "let x=x;svg!;",
+                "svg!{x();macro x(){g!;}}",
+                "let a=1;{const y=a;let a=2;}svg!;",
             ],
-            "E_NAME": ["const x=1;let x=2;svg;", "function x(){} macro x(){}svg;", "svg x=$missing;"],
+            "E_NAME": ["const x=1;let x=2;svg!;", "function x(){} macro x(){}svg!;", "svg! x=$missing;"],
             "E_CONTROL_FLOW": [
-                "if(false){break;}svg;",
-                "while(false){macro f(){continue;}}svg;",
-                "for(;;){function f(){break;}}svg;",
+                "if(false){break;}svg!;",
+                "while(false){macro f(){continue;}}svg!;",
+                "for(;;){function f(){break;}}svg!;",
                 "return;",
             ],
             "E_MACRO_CONTEXT": [
-                "macro m(){return 2;}svg;",
-                "macro m(){}svg n=$(m());",
-                "macro m(){}function f(){m();}f();svg;",
-                "macro m(){}const a=m;svg;",
+                "macro m(){return 2;}svg!;",
+                "macro m(){}svg! n=$(m());",
+                "macro m(){}function f(){m();}f();svg!;",
+                "macro m(){}const a=m;svg!;",
             ],
-            "E_NAMESPACE": ["svg p:a=1;", 'svg xmlns:xml="urn:bad";'],
-            "E_TYPE": ["const a=1;a=2;svg;", "const a=1;svg ...a;", "svg x=$(null.x);"],
+            "E_NAMESPACE": ["svg! p:a=1;", 'svg! xmlns:xml="urn:bad";'],
+            "E_TYPE": ["const a=1;a=2;svg!;", "const a=1;svg! ...$a;", "svg! x=$(null.x);"],
             "E_UNSUPPORTED": [
-                "const a=[,];svg;",
-                "const a=[1,,2];svg;",
-                "const a={__proto__:1};svg;",
-                "const a=[];a.length=0;svg;",
-                "const a=[];a[-1]=0;svg;",
-                "const a=[];a[2]=3;svg;",
-                'const a=[];a["x"]=3;svg;',
-                "svg x=$(Math.randomInt(5));",
-                "Date.now();svg;",
-                "Math.PI=2;svg;",
-                "var a=1;svg;",
-                "delete x;svg;",
-                "svg x=$(1==1);",
-                "eval('hi');svg;",
-                "svg x=$([1].copyWithin(0,1));",
-                "const x=new Function();svg;",
+                "const a=[,];svg!;",
+                "const a=[1,,2];svg!;",
+                "const a={__proto__:1};svg!;",
+                "const a=[];a.length=0;svg!;",
+                "const a=[];a[-1]=0;svg!;",
+                "const a=[];a[2]=3;svg!;",
+                'const a=[];a["x"]=3;svg!;',
+                "svg! x=$(Math.randomInt(5));",
+                "Date.now();svg!;",
+                "Math.PI=2;svg!;",
+                "var a=1;svg!;",
+                "delete x;svg!;",
+                "svg! x=$(1==1);",
+                "eval('hi');svg!;",
+                "svg! x=$([1].copyWithin(0,1));",
+                "const x=new Function();svg!;",
             ],
             "E_SVG_VALUE": [
-                f"svg x=$({v});"
+                f"svg! x=$({v});"
                 for v in ["{}", "[]", "null", "undefined", "true", "1/0", "NaN", "x=>x"]
             ],
             "E_DUP_ATTR": [
-                "svg {stop 0 offset=1;}",
-                "svg {rect 1 2 ...({y:3});}",
-                "const a={r:1};svg{circle 1 2 3 ...a;}",
-                'svg ...({"xmlns:a":"urn:x","a:k":1}) xmlns:b=urn:x b:k=2;',
+                "svg! {stop! 0 offset=1;}",
+                "svg! {rect! 1 2 ...$({y:3});}",
+                "const a={r:1};svg!{circle! 1 2 3 ...$a;}",
+                'svg! ...$({"xmlns:a":"urn:x","a:k":1}) xmlns:b=urn:x b:k=2;',
             ],
             "E_XML": [
                 "",
-                "svg;svg;",
-                "!text data;svg;",
-                "macro a(){svg;svg;}a();",
-                '!text $("a");svg;',
-                'svg{!comment $("--");}',
-                'svg{!pi t "?>";}',
-                r'svg a="\u0001";',
-                'svg{!cdata "]]>";}',
-                "macro m(){g;}m();",
+                "svg!;svg!;",
+                "characters! data;svg!;",
+                "macro a(){svg!;svg!;}a();",
+                'characters! $("a");svg!;',
+                'svg!{comment! $("--");}',
+                'svg!{pi! t "?>";}',
+                r'svg! a="\u0001";',
+                'svg!{cdata! "]]>";}',
+                "macro m(){g!;}m();",
             ],
-            "E_REFERENCE": ["macro m(){g id=d;}svg{m();m();}", "svg{use #no;}"],
+            "E_REFERENCE": ["macro m(){g! id=d;}svg!{m();m();}", "svg!{use! #no;}"],
         }
         for code, items in cases.items():
             for body in items:

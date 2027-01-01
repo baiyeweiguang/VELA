@@ -15,13 +15,8 @@ pub(super) fn distance_terms<'a>(op: &str, args: &'a [Term]) -> Option<&'a [Term
     }
 }
 
-fn fixed(term: &Term) -> bool {
-    match term {
-        Term::Number(_) | Term::String(_) => true,
-        Term::Name(n) => n != "t",
-        Term::Apply(_, args) => args.iter().all(fixed),
-        _ => false,
-    }
+fn fixed(v: &Term) -> bool {
+    v.independent(|k| k == "t")
 }
 
 fn local_anchor(term: &Term) -> bool {

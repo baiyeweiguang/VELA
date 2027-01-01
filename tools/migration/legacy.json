@@ -1,0 +1,137 @@
+{
+  "examples/3d/planetary-drive.vela": {
+    "source": "ac25d807b5c23d8d8b684f481dfad6c32c62c16d5654eef0ca97222fcb1281fa",
+    "blocks": [
+      [
+        36,
+        3
+      ],
+      [
+        39,
+        3
+      ],
+      [
+        50,
+        3
+      ]
+    ],
+    "svg": "fc67acc2895b70ecee346210cd7c886e27ba094524a91cce82063fda6107f1b7",
+    "png": "0aa5e67a3721ad67b3ca291df42616ceed2836c867d04165a3a24ad4dd47f242"
+  },
+  "examples/3d/planetary-reducer.vela": {
+    "source": "3aec0744893d7ec922cc9a356442a433dff2bd6639fd4ebbf4a5d3a1334ef8d7",
+    "blocks": [
+      [
+        224,
+        3
+      ],
+      [
+        242,
+        3
+      ]
+    ],
+    "svg": "9c5d830628e4d85b232f2ae70f2f2c04570b6a652063428df97997f0b6c6ed52",
+    "png": "8f00970fd65a39e2de87a024a78fbd3931fdde42ae855380b39f9b622d39c432"
+  },
+  "examples/3d/twilight-beacon.vela": {
+    "source": "edffb8eb87c6b25bbc277c086555961f5218c31f5f88aa81da5cfbb56e7d59bc",
+    "blocks": [
+      [
+        367,
+        3
+      ],
+      [
+        449,
+        3
+      ],
+      [
+        462,
+        3
+      ]
+    ],
+    "svg": "e6f06df6181eec27249309c58fb9561a666f9e2661e82bf84bf654cd35664bb8",
+    "png": "66ad36a50ccedd5547542dd66f8b90d24eb3c56868afa16685f0719a8c979060"
+  },
+  "examples/audio/west-lake.vela": {
+    "source": "7cdb87f1394f55d338a6c354b74184270b9302253744047938272a6e0e748aac",
+    "blocks": [
+      [
+        358,
+        3
+      ],
+      [
+        964,
+        3
+      ],
+      [
+        969,
+        3
+      ]
+    ],
+    "svg": "aeeb8dfbc6cc84b2662fa284c3fe3dc5c5ff9091ca8eaa8db49a853fe1f438d9",
+    "png": "f92c559ec55f02994b604e3271714fa4949bb986c1ddb829b4a204f4b226e438"
+  },
+  "examples/crane-lantern.vela": {
+    "source": "0b42b2f1c424d5e1548f505ec5279226f63a5a2df4c3f71b6854c1999d12f85f",
+    "blocks": [
+      [
+        215,
+        3
+      ]
+    ],
+    "svg": "365b323b9d0ed8063166a243d9bb3e80fbdbbdde608ff73dd31b60928c6ee4c5",
+    "png": "b1e59dcece80e34a473e88f52a7733c9e5bd7d725ccce9e2c6453d78bf6dd999"
+  },
+  "examples/orbit.vela": {
+    "source": "1ff1531725093d25b4f9df72d6e9b164c1a96c99156296a5148153d861e4d3ce",
+    "blocks": [
+      [
+        27,
+        3
+      ]
+    ],
+    "svg": "ebcede05124158b17df9721c18d2404ffd0b5f3cb31026f90d942c5302eee011",
+    "png": "f2d9035ef28711ba03845b342f446bfe4ca722acf863398c0c025392d92fb2d4"
+  },
+  "examples/summit.vela": {
+    "source": "dda4b8b6b2b9489903620124a372a563d52c8ccb4d7ec0be01b5833942d90ba0",
+    "blocks": [
+      [
+        225,
+        3
+      ]
+    ],
+    "svg": "fb404293a82404e6feaf7a0623cdb7c51262e28c0f3f30a746ac4659383af031",
+    "png": "d50afcae81529eae75cda782845ea7418144ede05be67b07568705abe21fdfab"
+  },
+  "examples/visibility.vela": {
+    "source": "6f08b2fc11eded172a4ed58c4197d2d92123ab6ca5f3be12796b49bc7a1299c0",
+    "blocks": [
+      [
+        7,
+        3
+      ]
+    ],
+    "svg": "a192f4d93803e7c2775976cb99e89ac85f33f00403a934a4b86aeec624c2fe29",
+    "png": "ce6b22bebefbb2595b0d98329430ba066799d704823551fe4200386157fbebd2"
+  },
+  "examples/west-lake.vela": {
+    "source": "007bd7c9dc4b327a447e72c3122545dc253fc4f4bee7c94fea68cc63dd882a5a",
+    "blocks": [
+      [
+        356,
+        3
+      ],
+      [
+        962,
+        3
+      ],
+      [
+        967,
+        3
+      ]
+    ],
+    "svg": "a29a5e92fa47bde44004b24cfa2ce408e4b392c9ad0ad3fbe558fe7c991e70e0",
+    "png": "ea62019625fe0cd391240dcd35c3ae1f8c17217c6c9bcbbe7bfc643ec5723e96"
+  }
+}

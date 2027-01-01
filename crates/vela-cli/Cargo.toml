@@ -9,8 +9,16 @@ rust-version.workspace = true
 name = "vela"
 path = "src/main.rs"
 
+[features]
+default = ["spatial", "scene", "mdct"]
+spatial = ["media", "vela-stdlib/spatial"]
+media = ["vela-core/media"]
+mdct = ["media", "vela-core/mdct"]
+scene = ["media", "vela-core/scene"]
+
 [dependencies]
-vela-core.workspace = true
+vela-stdlib.workspace = true
+vela-core = { path = "../vela-core", default-features = false }
 serde_json.workspace = true
 clap = { version = "4", features = ["derive"] }
 sha2 = "0.10"

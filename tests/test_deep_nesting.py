@@ -7,11 +7,11 @@ class DeepNestingTests(unittest.TestCase):
     def test_mixed_blocks_keep_scope_and_event_order(self):
         depth = 500
         source = (
-            "!vela 0.3; svg { const x=1;"
-            + "g { if (true) { {" * depth
-            + "const [x]=[2]; circle r=$x;"
+            "vela! 0.3; svg! { const x=1;"
+            + "g! { if (true) { {" * depth
+            + "const [x]=[2]; circle! r=$x;"
             + "}}}" * depth
-            + "circle r=$x; }"
+            + "circle! r=$x; }"
         )
         events = []
 
@@ -30,11 +30,11 @@ class DeepNestingTests(unittest.TestCase):
     def test_break_commits_partial_iteration(self):
         depth = 1500
         source = (
-            "!vela 0.3; svg { for (const x of [1,2]) {"
-            + "g {" * depth
-            + "circle r=$x; break;"
+            "vela! 0.3; svg! { for (const x of [1,2]) {"
+            + "g! {" * depth
+            + "circle! r=$x; break;"
             + "}" * depth
-            + "rect; } line; }"
+            + "rect!; } line!; }"
         )
         self.assertTrue(
             compile_svg(source).endswith(b'<circle r="1"/>' + b"</g>" * depth + b"<line/></svg>")
@@ -42,7 +42,7 @@ class DeepNestingTests(unittest.TestCase):
 
     def test_syntax_and_budget_diagnostics(self):
         depth = 1500
-        source = "!vela 0.3; svg {" + "g {" * depth + "circle;" + "}" * (depth + 1)
+        source = "vela! 0.3; svg! {" + "g! {" * depth + "circle!;" + "}" * (depth + 1)
         with self.assertRaises(VelaError) as missing:
             compile_svg(source[:-1])
         self.assertEqual(
